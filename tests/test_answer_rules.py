@@ -23,6 +23,15 @@ def test_the_prompt_separates_conditions_from_conflicts():
     assert "no other payouts" in p and "[Source: S1]" in p
 
 
+def test_general_and_specific_values_are_not_a_conflict():
+    # run 16 (2026-10-11): a general row (min turnover 50 lacs) and the GST program's own row (40 lacs), or the
+    # overall 100-lacs cap and the 50-lacs surrogate cap, were answered as "conflicting information"
+    p = grounding.SYSTEM_PROMPT
+    assert "the specific value applies to that case" in p and "overall figure with its condition first" in p
+    assert "same document are never a conflict" in p
+    assert "Values from different documents follow the priority and edition rules" in p    # real conflicts stay
+
+
 def test_source_cards_carry_the_edition_and_the_documents_warnings(monkeypatch):
     from langchain_core.documents import Document
     monkeypatch.setattr(grounding, "_authority", lambda: {"a.xlsx": {

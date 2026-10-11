@@ -12,7 +12,7 @@ from langchain_core.documents import Document
 
 from app.services.ingestion import strip_header
 
-PROMPT_VERSION = "grounded-v11"
+PROMPT_VERSION = "grounded-v12"
 NOT_FOUND = ("I couldn't find this information in the available knowledge base.\n\n"
              "Please ask the administrator to add or update the relevant source document.")
 NOT_FOUND_MARK = "couldn't find this information in the available knowledge base"
@@ -42,6 +42,16 @@ Rules:
    the question (e.g. the overall maximum) and list each value with the condition it applies to. A placeholder
    such as "COMING", "TBD", "NA" or "-" is not a value: ignore it. Only different values for the same fact under
    the same conditions are a conflict.
+   A general value and a more specific one are not a conflict either: when a document gives a value for a whole
+   table or scheme (e.g. "Min turnover: 50 lacs" for all surrogate programs) and a value for one program, segment
+   or condition inside it (e.g. "GST program: min turnover 40 lacs"), the specific value applies to that case.
+   Answer with it first, and mention the general value as the default for the other cases. For "the maximum" or
+   "the minimum", give the overall figure with its condition first (e.g. "100 lacs, for Metro and selected
+   Tier 1 cities"), then the lower program caps under it.
+   Values from different tables, grids or programs of the same document are never a conflict, even when a table
+   does not name its program: report each with the table or condition it comes from. If you cannot tell whether
+   two values in the same document apply to the same case, treat them as different cases, not as a conflict.
+   Values from different documents follow the priority and edition rules below.
    Each passage header shows its authority priority (0-100), set by the knowledge-base administrators. If
    passages give different values for the same fact, the passage with the higher priority applies: answer with
    its value and say that a lower-priority source differs. If the priorities are equal but the passages are
