@@ -49,14 +49,49 @@ def get_embeddings():
         return build(False)
 
 
+TEXT_KEY = "text"            # where LangChain's Pinecone store keeps a chunk's text in its metadata
+BACKENDS = ("local", "pinecone", "memory")
+
+
+def backend() -> str:
+    """VECTOR_STORE: local, pinecone or memory; auto = pinecone when PINECONE_API_KEY is set, else memory."""
+    s = get_settings()
+    v = (s.vector_store or "auto").strip().lower()
+    if v == "auto":
+        return "pinecone" if s.pinecone_api_key else "memory"
+    if v not in BACKENDS:
+        raise ValueError(f"VECTOR_STORE must be one of auto, {', '.join(BACKENDS)}; got {s.vector_store!r}")
+    return v
+
+
 def is_pinecone() -> bool:
-    return bool(get_settings().pinecone_api_key)
+    return backend() == "pinecone"
 
 
-def _reload_uploads(vs):
+def is_persistent() -> bool:
+    """The store keeps its vectors across restarts (Pinecone, or the local file): syncs are incremental."""
+    return is_pinecone() or backend() == "local"
+
+
+def dict_filters() -> bool:
+    """The store takes Pinecone-style metadata filters ({"bank": {"$in": [...]}}) rather than Python callables."""
+    return is_persistent()
+
+
+def describe() -> str:
+    s = get_settings()
+    if is_pinecone():
+        return f"Pinecone ({s.pinecone_index_name})"
+    if backend() == "local":
+        n = len(_vs) if _vs is not None and hasattr(_vs, "__len__") else None
+        return f"Local file ({s.vector_index_path.name}" + (f", {n:,} vectors)" if n is not None else ")")
+    return "In-memory"
+
+
+def _reload_uploads(vs, rows=None):
     from app.services import audit
     s = get_settings()
-    for row in audit.list_policy_docs():
+    for row in audit.list_policy_docs() if rows is None else rows:
         path = s.upload_dir / f"{row['sha']}{row['ext']}"
         if not path.exists():
             continue
@@ -67,8 +102,38 @@ def _reload_uploads(vs):
             log.exception("Could not reload uploaded policy %s", row["filename"])
 
 
+def _seed_local(vs):
+    """The policy texts in KB_DIR and uploaded policy documents (the Urban Money folder is synced separately):
+    added once, under the same ids ingest_sample_kb.py and the upload endpoint use in Pinecone."""
+    s = get_settings()
+    chunks = load_directory(s.kb_dir) if s.kb_dir.is_dir() else []
+    ids = [f"kb-{c.metadata['source']}-{i}" for i, c in enumerate(chunks)]
+    if chunks and not vs.has_all(ids):
+        vs.add_documents(chunks, ids=ids)
+    from app.services import audit
+    for row in audit.list_policy_docs():
+        if not vs.has_all(chunk_ids(row["sha"], row["chunks"] or 0)):
+            _reload_uploads(vs, [row])
+    vs.flush()
+
+
+def _local():
+    from app.rag.localvectors import LocalVectorStore
+    s = get_settings()
+    vs = LocalVectorStore(s.vector_index_path, embed_query=lambda q: _query_vector(q),
+                          embed_documents=lambda texts: get_embeddings().embed_documents(texts),
+                          model=s.embedding_model, dim=s.embedding_dim)
+    try:
+        _seed_local(vs)
+    except Exception:
+        log.exception("Could not add the policy texts / uploads to the local vector index")
+    return vs
+
+
 def _build():
     s = get_settings()
+    if backend() == "local":
+        return _local()
     if is_pinecone():
         from pinecone import Pinecone, ServerlessSpec
         from langchain_pinecone import PineconeVectorStore
@@ -117,6 +182,16 @@ def delete_documents(ids: List[str]):
         get_vectorstore().delete(ids=ids[i:i + 1000])
 
 
+def flush():
+    """Save the local vector index after changes (no-op for Pinecone and the in-memory store)."""
+    vs = _vs
+    if vs is not None and hasattr(vs, "flush"):
+        try:
+            vs.flush()
+        except Exception:
+            log.exception("Could not save the local vector index; the next sync re-indexes what is missing")
+
+
 _search_pool = None
 _pool_lock = threading.Lock()
 # Vector searches that timed out or failed during the current retrieval: retrieval.retrieve collects them, so an
@@ -131,9 +206,17 @@ def note_issue(kind: str):
         got.append(kind)
 
 
+@lru_cache(maxsize=512)
+def _query_vector(query: str) -> tuple:
+    """One embedding per query text: a question's primary, other-sources and bank-scoped searches share it."""
+    return tuple(get_embeddings().embed_query(query))
+
+
 def _scored(vs, query: str, k: int, flt):
-    """Similarity search bounded by VECTOR_TIMEOUT_S: a slow vector store (a Pinecone round-trip can stall for
-    10-20 s) must not hold up the answer; the keyword search still runs, and the timeout is logged."""
+    """Similarity search bounded by VECTOR_TIMEOUT_S: a slow vector store must not hold up the answer; the keyword
+    search still runs, and the timeout is logged. Measured 2026-10-12: a Pinecone query takes 0.3-0.6 s on a warm
+    connection and about 2 s on a new one, but now and then every query in flight stalls for 8-45 s at once
+    (repeating the request stalls too, so it is not retried)."""
     global _search_pool
     timeout = get_settings().vector_timeout_s * timeout_scale.get()
     try:
@@ -146,7 +229,11 @@ def _scored(vs, query: str, k: int, flt):
                 # means searches silently time out and answers come from keyword search alone.
                 _search_pool = _search_pool or ThreadPoolExecutor(get_settings().vector_search_threads,
                                                                   thread_name_prefix="vector")
-        return _search_pool.submit(vs.similarity_search_with_score, query, k=k, filter=flt).result(timeout=timeout)
+        if hasattr(vs, "similarity_search_by_vector_with_score"):      # Pinecone: embedded with get_embeddings()
+            call = vs.similarity_search_by_vector_with_score, list(_query_vector(query))
+        else:
+            call = vs.similarity_search_with_score, query
+        return _search_pool.submit(call[0], call[1], k=k, filter=flt).result(timeout=timeout)
     except TimeoutError:
         log.warning("Vector search took longer than %ss; answering from keyword search", timeout)
         note_issue("timeout")
@@ -185,7 +272,7 @@ def search(query: str, loan_type: Optional[str] = None, lenders: Optional[List[s
     # Urban Money documents are not tagged by lender / loan type, so those filters do not apply; lender
     # names steer the query instead.
     um_query = f"{query} {' '.join(lenders)}" if lenders else query
-    if is_pinecone():
+    if dict_filters():
         flt = {}
         if types: flt["loan_type"] = {"$in": types}
         if lenders: flt["lender"] = {"$in": lenders}

@@ -32,20 +32,20 @@ log = logging.getLogger(__name__)
 
 def _warmup():
     """Load the embedding model and build the KB in the background so the first search is not slow.
-    With Pinecone, also sync the Urban Money folder (new / changed / deleted files); the in-memory store
-    loads that folder while it is built."""
+    With Pinecone or the local index file, also sync the Urban Money folder (new / changed / deleted files, and
+    any file whose vectors are missing from the local file); the in-memory store loads that folder while it is built."""
     try:
         from app.services import aliases
         aliases.load()                                     # admin-added bank / product / city names
     except Exception:
         log.exception("Could not load name aliases")
     try:
-        from app.rag.vectorstore import get_vectorstore, is_pinecone
+        from app.rag.vectorstore import get_vectorstore, is_persistent
         get_vectorstore()
         from app.rag import rerank
         rerank.warmup()                                    # before the sync, which can take minutes
         report = None
-        if is_pinecone() and get_settings().kb_sync_on_startup:
+        if is_persistent() and get_settings().kb_sync_on_startup:
             from app.services import knowledge_base
             report = knowledge_base.sync()
         log.info("Knowledge base ready")

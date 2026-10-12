@@ -230,7 +230,7 @@ def overview() -> dict:
     counts: dict = {}
     for f in files:
         counts[f["status"]] = counts.get(f["status"], 0) + 1
-    from app.rag.vectorstore import is_pinecone
+    from app.rag.vectorstore import describe
     from app.services import kb_staging
     s = get_settings()
     return {
@@ -240,7 +240,7 @@ def overview() -> dict:
         "doc_types": kb_versions.DOC_TYPES,
         "source_types": [{"key": k, "label": v[0], "priority": v[1]} for k, v in kb_versions.SOURCE_TYPES.items()],
         "source_defaults": {c: kb_versions.default_source(c) for c in kb_versions.DOC_TYPES},
-        "folder": str(base), "store": f"Pinecone ({s.pinecone_index_name})" if is_pinecone() else "In-memory",
+        "folder": str(base), "store": describe(),
         "allowed_types": sorted(e.lstrip(".") for e in ALLOWED_EXTENSIONS),
         "max_upload_mb": min(s.kb_upload_max_mb, s.kb_max_file_mb),
         "files": files, "archived": archived, "folders": folders, "counts": counts,

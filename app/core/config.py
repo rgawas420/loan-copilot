@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     pinecone_api_key: str = ""
     pinecone_index_name: str = "urban-money-lender-policies"
     pinecone_namespace: str = "lender-policies-v1"
+    # Where the knowledge-base vectors live: "local" (a file next to the keyword index, searched in memory: no
+    # network, ~5 ms), "pinecone", or "memory" (rebuilt on every start; development). "auto" = pinecone when
+    # PINECONE_API_KEY is set, else memory.
+    vector_store: str = "auto"
+    vector_index_path: Path = BASE_DIR / "var" / "vectors.npz"
     # Which provider writes answers, rewrites questions, reads cases ("groq" or "openai"). The golden tests and the
     # release gate measure whichever is set, so change it, run them, then set a new baseline.
     llm_provider: str = "groq"
@@ -72,7 +77,7 @@ class Settings(BaseSettings):
     rag_candidates: int = 20                             # candidates kept after hybrid search, before reranking
     rag_top_k: int = 6                                   # passages sent to the LLM (5-8)
     rag_min_relevance: float = 0.2                       # 0..1 reranker score a passage needs to count as evidence
-    vector_timeout_s: float = 8.0                        # a vector search slower than this is skipped (0 = no limit)
+    vector_timeout_s: float = 5.0                        # a vector search slower than this is skipped (0 = no limit)
     rag_query_rewrite: bool = True                       # LLM rewrite of conversational / follow-up questions
     rag_debug_log: bool = True                           # record every question's retrieval trace for admins
     rag_trace_keep: int = 3000                           # traces kept (oldest are deleted)

@@ -29,7 +29,7 @@ USER app
 # Everything that changes at runtime lives on two volumes, so it survives rebuilds and redeploys:
 #   /srv/var  databases (accounts, chats, usage, audit), KB index + OCR cache, attachments, ad images, uploads
 #   /srv/kb   the Urban Money knowledge-base folder (admins upload into it; it is not baked into the image)
-ENV APP_ENV=production AUDIT_DB=/srv/var/audit.db UPLOAD_DIR=/srv/var/uploads ATTACHMENT_DIR=/srv/var/attachments \
+ENV APP_ENV=production AUDIT_DB=/srv/var/audit.db VECTOR_INDEX_PATH=/srv/var/vectors.npz UPLOAD_DIR=/srv/var/uploads ATTACHMENT_DIR=/srv/var/attachments \
     KB_INDEX_DB=/srv/var/kb_index.db KB_CACHE_DIR=/srv/var/kb_cache URBAN_MONEY_DIR=/srv/kb
 VOLUME ["/srv/var", "/srv/kb"]
 EXPOSE 8000

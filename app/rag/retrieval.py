@@ -248,7 +248,7 @@ def vector_hits(query: str, k: int, loan_type: Optional[str], banks: Optional[Li
     from app.services.knowledge_base import CORPUS
     vs = v.get_vectorstore()
     if banks:
-        if v.is_pinecone():
+        if v.dict_filters():
             return v._scored(vs, query, k, {"corpus": CORPUS, "bank": {"$in": list(banks)}})
         return v._scored(vs, query, k, lambda d: d.metadata.get("corpus") == CORPUS and d.metadata.get("bank") in banks)
     types = [loan_type, "Unknown"] if loan_type else None
@@ -258,6 +258,9 @@ def vector_hits(query: str, k: int, loan_type: Optional[str], banks: Optional[Li
             others = pool.submit(contextvars.copy_context().run, v._scored, vs, query, max(3, k // 3),
                                  {"loan_type": {"$in": types}} if types else None)
             primary, others = primary.result(), others.result()
+    elif v.dict_filters():               # local index: a few milliseconds each
+        primary = v._scored(vs, query, k, {"corpus": CORPUS})
+        others = v._scored(vs, query, max(3, k // 3), {"loan_type": {"$in": types}} if types else None)
     else:
         primary = v._scored(vs, query, k, lambda d: d.metadata.get("corpus") == CORPUS)
         others = v._scored(vs, query, max(3, k // 3),
@@ -316,22 +319,30 @@ def gather(plan: Plan, k: int) -> Dict[str, Candidate]:
             return []
 
     queries = list(plan.queries)
-    with ThreadPoolExecutor(max(1, min(4, len(queries) + 1))) as pool:   # each query is a vector-store round-trip
-        vectors = [f.result() for f in [pool.submit(contextvars.copy_context().run, vector, q) for q in queries]]
-        banked = pool.submit(contextvars.copy_context().run, scoped, queries[0]) if plan.banks and queries else None
-        banked = banked.result() if banked else []
-    for q, hits in zip(queries, vectors):
-        for rank, (d, s) in enumerate(hits):
+    exact_qs = list(dict.fromkeys([plan.question, plan.standalone]))
+    banked_on = bool(plan.banks and queries)
+    # Every search starts at once: the vector searches are network round-trips and the keyword searches local
+    # SQLite reads, so the keyword work is done while Pinecone answers. Results are fused in a fixed order below.
+    with ThreadPoolExecutor(min(8, 2 * len(queries) + len(exact_qs) + 2)) as pool:
+        def run(fn, *args):
+            return pool.submit(contextvars.copy_context().run, fn, *args)
+        vectors = [run(vector, q) for q in queries]
+        lexical = [run(keyword_hits, q, k, False) for q in queries]
+        banked = run(scoped, queries[0]) if banked_on else None
+        bank_lex = run(bank_keyword_hits, queries[-1], max(4, k // 2), plan.banks) if banked_on else None
+        exact = [run(keyword_hits, q, k, True) for q in exact_qs]
+    for v_hits, l_hits in zip(vectors, lexical):
+        for rank, (d, s) in enumerate(v_hits.result()):
             add("vector", rank, d, s)
-        for rank, d in enumerate(keyword_hits(q, k, exact=False)):
+        for rank, d in enumerate(l_hits.result()):
             add("lexical", rank, d, None)
-    if plan.banks and queries:
-        for rank, (d, s) in enumerate(banked):
+    if banked_on:
+        for rank, (d, s) in enumerate(banked.result()):
             add("vector", rank, d, s)
-        for rank, d in enumerate(bank_keyword_hits(queries[-1], max(4, k // 2), plan.banks)):
+        for rank, d in enumerate(bank_lex.result()):
             add("lexical", rank, d, None)
-    for q in dict.fromkeys([plan.question, plan.standalone]):
-        for rank, d in enumerate(keyword_hits(q, k, exact=True)):
+    for hits in exact:
+        for rank, d in enumerate(hits.result()):
             add("exact", rank, d, None)
     for c in cands.values():                     # FTS copies of a chunk carry scores the vector copy lacks
         c.doc.metadata.pop("keyword_score", None)

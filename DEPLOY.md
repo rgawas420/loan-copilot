@@ -4,9 +4,9 @@ One Linux server running two containers: the app, and Caddy in front of it for H
 
 ```text
 internet ──443──> Caddy (HTTPS, certificates renew automatically) ──> app:8000 (FastAPI + React, 1 process)
-                                                                         ├── ./storage   databases, index, attachments
+                                                                         ├── ./storage   databases, keyword + vector index, attachments
                                                                          ├── ./kb        knowledge-base documents
-                                                                         └── Groq, Pinecone, Tavily, Razorpay (APIs)
+                                                                         └── Groq, Tavily, Razorpay (APIs)
 ```
 
 ## 1. What you need
@@ -16,7 +16,7 @@ internet ──443──> Caddy (HTTPS, certificates renew automatically) ──
 | Server | Ubuntu 22.04/24.04, **2 vCPU, 8 GB RAM** (4 GB works but is tight: embeddings, reranker and OCR run in the app), 40 GB disk. Any provider: AWS Lightsail / EC2, DigitalOcean, Hetzner, Azure, a local VM. |
 | Domain | e.g. `copilot.yourcompany.com`, with an **A record** pointing at the server's public IP. |
 | Ports | 22 (SSH), 80 and 443 open. Nothing else. |
-| Keys | Groq, **Pinecone** (required in production: the in-memory store re-embeds every document on each restart, which takes 30+ minutes for this knowledge base), Tavily (optional), Razorpay (for paid plans). |
+| Keys | Groq, Tavily (optional), Razorpay (for paid plans). Pinecone is not needed: with `VECTOR_STORE=local` the vectors are a file in `./storage` (about 100 MB for 32k chunks), searched in memory. |
 
 ## 2. Prepare the server
 
@@ -54,7 +54,7 @@ nano .env
 ```
 
 Fill in at least `DOMAIN`, `ADMIN_API_KEY` (a long random string), `ADMIN_EMAILS` (your email), `GROQ_API_KEY`,
-`PINECONE_API_KEY`, and for real payments `PAYMENT_PROVIDER=razorpay` with the three Razorpay values.
+and for real payments `PAYMENT_PROVIDER=razorpay` with the three Razorpay values. Keep `VECTOR_STORE=local`.
 Use **new** API keys: the keys in the development `.env` / `.env.example` have been in files on a PC and in chat
 screenshots; rotate them in the Groq, Pinecone and Tavily dashboards.
 
@@ -70,8 +70,9 @@ Open `https://YOUR_DOMAIN`. Caddy gets the certificate on the first request (nee
 **Then immediately sign up with the email in `ADMIN_EMAILS`**: that account becomes admin. With
 `ALLOW_REGISTRATION=false`, everyone else is added from *Admin console > Users*.
 
-The first start indexes every document into Pinecone (and OCRs scanned files once); progress is in
-*Admin console > Knowledge base*. Later starts only process new or changed files.
+The first start indexes every document into the local vector file `storage/vectors.npz` (and OCRs scanned files
+once); progress is in *Admin console > Knowledge base*. Later starts load the file in a second or two and only
+process new or changed files. Coming from Pinecone, copy its vectors instead of re-embedding (section 9).
 
 ## 6. Payments (Razorpay)
 
@@ -86,9 +87,20 @@ crontab -e
 # add:  30 2 * * * cd /opt/urban-money && ./deploy/backup.sh >> backups/backup.log 2>&1
 ```
 
-This keeps two weeks of nightly copies of the databases (accounts, chats, usage, billing, audit), attachments, ad
-images and the knowledge-base documents. Copy `backups/` off the server too (S3, another machine): a backup on
-the same disk does not survive losing the server.
+This keeps two weeks of nightly copies of the databases (accounts, chats, usage, billing, audit), the vector file,
+the text-extraction / OCR cache, attachments, ad images and the knowledge-base documents.
+
+**Off-site copy.** A backup on the same disk does not survive losing the server. Install rclone
+(`sudo apt install rclone`), add a remote with `rclone config` (Backblaze B2 or S3; use a key that can write but not
+delete), and set `BACKUP_REMOTE=remote:bucket/urban-money` in `.env`. Each night's folder is then copied there; keep
+30 days with the bucket's lifecycle rules. About 1.5-2 GB a night today.
+
+| If this is lost | Recovery |
+|---|---|
+| `storage/vectors.npz` (deleted, corrupt, or an older copy restored) | Nothing to do: the next start re-indexes the files whose vectors are missing |
+| A wrong document version was activated | *Admin console > Knowledge base > Details > Rollback* |
+| A database | Stop the app, `gunzip` the copy from `backups/<date>/db/` into `storage/`, start |
+| The whole server | New server (sections 2-4), restore `backups/<date>` from the off-site copy into `storage/` and `kb/`, `docker compose up -d` |
 
 ## 8. Updating
 
@@ -100,6 +112,17 @@ docker compose up -d --build
 
 Databases migrate themselves on start. A change to models, prompt, reranker or chunking re-runs the golden tests
 (*Admin console > RAG quality*); check them after an update.
+
+## 9. Moving from Pinecone to the local vector file
+
+Once, on the server, with the Pinecone settings still in `.env`:
+
+```bash
+docker compose exec app python migrate_to_local_vectors.py      # copies the vectors (a few minutes, no re-embedding)
+```
+
+Then set `VECTOR_STORE=local` in `.env` and `docker compose up -d`. The admin console's *Knowledge base* tab shows
+"Local file (vectors.npz, N vectors)". After a day without problems, remove `PINECONE_API_KEY`.
 
 ## Useful commands
 

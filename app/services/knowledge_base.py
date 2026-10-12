@@ -33,6 +33,7 @@ from app.services.ingestion import (ALLOWED_EXTENSIONS, CHUNKER_VERSION, Part, e
 log = logging.getLogger(__name__)
 CORPUS = "urban_money"
 BATCH = 256
+SAVE_EVERY = 5000            # chunks between saves of the local vector index during a long sync
 _sync_lock = threading.Lock()
 status: Dict = {"running": False, "started": None, "finished": None, "progress": "", "last_report": None}
 
@@ -157,9 +158,40 @@ def ocr_review_schema() -> str:
 
 
 def _store_key() -> str:
-    from app.rag.vectorstore import is_pinecone
+    from app.rag.vectorstore import backend, is_pinecone
     s = get_settings()
-    return f"pinecone:{s.pinecone_index_name}/{s.pinecone_namespace}" if is_pinecone() else "memory"
+    if is_pinecone():
+        return f"pinecone:{s.pinecone_index_name}/{s.pinecone_namespace}"
+    return "local" if backend() == "local" else "memory"
+
+
+def indexed_chunk_ids(store: str) -> List[str]:
+    """The vector ids of every file the manifest records as indexed in a store (ids are deterministic)."""
+    with closing(_db()) as db:
+        rows = db.execute("SELECT path, sha, chunks FROM kb_files WHERE store=? AND status='indexed'", (store,)).fetchall()
+    return [i for r in rows for i in chunk_ids(r["path"], r["sha"], r["chunks"] or 0)]
+
+
+def adopt_manifest(from_store: str, to_store: str, vs) -> dict:
+    """After vectors were copied into another store (move to the local index): record that store's files as
+    indexed too, so the next sync does not redo them. A file whose vectors did not all arrive is left out, and the
+    next sync indexes it. Keyword-only, duplicate and failed files carry over as they are (they have no vectors)."""
+    out = {"copied": 0, "left_for_sync": []}
+    with closing(_db()) as db:
+        rows = [dict(r) for r in db.execute("SELECT * FROM kb_files WHERE store=?", (from_store,))]
+        for r in rows:
+            if r["status"] in ("indexed", "indexing"):
+                if r["status"] == "indexing" or not vs.has_all(chunk_ids(r["path"], r["sha"], r["chunks"] or 0)):
+                    out["left_for_sync"].append(r["path"])
+                    continue
+            db.execute("INSERT OR REPLACE INTO kb_files VALUES (?,?,?,?,?,?,?,?,?)",
+                       (to_store, r["path"], r["sha"], r["size"], r["mtime"], r["chunks"], r["status"], r["error"], r["ts"]))
+            out["copied"] += 1
+        got = db.execute("SELECT value FROM kb_meta WHERE key=?", (_pipeline_key(from_store),)).fetchone()
+        if got:
+            db.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES (?,?)", (_pipeline_key(to_store), got["value"]))
+        db.commit()
+    return out
 
 
 def chunk_ids(path: str, sha: str, n: int) -> List[str]:
@@ -269,7 +301,7 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
     status.update(running=True, started=_now(), finished=None, progress="discovering files")
     try:
         vs = vectorstore.get_vectorstore() if vs is None else vs
-        persistent = vectorstore.is_pinecone()
+        persistent = vectorstore.is_persistent()
         audit = persistent or only is not None
         store = _store_key()
         max_bytes = get_settings().kb_max_file_mb * 1024 * 1024
@@ -283,6 +315,17 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                 log.info("KB: pipeline is now %s; re-indexing every file", _pipeline_version())
             rebuild_rows = not _rows_current(db)            # row index added or changed: fill it from the cache
             known = {r["path"]: dict(r) for r in db.execute("SELECT * FROM kb_files WHERE store=?", (store,))}
+            if only is None and hasattr(vs, "has_all"):
+                # Local index: a file recorded as indexed whose vectors are not in the index file (a backup restored
+                # from before it was added, or a crash before the index was saved) is indexed again.
+                lost = [rel for rel, r in known.items() if r["status"] in ("indexed", "indexing") and r["chunks"]
+                        and not vs.has_all(chunk_ids(rel, r["sha"], r["chunks"]))]
+                for rel in lost:
+                    known[rel]["status"] = "missing"
+                if lost:
+                    report["repaired"] = lost
+                    log.warning("KB: %d indexed files have no vectors in the local index; indexing them again", len(lost))
+            unsaved = 0
             files = discover(root)
             if only is not None:
                 files = [p for p in files if _rel(p, root) in only]
@@ -384,6 +427,10 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                 report["indexed"].append(rel)
                 sha_owner.setdefault(sha, rel)
                 report["chunks"] += len(docs)
+                unsaved += len(docs)
+                if unsaved >= SAVE_EVERY and hasattr(vs, "flush"):        # a long rebuild keeps its progress
+                    vs.flush()
+                    unsaved = 0
                 if audit:
                     kb_audit.record("process", by, rel, meta["document_id"], meta["version"],
                                     f"{len(docs)} sections" + (f", text: {meta['extraction']}" if meta.get("extraction") != "text" else ""),
@@ -425,6 +472,11 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
         report["banker_directory"] = banker_directory.rebuild_quietly()   # no-op unless the RM lists changed
         return report
     finally:
+        if hasattr(vs, "flush"):                                   # the local index file: save what changed
+            try:
+                vs.flush()
+            except Exception:
+                log.exception("KB: could not save the local vector index; the next sync re-indexes what is missing")
         status.update(running=False, finished=_now(), progress="", last_report=_summary(report))
         _sync_lock.release()
 

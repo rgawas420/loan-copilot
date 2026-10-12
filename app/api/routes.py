@@ -99,7 +99,8 @@ def _usage_event(res, request: dict) -> dict:
 @router.get("/health")
 def health():
     s = get_settings()
-    return {"status": "ok", "vector_store": "pinecone" if s.pinecone_api_key else "in-memory",
+    from app.rag.vectorstore import backend
+    return {"status": "ok", "vector_store": {"memory": "in-memory"}.get(backend(), backend()),
             "groq_configured": bool(s.groq_api_key), "tavily_configured": bool(s.tavily_api_key),
             "llm_provider": llm.provider(), "llm_configured": llm.configured(),
             "structured_programs": len(policies.load_programs())}
@@ -387,8 +388,9 @@ async def ingest(file: UploadFile = File(...), lender: str = Form(default=""), l
     except Exception as e:
         stored.unlink(missing_ok=True)
         raise HTTPException(422, f"Could not read the file: {e}")
-    from app.rag.vectorstore import add_documents, chunk_ids
+    from app.rag.vectorstore import add_documents, chunk_ids, flush
     n = add_documents(chunks, ids=chunk_ids(sha, len(chunks)))
+    flush()
     audit.add_policy_doc(sha, filename, ext, lender.strip() or None, loan_type or None, n)
     return {"filename": filename, "kind": "document", "id": sha, "chunks_indexed": n}
 
@@ -408,8 +410,9 @@ def policy_delete(sha: str):
     row = audit.get_policy_doc(sha) if re.fullmatch(r"[0-9a-f]{64}", sha) else None
     if row is None:
         raise HTTPException(404, "Document not found.")
-    from app.rag.vectorstore import chunk_ids, delete_documents
+    from app.rag.vectorstore import chunk_ids, delete_documents, flush
     delete_documents(chunk_ids(sha, row["chunks"]))
+    flush()
     (get_settings().upload_dir / f"{sha}{row['ext']}").unlink(missing_ok=True)
     audit.delete_policy_doc(sha)
     return {"deleted": row["filename"]}

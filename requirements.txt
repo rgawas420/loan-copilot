@@ -15,7 +15,8 @@ langchain-pinecone>=0.2
 langchain-huggingface>=0.1
 langchain-text-splitters>=0.3
 sentence-transformers>=3.0
-pinecone>=5.0
+pinecone>=5.0                # only with VECTOR_STORE=pinecone (and to import its vectors once)
+numpy>=1.26                  # local vector index (VECTOR_STORE=local)
 
 pypdf>=4.0
 python-docx>=1.1

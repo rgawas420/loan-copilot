@@ -185,6 +185,11 @@ Every upload, reprocess, sync, archive, restore and delete is recorded in the ac
 
 - **Without `GROQ_API_KEY`** the app still works in rules-only mode. Lender matching, comparison and
   template explanations work. Free-text intake, follow-up chat and text-only recommendations are disabled.
+- **`VECTOR_STORE=local`** (recommended) keeps the vectors in one file (`VECTOR_INDEX_PATH`, default `var/vectors.npz`)
+  and searches them in memory: exact cosine search, a few milliseconds, no network (Pinecone queries stall now and
+  then for 8-45 s). The sync keeps it up to date and saves it after each change; at startup it re-indexes any file
+  whose vectors are missing from it (e.g. an older backup restored). `python migrate_to_local_vectors.py` copies the
+  vectors from Pinecone once, without re-embedding. See [app/rag/localvectors.py](app/rag/localvectors.py).
 - **Without `PINECONE_API_KEY`** the app builds an in-memory KB from the Urban Money folder, `data/sample_kb/`
   and earlier uploads at startup (re-embedding everything on each start; OCR results are cached). Set the key to use Pinecone; the index dimension 384 matches `BAAI/bge-small-en-v1.5` (changing `EMBEDDING_MODEL` re-indexes every file once at the next sync).
 - **Without `TAVILY_API_KEY`** the web step is skipped.
