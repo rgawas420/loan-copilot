@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles,
+from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles,
                      retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
@@ -114,6 +114,7 @@ class Prepared:
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
         self.calculation = None             # a calculation the app computed (app/rag/calc_question.py)
+        self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
@@ -163,6 +164,7 @@ class Prepared:
             # passage search, which then only has to find supporting passages.
             # "DSCR for PAT 12L ...": the app computes; the passages only support (lender norms)
             self.calculation = calc_question.compute(question, use_llm) if mode == "kb" and not partial else None
+            self.draft = drafting.detect(question) if mode == "kb" and not self.calculation else None
             self.bankers = None if self.calculation else _banker_question(question, plan)
             self.lookup = None if self.bankers else _table_lookup(question, plan)
             self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
@@ -193,12 +195,13 @@ class Prepared:
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
                           and not partial and not self.lookup and not profile and not self.bankers and not self.facts
-                          and not self.direct and not self.calculation)
+                          and not self.direct and not self.calculation and not self.draft)
         if self.not_found and self.retrieval.degraded:
             # the search itself failed (even after its retry): "not found" was not established
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
         rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
-                 else calc_question.CALC_RULES if self.calculation else "")
+                 else calc_question.CALC_RULES if self.calculation
+                 else drafting.rules(self.draft, question) if self.draft else "")
         self.language = language.detect(question)          # answer in the partner's language (app/rag/language.py)
         rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
@@ -260,7 +263,7 @@ class Prepared:
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "calculation": self.calculation.trace() if self.calculation else None,
-                "language": self.language,
+                "language": self.language, "draft": self.draft,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
                 "generation": generation, "answer": answer, "citations": post["sources"],

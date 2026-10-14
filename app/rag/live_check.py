@@ -29,6 +29,8 @@ def check(prep, answer: str, llm) -> Optional[dict]:
     """The claim check of one answer, or None when there is nothing to check (or no model)."""
     if prep.not_found or prep.direct or not (answer or "").strip() or grounding.is_not_found(answer):
         return None
+    if getattr(prep, "draft", None):              # a draft's courtesy wording is not a policy claim; its figures
+        return None                               # are still checked against the sources (grounding.verify_figures)
     trace = {"prompt": {"full": grounding.prompt_text(prep.messages)}}
     try:
         return judge.judge(prep.question, answer, trace, llm=llm, label=LABEL)
