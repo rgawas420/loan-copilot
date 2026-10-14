@@ -79,8 +79,18 @@ PRODUCTS: Dict[str, List[str]] = {
     "Education Loan": ["education loan"],
     "LRD": ["lease rental discounting", "lrd"],
     "Construction Finance": ["construction finance"],
-    "Gold Loan": ["gold loan"],
+    "Gold Loan": ["gold loan", "loan against gold", "gold finance"],
     "Balance Transfer": ["balance transfer"],
+    # Knowledge-base topics without a questionnaire: recognised so their passages rank first (never filtered out).
+    "Loan Against Securities": ["loan against securities", "loan against shares", "loan against mutual funds",
+                                "loan against mutual fund", "las", "lamf"],
+    "Bank Guarantee / LC": ["bank guarantee", "letter of credit", "non fund based", "non-fund based", "bg limit",
+                            "lc limit", "bg", "lc"],
+    "Invoice Discounting": ["invoice discounting", "invoice financing", "bill discounting", "supply chain finance",
+                            "treds", "scf"],
+    "Project Finance": ["project finance", "project loan"],
+    "NRI Loan": ["nri home loan", "nri loan", "nri lap", "non resident indian", "nri"],
+    "CGTMSE": ["cgtmse", "credit guarantee scheme", "collateral free loan", "collateral-free loan"],
 }
 
 # Acronyms partners use; both forms are searched so keyword search matches either spelling.
@@ -91,6 +101,8 @@ ACRONYMS: Dict[str, str] = {
     "dsa": "direct selling agent", "rm": "relationship manager", "sm": "sales manager", "emi": "monthly instalment",
     "itr": "income tax return", "gst": "goods and services tax", "cibil": "credit score", "bt": "balance transfer",
     "abb": "average bank balance", "dpd": "days past due", "ntb": "new to bank", "stp": "straight through processing",
+    "las": "loan against securities", "lamf": "loan against mutual funds", "bg": "bank guarantee",
+    "lc": "letter of credit", "nri": "non resident indian", "od": "overdraft", "cc": "cash credit",
 }
 
 # A fact a question can ask for. trigger: when the question asks for it. search: words added to the search

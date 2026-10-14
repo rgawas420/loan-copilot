@@ -45,3 +45,15 @@ def test_a_new_alias_marks_the_directory_out_of_date(monkeypatch):
     before = bd.fingerprint([])
     aliases.add("city", "Pimpri", "Pune")
     assert bd.fingerprint([]) != before
+
+
+def test_knowledge_base_only_products_are_recognised():
+    from app.rag import entities
+    cases = {"LAMF max LTV Bajaj": ["Loan Against Securities"], "BG limit margin for SBI": ["Bank Guarantee / LC"],
+             "invoice discounting on TReDS": ["Invoice Discounting"], "project finance for a hospital": ["Project Finance"],
+             "HDFC NRI home loan ROI": ["NRI Loan"], "CGTMSE fee for business loan": ["CGTMSE", "Business Loan"],
+             "gold loan rate Muthoot": ["Gold Loan"], "home loan ROI HDFC": ["Home Loan"], "OD limit against FD": ["Working Capital"]}
+    for q, want in cases.items():
+        assert entities.find_products(q) == want, q
+    from app.services.banker_directory import canonical_product
+    assert canonical_product("LAS (Loan Against Securities)") == "Loan Against Securities"

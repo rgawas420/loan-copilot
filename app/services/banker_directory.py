@@ -31,7 +31,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from app.rag import entities
 
 log = logging.getLogger(__name__)
-DIRECTORY_VERSION = "2"            # bump when parsing / normalisation changes: the next sync rebuilds
+DIRECTORY_VERSION = "3"           # bump when parsing / normalisation changes: the next sync rebuilds
 _lock = threading.Lock()
 _cities: Dict[str, List[str]] = {}  # fingerprint -> city keys (cached between questions)
 
