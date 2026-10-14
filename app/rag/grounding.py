@@ -203,7 +203,9 @@ def invalid_citations(answer: str, refs: List[dict]) -> List[str]:
 
 
 def is_not_found(answer: str) -> bool:
-    return NOT_FOUND_MARK in answer.lower().replace("’", "'")
+    from app.rag.language import NOT_FOUND_MARKS            # the same reply in Marathi / Hindi
+    a = answer.lower().replace("’", "'")
+    return NOT_FOUND_MARK in a or any(m in a for m in NOT_FOUND_MARKS)
 
 
 # ------------------------------------------------------------------ figure check

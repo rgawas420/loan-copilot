@@ -109,7 +109,11 @@ def _tail(partial: str) -> str:
 class Prepared:
     """Everything decided before generation: retrieval, context, prompt and whether to answer at all."""
 
-    def __init__(self, mode, question, case, result, loan_type, history, attachments, partial, use_llm=True, profile=None):
+    def __init__(self, mode, question, case, result, loan_type, history, attachments, partial, use_llm=True, profile=None,
+                 lang=None, asked=None):
+        # lang / asked: a Marathi or Hindi question arrives here translated to English (routing and search need
+        # English); lang is the language to answer in, asked the partner's own words
+        self.asked = asked or question
         self.mode, self.question, self.profile, self.bankers, self.facts = mode, question, profile, None, None
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
@@ -206,7 +210,7 @@ class Prepared:
                  else calc_question.CALC_RULES if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
                  else statement.RULES if self.statement else "")
-        self.language = language.detect(question)          # answer in the partner's language (app/rag/language.py)
+        self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
         rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
         self.messages = grounding.messages(profile.question if profile else question, self.context, self.history,
@@ -272,6 +276,7 @@ class Prepared:
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "calculation": self.calculation.trace() if self.calculation else None,
                 "language": self.language, "draft": self.draft,
+                "asked": self.asked if self.asked != self.question else None,
                 "statement": self.statement.trace() if self.statement else None,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
@@ -460,7 +465,7 @@ def _web_post(answer: str, question: str, results: List[dict]) -> dict:
             "unsupported": list(dict.fromkeys(websearch.unsupported_links(answer, results) + figures))}
 
 
-def _stream_web(mode, question, history, user_id, llm) -> Iterator[Tuple[str, object]]:
+def _stream_web(mode, question, history, user_id, llm, lang=None) -> Iterator[Tuple[str, object]]:
     from app.services import rag_debug
     yield "status", {"stage": "search", "text": "Searching the web"}
     t0 = time.perf_counter()
@@ -471,12 +476,13 @@ def _stream_web(mode, question, history, user_id, llm) -> Iterator[Tuple[str, ob
     msgs, parts, done = None, [], False
     try:
         if not results:
-            parts.append(websearch.NOT_FOUND)
-            yield "token", websearch.NOT_FOUND
+            nothing = language.web_not_found(lang, websearch.NOT_FOUND)
+            parts.append(nothing)
+            yield "token", nothing
             done = True
         else:
             yield "status", {"stage": "write", "text": "Preparing answer"}
-            msgs = websearch.messages(question, results, history)
+            msgs = websearch.messages(question, results, history, lang=lang)
             with purpose("answer_web"):
                 for chunk in llm.stream(msgs):
                     if chunk.content:
@@ -620,8 +626,12 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "sources", []
         return
     llm = _llm()
+    lang, asked = language.detect(question), question
+    if not partial and language.needs_translation(lang):  # routes and search read English; the answer stays in lang
+        yield "status", {"stage": "search", "text": "Reading your question"}
+        question = language.to_english(question)
     if not partial and websearch.available() and websearch.is_web_question(question, attachments):
-        yield from _stream_web(mode, question, history, user_id, llm)
+        yield from _stream_web(mode, question, history, user_id, llm, lang)
         return
     prof, route = None, None
     if _is_profile(mode, question, attachments, partial):
@@ -647,11 +657,12 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                          else {"stage": "search", "text": "Searching knowledge base"})
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
-    prep = Prepared(mode, question, case, result, loan_type, history, attachments, partial, profile=prof)
+    prep = Prepared(mode, question, case, result, loan_type, history, attachments, partial, profile=prof,
+                    lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
     if prep.not_found or prep.direct:
-        text = prep.direct or NOTHING_FOUND
+        text = prep.direct or language.not_found(prep.language, NOTHING_FOUND)
         post = prep.finish(text)
         prep.state_info = states.decide(prep, post, None)
         _record(prep, text, post, None, {}, user_id, "chat")
@@ -719,16 +730,19 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         return {"answer": answer, "sources": [], "unsupported_figures": [], "not_found": False, "llm_skipped": False,
                 "trace_id": tid, "trace": data}
     llm = _llm(required=require_llm)
+    lang, asked = language.detect(question), question
+    if llm is not None and language.needs_translation(lang):
+        question = language.to_english(question)
     if llm is not None and websearch.available() and websearch.is_web_question(question, attachments):
         from app.services import rag_debug
         t0 = time.perf_counter()
         results = websearch.search(question)
-        msgs = websearch.messages(question, results, history) if results else None
+        msgs = websearch.messages(question, results, history, lang=lang) if results else None
         if msgs:
             with purpose("answer_web"):
                 answer = llm.invoke(msgs).content.strip()
         else:
-            answer = websearch.NOT_FOUND
+            answer = language.web_not_found(lang, websearch.NOT_FOUND)
         post = _web_post(answer, question, results)
         data = _web_trace(mode, question, results, msgs, answer, post, llm, {"total_s": round(time.perf_counter() - t0, 3)})
         return {"answer": answer, "sources": post["sources"], "unsupported_figures": post["unsupported"],
@@ -745,13 +759,14 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
                     "state": info, "trace_id": tid, "trace": {"route": route.trace(), "state": info}}
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
-    prep = Prepared(mode, question, case, result, loan_type, history, attachments, "", use_llm=llm is not None, profile=prof)
+    prep = Prepared(mode, question, case, result, loan_type, history, attachments, "", use_llm=llm is not None, profile=prof,
+                    lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     generation, t0 = None, time.perf_counter()
     if prep.direct:
         answer = prep.direct
     elif prep.not_found:
-        answer = NOTHING_FOUND
+        answer = language.not_found(prep.language, NOTHING_FOUND)
     elif llm is None:
         answer = ""
     else:

@@ -165,12 +165,12 @@ def unsupported_links(answer: str, results: List[dict]) -> List[str]:
     return list(dict.fromkeys(out))
 
 
-def messages(question: str, results: List[dict], history: Optional[list] = None):
+def messages(question: str, results: List[dict], history: Optional[list] = None, lang: Optional[str] = None):
     from langchain_core.messages import HumanMessage, SystemMessage
     past = "\n".join(f"{m.get('role', 'user').upper()}: {str(m.get('text', ''))[:400]}" for m in (history or [])[-4:])
     body = f"WEB SEARCH RESULTS:\n\n{context(results)}\n\n"
     if past:
         body += f"CONVERSATION SO FAR (for context only):\n{past}\n\n"
     from app.rag import language
-    lang = language.rules(language.detect(question))
+    lang = language.rules(lang or language.detect(question))   # lang: a translated question's own language
     return [SystemMessage(content=SYSTEM + (f"\n\n{lang}" if lang else "")), HumanMessage(content=body + f"QUESTION:\n{question}")]

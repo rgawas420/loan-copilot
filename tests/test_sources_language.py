@@ -114,3 +114,73 @@ def test_web_answers_follow_the_language():
     msgs = ws.messages("HDFC customer care number kay aahe sanga", [])
     assert "Marathi written in English letters" in msgs[0].content
     assert "Language:" not in ws.messages("HDFC customer care number", [])[0].content
+
+
+# ------------------------------------------------------------------ Devanagari questions use every route
+class _FakeLLM:
+    def __init__(self, text="उत्तर"):
+        self.text, self.prompts = text, []
+
+    def stream(self, prompt):
+        self.prompts.append("\n".join(m.content for m in prompt))
+        yield type("Chunk", (), {"content": self.text})()
+
+
+def _stream(monkeypatch, question, english, docs=(), calc=None):
+    from app.rag import grounding
+    seen = []
+    monkeypatch.setattr(language, "_translate", lambda q: seen.append(q) or english)
+    monkeypatch.setattr(retrieval, "vector_hits", lambda q, k, lt, banks=None: [(d, 0.8) for d in docs])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda q, k, exact: [])
+    monkeypatch.setattr(cq, "compute", lambda q, use_llm=True: calc(q) if calc else None)
+    llm = _FakeLLM()
+    monkeypatch.setattr(chat, "_llm", lambda required=True: llm)
+    monkeypatch.setattr(chat, "get_llm", lambda kind="fast", max_tokens=None: llm)
+    events = list(chat.stream("kb", question))
+    return events, llm, seen
+
+
+def test_a_devanagari_calculation_question_reaches_the_calculator(monkeypatch):
+    asked = []
+
+    def calc(q):
+        asked.append(q)
+        i = cq.CalcInputs(calculator="current_ratio", current_assets="50 lakh", current_liabilities="40 lakh")
+        return cq.Calculation("current_ratio", i, cq.run(i))
+    q = "चालू मालमत्ता 50 लाख आणि चालू देणी 40 लाख असेल तर करंट रेशो किती?"
+    events, llm, seen = _stream(monkeypatch, q, "What is the current ratio for current assets 50 lakh and current "
+                                                "liabilities 40 lakh?", calc=calc)
+    assert seen == [q] and asked and asked[0].startswith("What is the current ratio")       # routed on English
+    prompt = llm.prompts[0]
+    assert "CALCULATION TABLE" in prompt and "Write the whole answer in clear, simple Marathi" in prompt
+    assert ("status", {"stage": "search", "text": "Reading your question"}) in events
+
+
+def test_the_apps_not_found_reply_is_in_the_partners_language(monkeypatch):
+    q = "एचडीएफसी होम लोनचा ROI किती आहे?"
+    events, llm, _ = _stream(monkeypatch, q, "What is the HDFC home loan ROI?")
+    text = "".join(p for e, p in events if e == "token")
+    assert text == language.NOT_FOUND["mr"] and not llm.prompts                        # the app's reply, no model
+    from app.rag import grounding
+    assert grounding.is_not_found(text) and grounding.is_not_found(language.NOT_FOUND["hi"])
+
+
+def test_mixed_marathi_is_not_translated(monkeypatch):
+    from langchain_core.documents import Document
+    doc = Document(page_content="Source: x.xlsx\nHDFC Bank home loan ROI 8.5%", metadata={"corpus": "urban_money",
+                                                                                         "source": "x.xlsx"}, id="d1")
+    events, llm, seen = _stream(monkeypatch, "HDFC home loan cha ROI kiti aahe?", "unused", docs=[doc])
+    assert seen == [] and "Marathi written in English letters" in llm.prompts[0]
+
+
+def test_translation_failures_keep_the_question(monkeypatch):
+    language._translate.cache_clear()
+    monkeypatch.setattr("app.rag.llm.get_llm", lambda kind="fast", max_tokens=None: None)
+    assert language.to_english("एचडीएफसी होम लोनचा ROI किती आहे?") == "एचडीएफसी होम लोनचा ROI किती आहे?"
+    language._translate.cache_clear()
+
+
+def test_web_answers_take_the_language_of_a_translated_question():
+    msgs = ws.messages("HDFC customer care number", [], lang="mr")
+    assert "Write the whole answer in clear, simple Marathi" in msgs[0].content
+    assert language.web_not_found("hi", ws.NOT_FOUND) != ws.NOT_FOUND and language.web_not_found(None, "x") == "x"
