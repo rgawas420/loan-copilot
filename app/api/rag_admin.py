@@ -190,4 +190,10 @@ def policy_coverage(min_rms: int = 1, all_products: bool = False, _=Depends(admi
     """Lenders in the RM lists without structured eligibility rules (or with sample / overdue ones): what the
     credit team needs to add before the app can say why a lender does or does not suit a customer."""
     from app.rag import lender_eligibility
-    return lender_eligibility.coverage(max(1, min_rms), all_products)
+    from app.services import fact_programs
+    out = lender_eligibility.coverage(max(1, min_rms), all_products)
+    try:                     # what the approved policy facts build, and why some do not (cautious rules)
+        out["from_facts"] = fact_programs.rebuild(write=False)
+    except Exception as e:
+        out["from_facts"] = {"programs": 0, "lenders": 0, "report": [f"could not read the facts: {e}"], "built": []}
+    return out

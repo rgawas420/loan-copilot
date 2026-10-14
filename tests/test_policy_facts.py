@@ -54,7 +54,8 @@ def test_admin_api():
     r = c.post("/api/admin/kb/facts/import", files={"file": ("facts.csv", CSV.encode(), "text/csv")})
     assert r.status_code == 200 and r.json()["added"] == 3
     pending = c.get("/api/admin/kb/facts?status=pending").json()["facts"]
-    assert c.post("/api/admin/kb/facts/approve", json={"ids": [f["fact_id"] for f in pending]}).json() == {"approved": 3}
+    approved = c.post("/api/admin/kb/facts/approve", json={"ids": [f["fact_id"] for f in pending]}).json()
+    assert approved["approved"] == 3 and "programs" in approved["rules"]       # lender rules rebuilt from the facts
     bad = c.post("/api/admin/kb/facts/import", files={"file": ("x.csv", b"lender,value\nA,1\n", "text/csv")})
     assert bad.status_code == 400 and "fact" in bad.json()["detail"]
 

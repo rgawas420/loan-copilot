@@ -32,7 +32,17 @@ function LenderRules() {
       {!data && !error && <p className="muted">Loading…</p>}
       {data && (
         <>
-          <p><b>{data.programs_loaded}</b> lender programs loaded.</p>
+          <p><b>{data.programs_loaded}</b> lender programs loaded
+            {data.from_facts ? <>, of which <b>{data.from_facts.programs}</b> built from approved policy facts
+              ({data.from_facts.lenders} lender(s))</> : null}.</p>
+          {data.from_facts?.report?.length > 0 && (
+            <details className="res-fold">
+              <summary>{data.from_facts.report.length} approved fact note(s): why some facts did not become rules</summary>
+              <p className="hint">Facts become rules only when they apply to every customer or to a profile, have one
+                value, and give a minimum CIBIL plus two more criteria. Anything else needs a hand-written rule.</p>
+              <ul className="small">{data.from_facts.report.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </details>
+          )}
           <div className="table-wrap">
             <table className="table">
               <thead><tr><th>Loan type</th><th>Lenders with RMs</th><th>No rules</th><th>Sample / overdue</th><th>Loaded</th></tr></thead>
@@ -210,7 +220,12 @@ function Facts() {
   }
   async function act(fn, label) {
     setError(""); setMsg("");
-    try { const r = await fn([...picked]); setMsg(`${Object.values(r)[0]} ${label}.`); load(); } catch (x) { setError(x.message); }
+    try {
+      const r = await fn([...picked]);
+      const rules = r.rules ? ` Lender rules built from approved facts: ${r.rules.programs} program(s) for ${r.rules.lenders} lender(s)`
+        + (r.rules.report.length ? ` (${r.rules.report.length} note(s): see Lender rules).` : ".") : "";
+      setMsg(`${Object.values(r)[0]} ${label}.${rules}`); load();
+    } catch (x) { setError(x.message); }
   }
   const rows = data?.facts || [];
   return (

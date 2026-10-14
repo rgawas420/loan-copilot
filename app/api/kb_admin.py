@@ -298,16 +298,19 @@ def facts_extract_payouts(body: PathIn, user=Depends(admin_user)):
 @router.post("/facts/approve")
 def facts_approve(body: FactIdsIn, user=Depends(admin_user)):
     from app.services import policy_facts
+    from app.services import fact_programs
     n = policy_facts.approve(body.ids, user["email"])
     kb_audit.record("facts", user["email"], detail=f"approved {n} fact(s)")
-    return {"approved": n}
+    return {"approved": n, "rules": fact_programs.rebuild()}     # lender programs for the rules engine
 
 
 @router.post("/facts/delete")
 def facts_delete(body: FactIdsIn, user=Depends(admin_user)):
     from app.services import policy_facts
+    from app.services import fact_programs
     n = policy_facts.delete(body.ids)
     kb_audit.record("facts", user["email"], detail=f"deleted {n} fact(s)")
+    fact_programs.rebuild_quietly()
     return {"deleted": n}
 
 
