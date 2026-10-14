@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
 from app.rag.llm import model_for
-from app.services import accounts, billing, payments, usage
+from app.services import accounts, billing, commercial, payments, usage
 
 router = APIRouter(prefix="/api")
 
@@ -285,6 +285,30 @@ def admin_settings_update(body: SettingsIn, admin=Depends(admin_user)):
     out = _guard(billing.update_settings, body.model_dump(exclude_none=True))
     accounts.log(admin["id"], "admin_billing_settings")
     return {"settings": out}
+
+
+class TermsIn(BaseModel):
+    aggregator_share_pct: Optional[float] = None
+    inhouse_share_pct: Optional[float] = None
+    gst_rate_pct: Optional[float] = None
+    tds_rate_pct: Optional[float] = None
+    clawback_months: Optional[int] = None
+
+
+@router.get("/admin/billing/sharing-terms")
+def admin_terms(_=Depends(admin_user)):
+    return {"terms": commercial.get_terms(), "labels": {k: v[0] for k, v in commercial.TERMS.items()}}
+
+
+@router.put("/admin/billing/sharing-terms")
+def admin_terms_update(body: TermsIn, admin=Depends(admin_user)):
+    """Every field is sent; an empty (null) field clears that term."""
+    try:
+        out = commercial.update_terms(body.model_dump())
+    except commercial.TermsError as e:
+        raise HTTPException(400, str(e))
+    accounts.log(admin["id"], "admin_sharing_terms")
+    return {"terms": out}
 
 
 @router.get("/admin/billing/payments")

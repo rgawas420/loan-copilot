@@ -5,7 +5,8 @@ import { api } from "../api.js";
 import { BarChart, HBars, UsageBar, compact, dateTime, inr, periodText, shortDate, tokens } from "./Usage.jsx";
 
 const SECTIONS = [["overview", "Overview"], ["users", "Users"], ["ledger", "Usage ledger"], ["plans", "Plans"],
-                  ["prices", "Model prices"], ["payments", "Payments"], ["settings", "Settings"]];
+                  ["prices", "Model prices"], ["payments", "Payments"], ["terms", "Sharing terms"],
+                  ["settings", "Settings"]];
 const COMPONENT_LABELS = { system: "System prompt", history: "Conversation history", context: "RAG context",
                            question: "User question", other: "Case, attachments and other input", output: "AI responses" };
 
@@ -424,6 +425,38 @@ function Payments() {
   );
 }
 
+function SharingTerms() {
+  const [d, , reload] = useLoad(api.sharingTerms);
+  const [f, setF] = useState(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { if (d) setF(Object.fromEntries(Object.entries(d.terms).map(([k, v]) => [k, v ?? ""]))); }, [d]);
+  if (!f) return <p className="empty">Loading…</p>;
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  async function save(e) {
+    e.preventDefault(); setMsg("");
+    try {
+      await api.saveSharingTerms(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === "" ? null : Number(v)])));
+      setMsg("Saved."); reload();
+    } catch (x) { setMsg(x.message); }
+  }
+  return (
+    <section className="panel">
+      <h2>Sharing terms <span className="muted small">used for net-revenue answers</span></h2>
+      <p className="muted small">Leave a term empty when it is not agreed: answers then show the gross payout and
+        say net revenue is Unverified. Nothing is assumed.</p>
+      <form onSubmit={save}>
+        <div className="form-grid">
+          {Object.entries(d.labels).map(([k, label]) => (
+            <label key={k}>{label}<input type="number" min="0" step={k === "clawback_months" ? "1" : "0.01"}
+              value={f[k]} onChange={set(k)} placeholder="Not set" /></label>))}
+        </div>
+        <div className="row-gap"><button className="btn btn-primary btn-sm" type="submit">Save terms</button></div>
+      </form>
+      {msg && <p className="hint" role="status">{msg}</p>}
+    </section>
+  );
+}
+
 function Settings({ data, reload }) {
   const [f, setF] = useState(null);
   const [msg, setMsg] = useState("");
@@ -487,6 +520,7 @@ export default function AdminBilling() {
       {section === "plans" && plans && <Plans plans={plans.plans} models={settings?.models || []} reload={reloadPlans} />}
       {section === "prices" && <Prices />}
       {section === "payments" && <Payments />}
+      {section === "terms" && <SharingTerms />}
       {section === "settings" && settings && <Settings data={settings} reload={reloadSettings} />}
     </>
   );

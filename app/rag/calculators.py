@@ -368,7 +368,8 @@ def net_revenue(loan_amount: float, payout_pct: Optional[float], share_pct: Opti
                   tds_rate=tds_rate, clawback_months=clawback_months)
     if miss := _need(loan_amount=loan_amount, payout_pct=payout_pct):
         r = _missing("Net revenue", f, miss, inputs)
-        r.rows = [("Net revenue", UNVERIFIED + " (payout not found in the payout grid)")]
+        why = "payout % not given; check the lender's payout grid" if payout_pct is None else "loan amount not given"
+        r.rows = [("Net revenue", f"{UNVERIFIED} ({why})")]
         return r
     gross = loan_amount * payout_pct
     r = Result("Net revenue", None, f, inputs, rows=[("Gross payout", f"{rupees(gross)} ({_pct(payout_pct, 3)})")])

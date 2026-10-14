@@ -112,7 +112,8 @@ def test_net_revenue_never_assumes_sharing_terms():
     r = calc.net_revenue(loan_amount=50 * L, payout_pct=0.0065, share_pct=None)
     assert r.value is None and r.status == "Unverified" and "sharing terms not set" in r.table()
     assert "₹32,500" in r.table()                                            # gross is still shown
-    assert calc.net_revenue(50 * L, None, 0.9).status == "Unverified"
+    assert "check the lender's payout grid" in calc.net_revenue(50 * L, None, 0.9).table()
+    assert "loan amount not given" in calc.net_revenue(None, 0.0065, 0.9).table()
 
 
 def test_net_revenue_with_terms_shows_gst_and_tds_separately():

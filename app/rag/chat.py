@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, followup, grounding, lender_eligibility, live_check, lookup, profile as profiles,
+from app.rag import (bankers, calc_question, followup, grounding, lender_eligibility, live_check, lookup, profile as profiles,
                      retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
@@ -113,6 +113,7 @@ class Prepared:
         self.mode, self.question, self.profile, self.bankers, self.facts = mode, question, profile, None, None
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
+        self.calculation = None             # a calculation the app computed (app/rag/calc_question.py)
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
@@ -160,11 +161,14 @@ class Prepared:
             # instead of raw spreadsheet rows, which repeat each banker once per monthly list and copy. Otherwise
             # a question asking for rows (codes, payouts, counts) gets the exact rows. Both are decided before the
             # passage search, which then only has to find supporting passages.
-            self.bankers = _banker_question(question, plan)
+            # "DSCR for PAT 12L ...": the app computes; the passages only support (lender norms)
+            self.calculation = calc_question.compute(question, use_llm) if mode == "kb" and not partial else None
+            self.bankers = None if self.calculation else _banker_question(question, plan)
             self.lookup = None if self.bankers else _table_lookup(question, plan)
             self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
             self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
-                                                supporting=bool(self.bankers or self.lookup or self.facts))
+                                                supporting=bool(self.bankers or self.lookup or self.facts
+                                                                or self.calculation))
         if self.focus or profile or self.direct:
             self.lookup = None
         docs = self.retrieval.docs
@@ -182,17 +186,19 @@ class Prepared:
             bankers.number(self.bankers, self.refs)
         sections = ((_ask_sections(self.case, result or {}) if mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
+                    + ([self.calculation.section()] if self.calculation else [])
                     + _attachment_section(self.attachments))
         self.extra_text = "\n".join(body for _, body in sections)
         # A knowledge-base question with no reliable evidence is answered "not found" without the LLM.
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
                           and not partial and not self.lookup and not profile and not self.bankers and not self.facts
-                          and not self.direct)
+                          and not self.direct and not self.calculation)
         if self.not_found and self.retrieval.degraded:
             # the search itself failed (even after its retry): "not found" was not established
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
-        rules = grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile else ""
+        rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
+                 else calc_question.CALC_RULES if self.calculation else "")
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
         self.messages = grounding.messages(profile.question if profile else question, self.context, self.history,
                                            "" if profile else self.retrieval.plan.standalone, sections, rules, _tail(partial))
@@ -237,6 +243,7 @@ class Prepared:
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
+                "calculation": self.calculation.trace() if self.calculation else None,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
                 "generation": generation, "answer": answer, "citations": post["sources"],
