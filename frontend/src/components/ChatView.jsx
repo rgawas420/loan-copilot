@@ -14,7 +14,7 @@ const SUGGESTIONS = [
   { mode: "describe", label: "Match lenders", text: "Salaried, 32, 85k in hand, wants 40 lakh for a resale flat in Pune, CIBIL 760, no EMIs" },
   { mode: "attach", label: "Analyze a document", text: "Attach a sanction letter, statement or policy and ask about it" },
 ];
-const FOLLOW_UPS = ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Strong Match?"];
+const FOLLOW_UPS = ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Policy Match?"];
 const NEAR_BOTTOM = 80;
 
 function useCopy() {

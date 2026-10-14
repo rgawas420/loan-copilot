@@ -358,18 +358,20 @@ def _initial(case):
 
 
 def run_recommendation(case: dict) -> dict:
+    from app.rag.case_sections import add
     final = build_graph().invoke(_initial(case))
-    return {**final["result"], "trace": final["trace"]}
+    return {**add(final["result"], final["case"]), "trace": final["trace"]}
 
 
 def stream_recommendation(case: dict) -> Iterator[Tuple[str, object]]:
     """Yield ('step', trace line) as each node finishes, then ('result', final result)."""
-    trace, result = [], {}
-    for update in build_graph().stream(_initial(case), stream_mode="updates"):
+    from app.rag.case_sections import add
+    trace, result, start = [], {}, _initial(case)
+    for update in build_graph().stream(start, stream_mode="updates"):
         for node_update in update.values():
             for line in (node_update or {}).get("trace", []):
                 trace.append(line)
                 yield "step", line
             if (node_update or {}).get("result"):
                 result = node_update["result"]
-    yield "result", {**result, "trace": trace}
+    yield "result", {**add(result, start["case"]), "trace": trace}

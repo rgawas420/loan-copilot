@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money } from "../format.js";
+import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "../format.js";
 
 // The recommendation, written like a chat answer: the verdict in one line, a short explanation, then short
 // sections (why it fits, what to check, who to contact, other options). The full comparison and the agent's
@@ -16,10 +16,10 @@ function telHref(v) {
 }
 
 const STATUS_TEXT = {
-  "Strong Match": "Strong match",
-  "Possible - Credit Check Required": "Possible match: credit check required",
-  "Not Suitable": "Not suitable",
-  "More Information Required": "More information required",
+  "Strong Match": "Policy Match: meets the lender's loaded rules",
+  "Possible - Credit Check Required": "Conditional Match: credit check or deviation required",
+  "Not Suitable": "Not Suitable: fails a lender rule",
+  "More Information Required": "Unverified: more information required",
 };
 
 function Section({ title, items }) {
@@ -48,7 +48,7 @@ function ComparisonRow({ row, top }) {
     <>
       <tr className={top ? "best" : ""}>
         <td><b>{row.lender}</b><br /><span className="muted">{row.program}</span>{row.sample && <span className="sample">sample</span>}</td>
-        <td data-label="Status"><span className={`badge small ${badgeClass(row.status)}`}>{row.status}</span></td>
+        <td data-label="Status"><span className={`badge small ${badgeClass(row.status)}`}>{statusLabel(row.status)}</span></td>
         <td data-label="Indicative max" className="nowrap">{money(row.max_loan)}</td>
         <td data-label="Checks">
           {n("pass")} pass, {n("fail")} fail, {n("deviation") + n("unknown")} open{" "}
@@ -108,6 +108,57 @@ function Eligibility({ r }) {
     );
   }
   return r.indicative_eligibility ? <p>{r.indicative_eligibility}</p> : null;
+}
+
+// E. Commercial details: the payout row as written in the grid, and net revenue only where the app could compute it.
+function Commercial({ c }) {
+  if (!c) return null;
+  return (
+    <>
+      <h3 className="md-h">Commercial details</h3>
+      {c.payout_rows.length > 0 ? (
+        <ul>{c.payout_rows.map((p, i) => (
+          <li key={i}>Payout{p.product ? ` (${p.product})` : ""}: <strong>{p.value}</strong>
+            <span className="muted"> · {p.source}{p.page ? `, ${p.page}` : ""}{p.effective_from ? ` · from ${p.effective_from}` : ""}</span></li>
+        ))}</ul>
+      ) : null}
+      {c.net_revenue.map((n) => (
+        <div key={n.channel} className="table-wrap">
+          <table className="table small">
+            <caption>Net revenue, {n.channel}</caption>
+            <tbody>{n.rows.map(([k, v]) => <tr key={k}><td>{k}</td><td className="num">{v}</td></tr>)}</tbody>
+          </table>
+          {n.warnings.map((w) => <p key={w} className="muted small">{w}</p>)}
+        </div>
+      ))}
+      {c.note && <p className="muted">{c.note}</p>}
+    </>
+  );
+}
+
+// F. Documents: the standard checklist for the case, and the lender's own list when one is approved.
+function Documents({ d }) {
+  if (!d) return null;
+  const groups = Object.entries(d.standard || {});
+  if (!groups.length && !d.lender_specific?.length) return null;
+  return (
+    <>
+      <h3 className="md-h">Documents to collect</h3>
+      {d.lender_specific?.length > 0 ? (
+        <>
+          <p><strong>{d.lender}</strong>'s own list:</p>
+          <ul>{d.lender_specific.map((x, i) => <li key={i}>{x.value} <span className="muted">· {x.source}{x.page ? `, ${x.page}` : ""}</span></li>)}</ul>
+        </>
+      ) : d.lender && <p className="muted">No approved document list for {d.lender} yet: confirm the list with the RM.</p>}
+      {groups.length > 0 && (
+        <Fold title="Standard checklist for this case">
+          {groups.map(([g, items]) => (
+            <div key={g}><b>{g}</b><ul>{items.map((x) => <li key={x}>{x}</li>)}</ul></div>
+          ))}
+        </Fold>
+      )}
+    </>
+  );
 }
 
 function Contact({ r }) {
@@ -179,11 +230,13 @@ export default function ResultView({ result: r }) {
       <Section title={r.top_lender ? "Check before you log the file" : "Concerns"} items={concerns} />
       <Section title="Next steps" items={r.next_steps} />
       {r.top_lender && <Contact r={r} />}
+      {r.top_lender && <Commercial c={r.commercial} />}
+      <Documents d={r.documents} />
       {r.top_lender && (viable.length > 0 || ruledOut.length > 0) && (
         <>
           <h3 className="md-h">Other options</h3>
           <ul>
-            {viable.map((a, i) => <li key={`v${i}`}><strong>{a.lender}</strong> — {a.program}{a.status && <span className="muted"> ({a.status})</span>}</li>)}
+            {viable.map((a, i) => <li key={`v${i}`}><strong>{a.lender}</strong> — {a.program}{a.status && <span className="muted"> ({statusLabel(a.status)})</span>}</li>)}
             {ruledOut.map((a, i) => <li key={`n${i}`}><span className="muted">{a.lender} — {a.program}: not suitable for this case</span></li>)}
           </ul>
         </>

@@ -18,9 +18,9 @@ from app.rag.rules import DEV, FAIL, UNKNOWN, evaluate
 
 ELIGIBLE, CREDIT_CHECK, NOT_ELIGIBLE, MISSING, NO_POLICY = (
     "eligible", "credit_check", "not_eligible", "missing_input", "policy_unavailable")
-LABELS = {ELIGIBLE: "Eligible under the loaded rules", CREDIT_CHECK: "Possible - credit check required",
-          NOT_ELIGIBLE: "Not eligible under a loaded rule", MISSING: "Cannot tell yet - a detail is missing",
-          NO_POLICY: "Cannot tell - this lender's rules are not loaded"}
+LABELS = {ELIGIBLE: "Policy Match - meets the loaded rules", CREDIT_CHECK: "Conditional Match - credit check required",
+          NOT_ELIGIBLE: "Not Suitable - fails a loaded rule", MISSING: "Unverified - a detail is missing",
+          NO_POLICY: "Unverified - this lender's rules are not loaded"}
 
 
 def _key(name: str) -> str:

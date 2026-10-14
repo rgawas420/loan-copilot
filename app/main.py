@@ -15,7 +15,7 @@ from app.api.rag_admin import router as rag_admin_router
 from app.api.routes import router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
-from app.services import accounts, ads, billing, commercial, feedback, rag_debug, recommendations, usage
+from app.services import accounts, ads, billing, commercial, doc_checklist, feedback, rag_debug, recommendations, usage
 from app.services.audit import init_db
 
 setup_logging()
@@ -23,6 +23,7 @@ init_db()
 accounts.init_db()
 billing.init_db()
 commercial.init_db()
+doc_checklist.init_db()
 usage.init_db()
 rag_debug.init_db()
 feedback.init_db()

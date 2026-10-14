@@ -211,6 +211,54 @@ async def facts_import(file: UploadFile = File(...), user=Depends(admin_user)):
     return r
 
 
+class ChecklistIn(BaseModel):
+    grp: str = Field(min_length=1, max_length=60)
+    item: str = Field(min_length=1, max_length=300)
+    loan_types: List[str] = Field(default_factory=list, max_length=30)
+    profiles: List[str] = Field(default_factory=list, max_length=10)
+    purposes: List[str] = Field(default_factory=list, max_length=20)
+    constitutions: List[str] = Field(default_factory=list, max_length=10)
+    sort: int = 0
+    active: bool = True
+
+
+@router.get("/checklist")
+def checklist_list(_=Depends(admin_user)):
+    """The document checklist template: each line applies when every filter it sets matches the case."""
+    from app.rag.questionnaire import LOAN_TYPES
+    from app.services import doc_checklist
+    return {"lines": doc_checklist.lines(), "loan_types": LOAN_TYPES}
+
+
+def _checklist_save(body: ChecklistIn, line_id: Optional[int], user: dict):
+    from app.services import doc_checklist
+    try:
+        line = doc_checklist.save(body.model_dump(), line_id)
+    except doc_checklist.ChecklistError as e:
+        raise HTTPException(400, str(e))
+    kb_audit.record("checklist", user["email"], detail=f"{'edited' if line_id else 'added'} checklist line: {line['item']}")
+    return {"line": line}
+
+
+@router.post("/checklist")
+def checklist_add(body: ChecklistIn, user=Depends(admin_user)):
+    return _checklist_save(body, None, user)
+
+
+@router.put("/checklist/{line_id}")
+def checklist_edit(line_id: int, body: ChecklistIn, user=Depends(admin_user)):
+    return _checklist_save(body, line_id, user)
+
+
+@router.delete("/checklist/{line_id}")
+def checklist_remove(line_id: int, user=Depends(admin_user)):
+    from app.services import doc_checklist
+    if not doc_checklist.remove(line_id):
+        raise HTTPException(404, "That checklist line no longer exists.")
+    kb_audit.record("checklist", user["email"], detail=f"removed checklist line {line_id}")
+    return {"ok": True}
+
+
 class PathIn(BaseModel):
     path: str = Field(min_length=1, max_length=1000)
 

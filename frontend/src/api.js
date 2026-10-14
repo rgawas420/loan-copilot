@@ -159,6 +159,9 @@ export const api = {
   factsImport: (file) => { const fd = new FormData(); fd.append("file", file); return request("/api/admin/kb/facts/import", { body: fd }); },
   factsApprove: (ids) => request("/api/admin/kb/facts/approve", { body: { ids } }),
   factsDelete: (ids) => request("/api/admin/kb/facts/delete", { body: { ids } }),
+  checklist: () => request("/api/admin/kb/checklist"),
+  checklistSave: (line, id) => request(id ? `/api/admin/kb/checklist/${id}` : "/api/admin/kb/checklist", { method: id ? "PUT" : "POST", body: line }),
+  checklistRemove: (id) => request(`/api/admin/kb/checklist/${id}`, { method: "DELETE" }),
   kbMerge: (keep, others) => request("/api/admin/kb/merge", { body: { keep, others } }),
   kbVersionPreview: (path, version) =>
     request(`/api/admin/kb/versions/preview?path=${encodeURIComponent(path)}&version=${version}`),

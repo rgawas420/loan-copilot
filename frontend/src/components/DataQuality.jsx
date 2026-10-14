@@ -4,7 +4,8 @@ import { api } from "../api.js";
 // Admin: data quality. The banker directory's problems (from the RM lists), the name aliases admins add, and the
 // structured policy facts (ROI, payout, fees ...) that answer exact questions once approved.
 
-const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["aliases", "Name aliases"], ["facts", "Policy facts"]];
+const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["aliases", "Name aliases"], ["facts", "Policy facts"],
+                  ["checklist", "Document checklist"]];
 const RULES_TAG = { missing: ["warn", "No rules"], sample: ["warn", "Sample"], stale: ["warn", "Overdue check"], loaded: ["ok", "Loaded"] };
 
 /** Lenders with RMs but no structured eligibility rules: the app cannot say whether they suit a customer, or why not. */
@@ -243,6 +244,83 @@ function Facts() {
   );
 }
 
+const FILTER_COLS = [["loan_types", "Loan types"], ["profiles", "Profiles"], ["purposes", "Purposes"],
+                     ["constitutions", "Constitutions"]];
+const EMPTY_LINE = { grp: "", item: "", loan_types: "", profiles: "", purposes: "", constitutions: "", sort: 0, active: true };
+const csv = (v) => (Array.isArray(v) ? v.join(", ") : v || "");
+const list = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
+
+function Checklist() {
+  const [data, setData] = useState(null);
+  const [edit, setEdit] = useState(null);           // the line being edited (id undefined for a new one)
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const load = () => api.checklist().then(setData).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+  const set = (k) => (e) => setEdit((x) => ({ ...x, [k]: k === "active" ? e.target.checked : e.target.value }));
+  async function save(e) {
+    e.preventDefault(); setError(""); setMsg("");
+    const body = { grp: edit.grp, item: edit.item, sort: Number(edit.sort) || 0, active: edit.active,
+                   ...Object.fromEntries(FILTER_COLS.map(([k]) => [k, list(edit[k])])) };
+    try { await api.checklistSave(body, edit.id); setEdit(null); setMsg("Saved."); load(); }
+    catch (x) { setError(x.message); }
+  }
+  async function remove(line) {
+    setError(""); setMsg("");
+    try { await api.checklistRemove(line.id); setMsg(`Removed: ${line.item}`); load(); }
+    catch (x) { setError(x.message); }
+  }
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Document checklist</h2>
+        <button className="btn btn-primary btn-sm" onClick={() => setEdit({ ...EMPTY_LINE })}>Add document</button>
+      </div>
+      <p className="hint">The documents shown with each recommendation, as a standard checklist to confirm with the lender.
+        A line applies when every filter it sets matches the case; leave a filter empty for "any". Use the
+        questionnaire's exact values (e.g. loan types: {data ? data.loan_types.join(", ") : "…"}). A lender's own list
+        comes from approved "documents" policy facts.</p>
+      {msg && <p className="hint" role="status">{msg}</p>}
+      {error && <p className="err" role="alert">{error}</p>}
+      {edit && (
+        <form onSubmit={save} className="panel">
+          <h3>{edit.id ? "Edit document" : "New document"}</h3>
+          <div className="form-grid">
+            <label>Group<input value={edit.grp} onChange={set("grp")} placeholder="KYC, Income, Property…" required /></label>
+            <label>Document<input value={edit.item} onChange={set("item")} required /></label>
+            {FILTER_COLS.map(([k, label]) => (
+              <label key={k}>{label} (comma separated)<input value={csv(edit[k])} onChange={set(k)} placeholder="Any" /></label>))}
+            <label>Order<input type="number" value={edit.sort} onChange={set("sort")} /></label>
+            <label className="check"><input type="checkbox" checked={edit.active} onChange={set("active")} /> Active</label>
+          </div>
+          <div className="row-gap">
+            <button className="btn btn-primary btn-sm" type="submit">Save</button>
+            <button className="btn btn-ghost btn-sm" type="button" onClick={() => setEdit(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {data && (data.lines.length === 0 ? <p className="empty">No checklist lines.</p> : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Group</th><th>Document</th><th>Applies to</th><th>Status</th><th></th></tr></thead>
+            <tbody>{data.lines.map((l) => (
+              <tr key={l.id}>
+                <td className="small">{l.grp}</td><td>{l.item}</td>
+                <td className="small">{FILTER_COLS.filter(([k]) => l[k].length).map(([k, label]) => `${label}: ${l[k].join(", ")}`).join(" · ") || "All cases"}</td>
+                <td><span className={`tag ${l.active ? "ok" : "warn"}`}>{l.active ? "active" : "off"}</span></td>
+                <td className="nowrap">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setEdit({ ...l })}>Edit</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => remove(l)}>Remove</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export default function DataQuality() {
   const [section, setSection] = useState("bankers");
   return (
@@ -256,6 +334,7 @@ export default function DataQuality() {
       {section === "rules" && <LenderRules />}
       {section === "aliases" && <Aliases />}
       {section === "facts" && <Facts />}
+      {section === "checklist" && <Checklist />}
     </>
   );
 }

@@ -138,6 +138,8 @@
 
   /* ---------- recommendation (streamed) ---------- */
   const badgeClass = (s) => ({ "Strong Match": "b-strong", "Possible - Credit Check Required": "b-possible", "Not Suitable": "b-not" }[s] || "b-more");
+  const statusLabel = (s) => ({ "Strong Match": "Policy Match", "Possible - Credit Check Required": "Conditional Match",
+    "Not Suitable": "Not Suitable", "More Information Required": "Unverified" }[s] || s);
   const money = (n) => (typeof n === "number" ? "₹" + n.toLocaleString("en-IN") : "Not computed");
   const MARK = { pass: "✓", fail: "✗", deviation: "!", unknown: "?", warn: "i" };
   const MARK_LABEL = { pass: "Pass", fail: "Fails", deviation: "Deviation", unknown: "Not known", warn: "Note" };
@@ -203,7 +205,7 @@
       body.append(
         h("tr", { class: i === 0 ? "best" : "" },
           h("td", {}, h("b", {}, r.lender), h("br"), r.program, r.sample ? h("span", { class: "sample" }, " sample") : ""),
-          h("td", {}, h("span", { class: `badge small ${badgeClass(r.status)}` }, r.status)),
+          h("td", {}, h("span", { class: `badge small ${badgeClass(r.status)}` }, statusLabel(r.status))),
           h("td", {}, money(r.max_loan)),
           h("td", {}, `${n("pass")} pass, ${n("fail")} fail, ${n("deviation") + n("unknown")} open `, toggle)),
         detail);
@@ -217,7 +219,7 @@
   function renderResult(r) {
     S.result = r; S.chat = [];
     const box = $("#result"); box.replaceChildren();
-    box.append(h("span", { class: `badge ${badgeClass(r.status)}` }, r.status));
+    box.append(h("span", { class: `badge ${badgeClass(r.status)}` }, statusLabel(r.status)));
     if (r.top_lender) box.append(h("h2", {}, `${r.top_lender}: ${r.program}`));
     if (r.message) box.append(h("p", {}, r.message));
     if (r.missing_fields) box.append(h("p", { class: "hint" }, "Still needed: " + r.missing_fields.map(label).join(", ")));
@@ -244,7 +246,7 @@
         r.top_lender ? list("Why suitable", r.why_suitable) : "",
         list("Concerns and deviations", r.concerns_or_deviations),
         r.next_steps ? list("Next steps", r.next_steps) : "",
-        r.top_lender ? list("Alternative lenders", (r.alternative_lenders || []).map((a) => `${a.lender}: ${a.program}${a.status ? ` (${a.status})` : ""}`)) : ""));
+        r.top_lender ? list("Alternative lenders", (r.alternative_lenders || []).map((a) => `${a.lender}: ${a.program}${a.status ? ` (${statusLabel(a.status)})` : ""}`)) : ""));
     }
     if (r.comparison?.length) box.append(comparisonTable(r.comparison));
     if (r.trace) box.append(h("div", { class: "trace" }, h("h3", {}, "How the agent decided"), h("ol", {}, r.trace.map((t) => h("li", {}, t)))));
@@ -257,7 +259,7 @@
     if (r.status === "More Information Required" && !r.comparison) { $("#chat").hidden = true; return; }
     $("#chat").hidden = false; $("#chat-log").replaceChildren();
     const sug = $("#chat-suggest"); sug.replaceChildren();
-    ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Strong Match?"]
+    ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Policy Match?"]
       .forEach((q) => sug.append(h("button", { type: "button" }, q)));
   }
 
