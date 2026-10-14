@@ -203,7 +203,8 @@ def test_users_never_receive_knowledge_base_sources(monkeypatch):
     c, u = _user()
     assert u["role"] == "user"
     r = c.post("/api/chat/stream", json={"mode": "kb", "question": "Axis home loan code?"})
-    assert dict(_events(r.text))["sources"] == []
+    # only that the knowledge base was used (label Internal), never which file or what it says
+    assert dict(_events(r.text))["sources"] == [source_policy.INTERNAL_BASIS]
     assert "Code Book-5.xlsx" not in r.text and "BANK NAME" not in r.text
 
     msg = {"role": "assistant", "kind": "answer", "text": "x [S1]",

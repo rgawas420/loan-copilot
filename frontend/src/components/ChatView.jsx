@@ -126,6 +126,14 @@ function SourceDialog({ src, isAdmin, onClose }) {
 const srcTitle = (s) => s.title || s.source.split("/").pop();
 const srcWhere = (s) => s.location || s.section || "";
 
+// Where a source stands (decided by the app): Internal knowledge base, Official site, Public site, Estimated by the app.
+const LABEL_HINT = { Internal: "Urban Money knowledge base", Official: "Regulator or the lender's own website",
+                     Public: "Other website: verify on the official site", Estimated: "Calculated by the app: indicative" };
+function SourceLabel({ label }) {
+  if (!label) return null;
+  return <small className={`src-label l-${label.toLowerCase()}`} title={LABEL_HINT[label] || ""}>{label}</small>;
+}
+
 function Sources({ sources, isAdmin }) {
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
@@ -135,13 +143,18 @@ function Sources({ sources, isAdmin }) {
     <div className="sources-block">
       <h4>Sources</h4>
       <div className="source-cards">
-        {shown.map((s, i) => s.web && /^https?:\/\//.test(s.url || "") ? (
+        {shown.map((s, i) => s.basis || (s.app && !isAdmin) ? (
+          <div key={i} className="source-card static">
+            <Icon name={s.app ? "pulse" : "book"} size={16} />
+            <span><b>{s.title}</b><small>{s.location}</small><SourceLabel label={s.label} /></span>
+          </div>
+        ) : s.web && /^https?:\/\//.test(s.url || "") ? (
           <a key={i} className="source-card" href={s.url} target="_blank" rel="noopener noreferrer nofollow" title={s.url}>
             <span className="cite-num" aria-label={`Source ${s.ref}`}>{s.ref}</span>
-            <span><b>{s.title}</b><small>{s.location}</small></span>
+            <span><b>{s.title}</b><small>{s.location}</small><SourceLabel label={s.label} /></span>
           </a>
         ) : (
-          <button key={i} className="source-card" onClick={() => setOpen(s)} title={`${s.source}${srcWhere(s) ? ` · ${srcWhere(s)}` : ""}`}>
+          <button key={i} className="source-card" onClick={() => setOpen(s)} title={`${s.source || s.title}${srcWhere(s) ? ` · ${srcWhere(s)}` : ""}`}>
             {s.attachment && s.kind === "image" && s.attachment_id
               ? <img className="source-thumb" src={fileUrl(s.attachment_id)} alt="" />
               : s.ref ? <span className="cite-num" aria-label={`Source ${s.ref}`}>{s.ref}</span> : <Icon name="file" size={16} />}
@@ -152,7 +165,7 @@ function Sources({ sources, isAdmin }) {
                   {s.older_edition && <span className="warn">older edition</span>}
                   {(s.warnings || []).map((w) => <span key={w} className="warn">{w}</span>)}
                 </small>
-              )}</span>
+              )}<SourceLabel label={s.label} /></span>
           </button>
         ))}
         {sources.length > 4 && !all && <button className="source-more" onClick={() => setAll(true)}>+{sources.length - 4} more</button>}
@@ -317,7 +330,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   const openCite = useCallback((ref) => setCiteSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
   const thinking = m.streaming && !m.text;
   const text = isAdmin ? m.text : userText(m.text);
-  const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.attachment || s.web);
+  const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.attachment || s.web || s.app || s.basis);
   return (
     <div className={`msg assistant kind-answer${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true">₹</span>

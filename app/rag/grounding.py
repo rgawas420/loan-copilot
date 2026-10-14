@@ -119,7 +119,7 @@ def ref_view(i: int, d: Document) -> dict:
             "section": m.get("section") or "", "location": _location(m), "version": m.get("version"),
             "older_edition": bool(m.get("newer_edition")),
             "bank": m.get("bank") or "", "product": m.get("product") or "",
-            "primary": m.get("corpus") == "urban_money", "excerpt": _excerpt(d.page_content)}
+            "primary": m.get("corpus") == "urban_money", "label": "Internal", "excerpt": _excerpt(d.page_content)}
 
 
 def _excerpt(text: str, n: int = 700) -> str:

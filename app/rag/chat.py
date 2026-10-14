@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, followup, grounding, lender_eligibility, live_check, lookup, profile as profiles,
+from app.rag import (bankers, calc_question, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles,
                      retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
@@ -199,6 +199,8 @@ class Prepared:
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
         rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
                  else calc_question.CALC_RULES if self.calculation else "")
+        self.language = language.detect(question)          # answer in the partner's language (app/rag/language.py)
+        rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
         self.messages = grounding.messages(profile.question if profile else question, self.context, self.history,
                                            "" if profile else self.retrieval.plan.standalone, sections, rules, _tail(partial))
@@ -221,12 +223,26 @@ class Prepared:
             att = _attachment_refs(self.attachments, answer, self.focus)
             # an answer that cites the upload but no passage did not use the knowledge base
             sources = ([r for r in sources if not r.get("uncited")] if att else sources) + att
+        if not self.not_found:
+            sources = sources + self._app_sources()
         allowed = self.question + "\n" + "\n".join(str(m.get("text", "")) for m in self.history) + "\n" + self.extra_text
         figures = [] if self.not_found else grounding.verify_figures(answer, self.context, allowed)
         contacts = [] if self.not_found else grounding.verify_contacts(answer, self.context)
         return {"sources": sources, "unsupported_figures": figures, "contact_mismatches": contacts,
                 "invalid_citations": grounding.invalid_citations(answer, self.refs),
                 "not_found": self.not_found or grounding.is_not_found(answer)}
+
+    def _app_sources(self) -> List[dict]:
+        """Source cards for figures the app computed itself (labelled Estimated: indicative, not a sanction)."""
+        out = []
+        if self.calculation:
+            out.append({"app": True, "label": "Estimated", "title": "Calculated by the app",
+                        "location": "Indicative; final assessment is the lender's",
+                        "excerpt": self.calculation.section()[1][:1500]})
+        if self.profile and (self.profile.calc or {}).get("table"):
+            out.append({"app": True, "label": "Estimated", "title": "Eligibility calculated by the app",
+                        "location": "Indicative; final approval is the lender's", "excerpt": self.profile.calc["table"]})
+        return out
 
     @staticmethod
     def problems(post: dict) -> int:
@@ -244,6 +260,7 @@ class Prepared:
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "calculation": self.calculation.trace() if self.calculation else None,
+                "language": self.language,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
                 "generation": generation, "answer": answer, "citations": post["sources"],

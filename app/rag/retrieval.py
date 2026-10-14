@@ -111,14 +111,15 @@ def _needs_llm_rewrite(question: str, banks, products, metrics) -> bool:
     return not ((banks or products) and metrics)
 
 
-def _rewrite_ok(question: str, history_text: str, new: str) -> Optional[str]:
-    """None if the rewrite keeps the meaning, else why it was rejected."""
+def _rewrite_ok(question: str, history_text: str, new: str, translated: bool = False) -> Optional[str]:
+    """None if the rewrite keeps the meaning, else why it was rejected. A translation (a Marathi or Hindi question)
+    names its banks in English for the first time, so the added-bank check does not apply to it."""
     for t in entities.salient_terms(question):
         if t.lower() not in new.lower():
             return f"dropped '{t}'"
     allowed = set(entities.find_banks(question + " " + history_text))
     added = [b for b in entities.find_banks(new) if b not in allowed]
-    if added:
+    if added and not translated:
         return f"added {', '.join(added)}"
     if len(new) > 3 * len(question) + 200:
         return "too long"
@@ -155,7 +156,9 @@ def understand(question: str, history: Optional[list] = None, loan_type: Optiona
     s = get_settings()
     from app.rag.llm import get_llm, structured
     llm = get_llm("fast") if use_llm and s.rag_query_rewrite else None
-    if llm is not None and ((followup and prior) or _needs_llm_rewrite(question, banks, products, metrics)):
+    from app.rag import language
+    translate = language.needs_translation(language.detect(question))   # the knowledge base is in English
+    if llm is not None and ((followup and prior) or translate or _needs_llm_rewrite(question, banks, products, metrics)):
         conv = "\n".join(f"{m.get('role', 'user').upper()}: {str(m.get('text', ''))[:400]}"
                          for m in (history or [])[-MAX_HISTORY_TURNS:])
         try:
@@ -171,6 +174,8 @@ Rules:
 - If the question is already precise and standalone, return it unchanged.
 - Keep names, numbers and codes exactly as written.
 - search_query: the important keywords (bank, product, the fact asked for), no filler words.
+- If the question is not in English (e.g. Marathi or Hindi), translate it: write standalone_question and
+  search_query in English, with bank and product names in their usual English form.
 
 CONVERSATION:
 {conv or '(none)'}
@@ -178,7 +183,7 @@ CONVERSATION:
 QUESTION: {question}
 
 Return JSON only: {{"standalone_question": "...", "search_query": "..."}}""")
-            why = _rewrite_ok(question, " ".join(prior), r.standalone_question + " " + r.search_query)
+            why = _rewrite_ok(question, " ".join(prior), r.standalone_question + " " + r.search_query, translate)
             if why:
                 how = f"llm rejected: {why}"
             else:

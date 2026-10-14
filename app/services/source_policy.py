@@ -13,11 +13,19 @@ def is_admin(user: Optional[dict]) -> bool:
     return bool(user) and user.get("role") == "admin"
 
 
+INTERNAL_BASIS = {"basis": True, "label": "Internal", "title": "Urban Money knowledge base",
+                  "location": "Internal documents (details visible to admins)"}
+
+
 def sources_for(user: Optional[dict], sources):
-    """The answer's sources this user may see: all for admins; otherwise their own attachments and public web pages."""
+    """The answer's sources this user may see: all for admins; otherwise their own attachments, public web pages and
+    the app's own calculations, plus one generic "Internal" card (no file, sheet or passage) when the answer used
+    the knowledge base, so every user can tell where the answer came from."""
     if is_admin(user) or not sources:
         return sources
-    return [s for s in sources if isinstance(s, dict) and (s.get("attachment") or s.get("web"))]
+    keep = [s for s in sources if isinstance(s, dict) and (s.get("attachment") or s.get("web") or s.get("app"))]
+    internal = any(isinstance(s, dict) and s.get("label") == "Internal" and not s.get("uncited") for s in sources)
+    return ([dict(INTERNAL_BASIS)] if internal else []) + keep
 
 
 def result_for(user: Optional[dict], result: dict) -> dict:
