@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     openai_reasoning_effort: str = "low"               # minimal / low / medium / high; RAG_REASONING_EFFORT overrides answers
     openai_max_output_tokens: int = 8000               # answer plus the model's hidden reasoning (both count as output)
     llm_timeout_s: int = 30
+    # Automatic fallback (app/rag/failover.py): when LLM_PROVIDER reports a rate / daily / token limit, no credit, a
+    # timeout or a server error, partners' requests are answered on this provider instead ("openai" / "groq"; empty
+    # = off; needs its API key). Golden tests and the admin bench never switch.
+    llm_fallback_provider: str = "openai"
+    llm_fallback_cooldown_s: int = 60                  # main provider paused this long after a failure (when it
+                                                       # suggests no wait of its own)
+    llm_fallback_max_cooldown_s: int = 900             # longest pause: the main provider is tried again after it
+    llm_fallback_primary_retries: int = 0              # SDK retries on the main provider before switching (each can
+                                                       # wait up to 60 s on a rate limit)
+    llm_fallback_daily_tokens: int = 2_000_000         # fallback tokens a day (UTC) for partners' requests; 0 = no cap
     embedding_model: str = "BAAI/bge-small-en-v1.5"     # 384 dims; a change re-indexes every file once
     embedding_dim: int = 384
     admin_api_key: str = "change-me"

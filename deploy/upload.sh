@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Package the project and copy it to the server, keeping the server's .env, kb/, storage/ and policies/.
+# Package the project and copy it to the server, keeping the server's .env, kb/, storage/ and policies/. The knowledge-base
+# documents (data/URBAN MONEY) are not sent: the server keeps its own in kb/ (Admin > Knowledge base uploads there).
 # Usage (Git Bash on Windows, or any Linux/macOS shell):  ./deploy/upload.sh root@YOUR_DROPLET_IP
 # (Windows' own tar.exe crashes on this folder; Git Bash's GNU tar does not.)
 set -euo pipefail
@@ -19,6 +20,7 @@ fi
 
 ARCHIVE="$(mktemp -u)-urban-money.tgz"
 tar --exclude=./venv --exclude=node_modules --exclude=./frontend/dist --exclude=./var --exclude=./uploads \
+    --exclude="./data/URBAN MONEY" --exclude=./kb --exclude=./storage --exclude=./backups \
     --exclude=./mobile --exclude=__pycache__ --exclude=.pytest_cache --exclude=./.env --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
     -czf "$ARCHIVE" .
 echo "Packaged $(du -h "$ARCHIVE" | cut -f1); uploading..."

@@ -99,10 +99,11 @@ def _usage_event(res, request: dict) -> dict:
 @router.get("/health")
 def health():
     s = get_settings()
+    from app.rag import failover
     from app.rag.vectorstore import backend
     return {"status": "ok", "vector_store": {"memory": "in-memory"}.get(backend(), backend()),
             "groq_configured": bool(s.groq_api_key), "tavily_configured": bool(s.tavily_api_key),
-            "llm_provider": llm.provider(), "llm_configured": llm.configured(),
+            "llm_provider": llm.provider(), "llm_configured": llm.configured(), "llm_fallback": failover.status(),
             "structured_programs": len(policies.load_programs())}
 
 

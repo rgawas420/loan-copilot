@@ -6,6 +6,9 @@ the user's plan decides the answer model (its allowed models) and caps the outpu
 model list (Groq model names) does not apply, and output is not capped by the plan: OpenAI's reasoning models
 count their hidden reasoning as output, so a small cap would cut answers off.
 
+With LLM_FALLBACK_PROVIDER set (and its key), answers, rewrites and intake switch to it automatically when the main
+provider hits a limit or an outage (app/rag/failover.py).
+
 Images are always read on Groq (VISION_MODEL); the golden-test judge has its own provider (EVAL_JUDGE_PROVIDER)."""
 from functools import lru_cache
 from typing import Optional
@@ -20,17 +23,26 @@ def provider() -> str:
     return "openai" if get_settings().llm_provider == "openai" else "groq"
 
 
-def model_for(kind: str) -> str:
-    """The model for a kind of call ("fast", "smart", "rag") on the configured provider."""
+def fallback_provider() -> Optional[str]:
+    """The provider answering when the main one cannot (None: off, the same provider, or no API key)."""
     s = get_settings()
-    if provider() == "openai":
+    fb = (s.llm_fallback_provider or "").strip().lower()
+    if fb not in ("groq", "openai") or fb == provider():
+        return None
+    return fb if (s.openai_api_key if fb == "openai" else s.groq_api_key) else None
+
+
+def model_for(kind: str, prov: Optional[str] = None) -> str:
+    """The model for a kind of call ("fast", "smart", "rag") on a provider (default: the configured one)."""
+    s = get_settings()
+    if (prov or provider()) == "openai":
         return (s.rag_model or s.openai_model_smart) if kind == "rag" else s.openai_model_smart if kind == "smart" else s.openai_model
     return (s.rag_model or s.groq_model_smart) if kind == "rag" else s.groq_model_smart if kind == "smart" else s.groq_model
 
 
 def configured() -> bool:
     s = get_settings()
-    return bool(s.openai_api_key if provider() == "openai" else s.groq_api_key)
+    return bool(s.openai_api_key if provider() == "openai" else s.groq_api_key) or fallback_provider() is not None
 
 
 def judge_model() -> str:
@@ -48,31 +60,51 @@ def get_llm(kind: str = "fast", max_tokens: Optional[int] = None):
             return None
         return _build_openai(_freeze({"model": judge_model(), "max_tokens": 16000, "timeout": max(s.llm_timeout_s, 180),
                                       **({"reasoning_effort": s.eval_judge_reasoning_effort} if s.eval_judge_reasoning_effort else {})}))
-    if kind not in ("vision", "judge") and provider() == "openai":
+    if kind == "vision":
+        if not (s.groq_api_key and s.vision_model):
+            return None
+        return _build(_freeze({"model": s.vision_model, "temperature": 0, "max_tokens": 3000}))
+    if kind == "judge":             # golden-test judge: never limited by a user's plan
+        if not s.groq_api_key:
+            return None
+        params = {"model": judge_model(), "temperature": 0, "max_tokens": 6000}
+        if s.eval_judge_reasoning_effort:
+            params["reasoning_effort"] = s.eval_judge_reasoning_effort
+        return _build(_freeze(params))
+    fb = fallback_provider()
+    main = _model(kind, provider(), max_tokens, retries=s.llm_fallback_primary_retries if fb else None)
+    other = _model(kind, fb, max_tokens) if fb else None
+    if main is None or other is None:
+        return main or other
+    from app.rag.failover import FailoverChat
+    solo = _model(kind, provider(), max_tokens)             # normal retries: for calls that never switch
+    return FailoverChat([(provider(), main, model_name(main)), (fb, other, model_name(other))], solo)
+
+
+def _model(kind: str, prov: str, max_tokens: Optional[int], retries: Optional[int] = None):
+    """The chat model for a kind of call on one provider (None without its API key). retries: SDK retries, when not
+    the default (fewer when a fallback provider can answer instead)."""
+    s = get_settings()
+    if prov == "openai":
         if not s.openai_api_key:
             return None
-        params = rag_params() if kind == "rag" else {"model": model_for(kind), "max_tokens": s.openai_max_output_tokens,
-                                                     "reasoning_effort": s.openai_reasoning_effort}
+        params = rag_params(prov) if kind == "rag" else {"model": model_for(kind, prov),
+                                                         "max_tokens": s.openai_max_output_tokens,
+                                                         "reasoning_effort": s.openai_reasoning_effort}
         if max_tokens:
             params = {**params, "max_tokens": max(params["max_tokens"], max_tokens)}
         params = {k: v for k, v in params.items() if v not in ("", None)}
+        if retries is not None:
+            params["max_retries"] = retries
         return _build_openai(_freeze({**params, "timeout": max(s.llm_timeout_s, 120)}))
     if not s.groq_api_key:
         return None
     from app.rag import metering
     meter = metering.current()
     plan = meter.plan if meter else {}
-    if kind == "vision":
-        if not s.vision_model:
-            return None
-        params = {"model": s.vision_model, "temperature": 0, "max_tokens": 3000}
-    elif kind == "judge":           # golden-test judge: never limited by a user's plan
-        params = {"model": judge_model(), "temperature": 0, "max_tokens": 6000}
-        if s.eval_judge_reasoning_effort:
-            params["reasoning_effort"] = s.eval_judge_reasoning_effort
-        return _build(_freeze(params))
-    else:
-        params = rag_params() if kind == "rag" else {"model": model_for(kind), "temperature": 0}
+    params = rag_params(prov) if kind == "rag" else {"model": model_for(kind, prov), "temperature": 0}
+    if retries is not None:
+        params = {**params, "max_retries": retries}
     if max_tokens:
         params = {**params, "max_tokens": max(params.get("max_tokens") or 0, max_tokens)}
     if plan:
@@ -95,7 +127,8 @@ def _build(frozen: tuple):
     from app.rag.metering import callback
     s = get_settings()
     p = {k: dict(v) if k == "model_kwargs" else v for k, v in frozen}
-    return ChatGroq(**p, api_key=s.groq_api_key, timeout=s.llm_timeout_s, max_retries=2, callbacks=[callback])
+    p.setdefault("max_retries", 2)
+    return ChatGroq(**p, api_key=s.groq_api_key, timeout=s.llm_timeout_s, callbacks=[callback])
 
 
 @lru_cache(maxsize=16)
@@ -105,21 +138,22 @@ def _build_openai(frozen: tuple):
     from langchain_openai import ChatOpenAI
     from app.rag.metering import openai_callback
     s = get_settings()
-    return ChatOpenAI(**dict(frozen), api_key=s.openai_api_key, max_retries=3, stream_usage=True,
-                      callbacks=[openai_callback])
+    p = dict(frozen)
+    p.setdefault("max_retries", 3)
+    return ChatOpenAI(**p, api_key=s.openai_api_key, stream_usage=True, callbacks=[openai_callback])
 
 
 def model_name(llm) -> Optional[str]:
     return getattr(llm, "model_name", None)
 
 
-def rag_params() -> dict:
+def rag_params(prov: Optional[str] = None) -> dict:
     """The exact generation parameters for grounded answers (also shown in traces and golden-test runs)."""
     s = get_settings()
-    if provider() == "openai":
-        return {"model": model_for("rag"), "max_tokens": max(s.rag_max_tokens, s.openai_max_output_tokens),
+    if (prov or provider()) == "openai":
+        return {"model": model_for("rag", "openai"), "max_tokens": max(s.rag_max_tokens, s.openai_max_output_tokens),
                 "reasoning_effort": s.rag_reasoning_effort or s.openai_reasoning_effort}
-    p = {"model": model_for("rag"), "temperature": s.rag_temperature, "max_tokens": s.rag_max_tokens,
+    p = {"model": model_for("rag", "groq"), "temperature": s.rag_temperature, "max_tokens": s.rag_max_tokens,
          "model_kwargs": {"top_p": s.rag_top_p}}
     if s.rag_reasoning_effort:
         p["reasoning_effort"] = s.rag_reasoning_effort

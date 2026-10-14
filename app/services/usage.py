@@ -19,6 +19,7 @@ The write lock is taken before the checks, so two simultaneous requests cannot b
 allowance. A reservation that is never settled (crash) expires after USAGE_RESERVATION_TTL_MIN.
 """
 import math
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -33,7 +34,9 @@ COMPONENTS = ("system", "history", "context", "question", "other")
 
 # Provider list prices (USD per 1M tokens) on first run; admins update them in the console. Verify against the
 # provider's current price list.
-SEED_PRICES = [("groq", "openai/gpt-oss-20b", 0.075, 0.30), ("groq", "openai/gpt-oss-120b", 0.15, 0.60)]
+SEED_PRICES = [("groq", "openai/gpt-oss-20b", 0.075, 0.30), ("groq", "openai/gpt-oss-120b", 0.15, 0.60),
+               ("openai", "gpt-5", 1.25, 10.00), ("openai", "gpt-5-mini", 0.25, 2.00)]
+_DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")      # OpenAI reports "gpt-5-2025-08-07" for "gpt-5"
 
 
 class QuotaError(Exception):
@@ -82,6 +85,7 @@ def init_db():
         CREATE INDEX IF NOT EXISTS usage_ledger_period ON usage_ledger(subscription_id, billing_period_start);
         CREATE INDEX IF NOT EXISTS usage_ledger_created ON usage_ledger(created);
         CREATE INDEX IF NOT EXISTS usage_ledger_request ON usage_ledger(request_id);   -- settle(), once per request
+        CREATE INDEX IF NOT EXISTS usage_ledger_provider ON usage_ledger(provider, created);  -- fallback budget
         CREATE TRIGGER IF NOT EXISTS usage_ledger_no_update BEFORE UPDATE ON usage_ledger
             BEGIN SELECT RAISE(ABORT, 'usage_ledger is append-only'); END;
         CREATE TRIGGER IF NOT EXISTS usage_ledger_no_delete BEFORE DELETE ON usage_ledger
@@ -102,8 +106,8 @@ def init_db():
             currency TEXT NOT NULL DEFAULT 'USD', effective_from TEXT NOT NULL, effective_to TEXT, created TEXT);
         """)
     with transaction() as c:
-        if c.execute("SELECT COUNT(*) FROM model_prices").fetchone()[0] == 0:
-            for prov, model, i, o in SEED_PRICES:
+        for prov, model, i, o in SEED_PRICES:          # a model with no price yet (later seeds reach old databases)
+            if not c.execute("SELECT 1 FROM model_prices WHERE provider=? AND model=?", (prov, model)).fetchone():
                 c.execute("""INSERT INTO model_prices(provider, model, input_per_1m, output_per_1m, currency,
                              effective_from, created) VALUES (?,?,?,?,?,?,?)""",
                           (prov, model, i, o, "USD", "2020-01-01T00:00:00+00:00", iso(now())))
@@ -111,9 +115,14 @@ def init_db():
 
 # ------------------------------------------------------------------ prices and cost
 def price_for(c, provider: str, model: str, at: str):
-    return c.execute("""SELECT * FROM model_prices WHERE provider=? AND model=? AND effective_from<=?
-                        AND (effective_to IS NULL OR effective_to>?) ORDER BY effective_from DESC LIMIT 1""",
-                     (provider, model, at, at)).fetchone()
+    """The price in force at `at`; a dated snapshot ("gpt-5-2025-08-07") uses its model's price unless it has its own."""
+    for name in dict.fromkeys([model, _DATED.sub("", model)]):
+        row = c.execute("""SELECT * FROM model_prices WHERE provider=? AND model=? AND effective_from<=?
+                           AND (effective_to IS NULL OR effective_to>?) ORDER BY effective_from DESC LIMIT 1""",
+                        (provider, name, at, at)).fetchone()
+        if row:
+            return row
+    return None
 
 
 def cost(price, input_tokens: int, output_tokens: int):
@@ -141,6 +150,14 @@ def set_price(provider: str, model: str, input_per_1m: float, output_per_1m: flo
                            effective_from, created) VALUES (?,?,?,?,?,?,?)""",
                         (provider.strip(), model.strip(), input_per_1m, output_per_1m, currency.upper(), t, t))
         return dict(c.execute("SELECT * FROM model_prices WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+def provider_tokens_today(provider: str) -> int:
+    """Tokens partners' requests used on one provider since midnight UTC (system calls, e.g. golden tests, excluded)."""
+    start = iso(now().replace(hour=0, minute=0, second=0, microsecond=0))
+    with read() as c:
+        return c.execute("""SELECT COALESCE(SUM(total_tokens), 0) FROM usage_ledger
+                            WHERE provider=? AND created>=? AND feature!='system'""", (provider, start)).fetchone()[0]
 
 
 # ------------------------------------------------------------------ reservations
