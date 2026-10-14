@@ -211,6 +211,23 @@ async def facts_import(file: UploadFile = File(...), user=Depends(admin_user)):
     return r
 
 
+@router.get("/facts/extract")
+def facts_extract_status(_=Depends(admin_user)):
+    from app.services import fact_extraction
+    return fact_extraction.job_status()
+
+
+@router.post("/facts/extract")
+def facts_extract_start(force: bool = False, user=Depends(admin_user)):
+    """Read the rate sheets, eligibility notes and policies into PENDING facts (in the background). Each fact is
+    kept only when its value occurs in the document's text; nothing is used until an admin approves it."""
+    from app.services import fact_extraction
+    if not fact_extraction.start_job(user["email"], force):
+        raise HTTPException(409, "An extraction is already running.")
+    kb_audit.record("facts", user["email"], detail="started fact extraction from rate sheets and eligibility notes")
+    return fact_extraction.job_status()
+
+
 class ChecklistIn(BaseModel):
     grp: str = Field(min_length=1, max_length=60)
     item: str = Field(min_length=1, max_length=300)

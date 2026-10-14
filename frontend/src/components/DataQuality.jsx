@@ -185,6 +185,21 @@ function Facts() {
     api.facts(status).then(setData).catch((e) => setError(e.message));
   }, [status]);
   useEffect(() => { load(); }, [load]);
+  // Reading the rate sheets / eligibility notes into pending facts runs on the server; poll while it runs.
+  const [job, setJob] = useState(null);
+  useEffect(() => {
+    let timer;
+    const poll = () => api.factsExtractStatus().then((j) => {
+      setJob(j);
+      if (j.running) timer = setTimeout(poll, 5000); else if (j.finished) load();
+    }).catch(() => {});
+    poll();
+    return () => clearTimeout(timer);
+  }, [job?.running, load]);  // eslint-disable-line react-hooks/exhaustive-deps
+  async function extract() {
+    setError(""); setMsg("");
+    try { setJob(await api.factsExtract()); setStatus("pending"); } catch (x) { setError(x.message); }
+  }
   const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   async function upload(file) {
     if (!file) return;
@@ -205,6 +220,9 @@ function Facts() {
         <select value={status} aria-label="Status" onChange={(e) => setStatus(e.target.value)}>
           <option value="pending">Waiting for approval</option><option value="approved">Approved</option><option value="">All</option>
         </select>
+        <button className="btn btn-ghost btn-sm" onClick={extract} disabled={job?.running}
+          title="Read the rate sheets, eligibility notes and policies into facts waiting for approval">
+          {job?.running ? "Reading sheets…" : "Read from sheets"}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()}>Import CSV</button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => upload(e.target.files[0])} />
       </div>
@@ -212,6 +230,14 @@ function Facts() {
         force today answer questions like "HDFC home loan ROI" before any document text. CSV columns: lender, product, fact,
         value, unit, customer_category, effective_from, effective_until, source, page.
         Facts: {data ? Object.keys(data.kinds).join(", ") : "…"}.</p>
+      {job?.running && <p className="hint" role="status">Reading document {job.done}: {job.current}. Facts appear below
+        as they are found; this page refreshes when it finishes.</p>}
+      {!job?.running && job?.report && <p className="hint" role="status">Last read ({job.finished?.slice(0, 16).replace("T", " ")}):
+        {" "}{job.report.added} fact(s) added from {job.report.documents} document(s), {job.report.rejected} proposal(s)
+        rejected because their value was not in the document, {job.report.skipped} already read
+        {job.report.errors ? `, ${job.report.errors} failed (try again later)` : ""}. Check each value against its quote
+        and the source before approving: most sheets are photos read by OCR.</p>}
+      {!job?.running && job?.error && <p className="err" role="alert">Reading the sheets failed: {job.error}</p>}
       {msg && <p className="hint">{msg}</p>}
       {error && <p className="err" role="alert">{error}</p>}
       {picked.size > 0 && (
@@ -231,9 +257,10 @@ function Facts() {
               <tr key={r.fact_id}>
                 <td><input type="checkbox" aria-label="Select" checked={picked.has(r.fact_id)} onChange={() => toggle(r.fact_id)} /></td>
                 <td>{r.lender}</td><td className="small">{r.product || "All"}{r.customer_category ? ` · ${r.customer_category}` : ""}</td>
-                <td className="small">{data.kinds[r.fact] || r.fact}</td><td><b>{r.value}</b>{r.unit ? ` ${r.unit}` : ""}</td>
+                <td className="small">{data.kinds[r.fact] || r.fact}</td><td><b>{r.value}</b>{r.unit ? ` ${r.unit}` : ""}
+                  {r.evidence && r.evidence !== r.value && <div className="small muted" title="Text the value was read from">“{r.evidence}”</div>}</td>
                 <td className="small nowrap">{r.effective_from || "…"} → {r.effective_until || "now"}</td>
-                <td className="small">{r.source}{r.page ? `, p. ${r.page}` : ""}</td>
+                <td className="small">{r.source}{r.page ? `, ${/^\d+$/.test(r.page) ? "p. " : ""}${r.page}` : ""}</td>
                 <td><span className={`tag ${r.status === "approved" ? "ok" : "warn"}`}>{r.status}</span></td>
               </tr>
             ))}</tbody>
