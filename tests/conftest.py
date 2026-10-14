@@ -20,4 +20,5 @@ os.environ.update({
     "AUDIT_DB": str(_tmp / "audit.db"), "POLICY_DIR": str(_tmp / "policies"), "KB_DIR": str(_fixtures / "sample_kb"),
     "UPLOAD_DIR": str(_tmp / "uploads"), "ATTACHMENT_DIR": str(_tmp / "attachments"),
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
+    "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
 })
