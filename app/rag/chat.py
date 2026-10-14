@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles,
+from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement,
                      retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
@@ -125,6 +125,8 @@ class Prepared:
         # A question about the uploaded file is answered from the upload; the knowledge base is not searched, so
         # unrelated passages cannot leak into a summary of the user's own document.
         self.focus = about_upload(question, self.attachments)
+        # an uploaded bank statement: ABB, credits, bounces ... computed by the app (app/rag/statement.py)
+        self.statement = statement.from_attachments(question, self.attachments, self.focus) if not profile else None
         if self.direct:
             plan = retrieval.understand(question, self.history, loan_type, use_llm=False)
             self.retrieval = retrieval.Retrieval(
@@ -189,6 +191,7 @@ class Prepared:
         sections = ((_ask_sections(self.case, result or {}) if mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
                     + ([self.calculation.section()] if self.calculation else [])
+                    + ([self.statement.section()] if self.statement else [])
                     + _attachment_section(self.attachments))
         self.extra_text = "\n".join(body for _, body in sections)
         # A knowledge-base question with no reliable evidence is answered "not found" without the LLM.
@@ -201,7 +204,8 @@ class Prepared:
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
         rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
                  else calc_question.CALC_RULES if self.calculation
-                 else drafting.rules(self.draft, question) if self.draft else "")
+                 else drafting.rules(self.draft, question) if self.draft
+                 else statement.RULES if self.statement else "")
         self.language = language.detect(question)          # answer in the partner's language (app/rag/language.py)
         rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
@@ -242,6 +246,10 @@ class Prepared:
             out.append({"app": True, "label": "Estimated", "title": "Calculated by the app",
                         "location": "Indicative; final assessment is the lender's",
                         "excerpt": self.calculation.section()[1][:1500]})
+        if self.statement:
+            out.append({"app": True, "label": "Estimated", "title": "Statement analysed by the app",
+                        "location": "Indicative; the lender's banking analysis decides",
+                        "excerpt": self.statement.section()[1][:1500]})
         if self.profile and (self.profile.calc or {}).get("table"):
             out.append({"app": True, "label": "Estimated", "title": "Eligibility calculated by the app",
                         "location": "Indicative; final approval is the lender's", "excerpt": self.profile.calc["table"]})
@@ -264,6 +272,7 @@ class Prepared:
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "calculation": self.calculation.trace() if self.calculation else None,
                 "language": self.language, "draft": self.draft,
+                "statement": self.statement.trace() if self.statement else None,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
                 "generation": generation, "answer": answer, "citations": post["sources"],
