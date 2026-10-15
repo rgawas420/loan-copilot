@@ -70,10 +70,29 @@ from approved facts. Check: Admin > Data quality > Lender rules shows the criter
 | An approved fact that was wrong | Delete it in Policy facts; lender rules rebuild at once |
 | Lender policy documents | Remove them from `kb/01 - Lender Policies/`; the next sync removes them from the index |
 
-## 6. Still open
+## 6. ChatGPT history (owner's export)
 
-- **Provider choice (Phase 2)**: one Groq 120b golden run on grounded-v12, judged by GPT-5, compared with GPT-5's
-  run 18. Run 18 used Pinecone and an older knowledge base; if the scores are close, rerun GPT-5 on today's.
+The export in `data/chat history/` (`conversations-*.json`, `conversation_asset_file_names.json`; under `data/`, so
+never in git or the Docker image) is used for two things only, and is **not** added to the knowledge base: no
+partner's answer retrieves or cites a ChatGPT conversation.
+
+| Step | Command | Result |
+|---|---|---|
+| Import | `python import_chat_history.py import` | `var/chat_history.db`: every conversation and message (branches kept, active path marked); report in `data/chat history/derived/import_report.json`. Re-running replaces changed conversations only. |
+| Flyers -> facts | `python import_chat_history.py flyers` (list), then `... facts --provider openai` | Lender messages the owner pasted (user messages only) become PENDING policy facts through the rate-sheet extractor: value and quote must be in the pasted text. Source names the chat and the paste date, which is not the policy's date (effective / published dates stay empty). Each flyer is read once. |
+| Questions -> golden candidates | `python import_chat_history.py questions`, then `python -m evals.build_golden_review --chat-history` | De-identified real questions in `data/chat history/derived/golden_review_chat.xlsx` (private). Approved rows load with `python -m evals.import_golden_review "data/chat history/derived/golden_review_chat.xlsx"`. |
+
+A newer export: put its files in the folder and run the three steps again. Attachments are not in the export (only
+their file names), so flyers sent as images are not read; upload those images to the knowledge base instead.
+Roll back the facts: `DELETE FROM policy_facts WHERE status='pending' AND by='system (ChatGPT history)'`.
+
+## 7. Still open
+
+- **Provider (Phase 2, decided 2026-10-15): GPT-5.** Answers run on OpenAI GPT-5 (run 18: 39/41 on grounded-v12),
+  with Groq only as the fallback. The Groq comparison was dropped: its free tier allows 200k tokens a day on the fast
+  model, used up 4 minutes into a golden run (run 20, no results). Set on the server too: `LLM_PROVIDER=openai`,
+  `LLM_FALLBACK_PROVIDER=groq` in `/opt/urban-money/.env`, then `docker compose up -d`. Run 18 used Pinecone and an
+  older knowledge base: the next golden run (with your OK) gives the baseline on local vectors and today's data.
 - **Chat answers from the lender's own website for knowledge-base gaps** (`OFFICIAL_WEB_FALLBACK`, built, **off**):
   only for a lender-policy question with no evidence, a lender with a known official domain, and no Urban Money
   data asked for; marked "not yet confirmed by Urban Money". Turn it on after a golden run with it on shows no

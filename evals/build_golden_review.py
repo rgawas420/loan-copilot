@@ -4,7 +4,13 @@
 
 One row per candidate golden question: the 41 seed cases (evals/rag_golden_seed.yaml), the drafted candidates
 (evals/golden_candidates.yaml) and real partner questions from the answer log (rag_traces), each with the app's
-latest answer to help the reviewer. The team writes the reference answer and approves each row; then
+latest answer to help the reviewer.
+
+    python -m evals.build_golden_review --chat-history
+
+also adds the owner's de-identified ChatGPT-history questions (import_chat_history.py questions) and writes the
+workbook to data/chat history/derived/golden_review_chat.xlsx instead: it may still hold private details, so it is
+kept out of git. Import it the same way: python -m evals.import_golden_review "<that path>". The team writes the reference answer and approves each row; then
 python -m evals.import_golden_review loads the approved rows into the golden tests.
 """
 import json
@@ -25,6 +31,9 @@ from evals.import_golden_review import COLUMNS, SHEET
 
 HERE = Path(__file__).parent
 OUT = HERE / "golden_review.xlsx"
+CHAT_DIR = HERE.parent / "data" / "chat history" / "derived"
+CHAT_CANDIDATES = CHAT_DIR / "golden_candidates_chat.yaml"
+CHAT_OUT = CHAT_DIR / "golden_review_chat.xlsx"
 # Chat-log questions that are not knowledge-base tests: small talk, needs an attachment or a recommendation on screen,
 # or follows an answer that is not recorded with it.
 SKIP_LOG = re.compile(r"^(hi|hello|thanks?|ok|sachin agarwal.*|more con\w*cts|rm list|give me rm list|give me summery.*|"
@@ -70,7 +79,7 @@ def _log(db: Path):
     return answers, list(asked.values())
 
 
-def rows():
+def rows(chat_history: bool = False):
     seeds = yaml.safe_load((HERE / "rag_golden_seed.yaml").read_text(encoding="utf-8"))["cases"]
     drafts = yaml.safe_load((HERE / "golden_candidates.yaml").read_text(encoding="utf-8"))["cases"]
     answers, asked = _log(get_settings().audit_db)
@@ -97,6 +106,10 @@ def rows():
         add("drafted", c, guess_doc=True)
     for q in asked:
         add("chat log", {"question": q})
+    if chat_history:
+        chat = yaml.safe_load(CHAT_CANDIDATES.read_text(encoding="utf-8"))["cases"]
+        for c in sorted(chat, key=lambda c: c["category"] == "other"):      # "other" (often off-topic) last
+            add(f"ChatGPT history {c.get('asked', '')}", c)
     for n, r in enumerate(out, 1):
         r["ID"] = f"G{n:03d}"
     return out
@@ -199,8 +212,8 @@ def _summary(wb, n: int, cats):
     ws.cell(t + 2, 1, "Counts come from the Questions sheet and update as rows are filled in.").font = Font(name="Arial", size=9, italic=True)
 
 
-def build(path: Path = OUT) -> int:
-    data = rows()
+def build(path: Path = OUT, chat_history: bool = False) -> int:
+    data = rows(chat_history)
     wb = Workbook()
     _instructions(wb.active, len(data))
     ws = wb.create_sheet(SHEET)
@@ -245,5 +258,8 @@ def build(path: Path = OUT) -> int:
 
 
 if __name__ == "__main__":
-    n = build()
-    print(f"Wrote {OUT} with {n} questions.")
+    import sys
+    chat = "--chat-history" in sys.argv
+    out = CHAT_OUT if chat else OUT
+    n = build(out, chat)
+    print(f"Wrote {out} with {n} questions.")
