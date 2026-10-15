@@ -31,21 +31,29 @@ NOT_PROVIDED = "Not provided"
 _ASK_WHO = re.compile(r"\b(bankers?|rms?|relationship managers?|lenders?|banks?|nbfcs?|hfcs?|financiers?|financers?)\b", re.I)
 _ASK_LIST = re.compile(r"\b(list|which|suggest\w*|recommend\w*|approach|options?|best|suitable|give|share|send|where|"
                        r"who|contacts?)\b", re.I)
+# Or asks whether this customer can get the loan ("is it possible?", "can he get 5 lakh?"): the same customer path,
+# which calculates the indicative eligibility and asks for what is missing.
+_ASK_FEASIBLE = re.compile(r"\b(possible|feasible|doable|eligible|eligibility|can (?:it|this|the loan|this loan) be "
+                           r"(?:done|given|sanctioned|approved|processed)|can (?:he|she|they|the customer|customer|we|i)"
+                           r" (?:get|avail|take|apply)|will (?:he|she|they|the customer|it) (?:get|be (?:approved|"
+                           r"sanctioned)))\b", re.I)
 # Describes a customer: at least two of these.
 _SIGNALS = [
     re.compile(r"\b(salar\w*|income|in[- ]?hand|ctc|lpa|earn\w*|turnover|itr|net profit)\b", re.I),
-    re.compile(r"\b(loan (?:of|amount|for|requirement)|looking for|requires?|required|needs?|wants?)\b.{0,40}"
-               r"(₹|rs\.?|inr|\d)|(₹|rs\.?|inr)\s*\d[\d,.]*\s*(lakhs?|lacs?|crores?|cr|l)?\b.{0,30}\bloan\b", re.I),
+    re.compile(r"\b(loan (?:of|amount|for|requirement)|looking for|requires?|required|requirements?|needs?|wants?)\b"
+               r".{0,40}(₹|rs\.?|inr|\d)|(₹|rs\.?|inr)\s*\d[\d,.]*\s*(lakhs?|lacs?|crores?|cr|l)?\b.{0,30}\bloan\b", re.I),
     re.compile(r"\b(cibil|credit score|bureau score|credit history)\b", re.I),
-    re.compile(r"\b(existing emis?|emis?|obligations?|outstanding dues|dues|overdue|dpd)\b", re.I),
+    re.compile(r"\b(existing emis?|emis?|obligations?|outstanding dues|dues|overdue|dpd)\b|\b(already|existing|running|"
+               r"ongoing|current)\b.{0,40}\bloans?\b|\bloans?\b.{0,30}\b(running|ongoing|outstanding)\b", re.I),
     re.compile(r"\b(salaried|self[- ]employed|business ?(?:man|owner)|proprietor|professional|doctor|ca\b)", re.I),
 ]
 
 
 def detect(question: str) -> bool:
-    """A question that describes a customer and asks which lenders / bankers to approach."""
+    """A question that describes a customer and asks which lenders / bankers to approach, or whether the customer
+    can get the loan."""
     q = question or ""
-    if len(q) < 40 or not (_ASK_WHO.search(q) and _ASK_LIST.search(q)):
+    if len(q) < 40 or not ((_ASK_WHO.search(q) and _ASK_LIST.search(q)) or _ASK_FEASIBLE.search(q)):
         return False
     return sum(1 for s in _SIGNALS if s.search(q)) >= 2
 
@@ -158,14 +166,32 @@ class Profile:
             out.append("the city where the property is or the loan is needed")
         return out
 
+    def missing_for_eligibility(self) -> List[str]:
+        """Details the eligibility snapshot needed but was not given (none of them is assumed)."""
+        f, out = self.fields, []
+        if not f.get("monthly_income") and not f.get("annual_income"):
+            out.append("the customer's monthly net income")
+        if not f.get("existing_emi"):
+            out.append("the EMI of the existing loan(s), or 'none'" if f.get("existing_loans") else
+                       "existing EMIs (or 'none')")
+        if not f.get("cibil"):
+            out.append("the CIBIL score")
+        if not f.get("employment"):
+            out.append("employment type (salaried / self-employed) and, if salaried, the employer category")
+        return out
+
     def ask_answer(self) -> str:
         """The app's own reply when the bankers cannot be matched yet: what was understood, the eligibility it
         could calculate, and the missing details. Nothing is guessed and no model is asked."""
         calc = self.calc.get("table") or f"Eligibility was not calculated: {self.calc.get('reason', '')}."
+        verdict = f"\n\nIndicative result: {self.calc['verdict']}." if self.calc.get("verdict") else ""
         missing = "\n".join(f"- {m}" for m in self.missing_for_bankers())
+        also = "\n".join(f"- {m}" for m in self.missing_for_eligibility())
+        also = f"\n\n### Also needed for an accurate eligibility check\n{also}" if also else ""
         return (f"I can list the bankers to approach once I know a little more.\n\n### Customer Profile\n"
-                f"{self.profile_table()}\n\n### Eligibility Snapshot\n{calc}\n\n### Needed to list bankers\n{missing}\n\n"
-                "Reply with these details and I'll match the bankers from the latest RM lists.")
+                f"{self.profile_table()}\n\n### Eligibility Snapshot\n{calc}{verdict}\n\n### Needed to list bankers\n"
+                f"{missing}{also}\n\nReply with these details and I'll match the bankers from the latest RM lists. "
+                "This is an indicative calculation, not a lender's approval.")
 
     def ranking_basis(self) -> str:
         from app.rag.policies import programs_for
@@ -204,6 +230,9 @@ class Profile:
                ("ELIGIBILITY SNAPSHOT TABLE (calculated by the app; copy exactly, do not recalculate)",
                 str(self.calc.get("table") or "Eligibility was not calculated: " + str(self.calc.get("reason", "")))),
                ("ELIGIBILITY RESULT (calculated by the app)", str(self.calc.get("verdict") or ""))]
+        if self.missing_for_eligibility():
+            out.append(("NOT PROVIDED (ask for these in the Important Eligibility Point)",
+                        "; ".join(self.missing_for_eligibility())))
         if self.hypothetical:
             out.insert(0, ("HYPOTHETICAL SCENARIO (start the answer with exactly: \"**Hypothetical scenario:** "
                            f"{self.scenario or 'changed details'}. The customer's recorded details are unchanged.\")",
@@ -342,7 +371,12 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
                           f"vs capacity {rupees(capacity)})")
     else:
         out["verdict"] = f"loan amount not provided; indicative maximum loan {rupees(max_loan)}"
-    if not emi_known:
+    if not emi_known and fields.get("existing_loans") and req:
+        # a running loan whose EMI is unknown: "within eligibility" would only be true if that EMI were zero
+        out["verdict"] = (f"not yet known: the customer has an existing loan whose EMI was not provided (EMI capacity "
+                          f"before it {rupees(capacity)}; the requested loan's EMI {rupees(out['emi_requested'])}, so the "
+                          f"existing EMI can be up to {rupees(max(capacity - out['emi_requested'], 0))})")
+    elif not emi_known:
         out["verdict"] += "; existing EMIs were not provided, so none were deducted"
     for w in out["warnings"]:
         out["verdict"] += f"; check: {w}"
@@ -367,7 +401,8 @@ and chosen the bankers; you present them. Answer in exactly this structure (Mark
    it says (none).
 6. "### Important Eligibility Point" then 1-2 sentences, starting with "**Important:**": the single most useful
    observation from the ELIGIBILITY RESULT and the profile (e.g. EMI vs capacity, a missing detail, a strong or
-   weak CIBIL). Never claim approval is guaranteed.
+   weak CIBIL). Never claim approval is guaranteed. If NOT PROVIDED is given, end with one line asking for those
+   details.
 
 When these sections are given, also:
 - HYPOTHETICAL SCENARIO: start with the exact line it gives, before item 1.

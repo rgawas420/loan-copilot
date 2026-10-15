@@ -3,10 +3,12 @@
   mr       Marathi in Devanagari ("एचडीएफसी होम लोनचा ROI किती आहे?")
   mr-latn  Marathi written in English letters, often mixed with English ("HDFC home loan cha ROI kiti aahe?")
   hi       Hindi in Devanagari (answered in Hindi rather than misread as Marathi)
+  hi-latn  Hindi written in English letters, mixed with English ("customer ka loan ho sakta hai kya?")
   None     English (the default; nothing is added to the prompt)
 
-The knowledge base is in English, so a question in another language is translated for the search
-(app/rag/retrieval.py) and only the answer is written in the partner's language. Names, numbers, codes and
+The knowledge base is in English, so a question in another language, in any script, is translated before it is
+routed and searched (app/rag/chat.py, retrieval.py): the reranker is an English model, and a mixed question scores
+near zero against every passage. Only the answer is written in the partner's language. Names, numbers, codes and
 citations are never translated, so the figure and citation checks work the same."""
 import re
 from functools import lru_cache
@@ -20,7 +22,11 @@ _HI_WORDS = re.compile(r"(है|हैं|क्या|कितना|कि�
 _MR_LATIN = re.compile(r"\b(aahe|ahe|aahet|kiti|kay|kasa|kashi|kase|sathi|mala|pahije|havay|milel|miltat|karaycha|"
                        r"karayche|sanga|sang|nahi|kontya|konta|konti|kuthe|madhe|madhye|mhanje|tyacha|tyachi|"
                        r"cha|chi|che|la|vr|var|pn|pan)\b", re.I)
-_ASK_MARATHI = re.compile(r"\b(in|into)\s+marathi\b|marathi\s*(madhe|madhye|t)\b|मराठीत|मराठीमध्ये", re.I)
+# Hindi in English letters: words that do not occur in English questions ("nahi" is Marathi too)
+_HI_LATIN = re.compile(r"\b(hai|hain|kya|kitna|kitni|kitne|kaise|kaun|konsa|konsi|chahiye|mujhe|uska|uski|uske|mera|"
+                       r"meri|sakta|sakata|sakti|sakte|raha|rahi|rahe|batao|bataiye|bataye|milega|milegi|karna|karo|"
+                       r"kijiye|yeh|aur|wala|wali|abhi|kyun|nahin|hoga|hogi|lena|dena)\b", re.I)
+_ASK_MARATHI =re.compile(r"\b(in|into)\s+marathi\b|marathi\s*(madhe|madhye|t)\b|मराठीत|मराठीमध्ये", re.I)
 _ASK_ENGLISH = re.compile(r"\b(in|into)\s+english\b|इंग्रजीत", re.I)
 
 
@@ -32,6 +38,10 @@ def detect(question: str) -> Optional[str]:
         return "mr"
     if len(_DEVANAGARI.findall(q)) >= 3:
         return "hi" if len(_HI_WORDS.findall(q)) > len(_MR_WORDS.findall(q)) else "mr"
+    hi = {w.lower() for w in _HI_LATIN.findall(q)}
+    mr = {w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan", "nahi"}
+    if len(hi) >= 2 and len(hi) > len(mr):
+        return "hi-latn"
     if len({w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan"}) >= 1 \
             and len(_MR_LATIN.findall(q)) >= 2:
         return "mr-latn"
@@ -49,6 +59,9 @@ RULES = {
                 "Marathi written in English letters, with the usual English loan terms (ROI, EMI, CIBIL, LTV, "
                 "payout).\n" + _KEEP),
     "hi": "Language: the user writes in Hindi. Write the whole answer in clear, simple Hindi (Devanagari script).\n" + _KEEP,
+    "hi-latn": ("Language: the user writes Hindi in English letters, mixed with English (Hinglish). Answer in the same "
+                "style: Hindi written in English letters, with the usual English loan terms (ROI, EMI, CIBIL, FOIR, "
+                "LTV, payout).\n" + _KEEP),
 }
 
 
@@ -57,8 +70,9 @@ def rules(lang: Optional[str]) -> str:
 
 
 def needs_translation(lang: Optional[str]) -> bool:
-    """The search needs an English version of the question (Devanagari questions; mixed ones keep enough English)."""
-    return lang in ("mr", "hi")
+    """Routing and search need an English version of every non-English question, including Marathi or Hindi in
+    English letters: their English words alone neither route it (a customer case) nor rank it (English reranker)."""
+    return lang in ("mr", "hi", "mr-latn", "hi-latn")
 
 
 # The app's own "not found" replies (written by the app, not the model), in the partner's language.
@@ -69,11 +83,14 @@ NOT_FOUND = {
                 "Krupaya relevant source document add kiva update karayla administrator la sanga."),
     "hi": ("उपलब्ध नॉलेज बेस में यह जानकारी नहीं मिली।\n\n"
            "कृपया संबंधित स्रोत दस्तावेज़ जोड़ने या अपडेट करने के लिए एडमिनिस्ट्रेटर से कहें।"),
+    "hi-latn": ("Yeh jaankari available knowledge base mein nahi mili.\n\n"
+                "Kripya relevant source document add ya update karne ke liye administrator se kahiye."),
 }
 WEB_NOT_FOUND = {
     "mr": "वेब सर्च निकालांमध्ये ही माहिती सापडली नाही.",
     "mr-latn": "Web search results madhe hi mahiti sapadli nahi.",
     "hi": "वेब सर्च परिणामों में यह जानकारी नहीं मिली।",
+    "hi-latn": "Web search results mein yeh jaankari nahi mili.",
 }
 # First line of each, lower case: recognised as a "not found" answer like the English one.
 NOT_FOUND_MARKS = [t.split("\n")[0].lower() for t in NOT_FOUND.values()]
@@ -104,7 +121,8 @@ def _translate(question: str) -> str:
     try:
         with purpose("query_rewrite"):
             out = llm.invoke(
-                "Translate this loan partner's question (Marathi or Hindi) into English. Keep the meaning exactly; "
+                "Translate this loan partner's question (Marathi or Hindi, in Devanagari or English letters, often "
+                "mixed with English) into English. Keep the meaning exactly; "
                 "keep bank, product, person and place names, numbers, amounts and codes as written (bank names in "
                 "their usual English form). Do not answer it and do not add anything. Return only the English "
                 f"question.\n\nQUESTION: {question}").content.strip().strip('"')

@@ -20,6 +20,26 @@ def test_detects_a_described_customer_who_needs_lenders():
     assert profile.detect("Salaried, 32, 85k in hand, wants 40 lakh HL in Pune, CIBIL 760, no EMIs. Which banks should I approach?")
 
 
+def test_a_can_he_get_this_loan_question_is_a_customer_case():
+    assert profile.detect("Customer net salary 50k, existing ICICI personal loan of 4 lakh running, requirement 5 lakh "
+                          "more. Can this loan be done?")
+    for q in ["What is the eligibility criteria for HDFC personal loan salary?", "Is it possible to get HDFC HL code?"]:
+        assert not profile.detect(q), q                                    # no customer described
+
+
+def test_a_running_loan_with_no_emi_is_not_called_within_eligibility():
+    f = {"loan_type": "Personal Loan", "monthly_income": "50k net", "existing_loans": "ICICI personal loan 4 lakh",
+         "loan_amount": "5 lakh"}
+    c = profile.compute(f)
+    assert c["verdict"].startswith("not yet known") and "existing EMI can be up to" in c["verdict"]
+    p = profile.Profile(question="q", fields=f, calc=c)
+    asked = p.missing_for_eligibility()
+    assert any("EMI of the existing loan" in m for m in asked) and any("CIBIL" in m for m in asked)
+    reply = p.ask_answer()
+    assert "Also needed for an accurate eligibility check" in reply and "not a lender's approval" in reply
+    assert profile.compute({**f, "existing_emi": "9000"})["verdict"].startswith("within")   # known EMI: judged
+
+
 def test_ordinary_questions_are_not_profiles():
     for q in ["home loan RM list Pune", "who is the RM for Bajaj in Pune", "explain payout capping and clawback rules",
               "What is the minimum CIBIL score and salary for HDFC home loan?", "give me name prime minister of india"]:

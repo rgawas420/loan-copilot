@@ -92,6 +92,8 @@ def test_language_detection():
     assert language.detect("mala HDFC che RM pahije") == "mr-latn"
     assert language.detect("HDFC का होम लोन ROI क्या है?") == "hi"
     assert language.detect("ICICI payout, answer in Marathi") == "mr"
+    assert language.detect("bajaj ka hl payout kitna hai") == "hi-latn"
+    assert language.detect("customer ka loan ho sakta hai kya nahi") == "hi-latn"
     for q in ["HDFC home loan ROI in Pune", "PAN card copy needed for SBI?", "list RM la Pune", "minimum CIBIL for SBI"]:
         assert language.detect(q) is None, q
 
@@ -107,7 +109,8 @@ def test_translated_rewrites_may_name_banks_in_english():
     q = "एचडीएफसी होम लोनचा ROI किती आहे?"
     assert retrieval._rewrite_ok(q, "", "HDFC Bank home loan ROI") is not None       # an English rewrite: rejected
     assert retrieval._rewrite_ok(q, "", "HDFC Bank home loan ROI", translated=True) is None
-    assert language.needs_translation(language.detect(q)) and not language.needs_translation("mr-latn")
+    assert language.needs_translation(language.detect(q)) and language.needs_translation("mr-latn")
+    assert not language.needs_translation(None)
 
 
 def test_web_answers_follow_the_language():
@@ -165,12 +168,28 @@ def test_the_apps_not_found_reply_is_in_the_partners_language(monkeypatch):
     assert grounding.is_not_found(text) and grounding.is_not_found(language.NOT_FOUND["hi"])
 
 
-def test_mixed_marathi_is_not_translated(monkeypatch):
+def test_mixed_marathi_and_hinglish_are_routed_in_english_and_answered_in_their_own_style(monkeypatch):
+    """The English words of a mixed question do not route or rank it (the reranker is an English model), so it is
+    translated like a Devanagari one; the answer stays in the partner's style."""
     from langchain_core.documents import Document
     doc = Document(page_content="Source: x.xlsx\nHDFC Bank home loan ROI 8.5%", metadata={"corpus": "urban_money",
                                                                                          "source": "x.xlsx"}, id="d1")
-    events, llm, seen = _stream(monkeypatch, "HDFC home loan cha ROI kiti aahe?", "unused", docs=[doc])
-    assert seen == [] and "Marathi written in English letters" in llm.prompts[0]
+    q = "HDFC home loan cha ROI kiti aahe?"
+    events, llm, seen = _stream(monkeypatch, q, "What is the HDFC home loan ROI?", docs=[doc])
+    assert seen == [q] and "Marathi written in English letters" in llm.prompts[0]
+    q = "HDFC home loan ka ROI kitna hai, batao"
+    events, llm, seen = _stream(monkeypatch, q, "What is the HDFC home loan ROI?", docs=[doc])
+    assert seen == [q] and "Hindi in English letters" in llm.prompts[0]
+
+
+def test_a_hinglish_case_question_reaches_the_customer_path():
+    q = ("Mere pass ek customer hai uski salary net 50k hai , icici bank alredy 4 lakh ka personal loan chal raha hai, "
+         "customer ka requirement hai 5 lakh extra ye loan ho sakata hai kya nahi")
+    from app.rag import profile
+    assert language.detect(q) == "hi-latn" and language.needs_translation("hi-latn")
+    assert not profile.detect(q)                                   # in Hinglish it is not recognised: hence translated
+    assert profile.detect("I have a customer with a net salary of 50k who already has a 4 lakh personal loan running "
+                          "with ICICI Bank. The customer needs 5 lakh more. Is this loan possible?")
 
 
 def test_translation_failures_keep_the_question(monkeypatch):
