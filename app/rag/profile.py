@@ -262,6 +262,25 @@ class Profile:
                 "eligibility": {k: v for k, v in self.calc.items() if k not in ("table", "verdict")}}
 
 
+# A property's area type / authority, which a location field sometimes gets instead of a city
+# ("Minicipal corporation mai hai"): the bankers are listed per city, so it must not replace one.
+_NOT_PLACE = re.compile(r"(?i)\b(m[iu]nicipal|corporation|council|limits?|gram ?panchayat|grampanchayat|"
+                        r"r[- ]?zone|red zone|yellow zone|green zone|zone|gaothan|gavthan|gunthewari|na plot|"
+                        r"non[- ]?agri\w*|outside|inside)\b")
+_FILLER = re.compile(r"(?i)\b(mai|me|mein|madhe|madhye|hai|ahe|aahe|ki|ka|cha|chi|che|in|at|the|area|property)\b")
+
+
+def split_place(value: str) -> Tuple[str, str]:
+    """(the place name, the area-type detail) of a location value: "Pune Municipal Corporation" -> ("Pune",
+    "Pune Municipal Corporation"); "Minicipal corporation mai hai" -> ("", that); "Pune" -> ("Pune", "")."""
+    v = (value or "").strip()
+    m = _NOT_PLACE.search(v)
+    if not m:
+        return v, ""
+    place = " ".join(_FILLER.sub(" ", v[:m.start()]).split()).strip(" ,-")
+    return (place if len(place) >= 3 else ""), v
+
+
 def extract(question: str) -> Profile:
     from app.rag.llm import get_llm, structured
     from app.rag.metering import purpose
@@ -280,7 +299,8 @@ RULES
   "PL" Personal Loan, "BL" Business Loan.
 - monthly_income: monthly salary / income as written; annual_income only if the message gives a yearly figure.
 - property_location: the city of the property / where the loan is needed (e.g. "Pune"); job_location: where the
-  customer works, if stated separately.
+  customer works, if stated separately. Only a place name: the property's area type or authority (municipal
+  corporation, gram panchayat, R-zone, red zone, gunthewari, NA plot) goes in other.
 - Fill the matching field for each detail: CIBIL / credit score in cibil, EMIs in existing_emi, the loan needed in
   loan_amount, dues in outstanding_dues. A detail stated as "none" or "no" is still stated: write "None".
 - customer_name only if the message names the customer. Never extract phone numbers.
@@ -294,7 +314,14 @@ Return JSON only, with exactly these keys:
     fields = {k: str(v).strip() for k, v in out.model_dump().items() if k != "other" and v not in (None, "")}
     if fields.get("loan_type") not in LOAN_TYPES:
         fields.pop("loan_type", None)
-    prof = Profile(question=question, fields=fields, other=[str(o).strip() for o in out.other if str(o).strip()][:8])
+    other = [str(o).strip() for o in out.other if str(o).strip()]
+    for k in ("property_location", "job_location"):
+        if k in fields:
+            place, detail = split_place(fields[k])
+            if detail:
+                other.insert(0, f"{label(k)}: {detail}")
+                fields.pop(k) if not place else fields.__setitem__(k, place)
+    prof = Profile(question=question, fields=fields, other=other[:8])
     prof.calc = compute(prof.fields)
     return prof
 

@@ -181,3 +181,35 @@ def test_answer_failing_the_source_check_is_rewritten_once(folder, monkeypatch):
     ev = _events(_client().post("/api/chat/stream", json={"mode": "kb", "question": "Sachin Agarwal"}).text)
     assert not any(k == "replace" for k, _ in ev)
     assert ("verification", {"unsupported": ["9800000009"]}) in ev
+
+
+CODE_BOOK = [["BANK NAME", "HL", "LAP", "BL", "PL"],
+             ["Kotak Bank", "171504070", "171504070", "171504070", "171504070"],
+             ["HDFC Bank", "616973", "616973", "616973", "616973"],
+             ["Axis Finance", "AFLR865", "AFLR865", "-", "-"],
+             ["DCB", "DEL0330", "DEL0330", "-", "-"]]
+CAR_CODES = [["PRODUCT", "BANK NAME", "CODE"],
+             ["NEW CAR LOAN", "Kotak Mahindra Prime - Car", "56395314"],
+             ["NEW CAR LOAN", "HDFC Bank", "616973-CAR"]]
+
+
+def test_codes_for_several_lenders_come_from_each_lenders_product_row(folder):
+    """One search would let the first file with any match (a car-loan sheet with a CODE column) answer for every
+    lender; each lender is searched on its own, keeping the product filter before the code-column preference."""
+    _xlsx(folder / "Code Book-3.xlsx", CODE_BOOK[:2])
+    _xlsx(folder / "Code Book-6.xlsx", CODE_BOOK)                       # the newest edition, by its number
+    _xlsx(folder / "Vehicle CODES.xlsx", CAR_CODES)
+    kb.sync()
+    look = lookup.find("LAP Urban Money code for Kotak Bank, HDFC Bank, Axis Finance, DCB, Nobody Finance",
+                       ["Kotak Mahindra Bank", "HDFC Bank", "Axis Finance"], ["LAP"])
+    rows = [r for f in look.files for r in f["rows"]]
+    assert all("Code Book-6" in f["path"] for f in look.files)
+    assert any("Kotak" in r and "LAP: 171504070" in r for r in rows) and any("AFLR865" in r for r in rows)
+    assert any("DEL0330" in r for r in rows)               # a lender the bank list does not know, by its own name
+    assert not any("CAR" in r for r in rows) and look.missing == ["Nobody Finance"]   # never "finance" rows
+    assert "No row in any table names: Nobody Finance." in look.documents()[0].page_content
+
+
+def test_edition_numbers_in_file_names():
+    assert [lookup._edition(p) for p in ["x/Code Book-6.xlsx", "Payout v2.xls", "RM list (3).xlsx",
+                                         "Pan India RM list Aug 2026.xlsx", "CODES AND CONTACTS.xls"]] == [6, 2, 3, 0, 0]

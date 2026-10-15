@@ -15,6 +15,9 @@ app/services/recommendations.py); a follow-up refers to the latest exchange.
   alternative_lenders  more lenders, excluding every lender already shown for this customer ("other than above")
   explain_lender       why a lender is or is not in the list ("why not HDFC?"): from the rules engine's result and
                        the RM lists, never a guessed reason
+  lender_facts         a code / payout / rate / document of the lenders the conversation listed ("Urban code of
+                       respective banks", "their payouts"): asked as its own question, for those lenders and the
+                       customer's loan type, so it never falls back to a lender from an older question
   new_case             start over ("start a new case"): nothing of the previous customer is carried
   clarify              two or more different meanings are plausible: one short question back
   followup             any other follow-up (retrieval.understand resolves it into a standalone question)
@@ -35,7 +38,15 @@ from app.rag import entities, profile as profiles
 log = logging.getLogger(__name__)
 NEEDS_CUSTOMER = ("update_profile", "loan_type_change", "what_if", "ask_lender", "contact_followup",
                   "alternative_lenders", "explain_lender")
-RELATIONS = NEEDS_CUSTOMER + ("new_case", "clarify", "followup", "new")
+RELATIONS = NEEDS_CUSTOMER + ("lender_facts", "new_case", "clarify", "followup", "new")
+MAX_FACT_LENDERS = 12               # lenders asked about in one "their codes" follow-up
+# "their / these / respective / above banks": the lenders the conversation listed
+_REFERS = re.compile(r"\b(respective|their|these|those|above|listed|same|all (?:the |these )?(?:banks?|lenders?|nbfcs?)|"
+                     r"each (?:bank|lender))\b", re.I)
+# the words a fact follow-up asks with, for the question asked in its place
+_FACT_WORDS = {"code": "Urban Money code", "payout": "payout", "roi": "ROI", "processing_fee": "processing fee",
+               "documents": "documents required", "pincode": "pincode list", "ltv": "LTV", "tenure": "tenure",
+               "max_amount": "maximum loan amount", "min_amount": "minimum loan amount"}
 ANSWER_CHARS = 900                  # how much of the last answer the router sees
 # Facts that are not "which bankers for this customer": a message asking for one is its own question.
 NOT_BANKERS = {"code", "pincode", "payout", "roi", "processing_fee", "documents", "max_amount", "min_amount", "ltv",
@@ -81,9 +92,10 @@ class Route:
     profile: Optional["profiles.Profile"] = None     # the customer to answer with (updated / scenario / filtered)
     direct: str = ""                                  # the app's own reply (new case, clarification)
     options: List[str] = field(default_factory=list)  # clarification choices
+    question: str = ""                                # lender_facts: the question answered instead (no history)
 
     def trace(self) -> dict:
-        return {"relation": self.relation, "reason": self.reason, "lenders": self.lenders,
+        return {"relation": self.relation, "reason": self.reason, "lenders": self.lenders, "question": self.question,
                 "earlier_profile": self.active.fields if self.active else None,
                 "earlier_record": self.active.record_id if self.active else None,
                 "excluded": self.profile.exclude if self.profile else [], "options": self.options}
@@ -202,8 +214,11 @@ def _decide(llm, question: str, history: list, act: Optional[Active]) -> _Decisi
   option", "show me other banks".
 - explain_lender: why a lender is or is not in the list, or whether it suits this customer, e.g. "why not HDFC?",
   "why did you skip ICICI?". Put the lender names in lenders.
-Not about that customer: a question about a code, payout, rate, pincode, document or policy figure, or about
-another customer; that is new (or followup if it cannot be understood on its own).
+- lender_facts: a code, payout, rate, fee or document question about the lenders listed earlier in the
+  conversation, naming none of them, e.g. "their codes", "Urban code of respective banks", "payout for these banks".
+  Put lender names in lenders only if the message itself names them.
+Not about that customer: a question about a code, payout, rate, pincode, document or policy figure that names its
+own lender, or about another customer; that is new (or followup if it cannot be understood on its own).
 """ if act else ""
     profile_block = f"CUSTOMER IN THE LAST ANSWER:\n{_profile_lines(act)}\n\n" if act else ""
     with purpose("followup_route"):
@@ -296,6 +311,36 @@ def _options(options: List[str]) -> List[str]:
             if o.strip() and len(o.strip()) <= 48 and (entities.find_banks(o, known) or entities.find_products(o))][:3]
 
 
+def listed_lenders(history: list) -> List[str]:
+    """The lenders of the latest answer that listed any (its bankers table, then its "Also check"): a later answer
+    for the same customer may have found none ("no matching banker in this location")."""
+    from app.rag.grounding import is_not_found
+    for m in reversed(history or []):
+        text = str(m.get("text", ""))
+        if m.get("role") == "user" or is_not_found(text):
+            continue
+        shown, also = read_lenders(text)
+        if shown or also:
+            return list(dict.fromkeys(shown + also))
+    return []
+
+
+def _lender_facts(route: Route, facts: List[str], question: str, history: list, act: Optional[Active]) -> Route:
+    """"Urban code of respective banks": the same fact for each lender the conversation listed, asked as one new
+    question (lenders, the customer's loan type, the fact), so nothing is carried from an older question."""
+    lenders = (act.shown + act.also if act else []) or listed_lenders(history)
+    if not lenders:            # nothing listed: answered as the model routed it ("lender_facts" as any follow-up)
+        return _fallback(route, "no lenders listed earlier") if route.relation == "lender_facts" else route
+    lenders = list(dict.fromkeys(lenders))[:MAX_FACT_LENDERS]
+    loan_type = (act.fields.get("loan_type") if act else "") or ""
+    what = " and ".join(_FACT_WORDS[f] for f in facts)
+    route.relation = "lender_facts"
+    route.lenders = lenders
+    route.question = f"{loan_type} {what} for {', '.join(lenders)}".strip()
+    route.reason = route.reason or "a fact for the lenders listed earlier"
+    return route
+
+
 def _fallback(route: Route, why: str) -> Route:
     route.relation, route.reason, route.profile = "followup", why, None
     return route
@@ -341,6 +386,12 @@ def _apply(route: Route, d: _Decision, question: str, history: list, act: Option
         route.direct = d.clarification.strip()
         route.options = _options(d.options)
         return route
+    facts = [m for m in entities.find_metrics(question) if m in _FACT_WORDS]
+    if facts and not entities.find_banks(question, _known_banks()) and (
+            rel == "lender_facts" or (rel in ("followup", "new", "contact_followup") and _REFERS.search(question))):
+        return _lender_facts(route, facts, question, history, act)
+    if rel == "lender_facts":
+        return _fallback(route, "lender_facts without a fact asked")
     if rel in NEEDS_CUSTOMER and act is None:
         return _fallback(route, f"{rel} without a customer in the last answer")
     if rel in ("ask_lender", "explain_lender", "contact_followup") and _own_question(question, act):

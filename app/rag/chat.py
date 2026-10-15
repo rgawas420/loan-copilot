@@ -578,8 +578,8 @@ def _route(mode: str, question: str, history, attachments, partial: str, user_id
                                   direct=followup.ASK_WHICH), history
         return None, history
     route = followup.resolve(question, history, user_id, _conversation_id())
-    if route and route.relation in ("new", "new_case"):
-        return route, []
+    if route and (route.relation in ("new", "new_case") or route.question):
+        return route, []                          # route.question: answered on its own (followup.lender_facts)
     return route, history
 
 
@@ -695,6 +695,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             yield "status", {"stage": "search", "text": "Reading the conversation"}
         route, history = _route(mode, question, history, attachments, partial, user_id)
         prof = route.profile if route else None
+        question = route.question if route is not None and route.question else question
         if route is not None and route.direct:
             text, info, _ = _direct_route(mode, question, route, user_id, "chat")
             yield "token", text
@@ -809,6 +810,7 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     elif llm is not None:
         route, history = _route(mode, question, history, attachments, "", user_id)
         prof = route.profile if route else None
+        question = route.question if route is not None and route.question else question
         if route is not None and route.direct:
             text, info, tid = _direct_route(mode, question, route, user_id, origin)
             return {"answer": text, "sources": [], "unsupported_figures": [], "not_found": False, "llm_skipped": False,

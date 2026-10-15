@@ -122,3 +122,58 @@ def test_a_lender_question_about_another_fact_or_product_is_new(monkeypatch):
     _decided(monkeypatch, "ask_lender", ["Kotak Mahindra Bank"])
     r = followup.resolve("What is the Kotak Mahindra code for medical equipment loan?", HISTORY)
     assert r.relation == "new" and r.profile is None
+
+
+def _listed(fields, bankers=(), also=()):
+    """A profile answer as the app writes it: profile table, bankers table, "Also check"."""
+    p = profile.Profile(question=ASKED, fields=dict(fields))
+    rows = "\n".join(f"| {i} | {b} | RM | 9999999999 |" for i, b in enumerate(bankers, 1))
+    return (f"Customer summary.\n\n### Customer Profile\n{p.profile_table()}\n\n### Bankers / Lenders to Approach — Pune\n"
+            f"| # | Lender | RM | Contact |\n|---|---|---|---|\n{rows}\n\n### Also Check\n"
+            + "\n".join(f"- {a}" for a in also))
+
+
+def test_codes_of_the_respective_banks_are_asked_for_the_listed_lenders(monkeypatch):
+    lap = {**FIELDS, "loan_type": "LAP", "property_location": "Pune"}
+    hist = [{"role": "user", "text": "Mere pass ek customer hai ..."},
+            {"role": "assistant", "text": _listed(lap, ["Kotak Mahindra Bank"], ["Saraswat Bank", "Federal Bank"])},
+            {"role": "user", "text": "Minicipal corporation mai hai"},
+            {"role": "assistant", "text": _listed(lap)}]          # no banker found there: no lenders listed
+    _decided(monkeypatch, "followup")                              # the model did not see lender_facts
+    r = followup.resolve("Along with that Kindly provide Urban code of respective banks", hist)
+    assert r.relation == "lender_facts" and r.lenders == ["Kotak Mahindra Bank", "Saraswat Bank", "Federal Bank"]
+    assert r.question == "LAP Urban Money code for Kotak Mahindra Bank, Saraswat Bank, Federal Bank"
+    _, h = chat._route("kb", "their codes", hist, [], "", None)
+    assert h == []                                                 # answered on its own: no older lender carried
+
+
+def test_a_fact_question_naming_its_own_lender_is_not_rewritten(monkeypatch):
+    lap = {**FIELDS, "loan_type": "LAP", "property_location": "Pune"}
+    hist = [{"role": "user", "text": ASKED}, {"role": "assistant", "text": _listed(lap, ["Kotak Mahindra Bank"])}]
+    _decided(monkeypatch, "new")
+    monkeypatch.setattr(followup, "_known_banks", lambda: ["HDFC Bank"])
+    r = followup.resolve("HDFC Bank code for these customers", hist)
+    assert r.relation == "new" and not r.question
+
+
+def test_an_area_type_is_not_a_city():
+    assert profile.split_place("Minicipal corporation mai hai") == ("", "Minicipal corporation mai hai")
+    assert profile.split_place("Pune Municipal Corporation") == ("Pune", "Pune Municipal Corporation")
+    assert profile.split_place("Gram panchayat") == ("", "Gram panchayat")
+    assert profile.split_place("Wagholi, Pune") == ("Wagholi, Pune", "")
+
+
+def test_an_area_type_keeps_the_earlier_city(monkeypatch):
+    _decided(monkeypatch, "update_profile")
+    hist = HISTORY + [{"role": "user", "text": "city pune"},
+                      {"role": "assistant", "text": _asked_for_city().replace("| Property Location | Not provided |",
+                                                                             "| Property Location | Pune |")}]
+
+    class Out:
+        def model_dump(self):
+            return {"property_location": "Minicipal corporation mai hai"}
+        other = []
+    monkeypatch.setattr("app.rag.llm.get_llm", lambda kind="fast", max_tokens=None: object())
+    monkeypatch.setattr("app.rag.llm.structured", lambda llm, schema, prompt: Out())
+    r = followup.resolve("Minicipal corporation mai hai", hist)
+    assert r.profile.city == "Pune" and any("Minicipal corporation" in o for o in r.profile.other)

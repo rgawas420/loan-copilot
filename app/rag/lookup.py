@@ -47,7 +47,7 @@ rm rms sm sms asm asms bm bms manager managers relationship sales banker bankers
 phone phones mobile mobiles email emails name names code codes dsa pin pincode pincodes payout payouts slab slabs
 grid count records record entries entry rows row total no location locations city area region branch branches
 format formate below above table bank banks loan loans lender lenders product products related releted releletd
-regarding about available current latest new person people team who whom data sheet file
+regarding about available current latest new person people team who whom data sheet file urban money um respective
 """.split())
 
 
@@ -60,6 +60,7 @@ class Lookup:
     count_question: bool
     file_count: int = 0                                 # files with a matching row
     files: List[dict] = field(default_factory=list)   # {path, title, meta, matched, rows} (the top MAX_FILES)
+    missing: List[str] = field(default_factory=list)  # several banks asked: those no row names
 
     def documents(self) -> List[Document]:
         """One passage per file: what was filtered, the exact count, and the rows."""
@@ -75,6 +76,8 @@ class Lookup:
             if i == 0 and self.file_count > 1:
                 lines.append(f"Matching rows across the knowledge base: {self.total} in {self.file_count} files"
                              + (f" (the {len(self.files)} files with most matches are shown)." if self.file_count > len(self.files) else "."))
+            if i == 0 and self.missing:
+                lines.append(f"No row in any table names: {', '.join(self.missing)}.")
             lines += f["rows"]
             docs.append(Document(id=f"lookup-{i}", page_content="\n".join(lines),
                                  metadata={**f["meta"], "source": f["path"], "section": "Table lookup",
@@ -86,7 +89,7 @@ class Lookup:
         return {f["path"] for f in self.files}
 
     def trace(self) -> dict:
-        return {"filters": self.filters, "relaxed": self.relaxed, "total": self.total,
+        return {"filters": self.filters, "relaxed": self.relaxed, "total": self.total, "missing": self.missing,
                 "count_question": self.count_question, "file_count": self.file_count,
                 "files": [{"path": f["path"], "matched": f["matched"], "shown": len(f["rows"])} for f in self.files]}
 
@@ -179,8 +182,17 @@ def _newest_first(db, counts: Dict[str, int]) -> List[str]:
         r = db.execute("SELECT meta FROM kb_row_files WHERE path=?", (path,)).fetchone()
         title = json.loads(r[0]).get("title", "") if r else ""
         a = authority.get(path, {})
-        order.append((-_recency(path, title, a.get("effective_from")), -int(a.get("priority") or 0), -counts[path], path))
+        order.append((-_recency(path, title, a.get("effective_from")), -int(a.get("priority") or 0), -_edition(path),
+                      -counts[path], path))
     return [o[-1] for o in sorted(order)]
+
+
+def _edition(path: str) -> int:
+    """A numbered edition in the file name ("Code Book-6", "Payout Sheet v2", "RM list (3)"): 6, 2, 3; else 0.
+    Undated editions of one book were otherwise ordered by name, so Code Book-3 answered before Code Book-6."""
+    stem = re.sub(r"\.[a-z0-9]+$", "", path.rsplit("/", 1)[-1].lower())
+    m = re.search(r"(?:[-_ ]v?|\()\s*(\d{1,2})\)?$", stem)
+    return int(m.group(1)) if m else 0
 
 
 # The document types that hold the asked-for fact: a code question is answered from the code books, not from the
@@ -217,8 +229,80 @@ def _older_editions(paths: List[str]) -> Dict[str, str]:
         return {}
 
 
+ROWS_PER_BANK = 4                  # several banks in one question: rows shown for each
+
+
 def find(question: str, banks: List[str], products: List[str]) -> Optional[Lookup]:
-    """The rows that answer the question, or None when it does not ask for rows or nothing matches."""
+    """The rows that answer the question, or None when it does not ask for rows or nothing matches. A code / payout
+    question naming several banks ("LAP codes for Kotak, Saraswat, ...") is looked up bank by bank: in one search
+    the first file with any match (a sheet that names one of them) would answer for all of them."""
+    others = _unlisted_names(question, banks)
+    if len(banks) + len(others) > 1 and _wanted_types(question):
+        return _find_each(question, banks, products, others)
+    return _find_one(question, banks, products)
+
+
+_CORPORATE = set("bank finance financial financiers fincorp housing capital services ltd limited pvt private company "
+                 "small india home co corp corporation investment credit".split())
+
+
+def _distinctive(name: str) -> List[str]:
+    """The words that identify a lender the bank list does not know ("Saraswat Bank" -> ["saraswat"]), when every
+    one of them occurs in some table; else [] (a name nowhere in the tables must not match others' rows by
+    "finance")."""
+    from app.services.knowledge_base import _db
+    words = [w for w in filter_words(name, [], []) if w not in _CORPORATE]
+    if not words:
+        return []
+    with closing(_db()) as db:
+        return words if all(_exists(db, w) for w in words) else []
+
+
+def _unlisted_names(question: str, banks: List[str]) -> List[str]:
+    """Lenders in a list question ("... code for Kotak Bank, Saraswat Bank, DCB") that the bank list does not
+    know: searched by their own words, so a code book row "DCB | LAP: DEL0330" is still found."""
+    m = re.search(r"\bfor\s+(.+)$", question, re.I)
+    if not m or "," not in m.group(1):
+        return []
+    out = []
+    for item in (s.strip(" .?") for s in m.group(1).split(",")):
+        if item and len(item) <= 60 and not entities.find_banks(item):
+            out.append(item)
+    return out
+
+
+_FACT_TERMS = {"code": "code", "payout": "payout", "pincode": "pincode"}
+
+
+def _find_each(question: str, banks: List[str], products: List[str], others: List[str] = ()) -> Optional[Lookup]:
+    # each bank is searched with only the fact asked for: the rest of a list question is other lenders' names
+    # (some the bank list does not know, which as filter words would match nothing)
+    asked = " ".join(_FACT_TERMS[m] for m in entities.find_metrics(question) if m in _FACT_TERMS)
+    merged, missing = {}, []
+    total = 0
+    for bank in [*banks, *others]:
+        known = bank in banks
+        if known:
+            one = _find_one(f"{bank} {asked}", [bank], products)
+        else:
+            words = _distinctive(bank)
+            one = _find_one(f"{' '.join(words)} {asked}", [], products) if words else None
+        if not one or not one.files:
+            missing.append(bank)
+            continue
+        total += one.total
+        f = one.files[0]                                           # the newest / best file for this bank
+        got = merged.setdefault(f["path"], {**f, "rows": [], "matched": 0})
+        got["rows"] += [r for r in f["rows"][:ROWS_PER_BANK] if r not in got["rows"]]
+        got["matched"] += len(f["rows"][:ROWS_PER_BANK])
+    if not merged:
+        return None
+    files = list(merged.values())
+    return Lookup(question=question, filters={"bank": [*banks, *others], "product": products}, relaxed=[], total=total,
+                  count_question=False, file_count=len(files), files=files, missing=missing)
+
+
+def _find_one(question: str, banks: List[str], products: List[str]) -> Optional[Lookup]:
     from app.services import kb_versions
     from app.services.knowledge_base import _db
     count_q = bool(_COUNT.search(question))
@@ -245,8 +329,10 @@ def find(question: str, banks: List[str], products: List[str]) -> Optional[Looku
             wanted = _wanted_types(question)
             # A code / payout / pincode question: first only the files of that type (for a code, rows with a code
             # column first), dropping the product filter there before looking at any other file.
-            typed = [(prod, rel, extra) for extra in ([["code"], []] if "code" in entities.find_metrics(question) else [[]])
-                     for prod, rel in attempts] if wanted else []
+            # The product filter is kept longer than the code-column preference: a code book row "LAP: 171504070"
+            # answers "Kotak LAP code", a vehicle sheet's "CODE: 171504070" row for car loans does not.
+            typed = [(prod, rel, extra) for prod, rel in attempts
+                     for extra in ([["code"], []] if "code" in entities.find_metrics(question) else [[]])] if wanted else []
             counts, expr, relaxed = {}, "", []
             for prod, relaxed, extra in typed:
                 # the extra term must be in the row itself, not in the file title every row carries ("CODES AND ...")
