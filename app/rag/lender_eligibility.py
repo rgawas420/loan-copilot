@@ -159,11 +159,13 @@ def coverage(min_rms: int = 1, all_products: bool = False) -> dict:
             status = "loaded"
         rows.append({"loan_type": product, "lender": lender, "rms": rms, "cities": cities, "rules": status,
                      "program": p.name if p else "", "verified": str(p.policy_last_verified) if p and p.policy_last_verified else ""})
-    from app.services import policy_gaps
+    from app.services import policy_gaps, policy_research
     found = policy_gaps.criteria({(_key(r["lender"]), r["loan_type"]) for r in rows})
+    official = {n: bool(policy_research.official_domains(n)) for n in {r["lender"] for r in rows}}
     totals = {}
     for r in rows:
         r["criteria"] = found[(_key(r["lender"]), r["loan_type"])]      # which criteria policy facts give, verified or not
+        r["official_site"] = official[r["lender"]]                        # its own website can be researched
         t = totals.setdefault(r["loan_type"], {"lenders": 0, "missing": 0, "sample": 0, "stale": 0, "loaded": 0})
         t["lenders"] += 1
         t[r["rules"]] += 1

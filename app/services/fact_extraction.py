@@ -81,8 +81,8 @@ def band(text: str) -> Optional[tuple]:
 
 def _norm(s: str) -> str:
     """Compare text the way OCR leaves it: no spaces, lower case, l/I and O/0 confusions folded."""
-    s = re.sub(r"\s+", "", (s or "").lower())
-    return s.replace("₹", "").replace("rs.", "").translate(str.maketrans({"l": "i", "o": "0"}))
+    s = re.sub(r"\brs\.?\s*(?=\d)", "", (s or "").lower().replace("₹", ""))   # "Rs. 5" -> "5" (not "years.")
+    return re.sub(r"\s+", "", s).translate(str.maketrans({"l": "i", "o": "0"}))
 
 
 def _occurs(part: str, text_norm: str) -> bool:

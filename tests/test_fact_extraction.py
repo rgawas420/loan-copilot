@@ -151,3 +151,8 @@ def test_an_amount_band_given_as_the_condition_is_moved_and_amount_facts_keep_th
     assert salary["customer_category"] == "Salary>75K" and salary["amount_min"] is None    # income, not loan amount
     amt, _ = fe.check(P(fact="max_amount", value="75 Lakh", amount_band="35 Lakh to 75 Lakh"), d, t)
     assert (amt["amount_min"], amt["amount_max"]) == (None, None)
+
+
+def test_currency_marks_are_ignored_but_words_ending_in_rs_are_kept():
+    t = fe._norm("Tenure up to 30 years. Fee Rs. 5,000 or Rs 7,500")
+    assert fe._occurs("30 years", t) and fe._occurs("5,000", t) and fe._occurs("₹7,500", t)

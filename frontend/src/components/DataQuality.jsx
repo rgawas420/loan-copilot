@@ -32,6 +32,23 @@ function LenderRules() {
   const [onlyGaps, setOnlyGaps] = useState(true);
   const load = useCallback(() => { setError(""); api.policyCoverage(minRms).then(setData).catch((e) => setError(e.message)); }, [minRms]);
   useEffect(load, [load]);
+  // Reading lenders' own websites for missing criteria runs on the server; poll while it runs.
+  const [job, setJob] = useState(null);
+  useEffect(() => {
+    let timer;
+    const poll = () => api.factsResearchStatus().then((j) => {
+      setJob(j);
+      if (j.running) timer = setTimeout(poll, 5000); else if (j.finished) load();
+    }).catch(() => {});
+    poll();
+    return () => clearTimeout(timer);
+  }, [job?.running, load]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const gaps = (r) => (data?.criteria || []).filter((c) => ["missing", "expired"].includes(r.criteria?.[c]));
+  async function research(list) {
+    setError("");
+    try { setJob(await api.factsResearch(list.map((r) => ({ lender: r.lender, loan_type: r.loan_type, criteria: gaps(r) })))); }
+    catch (x) { setError(x.message); }
+  }
   const types = data ? Object.keys(data.totals) : [];
   const rows = (data?.lenders || []).filter((r) => (!type || r.loan_type === type) && (!onlyGaps || r.rules !== "loaded"));
   return (
@@ -50,6 +67,21 @@ function LenderRules() {
         income, FOIR, LTV, loan amount) are loaded. Without rules the app ranks bankers by RM availability only and
         answers "why not this lender?" with "can't verify". Send this list to the credit team to fill the gaps.</p>
       {error && <p className="err" role="alert">{error}</p>}
+      {job?.running && <p className="hint" role="status">Reading official websites ({job.done} of {job.total}): {job.current}.
+        Facts found go to Policy facts as pending.</p>}
+      {!job?.running && job?.results?.length > 0 && (
+        <details className="res-fold">
+          <summary>Last official-site research ({job.finished?.slice(0, 16).replace("T", " ")}):{" "}
+            {job.results.reduce((n, r) => n + (r.added || 0), 0)} fact(s) added, pending approval in Policy facts</summary>
+          <ul className="small">{job.results.map((r, i) => (
+            <li key={i}>{r.lender} / {r.loan_type}: {r.status === "done" ? `${r.added} added from ${r.pages.length} page(s)`
+              : r.status === "no_official_site" ? "no known official website"
+              : r.status === "source_unavailable" ? `site not available (${r.error}); try again later`
+              : r.status === "provider_failure" ? `AI provider failed (${r.error}); try again later` : `failed: ${r.error}`}
+              {(r.pages || []).map((p) => <div key={p.url} className="muted">{p.added} from <a href={p.url} target="_blank" rel="noopener noreferrer">{p.url}</a></div>)}</li>
+          ))}</ul>
+        </details>
+      )}
       {!data && !error && <p className="muted">Loading…</p>}
       {data && (
         <>
@@ -105,12 +137,23 @@ function LenderRules() {
                     {r.program && <span className="small muted"> {r.program}{r.verified ? `, verified ${r.verified}` : ""}</span>}</td>
                   <td className="small">{(data.criteria || []).filter((c) => r.criteria?.[c] && r.criteria[c] !== "n/a").map((c) => (
                     <span key={c} className={`tag ${CRIT_TAG[r.criteria[c]]}`} style={{ marginRight: 4 }}
-                          title={`${CRIT_SHORT[c] || c}: ${r.criteria[c]}`}>{CRIT_SHORT[c] || c}</span>))}</td>
+                          title={`${CRIT_SHORT[c] || c}: ${r.criteria[c]}`}>{CRIT_SHORT[c] || c}</span>))}
+                    {r.official_site && gaps(r).length > 0 && (
+                      <button className="btn btn-ghost btn-sm" disabled={job?.running}
+                              title="Read the lender's own website for the missing criteria (only the lender name, loan type and criterion names are searched)"
+                              onClick={() => research([r])}>Research site</button>)}</td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
           {rows.length > 300 && <p className="hint">Showing 300 of {rows.length}. Narrow by loan type.</p>}
+          {(() => {
+            const todo = rows.filter((r) => r.official_site && gaps(r).length > 0).slice(0, 10);
+            return todo.length > 0 && (
+              <p><button className="btn btn-ghost btn-sm" disabled={job?.running} onClick={() => research(todo)}>
+                Research the first {todo.length} shown on their official sites</button>
+                <span className="small muted"> Uses AI tokens; facts found wait for approval.</span></p>);
+          })()}
         </>
       )}
     </section>

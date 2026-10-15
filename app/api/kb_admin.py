@@ -228,6 +228,43 @@ def facts_extract_start(force: bool = False, user=Depends(admin_user)):
     return fact_extraction.job_status()
 
 
+class ResearchPair(BaseModel):
+    lender: str = Field(min_length=2, max_length=120)
+    loan_type: str = Field(min_length=2, max_length=60)
+    criteria: Optional[List[str]] = Field(default=None, max_length=10)
+
+
+class ResearchIn(BaseModel):
+    pairs: List[ResearchPair] = Field(min_length=1, max_length=50)
+
+
+@router.get("/facts/research")
+def facts_research_status(_=Depends(admin_user)):
+    from app.services import policy_research
+    return policy_research.job_status()
+
+
+@router.post("/facts/research")
+def facts_research_start(body: ResearchIn, user=Depends(admin_user)):
+    """Read lenders' own websites for missing criteria into PENDING facts (in the background). Only lenders with a
+    known official domain; the search query holds the lender, the loan type and criterion words, nothing else."""
+    from app.rag.questionnaire import LOAN_TYPES
+    from app.services import policy_research
+    bad = [p.loan_type for p in body.pairs if p.loan_type not in LOAN_TYPES]
+    if bad:
+        raise HTTPException(400, f"Unknown loan type: {bad[0]}.")
+    pairs = [p.model_dump() for p in body.pairs]
+    for p in pairs:
+        try:
+            policy_research.query(p["lender"], p["loan_type"], p["criteria"] or policy_research.CRITERIA)
+        except policy_research.UnsafeQuery:
+            raise HTTPException(400, f"'{p['lender']}' can't be searched for: use the lender's name only.")
+    if not policy_research.start_job(pairs, user["email"]):
+        raise HTTPException(409, "Research is already running.")
+    kb_audit.record("facts", user["email"], detail=f"started official-site research for {len(pairs)} lender / loan type(s)")
+    return policy_research.job_status()
+
+
 class ChecklistIn(BaseModel):
     grp: str = Field(min_length=1, max_length=60)
     item: str = Field(min_length=1, max_length=300)
