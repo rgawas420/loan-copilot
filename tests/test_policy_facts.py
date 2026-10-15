@@ -143,3 +143,20 @@ def test_an_old_table_gets_the_new_columns(tmp_path, monkeypatch):
         row = dict(db.execute("SELECT * FROM policy_facts").fetchone())
     assert set(policy_facts.COLUMNS) <= cols
     assert row["value"] == "9%" and row["source_type"] == "" and policy_facts.verification(row) == policy_facts.VERIFIED
+
+
+def test_an_internal_and_an_official_value_that_differ_are_both_shown_and_neither_becomes_a_rule(monkeypatch):
+    from app.services import fact_programs
+    policy_facts.import_csv(
+        "lender,product,fact,value,source,source_url,source_type\n"
+        "HDFC Bank,Home Loan,foir,60%,HDFC HL policy Aug 2026.pdf,,\n"
+        "HDFC Bank,Home Loan,foir,65%,HDFC home loan page,https://www.hdfcbank.com/home-loan,lender_official\n")
+    policy_facts.approve([f["fact_id"] for f in policy_facts.listing("pending")])
+    monkeypatch.setattr(retrieval, "vector_hits", lambda *a, **k: [])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda *a, **k: [])
+    prep = chat.Prepared("kb", "What is the HDFC home loan FOIR?", {}, {}, None, [], [], "", use_llm=False)
+    assert "Maximum FOIR: 60%" in prep.context and "HDFC HL policy Aug 2026.pdf" in prep.context
+    assert "Maximum FOIR: 65%" in prep.context and "URL: https://www.hdfcbank.com/home-loan" in prep.context
+    rows = [r for r in policy_facts.listing("approved")]
+    _, report = fact_programs.build(rows, set())
+    assert any("foir has different values" in r for r in report)            # a conflict is not a rule

@@ -20,7 +20,7 @@ fi
 
 ARCHIVE="$(mktemp -u)-urban-money.tgz"
 tar --exclude=./venv --exclude=node_modules --exclude=./frontend/dist --exclude=./var --exclude=./uploads \
-    --exclude="./data/URBAN MONEY" --exclude=./kb --exclude=./storage --exclude=./backups \
+    --exclude="./data/URBAN MONEY" --exclude=./data/policies/All_Bank_Product_Policy --exclude=./kb --exclude=./storage --exclude=./backups \
     --exclude=./mobile --exclude=__pycache__ --exclude=.pytest_cache --exclude=./.env --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
     -czf "$ARCHIVE" .
 echo "Packaged $(du -h "$ARCHIVE" | cut -f1); uploading..."

@@ -6,8 +6,9 @@ Every supported file under the Urban Money folder (any depth, any name) is part 
   3. indexes new files, re-indexes changed ones and removes deleted ones, in the vector store
      (Pinecone: incremental, tracked in a manifest) and in a SQLite FTS5 keyword index used for exact
      lookups (pincodes, DSA codes, phone numbers, company names) that embeddings miss.
-     Files with more than kb_vector_max_chunks chunks (e.g. a 180k-row employer master) go to the keyword
-     index only (status 'keyword'): they are exact lookups, and as vectors they would crowd out everything else.
+     Files with more than kb_vector_max_chunks chunks (e.g. a 180k-row employer master), and pincode / company
+     lists of any size, go to the keyword index only (status 'keyword'): they are exact lookups, and as vectors
+     they would crowd out everything else.
 Chunk ids are deterministic (path + content hash + position), so an interrupted sync is safe to re-run.
 """
 import hashlib
@@ -86,6 +87,19 @@ def _db():
     """ + lookup.SCHEMA + banker_directory_schema() + aliases_schema() + policy_facts_schema() + kb_staging_schema() + kb_verify_schema() + ocr_review_schema() + kb_audit_schema())
     _migrate(c, s.kb_index_db)
     return c
+
+
+# Lists searched by exact value (a pincode, a company name): as vectors, thousands of near-identical rows crowd the
+# policy text out of semantic search (pincode lists were 31k of the index's vectors, policies 231). The keyword and
+# row indexes find their values exactly.
+KEYWORD_ONLY_TYPES = {"Pincode list", "Company list"}
+
+
+def _doc_type(db, rel: str, parts) -> str:
+    """The document's type: as an admin set or the app inferred it, else inferred now from its name and text."""
+    from app.rag import entities
+    row = db.execute("SELECT doc_type FROM kb_docs WHERE path=?", (rel,)).fetchone()
+    return (row["doc_type"] if row and row["doc_type"] else None) or entities.infer_doc_type(Path(rel).name, _sample(parts))
 
 
 _migrated: set = set()
@@ -399,7 +413,8 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     db.commit()
                     continue
                 ids = chunk_ids(rel, sha, len(docs))
-                if len(docs) > max_vector_chunks:                             # huge list: keyword index only
+                if len(docs) > max_vector_chunks or _doc_type(db, rel, parts) in KEYWORD_ONLY_TYPES:
+                    # a huge list, or a pincode / company list: exact lookups, keyword index only
                     _index_keywords(db, rel, ids, docs)
                     lookup.index_rows(db, rel, parts, meta)
                     db.execute("INSERT OR REPLACE INTO kb_files VALUES (?,?,?,?,?,?,?,?,?)",
@@ -411,7 +426,7 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                         kb_audit.record("process", by, rel, meta["document_id"], meta["version"],
                                         f"{len(docs)} sections (keyword index only)", db=db)
                         db.commit()
-                    log.info("KB: %s has %d chunks (> %d): keyword index only", rel, len(docs), max_vector_chunks)
+                    log.info("KB: %s (%d chunks): keyword index only", rel, len(docs))
                     continue
                 # record first, so an interrupted upload can still be cleaned up by the next sync
                 db.execute("INSERT OR REPLACE INTO kb_files VALUES (?,?,?,?,?,?,?,?,?)",

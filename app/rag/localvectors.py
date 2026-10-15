@@ -99,6 +99,18 @@ def _hashable(v):
         return json.dumps(v, sort_keys=True, default=str)
 
 
+def _compressed_json(rows: Iterable[tuple]) -> bytes:
+    """zlib(json.dumps([[id, text, meta], ...])), encoded one row at a time: building the whole JSON string first
+    needs several times the index's size in memory, and ran out of it on a PC with the app running."""
+    z = zlib.compressobj(3)
+    out = [z.compress(b"[")]
+    for n, (i, t, m) in enumerate(rows):
+        out.append(z.compress((("," if n else "") + json.dumps([i, t, m], ensure_ascii=False, default=str)).encode()))
+    out.append(z.compress(b"]"))
+    out.append(z.flush())
+    return b"".join(out)
+
+
 def _normalise(m: np.ndarray) -> np.ndarray:
     m = np.asarray(m, dtype=np.float32)
     if m.ndim == 1:
@@ -148,8 +160,7 @@ class LocalVectorStore:
             snap = self._snap
             info = {"format": FORMAT, "model": self.model, "dim": self.dim, "count": len(snap.ids),
                     "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-            docs = zlib.compress(json.dumps([[i, t, m] for i, t, m in zip(snap.ids, snap.texts, snap.metas)],
-                                            ensure_ascii=False, default=str).encode(), 3)
+            docs = _compressed_json(zip(snap.ids, snap.texts, snap.metas))
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
             try:

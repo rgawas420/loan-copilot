@@ -259,3 +259,43 @@ def test_public_questions_go_to_the_web_not_the_knowledge_base(monkeypatch):
     assert [(s["ref"], s["url"]) for s in dict(ev)["sources"]] == [("W1", "https://sbi.co.in/"), ("W2", "https://www.axisbank.com/")]
     assert dict(ev)["verification"]["unsupported"] == ["https://sbi-netbank.help"]   # a look-alike link is flagged
     assert "Official website of SBI" in llm.prompts[0]
+
+
+def test_two_users_answered_at_the_same_time_get_only_their_own_answer(monkeypatch):
+    import re
+    import threading
+    import time
+    both_in = threading.Barrier(2, timeout=10)
+
+    class EchoLLM:
+        """Answers with the case marker it finds in its own prompt, slowly, while the other request is running."""
+        def __init__(self):
+            self.prompts = []
+
+        def stream(self, prompt):
+            text = prompt if isinstance(prompt, str) else "\n".join(m.content for m in prompt)
+            self.prompts.append(text)
+            both_in.wait()                                       # both requests are inside the model at once
+            for piece in ("Case ", re.search(r"CASE-[A-Z]+", text).group(0), "."):
+                time.sleep(0.05)
+                yield type("Chunk", (), {"content": piece})()
+
+    llm = EchoLLM()
+    monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
+    _kb(monkeypatch, DOCS)
+    users = {name: _user() for name in ("ALICE", "BOB")}
+    out = {}
+
+    def ask(name):
+        c, _ = users[name]
+        r = c.post("/api/chat/stream", json={"mode": "kb", "question": f"Axis home loan code for CASE-{name}?",
+                                             "conversation_id": f"conv-{name.lower()}"})
+        out[name] = "".join(p for k, p in _events(r.text) if k == "token")
+
+    threads = [threading.Thread(target=ask, args=(n,)) for n in users]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert out == {"ALICE": "Case CASE-ALICE.", "BOB": "Case CASE-BOB."}
+    assert sorted(len(re.findall(r"CASE-[A-Z]+", p)) for p in llm.prompts) == [1, 1]   # no prompt holds both

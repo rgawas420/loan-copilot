@@ -83,6 +83,16 @@ def init_db():
 
 
 # ------------------------------------------------------------------ configuration
+def _vector_backend() -> str:
+    """The vector store answers actually use (VECTOR_STORE), not whether a Pinecone key happens to be set."""
+    from app.rag import vectorstore
+    try:
+        b = vectorstore.backend()
+    except ValueError as e:
+        return f"invalid ({e})"
+    return "in-memory" if b == "memory" else b
+
+
 def config() -> dict:
     """Everything that decides an answer. Recorded with every trace and run; a change triggers the golden tests."""
     from app.rag import grounding, rerank, retrieval
@@ -96,7 +106,7 @@ def config() -> dict:
             "reranker": s.reranker, "reranker_in_use": rerank.describe(), "candidates": s.rag_candidates,
             "top_k": s.rag_top_k, "min_relevance": s.rag_min_relevance, "chunker_version": CHUNKER_VERSION,
             "retrieval_version": retrieval.RETRIEVAL_VERSION,
-            "vector_store": "pinecone" if s.pinecone_api_key else "in-memory",
+            "vector_store": _vector_backend(),
             "llm_configured": configured()}
 
 

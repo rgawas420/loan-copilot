@@ -186,3 +186,14 @@ def test_folder_found_case_insensitively(monkeypatch, tmp_path):
     monkeypatch.setattr(kb, "BASE_DIR", tmp_path)
     (tmp_path / "data" / "URBAN MONEY").mkdir(parents=True)
     assert kb.kb_root() == tmp_path / "data" / "URBAN MONEY"
+
+
+def test_a_pincode_list_of_any_size_goes_to_the_keyword_index_only(folder):
+    root, store = folder
+    pins = "\n".join(f"{400001 + i},Mumbai,Serviceable" for i in range(60))
+    (root / "Lender Pincode List.csv").write_text("Pincode,City,Status\n" + pins + "\n")
+    (root / "policy.txt").write_text("Fibe personal loan minimum CIBIL 700 for salaried customers.")
+    r = kb.sync()
+    assert r["keyword_only"] == ["Lender Pincode List.csv"] and r["indexed"] == ["policy.txt"]
+    assert not any("400010" in d.page_content for d in store.docs.values())     # no pincode vectors
+    assert kb.keyword_search("is 400010 serviceable?")                             # still found exactly

@@ -131,3 +131,21 @@ def test_admin_api_checks_the_request_and_coverage_says_which_lenders_can_be_res
     assert ok.status_code == 200 and started == [[{"lender": LENDER, "loan_type": HL, "criteria": ["roi"]}]]
     assert c.get("/api/admin/kb/facts/research").status_code == 200
     assert pr.official_domains(LENDER) and not pr.official_domains("Some Unknown Finance Co")
+
+
+def test_an_official_fact_fills_a_gap_once_approved(monkeypatch):
+    import app.rag.chat as chat
+    import app.rag.retrieval as retrieval
+    _model(monkeypatch, [{"fact": "min_cibil", "value": "700", "quote": "Minimum CIBIL score of 700"}])
+    monkeypatch.setattr(retrieval, "vector_hits", lambda *a, **k: [])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda *a, **k: [])
+    ask = lambda: chat.Prepared("kb", "What is the minimum CIBIL for AU Small Finance Bank home loan?", {}, {}, None,
+                                [], [], "", use_llm=False)
+    assert ask().facts is None                                                # the gap
+    assert pr.research(LENDER, HL, ["min_cibil"], llm=object())["added"] == 1
+    assert ask().facts is None                                                # pending: not used yet
+    policy_facts.approve([f["fact_id"] for f in policy_facts.listing("pending") if f["by"] == pr.BY], "credit@example.com")
+    prep = ask()
+    assert prep.refs[0]["source"] == "Structured policy facts"
+    assert "Minimum CIBIL: 700" in prep.context and "URL: https://www.au.bank.in/personal-banking/home-loan" in prep.context
+    assert "Source type: Lender's official website / document" in prep.context

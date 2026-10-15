@@ -12,6 +12,7 @@ frontend/dist/
 .env.*
 !.env.production.example
 data/URBAN MONEY/
+data/policies/All_Bank_Product_Policy/
 tests/
 .git/
 deploy/

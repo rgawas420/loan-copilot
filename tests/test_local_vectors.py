@@ -169,3 +169,21 @@ def test_vectors_and_sync_records_move_from_pinecone_without_re_embedding(local_
     box["vs"] = make(path)
     r = kb.sync()
     assert r["indexed"] == ["b.txt"] and r["unchanged"] == 1      # only the incomplete file is redone
+
+
+def test_runs_record_the_vector_store_answers_use(monkeypatch):
+    from app.services import rag_debug
+    s = get_settings()
+    monkeypatch.setattr(s, "pinecone_api_key", "pc-key")              # a key in .env does not mean Pinecone is used
+    monkeypatch.setattr(s, "vector_store", "local")
+    assert rag_debug.config()["vector_store"] == "local"
+    monkeypatch.setattr(s, "vector_store", "auto")
+    assert rag_debug.config()["vector_store"] == "pinecone"
+
+
+def test_the_saved_index_is_encoded_row_by_row_and_reads_back(tmp_path):
+    import json, zlib
+    from app.rag.localvectors import _compressed_json
+    rows = [("a", "text with \"quotes\" and ₹", {"bank": "HDFC", "n": 1}), ("b", "", {})]
+    assert json.loads(zlib.decompress(_compressed_json(rows))) == [list(r[:2]) + [r[2]] for r in rows]
+    assert json.loads(zlib.decompress(_compressed_json([]))) == []
