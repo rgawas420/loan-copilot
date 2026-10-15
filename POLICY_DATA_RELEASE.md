@@ -74,7 +74,10 @@ from approved facts. Check: Admin > Data quality > Lender rules shows the criter
 
 - **Provider choice (Phase 2)**: one Groq 120b golden run on grounded-v12, judged by GPT-5, compared with GPT-5's
   run 18. Run 18 used Pinecone and an older knowledge base; if the scores are close, rerun GPT-5 on today's.
-- **Chat answers citing official pages for knowledge-base gaps**: changes the answer path; needs a golden run.
+- **Chat answers from the lender's own website for knowledge-base gaps** (`OFFICIAL_WEB_FALLBACK`, built, **off**):
+  only for a lender-policy question with no evidence, a lender with a known official domain, and no Urban Money
+  data asked for; marked "not yet confirmed by Urban Money". Turn it on after a golden run with it on shows no
+  regression.
 - **Pincode lists already indexed as vectors** (28 files, 31k of the index's vectors): new and changed pincode /
   company lists now go to the keyword index only; the existing ones move there only when re-indexed. Measure
   retrieval on the golden set before forcing that.

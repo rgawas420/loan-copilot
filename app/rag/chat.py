@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement,
-                     retrieval, smalltalk, states, websearch)
+                     official_answer, retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -434,7 +434,9 @@ def _direct_trace(mode: str, question: str, what: str, answer: str, seconds: flo
             "attachments": [], "timings": {"generate_s": round(seconds, 3)}, "config": {**cfg, "hash": rag_debug.config_hash(cfg)}}
 
 
-def _web_trace(mode: str, question: str, results: List[dict], msgs, answer: str, post: dict, llm, seconds: dict) -> dict:
+def _web_trace(mode: str, question: str, results: List[dict], msgs, answer: str, post: dict, llm, seconds: dict,
+               route: str = "web", prompt: tuple = ("web-v1", websearch.SYSTEM),
+               detail: str = "") -> dict:
     """Trace for a web-search answer, in the same shape as a knowledge-base trace."""
     from app.services import rag_debug
     cfg = rag_debug.config()
@@ -443,13 +445,13 @@ def _web_trace(mode: str, question: str, results: List[dict], msgs, answer: str,
               "vector_rank": None, "keyword_score": None, "exact": False, "found_by": ["web"], "fused": None,
               "rerank": None, "score": None, "bank_match": False, "product_match": None, "dropped": "",
               "selected": True, "text": r["content"][:700]} for r in results]
-    return {"mode": mode, "question": question, "route": "web",
+    return {"mode": mode, "question": question, "route": route,
             "retrieval": {"plan": {"question": question, "standalone": question, "queries": [question], "rewrite": "none"},
                           "passes": [], "candidates": cands, "selected": [c["id"] for c in cands], "timings": {},
                           "validation": {"sufficient": bool(results), "reason": "" if results else "no web results", "checks": [
                               {"check": "public-information question", "ok": True, "info": True,
-                               "detail": f"answered from a Tavily web search ({len(results)} results); the knowledge base was not searched"}]}},
-            "prompt": {"version": "web-v1", "system": websearch.SYSTEM, "context": websearch.context(results),
+                               "detail": detail or f"answered from a Tavily web search ({len(results)} results); the knowledge base was not searched"}]}},
+            "prompt": {"version": prompt[0], "system": prompt[1], "context": websearch.context(results),
                        "full": grounding.prompt_text(msgs) if msgs else ""},
             "generation": _generation(llm) if llm is not None and results else None, "answer": answer,
             "citations": post["sources"], "unsupported_figures": post["unsupported"], "invalid_citations": [],
@@ -498,6 +500,57 @@ def _stream_web(mode, question, history, user_id, llm, lang=None) -> Iterator[Tu
     yield "sources", post["sources"]
     if post["unsupported"]:
         yield "verification", {"unsupported": post["unsupported"]}
+
+
+def _official_target(prep, llm) -> Optional["official_answer.Target"]:
+    """A knowledge-base gap the lender's own website may answer (OFFICIAL_WEB_FALLBACK), else None."""
+    if llm is None or not official_answer.enabled():
+        return None
+    try:
+        return official_answer.target(prep)
+    except Exception:
+        log.exception("Official-site fallback: could not read the question")
+        return None
+
+
+def _official_trace(prep, t, results, msgs, answer, post, llm, seconds) -> dict:
+    return _web_trace(prep.mode, prep.question, results, msgs, answer, post, llm, seconds, route="official-web",
+                      prompt=("official-v1", official_answer.SYSTEM),
+                      detail=f"the knowledge base had no evidence; answered from {len(results)} page(s) of "
+                             f"{t.lender}'s own website ({', '.join(t.criteria)})")
+
+
+def _stream_official(prep, t, llm, user_id, lang) -> Iterator[Tuple[str, object]]:
+    """Answer from the lender's own pages. Returns False (having sent only status events) when none was found:
+    the caller then answers "not found" as before."""
+    from app.services import rag_debug
+    yield "status", {"stage": "search", "text": f"Not in the knowledge base: checking {t.lender}'s website"}
+    t0 = time.perf_counter()
+    results = official_answer.pages(t)
+    if not results:
+        return False
+    yield "status", {"stage": "read", "text": f"Reading {len(results)} page{'' if len(results) == 1 else 's'} "
+                                              f"from {t.lender}'s website"}
+    yield "status", {"stage": "write", "text": "Preparing answer"}
+    msgs, parts, done = official_answer.messages(prep.question, results, t.lender, lang), [], False
+    try:
+        with purpose("answer_web"):
+            for chunk in llm.stream(msgs):
+                if chunk.content:
+                    parts.append(chunk.content)
+                    yield "token", chunk.content
+        done = True
+    finally:
+        answer = "".join(parts)
+        post = _web_post(answer, prep.question, results)
+        rag_debug.record(_official_trace(prep, t, results, msgs, answer, post, llm,
+                                         {"total_s": round(time.perf_counter() - t0, 3),
+                                          **({} if done else {"stopped": True})}), user_id, "chat")
+    yield "sources", post["sources"] if official_answer.found(answer) else []
+    yield "state", official_answer.state(answer)
+    if post["unsupported"]:
+        yield "verification", {"unsupported": post["unsupported"]}
+    return True
 
 
 def _is_profile(mode: str, question: str, attachments, partial: str) -> bool:
@@ -661,6 +714,9 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                     lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
+    official = _official_target(prep, llm)
+    if official is not None and (yield from _stream_official(prep, official, llm, user_id, lang)):
+        return
     if prep.not_found or prep.direct:
         text = prep.direct or language.not_found(prep.language, NOTHING_FOUND)
         post = prep.finish(text)
@@ -762,6 +818,21 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     prep = Prepared(mode, question, case, result, loan_type, history, attachments, "", use_llm=llm is not None, profile=prof,
                     lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
+    official = _official_target(prep, llm)
+    results = official_answer.pages(official) if official is not None else []
+    if results:
+        from app.services import rag_debug
+        t0 = time.perf_counter()
+        msgs = official_answer.messages(question, results, official.lender, lang)
+        with purpose("answer_web"):
+            answer = llm.invoke(msgs).content.strip()
+        post = _web_post(answer, question, results)
+        data = _official_trace(prep, official, results, msgs, answer, post, llm,
+                               {"total_s": round(time.perf_counter() - t0, 3)})
+        found = official_answer.found(answer)
+        return {"answer": answer, "sources": post["sources"] if found else [], "unsupported_figures": post["unsupported"],
+                "not_found": not found, "llm_skipped": False, "state": official_answer.state(answer),
+                "trace_id": rag_debug.record(data, user_id, origin), "trace": data}
     generation, t0 = None, time.perf_counter()
     if prep.direct:
         answer = prep.direct

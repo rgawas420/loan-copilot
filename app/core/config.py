@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     # Before a knowledge-base answer in a conversation, the fast model decides whether the message is a follow-up
     # (a change to the customer discussed earlier, a lender for that customer, ...) or a new question.
     chat_followup_router: bool = True
+    # A lender-policy question the knowledge base has nothing on is answered from the lender's own website, marked
+    # "not confirmed by Urban Money" (app/rag/official_answer.py; needs TAVILY_API_KEY). Off until the golden tests
+    # have been run with it on.
+    official_web_fallback: bool = False
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)
