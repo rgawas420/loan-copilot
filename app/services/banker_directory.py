@@ -31,7 +31,8 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from app.rag import entities
 
 log = logging.getLogger(__name__)
-DIRECTORY_VERSION = "3"           # bump when parsing / normalisation changes: the next sync rebuilds
+DIRECTORY_VERSION = "4"           # bump when parsing / normalisation changes: the next sync rebuilds
+                                  # 4: lenders of the flyer collections added to the bank list
 _lock = threading.Lock()
 _cities: Dict[str, List[str]] = {}  # fingerprint -> city keys (cached between questions)
 
@@ -124,9 +125,10 @@ def canonical_lender(raw: str) -> Tuple[str, bool]:
     """(display name, True when it is a known bank). A raw name is mapped only when nothing but that bank's alias
     and corporate words remain, so 'HDFC Credila Financial Services' is not filed under HDFC Bank."""
     raw = " ".join((raw or "").split())
-    found = entities.find_banks(raw)
+    flat = re.sub(r"[()\[\],.]+", " ", raw)          # "SHRIRAM (Truhome Finance)": one name, not two lenders
+    found = entities.find_banks(flat)
     if len(found) == 1:
-        rest = entities._norm(raw)
+        rest = entities._norm(flat)
         for alias in sorted(entities.bank_aliases(found[0]), key=len, reverse=True):
             rest = entities._alias_re(alias).sub(" ", rest)
         if not re.sub(r"[^a-z0-9]+", "", _CORPORATE.sub(" ", rest)):

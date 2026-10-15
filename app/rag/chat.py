@@ -172,11 +172,11 @@ class Prepared:
             # "DSCR for PAT 12L ...": the app computes; the passages only support (lender norms)
             self.calculation = calc_question.compute(question, use_llm) if mode == "kb" and not partial else None
             self.draft = drafting.detect(question) if mode == "kb" and not self.calculation else None
-            self.bankers = None if self.calculation else _banker_question(question, plan)
-            self.lookup = None if self.bankers else _table_lookup(question, plan)
+            # "R zone lenders in Pune (with RMs)": which lenders accept it, before the city's bankers of any lender
+            self.survey = None if self.calculation or self.draft else _survey(question, plan)
+            self.bankers = None if self.calculation or self.survey else _banker_question(question, plan)
+            self.lookup = None if self.bankers or self.survey else _table_lookup(question, plan)
             self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
-            self.survey = (None if self.bankers or self.lookup or self.calculation or self.draft
-                           else _survey(question, plan))
             self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
                                                 supporting=bool(self.bankers or self.lookup or self.facts or self.survey
                                                                 or self.calculation))
@@ -197,6 +197,8 @@ class Prepared:
         self.context, self.refs = grounding.build_context(docs)
         if self.bankers:
             bankers.number(self.bankers, self.refs)
+        if self.survey and self.survey.bankers:
+            bankers.number(self.survey.bankers, self.refs)
         sections = ((_ask_sections(self.case, result or {}) if mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
                     + ([self.calculation.section()] if self.calculation else [])
@@ -333,7 +335,7 @@ def _policy_facts(plan):
 
 def _survey(question: str, plan) -> Optional["survey.Survey"]:
     try:
-        return survey.find(plan.standalone if plan.rewrite == "llm" else question, plan.banks)
+        return survey.find(plan.standalone if plan.rewrite == "llm" else question, plan.banks, plan.products)
     except Exception:
         log.exception("Lender survey failed")
         return None

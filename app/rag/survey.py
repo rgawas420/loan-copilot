@@ -6,6 +6,9 @@ flyer collection). Such a question is answered here instead: every passage namin
 its spellings: "R-Zone", "RZone", "Residential Zone"), grouped by lender, the best passage of each lender.
 
 Only topics in TOPICS are surveyed: a question about anything else keeps the usual search.
+
+Contacts: with a city in the question, one RM per lender from the banker directory (BANKER MATCH); without one,
+the number printed on the lender's own flyer page, if any.
 """
 import json
 import logging
@@ -16,11 +19,13 @@ from typing import Dict, List, Optional
 
 from langchain_core.documents import Document
 
-from app.rag import entities
+from app.rag import bankers as bankers_mod, entities
 
 log = logging.getLogger(__name__)
 MAX_LENDERS = 30                  # lenders listed in one answer
 MAX_HITS = 400                    # keyword hits read before grouping
+FLYER_CHUNKS = 8                  # a file without pages this small is one flyer: its numbers are the lender's
+_MOBILE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})(?!\d)")
 
 # topic -> its spellings (the first is how the answer names it). OCR runs words together: "RZone", "NAPlot".
 TOPICS: Dict[str, List[str]] = {
@@ -44,12 +49,15 @@ class Survey:
     lenders: List[str]
     docs: List[Document] = field(default_factory=list)
     total: int = 0                                     # matching passages, all lenders
+    city: str = ""                                     # a city in the question: its RMs for these lenders
+    bankers: Optional["bankers_mod.Match"] = None
 
     def documents(self) -> List[Document]:
-        return self.docs
+        return self.docs + (self.bankers.documents() if self.bankers and self.bankers.top else [])
 
     def trace(self) -> dict:
-        return {"topic": self.topic, "lenders": self.lenders, "passages": self.total}
+        return {"topic": self.topic, "lenders": self.lenders, "passages": self.total, "city": self.city,
+                "bankers": self.bankers.trace() if self.bankers else None}
 
 
 def topics(question: str) -> List[str]:
@@ -69,7 +77,7 @@ def _match(topic: str) -> str:
     return " OR ".join(f'"{s}"' for s in TOPICS[topic])
 
 
-def find(question: str, banks: List[str]) -> Optional[Survey]:
+def find(question: str, banks: List[str], products: List[str] = ()) -> Optional[Survey]:
     """The best passage of each lender naming the asked topic(s) (all of them), or None."""
     asked = detect(question, banks)
     if not asked:
@@ -102,7 +110,48 @@ def find(question: str, banks: List[str]) -> Optional[Survey]:
                                               "keyword_score": round(-r["score"], 4)})
     if not best:
         return None
-    return Survey(topic=" + ".join(asked), lenders=list(best), docs=list(best.values()), total=total)
+    s = Survey(topic=" + ".join(asked), lenders=list(best), docs=list(best.values()), total=total)
+    s.city = _city(question)
+    if s.city:
+        s.bankers = bankers_mod.find(products[0] if products else "", s.city, s.lenders, top=MAX_LENDERS)
+        firsts = {}
+        for b in s.bankers.top:                       # the best RM of each lender (ranked one per lender first)
+            firsts.setdefault(b.lender, b)
+        s.bankers.top = list(firsts.values())
+    else:
+        _flyer_numbers(s.docs)
+    return s
+
+
+def _city(question: str) -> str:
+    from app.services import banker_directory
+    try:
+        return banker_directory.known_city(question)
+    except Exception:
+        log.exception("Could not read the banker directory's cities")
+        return ""
+
+
+def _flyer_numbers(docs: List[Document]):
+    """Add the mobile numbers printed on each passage's flyer (its page, or the whole file of a one-page flyer)
+    when the passage itself shows none: the flyer's RM, as the partner would read it off the poster."""
+    from app.services.knowledge_base import _db
+    from app.services.ingestion import strip_header
+    with closing(_db()) as db:
+        for i, d in enumerate(docs):
+            if _MOBILE.search(strip_header(d.page_content)):
+                continue
+            m = d.metadata
+            rows = db.execute("SELECT meta, text FROM kb_fts WHERE path=?", (m.get("source"),)).fetchall()
+            if m.get("page"):
+                rows = [r for r in rows if json.loads(r["meta"]).get("page") == m["page"]]
+            elif len(rows) > FLYER_CHUNKS:
+                continue                          # a list or sheet: its numbers are other people's
+            nums = list(dict.fromkeys(re.sub(r"\D", "", x)[-10:] for r in rows
+                                      for x in _MOBILE.findall(strip_header(r["text"]))))[:2]
+            if nums:
+                docs[i] = Document(id=d.id, page_content=f"{d.page_content}\nNumber on this lender's flyer: "
+                                                         f"{', '.join(nums)}", metadata=m)
 
 
 RULES = """Additional rules: the user asked which lenders accept a kind of property or case ({topic}). Each passage
@@ -114,9 +163,32 @@ marked "Lender:" is the best passage of a different lender that mentions it.
   separate short list of lenders that exclude it or are unclear: never list it as a lender that accepts it.
 - Do not say these are the only lenders: say they are the lenders whose material in the knowledge base mentions it,
   and that acceptance depends on the property's papers and the lender's current branch policy.
+- Contacts: when a BANKER MATCH passage is provided, give each lender's RM and phone from it in a separate bankers
+  table after the lenders (as written, with its citation). Otherwise give a lender's "Number on this lender's
+  flyer" in its row, as the flyer's number (no name is known), and ask for the city to list the RMs.
+- Then give the CHECKLIST below under the heading "Check before login", word for word, as a general checklist (not
+  a lender's policy; no citation).
 - End with one question that would narrow the list: what the loan is for (plot purchase, plot + construction, loan
-  against the property), the city, and the amount."""
+  against the property), the city, and the amount.{zone}
+
+CHECKLIST
+{checklist}"""
+
+# The papers a partner checks before logging a zoned / plot property case: fixed text, never the model's own list.
+CHECKLIST = ["7/12 extract or property card in the seller's / customer's name",
+             "Zoning certificate showing the zone (a proposed zone is not the same as a sanctioned one)",
+             "NA order or conversion permission, where the land was agricultural",
+             "Approved layout or sanctioned building plan",
+             "Access road to the property",
+             "Clear and marketable title, with the chain of documents"]
+TOPIC_CHECKS = {"Gunthewari": "Gunthewari regularisation certificate",
+                "Gaothan": "Gaothan certificate / property card from the gram panchayat or city survey office",
+                "Gram panchayat": "Gram panchayat property extract (Form 8) and its tax receipt"}
 
 
 def rules(s: Survey) -> str:
-    return RULES.format(topic=s.topic)
+    checks = CHECKLIST + [TOPIC_CHECKS[t] for t in s.topic.split(" + ") if t in TOPIC_CHECKS]
+    # "R zone" is read as Residential zone; a Red zone (restricted) property is a different case
+    zone = (' Also ask whether "R zone" means Residential zone or Red zone, which lenders treat differently.'
+            if s.topic.split(" + ")[0] in ("R-Zone", "Red zone") else "")
+    return RULES.format(topic=s.topic, zone=zone, checklist="\n".join(f"- {c}" for c in checks))

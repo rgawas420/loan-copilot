@@ -206,10 +206,11 @@ def _rows(db, expr: str, active: Optional[dict]) -> List[Tuple[str, str]]:
     return out
 
 
-def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude: Optional[List[str]] = None) -> Match:
+def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude: Optional[List[str]] = None,
+         top: int = TOP) -> Match:
     """The bankers to approach for this loan type in this city, optionally only at these lenders (canonical
     names, e.g. from entities.find_banks) and never at the excluded ones (already shown). See the module
-    docstring."""
+    docstring. top: bankers kept (a lender survey wants one for each of its lenders)."""
     from app.services import banker_directory
     from app.services.knowledge_base import _db
     res = Match(loan_type=loan_type, city=city, lenders_filter=list(lenders or []), excluded=list(exclude or []))
@@ -220,7 +221,7 @@ def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude
             if banker_directory.ready(db):
                 recs = banker_directory.records(db, city, loan_type, lenders)
                 res.source, res.rows_read = "directory", len(recs)
-                return rank_records(res, [_from_directory(r) for r in recs])
+                return rank_records(res, [_from_directory(r) for r in recs], top)
     except sqlite3.Error as e:
         log.exception("Banker directory unreadable; reading the row index")
         res.error = f"banker directory: {type(e).__name__}"
@@ -290,7 +291,7 @@ def rank(res: Match, rows: List[Tuple[str, str]], metas: Dict[str, dict], author
     return rank_records(res, records)
 
 
-def rank_records(res: Match, records: List[Banker]) -> Match:
+def rank_records(res: Match, records: List[Banker], top: int = TOP) -> Match:
     """De-duplicate (one record per lender + banker in this city: the most recent list's) and rank (steps 3-4)."""
     if res.lenders_filter or res.excluded:
         from app.services.banker_directory import canonical_lender, key
@@ -330,9 +331,9 @@ def rank_records(res: Match, records: List[Banker]) -> Match:
         seen.add(_norm(b.lender))
     ranked = firsts + seconds
     res.total = len(ranked)
-    res.top = ranked[:TOP]
+    res.top = ranked[:top]
     shown = {_norm(b.lender) for b in res.top}
-    res.also = list(dict.fromkeys(b.lender for b in ranked[TOP:] if _norm(b.lender) not in shown))[:ALSO_CHECK]
+    res.also = list(dict.fromkeys(b.lender for b in ranked[top:] if _norm(b.lender) not in shown))[:ALSO_CHECK]
     return res
 
 

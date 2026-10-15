@@ -590,11 +590,37 @@ def keyword_search(query: str, k: int = 6) -> List[Document]:
 _SHORT = {"hl", "bl", "pl", "cv", "pf", "rm", "sm", "od", "cc"}
 
 
+MAX_JOINED = 12          # run-together forms added to one keyword query
+
+
+def joined_terms(query: str) -> List[str]:
+    """The query's adjacent words run together, as OCR reads posters: "R zone" -> "rzone", "NA plot purchase" ->
+    "naplotpurchase", "land construction" -> "landconstruction" ("Land+Construction"). The keyword index holds such
+    words as single tokens, which the separate words never match ("r" is not even searched). A joined term
+    matches only text that ran exactly these words together, so it adds hardly any noise."""
+    from app.rag import entities
+    tokens = re.findall(r"[a-z0-9]+", query.lower())
+    # a lender's name run together ("icicibank") is searched with the bank filter (bank_keyword_hits); here it would
+    # pull in every code / payout row that writes it so
+    names = {re.sub(r"[^a-z0-9]", "", a) for al in entities.table("bank").values() for a in al}
+    out = []
+    for n in (2, 3):
+        for i in range(len(tokens) - n + 1):
+            gram = tokens[i:i + n]
+            if any(t in _STOP for t in gram):
+                continue
+            j = "".join(gram)
+            if len(j) >= 5 and not j.isdigit() and j not in out and j not in names:
+                out.append(j)
+    return out[:MAX_JOINED]
+
+
 def lexical_search(query: str, k: int = 6, require_any: Optional[List[str]] = None) -> List[Document]:
     """BM25 over the meaningful words of the query: rare words (lender / person names) weigh most.
     require_any: phrases of which a chunk must contain at least one (e.g. a bank's aliases)."""
     words = list(dict.fromkeys(w for w in re.findall(r"[a-z0-9]{2,}", query.lower())
                                if (len(w) >= 3 or w in _SHORT) and w not in _STOP))[:16]
+    words += [j for j in joined_terms(query) if j not in words]
     if not words:
         return []
     match = " OR ".join(f'"{w}"' for w in words)

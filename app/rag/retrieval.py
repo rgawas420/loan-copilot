@@ -277,6 +277,8 @@ def bank_keyword_hits(query: str, k: int, banks: List[str]) -> List[Document]:
     """BM25 hits that must name one of the banks (any alias) as well as the question's words."""
     from app.services.knowledge_base import lexical_search
     aliases = [a for b in banks for a in entities.bank_aliases(b)]
+    # "ICICIBank", "YESBANK" in OCR'd posters: the alias run together, when long enough not to match other words
+    aliases += [a.replace(" ", "") for a in aliases if " " in a and len(a.replace(" ", "")) >= entities.LOOSE_MIN]
     return lexical_search(query, k, require_any=aliases)
 
 
