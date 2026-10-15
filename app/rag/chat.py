@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement,
+from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
 from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
 from app.rag.metering import purpose
@@ -118,6 +118,7 @@ class Prepared:
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
         self.calculation = None             # a calculation the app computed (app/rag/calc_question.py)
+        self.survey = None                  # "which lenders accept R-Zone ...": a passage per lender (app/rag/survey.py)
         self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
@@ -174,8 +175,10 @@ class Prepared:
             self.bankers = None if self.calculation else _banker_question(question, plan)
             self.lookup = None if self.bankers else _table_lookup(question, plan)
             self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
+            self.survey = (None if self.bankers or self.lookup or self.calculation or self.draft
+                           else _survey(question, plan))
             self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
-                                                supporting=bool(self.bankers or self.lookup or self.facts
+                                                supporting=bool(self.bankers or self.lookup or self.facts or self.survey
                                                                 or self.calculation))
         if self.focus or profile or self.direct:
             self.lookup = None
@@ -187,6 +190,8 @@ class Prepared:
                                                {b.path for b in self.bankers.top} and not _is_contacts(d)][:PROFILE_POLICY_PASSAGES]
         if self.lookup:     # the exact rows first; chunks of the same files would only repeat (part of) them
             docs = self.lookup.documents() + [d for d in docs if d.metadata.get("source") not in self.lookup.paths]
+        if self.survey:     # one passage per lender; the search's passages only repeat the same flyers
+            docs = self.survey.documents()
         if self.facts:      # approved values come before everything else
             docs = [self.facts] + docs
         self.context, self.refs = grounding.build_context(docs)
@@ -202,6 +207,7 @@ class Prepared:
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
                           and not partial and not self.lookup and not profile and not self.bankers and not self.facts
+                          and not self.survey
                           and not self.direct and not self.calculation and not self.draft)
         if self.not_found and self.retrieval.degraded:
             # the search itself failed (even after its retry): "not found" was not established
@@ -209,7 +215,8 @@ class Prepared:
         rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
                  else calc_question.CALC_RULES if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
-                 else statement.RULES if self.statement else "")
+                 else statement.RULES if self.statement
+                 else survey.rules(self.survey) if self.survey else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
         rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
@@ -269,6 +276,7 @@ class Prepared:
         return {"mode": self.mode, "question": self.question, "retrieval": self.retrieval.trace(),
                 "context_refs": [{k: r.get(k) for k in ("ref", "source", "title", "page")} for r in self.refs],
                 "lookup": self.lookup.trace() if self.lookup else None,
+                "survey": self.survey.trace() if self.survey else None,
                 "prompt": {"version": grounding.PROMPT_VERSION, "system": self.messages[0].content,
                            "context": self.context, "full": grounding.prompt_text(self.messages)},
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
@@ -321,6 +329,14 @@ def _is_contacts(doc) -> bool:
 def _policy_facts(plan):
     from app.services import policy_facts
     return policy_facts.for_question(plan)
+
+
+def _survey(question: str, plan) -> Optional["survey.Survey"]:
+    try:
+        return survey.find(plan.standalone if plan.rewrite == "llm" else question, plan.banks)
+    except Exception:
+        log.exception("Lender survey failed")
+        return None
 
 
 def _table_lookup(question: str, plan) -> Optional["lookup.Lookup"]:

@@ -74,8 +74,8 @@ def test_payout_grid_becomes_pending_facts(tmp_path):
     r = policy_facts.extract_payout_grid(tmp_path / "Slab Book Secured July 2026.xlsx")
     assert r == {"rows": 3, "added": 3, "skipped": 0}
     rows = {(f["lender"], f["product"], f["value"], f["effective_from"], f["status"]) for f in policy_facts.listing()}
-    assert rows == {("Aadhar housing Finance", "Home Loan", "1%", "2026-07-01", "pending"),
-                    ("Aadhar housing Finance", "LAP", "1.2%", "2026-07-01", "pending"),
+    assert rows == {("Aadhar Housing Finance", "Home Loan", "1%", "2026-07-01", "pending"),
+                    ("Aadhar Housing Finance", "LAP", "1.2%", "2026-07-01", "pending"),
                     ("ICICI Bank", "Home Loan", "0.65%", "2026-07-01", "pending")}
 
 

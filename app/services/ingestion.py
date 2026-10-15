@@ -566,13 +566,28 @@ def strip_header(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+COLLECTION_MIN_LENDERS = 3      # pages naming this many different lenders: a collection of lenders' flyers
+
+
+def page_banks(parts: List[Part]) -> dict:
+    """{page: lender} of a PDF that collects several lenders' flyers (one lender per page), else {}. Such a file
+    was tagged with the one lender of its first pages, so every page was "Standard Chartered"."""
+    from app.rag.entities import page_lender
+    pages = {p.page: page_lender(p.text) for p in parts if p.page and p.text}
+    named = {b for b in pages.values() if b}
+    return pages if len(named) >= COLLECTION_MIN_LENDERS else {}
+
+
 def chunk_parts(parts: List[Part], source: str, meta: dict, lead: str = "") -> List[Document]:
     """Chunk extracted parts, one section at a time. Every chunk starts with a context header: `lead`
-    (e.g. "Lender: X"), "Source: file | page/sheet", the document line, the section heading and table titles."""
+    (e.g. "Lender: X"), "Source: file | page/sheet", the document line, the section heading and table titles.
+    A collection of several lenders' flyers gets each page's own lender (none where the page names none)."""
     docs = []
+    pages = page_banks(parts) if not lead else {}
     for p in parts:
-        head = chunk_header(source, p, meta, lead)
-        m = {**meta, "source": source, "section": p.heading or p.label, "part": p.label}
+        page_meta = {**meta, "bank": pages.get(p.page) or ""} if pages else meta
+        head = chunk_header(source, p, page_meta, lead)
+        m = {**page_meta, "source": source, "section": p.heading or p.label, "part": p.label}
         if p.page:
             m["page"] = p.page
         budget = max(200, CHUNK_SIZE - len(head))

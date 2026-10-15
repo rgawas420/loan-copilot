@@ -62,7 +62,28 @@ BANKS: Dict[str, List[str]] = {
     "UGRO Capital": ["ugro"],
     "Lendingkart": ["lendingkart"],
     "NeoGrowth": ["neogrowth"],
+    # lenders of the partner flyer collections (DOC-20260914-WA0019 ...): unknown, their pages were tagged with
+    # the first lender of the file
+    "Credit Saison": ["credit saison", "saison"],
+    "Arka Fincap": ["arka fincap", "arka"],
+    "Sammaan Capital": ["sammaan capital", "sammaan", "indiabulls housing"],
+    "Jana Small Finance Bank": ["jana small finance", "jana sfb", "jana bank"],
+    "TruHome Finance": ["truhome", "tru home", "shriram housing"],          # formerly Shriram Housing Finance
+    "HDB Financial Services": ["hdb financial", "hdb"],
+    "DBS Bank": ["dbs bank", "dbs"],
+    "Repco Home Finance": ["repco"],
+    "Jio Finance": ["jio finance", "jio credit"],
+    "Saraswat Bank": ["saraswat"],
+    "Motilal Oswal Home Finance": ["motilal oswal"],
+    "ICICI Home Finance": ["icici home finance", "icici hfc", "icici hfl"],
+    "Kogta Financial": ["kogta"],
+    "MAS Financial Services": ["mas financial", "mas rural housing"],
+    "InCred": ["incred"],
+    "KIFS Housing Finance": ["kifs"],
+    "DCB Bank": ["dcb bank", "dcb"],
+    "Aadhar Housing Finance": ["aadhar housing"],
 }
+LOOSE_MIN = 7                       # an alias matched inside run-together OCR text ("ICICIBank") is at least this long
 
 # canonical product -> aliases. Names follow the questionnaire's loan types where one exists.
 PRODUCTS: Dict[str, List[str]] = {
@@ -222,6 +243,35 @@ def table(kind: str) -> Dict[str, List[str]]:
 
 def find_banks(text: str, extra: Iterable[str] = ()) -> List[str]:
     return _find(text, _with_extra(table("bank"), extra))
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9&]", "", (text or "").lower())
+
+
+def bank_counts(text: str) -> Dict[str, int]:
+    """How often each bank is named in a passage, OCR text included: "ICICIBank", "YESBANK", "IDFCFIRST" are
+    found by their aliases without spaces (only those of LOOSE_MIN+ letters, so "axis" never matches "taxis")."""
+    t, flat = _norm(text), _squash(text)
+    counts: Dict[str, int] = {}
+    for canon, aliases in table("bank").items():
+        n = max(len(_alias_re(a).findall(t)) for a in aliases)
+        if not n:
+            n = max((flat.count(_squash(a)) for a in aliases if len(_squash(a)) >= LOOSE_MIN), default=0)
+        if n:
+            counts[canon] = n
+    # a longer name claims a shorter one inside it: "ICICI Home Finance" is not also ICICI Bank
+    for canon in list(counts):
+        if any(o != canon and any(_squash(a) in _squash(b) and a != b for a in bank_aliases(canon)
+                                  for b in bank_aliases(o)) and counts.get(o, 0) >= counts[canon] for o in counts):
+            counts.pop(canon)
+    return counts
+
+
+def page_lender(text: str) -> str:
+    """The lender a page / flyer is about: the bank it names most often ("" when none)."""
+    counts = bank_counts(text)
+    return max(counts, key=lambda c: counts[c]) if counts else ""
 
 
 def find_products(text: str, extra: Iterable[str] = ()) -> List[str]:

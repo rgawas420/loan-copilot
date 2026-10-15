@@ -259,14 +259,15 @@ def _distinctive(name: str) -> List[str]:
 
 
 def _unlisted_names(question: str, banks: List[str]) -> List[str]:
-    """Lenders in a list question ("... code for Kotak Bank, Saraswat Bank, DCB") that the bank list does not
-    know: searched by their own words, so a code book row "DCB | LAP: DEL0330" is still found."""
+    """Lenders in a list question ("... code for Kotak Bank, Saraswat Bank, DCB") that are not in `banks`:
+    searched by their own words, so a code book row "DCB | LAP: DEL0330" is still found."""
     m = re.search(r"\bfor\s+(.+)$", question, re.I)
     if not m or "," not in m.group(1):
         return []
     out = []
     for item in (s.strip(" .?") for s in m.group(1).split(",")):
-        if item and len(item) <= 60 and not entities.find_banks(item):
+        # a lender the caller did not resolve (unknown, or "DCB" when only the first names were passed)
+        if item and len(item) <= 60 and not set(entities.find_banks(item)) & set(banks):
             out.append(item)
     return out
 
