@@ -192,7 +192,7 @@ def facts_list(status: str = "", _=Depends(admin_user)):
     """Structured policy facts (ROI, payout, fees, LTV ...): pending ones wait for approval."""
     from app.services import policy_facts
     return {"facts": policy_facts.listing(status if status in ("pending", "approved") else ""),
-            "kinds": policy_facts.FACTS}
+            "kinds": policy_facts.FACTS, "source_types": policy_facts.SOURCE_TYPES}
 
 
 @router.post("/facts/import")

@@ -124,8 +124,8 @@ def explain(r: dict, fields: Dict[str, str]) -> str:
 
 def coverage(min_rms: int = 1, all_products: bool = False) -> dict:
     """For admins / the credit team: for each loan type in the RM lists, which lenders have RMs but no structured
-    eligibility rules (so the app can't say whether they suit a customer), and which loaded rules are samples or
-    overdue for verification."""
+    eligibility rules (so the app can't say whether they suit a customer), which loaded rules are samples or
+    overdue for verification, and which criteria the policy facts give each one (app/services/policy_gaps.py)."""
     from contextlib import closing
     from datetime import date
 
@@ -159,9 +159,13 @@ def coverage(min_rms: int = 1, all_products: bool = False) -> dict:
             status = "loaded"
         rows.append({"loan_type": product, "lender": lender, "rms": rms, "cities": cities, "rules": status,
                      "program": p.name if p else "", "verified": str(p.policy_last_verified) if p and p.policy_last_verified else ""})
+    from app.services import policy_gaps
+    found = policy_gaps.criteria({(_key(r["lender"]), r["loan_type"]) for r in rows})
     totals = {}
     for r in rows:
+        r["criteria"] = found[(_key(r["lender"]), r["loan_type"])]      # which criteria policy facts give, verified or not
         t = totals.setdefault(r["loan_type"], {"lenders": 0, "missing": 0, "sample": 0, "stale": 0, "loaded": 0})
         t["lenders"] += 1
         t[r["rules"]] += 1
-    return {"programs_loaded": len(progs), "totals": totals, "lenders": rows}
+    return {"programs_loaded": len(progs), "totals": totals, "lenders": rows,
+            "criteria": policy_gaps.CRITERIA, "criteria_totals": policy_gaps.totals(rows)}

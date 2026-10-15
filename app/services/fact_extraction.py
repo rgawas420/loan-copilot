@@ -36,6 +36,7 @@ class ProposedFact(BaseModel):
     value: str
     unit: Optional[str] = None
     condition: Optional[str] = None
+    amount_band: Optional[str] = None
     quote: Optional[str] = None
 
     @field_validator("*", mode="before")
@@ -49,7 +50,33 @@ class Proposed(BaseModel):
 
 
 _SHAPE = ('{"facts": [{"lender": "...", "product": "...", "fact": "min_cibil", "value": "650+", "unit": "", '
-          '"condition": "...", "quote": "..."}]}')
+          '"condition": "...", "amount_band": "...", "quote": "..."}]}')
+# A "condition" that is only the sheet's label for the value ("ROI", "PF", "Loan Amount", "Standard Norms"): not a
+# condition, and kept it would stop the fact from ever becoming a lender rule
+_LABEL = re.compile(r"(?i)^\s*(?:(?:hl|lap|bl|pl|home loan|business loan|personal loan)\s*[-:]?\s*)?(?:roi|rate(?: of interest)?|"
+                    r"interest|pf|processing fees?|ltv|loan am\w*|amount|tenure|tenor|cibil(?: score)?|foir|age|"
+                    r"min(?:imum)? credit param\w*|(?:standard )?norms|policy|eligibility|parameters?)?\s*$")
+_UPTO = re.compile(r"(?i)up\s*to|upto|<=?|≤|below|less than|till|max")
+_ABOVE = re.compile(r"(?i)>=?|≥|above|more than|over|min|\+")
+_LOAN_BAND = re.compile(r"(?i)loan|amount|ticket")
+_INCOME_BAND = re.compile(r"(?i)salar|income|turnover|abb|vintage|profit|rent")
+_MONEY = re.compile(r"(?i)(?:₹|rs\.?\s*)?\d+(?:[.,]\d+)*\s*(?:k|l|lakhs?|lacs?|lacks?|cr|crores?|crs?)?\b")
+
+
+def band(text: str) -> Optional[tuple]:
+    """(amount_min, amount_max) for a loan-amount band as written ("up to 10 Lakh", ">10 Lakh", "35 Lakh to 75 Lakh");
+    None when it cannot be read safely (then the fact is kept without a band, and its quote shows the band)."""
+    from app.rag.eligibility import num
+    amounts = [n for n in (num(m.group(0)) for m in _MONEY.finditer(text or "")) if n is not None and n >= 10000]
+    if len(amounts) == 2 and amounts[0] < amounts[1]:
+        return amounts[0], amounts[1]
+    if len(amounts) != 1:
+        return None
+    if _UPTO.search(text):
+        return None, amounts[0]
+    if _ABOVE.search(text):
+        return amounts[0], None
+    return None
 
 
 def _norm(s: str) -> str:
@@ -118,8 +145,11 @@ For each fact:
 - product: the loan product (Home Loan, LAP, Business Loan, Personal Loan ...), or null.
 - value: copied exactly as written in the text, with its sign or range ("650+", "21-60 years", "11% - 14%",
   "1.50% + GST", "70%", "20 lacs to 2 Cr").
-- condition: when the value applies only to a program, property type, customer type, city or amount band
-  ("Residential", "Income Program", "Salaried", "Metro"), else null.
+- condition: when the value applies only to a program, property type, customer type, city or income band
+  ("Residential", "Income Program", "Salaried", "Metro", "Salary > 75K"), else null. Not the value's own label
+  ("ROI", "PF", "Loan Amount", "LTV"): that is not a condition.
+- amount_band: when the value applies only to a range of loan amounts, that range copied as written ("up to
+  10 Lakh", ">10 Lakh", "35 Lakh to 75 Lakh"), else null.
 - quote: the shortest exact piece of the text that shows the value (copied as written).
 Leave out anything not clearly stated, and placeholders such as "COMING", "TBD", "NA", "-".
 
@@ -161,8 +191,18 @@ def check(f: ProposedFact, doc: dict, text_norm: str) -> tuple:
         return None, "lender unknown"
     lender = canonical_lender(lender_raw)[0]
     product = canonical_product(f.product or doc.get("product") or "")
+    condition = (f.condition or "").strip()
+    if _LABEL.fullmatch(condition) or (product and canonical_product(condition) == product):
+        condition = ""                                          # the value's label or the product: not a condition
+    amount_band = f.amount_band
+    if not amount_band and _LOAN_BAND.search(condition) and not _INCOME_BAND.search(condition) and band(condition):
+        amount_band, condition = condition, ""                  # "loans up to 10 Lakh" given as the condition
+    lo = hi = None
+    if kind not in ("min_amount", "max_amount") and amount_band and _occurs(amount_band, text_norm):
+        lo, hi = band(amount_band) or (None, None)              # (a band the text does not show is not used; a
+                                                                # loan-amount fact's own range is its value)
     return {"lender": lender, "lender_key": key(lender), "product": product, "fact": kind, "value": value[:300],
-            "unit": (f.unit or "")[:40], "customer_category": (f.condition or "")[:120],
+            "unit": (f.unit or "")[:40], "customer_category": condition[:120], "amount_min": lo, "amount_max": hi,
             "evidence": (f.quote or value)[:500]}, None
 
 
@@ -219,18 +259,21 @@ def extract(paths: Optional[List[str]] = None, force: bool = False, llm=None,
             continue
         with closing(policy_facts._db()) as db:
             # the UNIQUE key cannot catch repeats here (effective_from is NULL), so skip rows already present
-            have = {(r["lender_key"], r["product"], r["fact"], r["customer_category"], r["value"]) for r in db.execute(
-                "SELECT lender_key, product, fact, customer_category, value FROM policy_facts WHERE source=?", (doc["path"],))}
-            rows = [r for r in rows if (r["lender_key"], r["product"], r["fact"], r["customer_category"], r["value"]) not in have
-                    and not have.add((r["lender_key"], r["product"], r["fact"], r["customer_category"], r["value"]))]
+            ident = lambda r: (r["lender_key"], r["product"], r["fact"], r["customer_category"], r["value"],
+                               r["amount_min"], r["amount_max"])
+            have = {ident(dict(r)) for r in db.execute(
+                "SELECT lender_key, product, fact, customer_category, value, amount_min, amount_max FROM policy_facts "
+                "WHERE source=?", (doc["path"],))}
+            rows = [r for r in rows if ident(r) not in have and not have.add(ident(r))]
             before = db.total_changes
             db.executemany(
                 "INSERT OR IGNORE INTO policy_facts(lender, lender_key, product, fact, value, unit, customer_category, "
-                "effective_from, effective_until, source, page, status, created, by, evidence) "
-                "VALUES (?,?,?,?,?,?,?,NULL,NULL,?,?,?,?,?,?)",
+                "effective_from, effective_until, source, page, status, created, by, evidence, amount_min, amount_max) "
+                "VALUES (?,?,?,?,?,?,?,NULL,NULL,?,?,?,?,?,?,?,?)",
                 [(r["lender"], r["lender_key"], r["product"], r["fact"], r["value"], r["unit"], r["customer_category"],
                   doc["path"], "OCR text" if doc["path"].lower().endswith((".png", ".jpg", ".jpeg")) else "",
-                  policy_facts.PENDING, policy_facts._now(), BY, r["evidence"]) for r in rows])
+                  policy_facts.PENDING, policy_facts._now(), BY, r["evidence"], r["amount_min"], r["amount_max"])
+                 for r in rows])
             entry["added"] = db.total_changes - before
             _mark(db, doc["path"], doc.get("sha") or "")
             db.commit()

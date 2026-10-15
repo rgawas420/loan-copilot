@@ -1,4 +1,5 @@
 """Structured policy facts: imported as pending, used only once approved and in force, ahead of document text."""
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -89,3 +90,56 @@ def test_payout_grid_without_a_lender_header_and_with_remarks(tmp_path):
     assert policy_facts.extract_payout_grid(tmp_path / "Slab Book Unsecured July 2026.xlsx")["added"] == 1
     f = policy_facts.listing()[0]
     assert (f["lender"], f["product"], f["value"]) == ("Aditya Birla Capital", "Business Loan", "4%")
+
+
+def test_verification_follows_approval_dates_and_source():
+    today = date(2026, 10, 15)
+    v = policy_facts.verification
+    assert v({"status": "pending"}, today) == policy_facts.UNVERIFIED
+    assert v({"status": "approved"}, today) == policy_facts.VERIFIED
+    assert v({"status": "approved", "effective_until": "2026-09-30"}, today) == policy_facts.EXPIRED
+    assert v({"status": "approved", "source_type": "public"}, today) == policy_facts.PARTIALLY_VERIFIED
+    assert v({"status": "approved", "source_type": "lender_official"}, today) == policy_facts.VERIFIED
+
+
+def test_external_sources_are_recorded_and_shown(monkeypatch):
+    with pytest.raises(ValueError, match="needs its source_url"):
+        policy_facts.import_csv("lender,fact,value,source_type\nHDFC Bank,ltv,90%,regulator\n")
+    with pytest.raises(ValueError, match="source_type must be"):
+        policy_facts.import_csv("lender,fact,value,source_type\nHDFC Bank,ltv,90%,blog\n")
+    with pytest.raises(ValueError, match="source_url must be a web address"):
+        policy_facts.import_csv("lender,fact,value,source_url\nHDFC Bank,ltv,90%,hdfc.com\n")
+    with pytest.raises(ValueError, match="amount_max must be an amount"):
+        policy_facts.import_csv("lender,fact,value,amount_max\nHDFC Bank,ltv,90%,lots\n")
+    policy_facts.import_csv(
+        "lender,product,fact,value,source,source_url,source_type,published_on,amount_max\n"
+        "HDFC Bank,Home Loan,ltv,90%,HDFC home loan page,https://www.hdfcbank.com/home-loan,lender_official,2026-09-01,30 lakh\n"
+        "HDFC Bank,Home Loan,foir,65%,Loan blog,https://example.com/hdfc,public,,\n", "admin@example.com")
+    pending = policy_facts.listing("pending")
+    assert {r["verification"] for r in pending} == {policy_facts.UNVERIFIED} and not any(r["verified_at"] for r in pending)
+    policy_facts.approve([r["fact_id"] for r in pending], "admin@example.com")
+    rows = {r["fact"]: r for r in policy_facts.listing("approved")}
+    assert rows["ltv"]["verification"] == policy_facts.VERIFIED and rows["ltv"]["verified_at"]
+    assert rows["ltv"]["amount_max"] == 3e6 and rows["ltv"]["published_on"] == "2026-09-01"
+    assert rows["foir"]["verification"] == policy_facts.PARTIALLY_VERIFIED
+    monkeypatch.setattr(retrieval, "vector_hits", lambda *a, **k: [])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda *a, **k: [])
+    prep = chat.Prepared("kb", "What is the HDFC home loan LTV and FOIR?", {}, {}, None, [], [], "", use_llm=False)
+    assert "URL: https://www.hdfcbank.com/home-loan" in prep.context and "Loan amount: up to ₹30,00,000" in prep.context
+    assert "Partially verified: public source only" in prep.context
+
+
+def test_an_old_table_gets_the_new_columns(tmp_path, monkeypatch):
+    import sqlite3
+    from app.services import knowledge_base
+    path = tmp_path / "old.db"
+    with closing(sqlite3.connect(path)) as c:            # the table as the first release created it
+        c.executescript(policy_facts.SCHEMA)
+        c.execute("INSERT INTO policy_facts(lender, lender_key, fact, value, status) VALUES ('A', 'a', 'roi', '9%', 'approved')")
+        c.commit()
+    monkeypatch.setattr(knowledge_base.get_settings(), "kb_index_db", path)
+    with closing(knowledge_base._db()) as db:
+        cols = {r["name"] for r in db.execute("PRAGMA table_info(policy_facts)")}
+        row = dict(db.execute("SELECT * FROM policy_facts").fetchone())
+    assert set(policy_facts.COLUMNS) <= cols
+    assert row["value"] == "9%" and row["source_type"] == "" and policy_facts.verification(row) == policy_facts.VERIFIED

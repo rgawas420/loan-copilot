@@ -6,7 +6,17 @@ FACTS passage the model must copy, and only then from document passages. Rows ar
 (or extracted from rate / payout sheets later) and are used only after an admin approves them, so an extraction
 mistake never reaches a partner.
 
-CSV columns: lender, product, fact, value, unit, customer_category, effective_from, effective_until, source, page
+CSV columns: lender, product, fact, value, unit, customer_category, effective_from, effective_until, source, page;
+optional: source_url, source_type, published_on, amount_min, amount_max
+
+Each row's verification (shown to admins, and in the gap report) follows from its approval, dates and source:
+    UNVERIFIED          pending: nobody has checked it, never used
+    VERIFIED            approved, in force, from an internal document, the lender's own or a regulator's
+    PARTIALLY_VERIFIED  approved, but only a public (third-party) source supports it: shown with a warning, never
+                        used as a lender rule
+    EXPIRED             approved, but its effective_until has passed: kept for history, never used
+A regulator's value (source_type "regulator", e.g. an RBI LTV ceiling) is a ceiling for every lender, not a limit
+any one lender has set, so it never becomes a lender rule either.
 """
 import csv
 import re
@@ -26,7 +36,15 @@ FACTS = {"roi": "Rate of interest", "payout": "Payout", "processing_fee": "Proce
 FACT_FOR_METRIC = {"roi": "roi", "payout": "payout", "processing_fee": "processing_fee", "max_amount": "max_amount",
                    "min_amount": "min_amount", "tenure": "tenure", "ltv": "ltv", "foir": "foir", "cibil": "min_cibil",
                    "min_income": "min_income", "age": "age", "documents": "documents"}
+# How a customer's figure is compared with the value (the comparison operator; the fact kind fixes it)
+OPERATOR = {"roi": "range", "payout": "=", "processing_fee": "=", "max_amount": "<=", "min_amount": ">=",
+            "tenure": "<=", "ltv": "<=", "foir": "<=", "min_cibil": ">=", "min_income": ">=", "age": "range",
+            "documents": "list"}
 PENDING, APPROVED = "pending", "approved"
+VERIFIED, PARTIALLY_VERIFIED, EXPIRED, UNVERIFIED = "VERIFIED", "PARTIALLY_VERIFIED", "EXPIRED", "UNVERIFIED"
+INTERNAL, REGULATOR, LENDER_OFFICIAL, PUBLIC = "", "regulator", "lender_official", "public"
+SOURCE_TYPES = {INTERNAL: "Internal document", REGULATOR: "Regulator (ceiling for all lenders)",
+                LENDER_OFFICIAL: "Lender's official website / document", PUBLIC: "Public source (not official)"}
 MAX_ROWS_SHOWN = 30
 
 SCHEMA = """
@@ -38,6 +56,23 @@ CREATE TABLE IF NOT EXISTS policy_facts(fact_id INTEGER PRIMARY KEY, lender TEXT
     UNIQUE(lender_key, product, fact, customer_category, effective_from, value));
 CREATE INDEX IF NOT EXISTS policy_facts_find ON policy_facts(lender_key, fact, status);
 """
+# Added after the first release (knowledge_base._migrate adds them to an existing table)
+COLUMNS = {"evidence": "TEXT NOT NULL DEFAULT ''",        # the text a fact was extracted from, for the approver
+           "source_url": "TEXT NOT NULL DEFAULT ''",      # the web page / PDF, for an external source
+           "source_type": "TEXT NOT NULL DEFAULT ''",     # SOURCE_TYPES ('' = internal document)
+           "published_on": "TEXT",                        # the source's publication date, when it gives one
+           "verified_at": "TEXT",                         # when an admin approved it
+           "amount_min": "REAL", "amount_max": "REAL"}    # the loan-amount slab it applies to (NULL = any amount)
+
+
+def verification(row: dict, today: Optional[date] = None) -> str:
+    """VERIFIED / PARTIALLY_VERIFIED / EXPIRED / UNVERIFIED (see the module docstring)."""
+    if row.get("status") != APPROVED:
+        return UNVERIFIED
+    until = row.get("effective_until")
+    if until and until < (today or date.today()).isoformat():
+        return EXPIRED
+    return PARTIALLY_VERIFIED if row.get("source_type") == PUBLIC else VERIFIED
 
 
 def _db():
@@ -59,6 +94,17 @@ def _date(s: str, row: int, col: str) -> Optional[str]:
         raise ValueError(f"Row {row}: {col} must be a date like 2026-08-01, not '{s}'.")
 
 
+def _amount(s: str, row: int, col: str) -> Optional[float]:
+    from app.rag.eligibility import num
+    s = (s or "").strip()
+    if not s:
+        return None
+    n = num(s)
+    if n is None or n < 0:
+        raise ValueError(f"Row {row}: {col} must be an amount like 5000000 or 50 lakh, not '{s}'.")
+    return n
+
+
 def import_csv(text: str, by: str = "") -> dict:
     """Validate every row first (nothing is saved if one is wrong), then add them as pending. A row identical to
     one already there is skipped."""
@@ -78,16 +124,29 @@ def import_csv(text: str, by: str = "") -> dict:
         if not r.get("lender") or not r.get("value"):
             raise ValueError(f"Row {n}: lender and value are required.")
         lender = canonical_lender(r["lender"])[0]
+        stype = r.get("source_type", "").lower().replace(" ", "_")
+        stype = INTERNAL if stype == "internal" else stype
+        if stype not in SOURCE_TYPES:
+            raise ValueError(f"Row {n}: source_type must be internal, {', '.join(t for t in SOURCE_TYPES if t)}, "
+                             f"not '{r.get('source_type')}'.")
+        url = r.get("source_url", "")
+        if url and not re.match(r"https?://\S+$", url):
+            raise ValueError(f"Row {n}: source_url must be a web address starting with https://, not '{url}'.")
+        if stype in (REGULATOR, LENDER_OFFICIAL, PUBLIC) and not url:
+            raise ValueError(f"Row {n}: a {stype.replace('_', ' ')} source needs its source_url.")
         clean.append((lender, key(lender), canonical_product(r.get("product", "")), fact, r["value"][:300],
                       r.get("unit", "")[:20], r.get("customer_category", "")[:60],
                       _date(r.get("effective_from", ""), n, "effective_from"),
                       _date(r.get("effective_until", ""), n, "effective_until"),
-                      r.get("source", "")[:300], r.get("page", "")[:20], PENDING, _now(), by or "system"))
+                      r.get("source", "")[:300], r.get("page", "")[:20], PENDING, _now(), by or "system",
+                      url[:500], stype, _date(r.get("published_on", ""), n, "published_on"),
+                      _amount(r.get("amount_min", ""), n, "amount_min"), _amount(r.get("amount_max", ""), n, "amount_max")))
     with closing(_db()) as db:
         before = db.total_changes
         db.executemany("INSERT OR IGNORE INTO policy_facts(lender, lender_key, product, fact, value, unit, "
-                       "customer_category, effective_from, effective_until, source, page, status, created, by) "
-                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", clean)
+                       "customer_category, effective_from, effective_until, source, page, status, created, by, "
+                       "source_url, source_type, published_on, amount_min, amount_max) "
+                       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", clean)
         added = db.total_changes - before
         db.commit()
     return {"rows": len(clean), "added": added, "skipped": len(clean) - added}
@@ -139,13 +198,15 @@ def extract_payout_grid(path, rel: str = "", by: str = "system") -> dict:
 def listing(status: str = "", limit: int = 500) -> List[dict]:
     with closing(_db()) as db:
         q = "SELECT * FROM policy_facts" + (" WHERE status=?" if status else "") + " ORDER BY lender, product, fact LIMIT ?"
-        return [dict(r) for r in db.execute(q, ((status, limit) if status else (limit,)))]
+        rows = [dict(r) for r in db.execute(q, ((status, limit) if status else (limit,)))]
+    today = date.today()
+    return [{**r, "verification": verification(r, today)} for r in rows]
 
 
 def approve(ids: List[int], by: str = "") -> int:
     with closing(_db()) as db:
-        n = db.executemany("UPDATE policy_facts SET status=?, approved_by=? WHERE fact_id=? AND status=?",
-                           [(APPROVED, by, i, PENDING) for i in ids]).rowcount
+        n = db.executemany("UPDATE policy_facts SET status=?, approved_by=?, verified_at=? WHERE fact_id=? AND status=?",
+                           [(APPROVED, by, _now(), i, PENDING) for i in ids]).rowcount
         db.commit()
     return n
 
@@ -176,6 +237,15 @@ def current(lenders: List[str], facts: List[str], product: str = "", today: Opti
                                             (*args, MAX_ROWS_SHOWN))]
 
 
+def _slab(lo, hi) -> str:
+    from app.rag.rules import rupees as inr
+    if lo is None and hi is None:
+        return ""
+    if hi is None:
+        return f"above {inr(lo)}"
+    return f"up to {inr(hi)}" if lo is None else f"{inr(lo)} to {inr(hi)}"
+
+
 def for_question(plan) -> Optional[Document]:
     """A STRUCTURED FACTS passage for a question naming a lender and a fact that approved rows hold, else None."""
     facts = list(dict.fromkeys(FACT_FOR_METRIC[m] for m in plan.metrics if m in FACT_FOR_METRIC))
@@ -193,9 +263,16 @@ def for_question(plan) -> Optional[Document]:
     for r in rows:
         bits = [f"Lender: {r['lender']}", f"Product: {r['product'] or 'all products'}", f"{FACTS[r['fact']]}: {r['value']}"
                 + (f" {r['unit']}" if r["unit"] else "")]
-        bits += [f"{k}: {v}" for k, v in (("Customer", r["customer_category"]), ("Effective from", r["effective_from"]),
+        slab = _slab(r.get("amount_min"), r.get("amount_max"))
+        bits += [f"{k}: {v}" for k, v in (("Customer", r["customer_category"]), ("Loan amount", slab),
+                                         ("Effective from", r["effective_from"]),
                                          ("Effective until", r["effective_until"]), ("Document", r["source"]),
-                                         ("Page", r["page"])) if v]
+                                         ("Page", r["page"]), ("Published", r.get("published_on")),
+                                         ("URL", r.get("source_url"))) if v]
+        if r.get("source_type"):
+            bits.append(f"Source type: {SOURCE_TYPES.get(r['source_type'], r['source_type'])}")
+        if r.get("source_type") == PUBLIC:
+            bits.append("Partially verified: public source only, confirm with the lender")
         lines.append(" | ".join(bits))
     return Document(id="policy-facts", page_content="\n".join(lines),
                     metadata={"source": "Structured policy facts", "title": "Structured policy facts (approved)",

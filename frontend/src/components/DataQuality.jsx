@@ -7,6 +7,21 @@ import { api } from "../api.js";
 const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["aliases", "Name aliases"], ["facts", "Policy facts"],
                   ["checklist", "Document checklist"]];
 const RULES_TAG = { missing: ["warn", "No rules"], sample: ["warn", "Sample"], stale: ["warn", "Overdue check"], loaded: ["ok", "Loaded"] };
+// Per criterion: how far the policy facts give it (app/services/policy_gaps.py)
+const CRIT_TAG = { verified: "ok", partial: "info", pending: "warn", expired: "bad", missing: "off", "n/a": "" };
+const CRIT_SHORT = { min_cibil: "CIBIL", foir: "FOIR", ltv: "LTV", min_income: "Income", roi: "ROI", max_amount: "Amount",
+                     tenure: "Tenure", age: "Age" };
+const VERIFY_TAG = { VERIFIED: "ok", PARTIALLY_VERIFIED: "info", EXPIRED: "bad", UNVERIFIED: "warn" };
+
+function downloadCsv(name, header, rows) {
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const text = [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv" }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 /** Lenders with RMs but no structured eligibility rules: the app cannot say whether they suit a customer, or why not. */
 function LenderRules() {
@@ -23,7 +38,13 @@ function LenderRules() {
     <section className="panel">
       <div className="panel-head">
         <h2>Lender eligibility rules</h2>
-        <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
+        <div className="row-gap">
+          {data && <button className="btn btn-ghost btn-sm" title="One line per lender and loan type, for the credit team"
+            onClick={() => downloadCsv("policy-gaps.csv", ["Loan type", "Lender", "RMs", "Cities", "Rules", ...data.criteria.map((c) => CRIT_SHORT[c] || c)],
+              rows.map((r) => [r.loan_type, r.lender, r.rms, r.cities, r.rules, ...data.criteria.map((c) => r.criteria?.[c] || "")]))}>
+            Download CSV</button>}
+          <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
+        </div>
       </div>
       <p className="hint">Lenders with RMs in the RM lists, and whether their structured eligibility rules (minimum CIBIL,
         income, FOIR, LTV, loan amount) are loaded. Without rules the app ranks bankers by RM availability only and
@@ -51,6 +72,18 @@ function LenderRules() {
               ))}</tbody>
             </table>
           </div>
+          {data.criteria_totals && (
+            <div className="table-wrap">
+              <p className="hint">Criteria the policy facts give, over the lenders and loan types listed. Missing values are
+                never read as zero or as a rejection: the lender shows as "Unverified" until they are added and approved.</p>
+              <table className="table">
+                <thead><tr><th>Criterion</th><th>Verified</th><th>Partial</th><th>Pending approval</th><th>Expired</th><th>Missing</th></tr></thead>
+                <tbody>{data.criteria.map((c) => { const v = data.criteria_totals[c]; return (
+                  <tr key={c}><td>{CRIT_SHORT[c] || c}</td><td>{v.verified}</td><td>{v.partial}</td><td>{v.pending}</td><td>{v.expired}</td><td>{v.missing}</td></tr>
+                ); })}</tbody>
+              </table>
+            </div>
+          )}
           <div className="row-gap" style={{ marginTop: 12 }}>
             <label className="small">Loan type{" "}
               <select value={type} onChange={(e) => setType(e.target.value)}>
@@ -64,12 +97,15 @@ function LenderRules() {
           </div>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Loan type</th><th>Lender</th><th>RMs</th><th>Cities</th><th>Rules</th></tr></thead>
+              <thead><tr><th>Loan type</th><th>Lender</th><th>RMs</th><th>Cities</th><th>Rules</th><th>Criteria in policy facts</th></tr></thead>
               <tbody>{rows.slice(0, 300).map((r) => (
                 <tr key={`${r.loan_type}|${r.lender}`}>
                   <td className="small">{r.loan_type}</td><td>{r.lender}</td><td>{r.rms}</td><td>{r.cities}</td>
                   <td><span className={`tag ${RULES_TAG[r.rules][0]}`}>{RULES_TAG[r.rules][1]}</span>
                     {r.program && <span className="small muted"> {r.program}{r.verified ? `, verified ${r.verified}` : ""}</span>}</td>
+                  <td className="small">{(data.criteria || []).filter((c) => r.criteria?.[c] && r.criteria[c] !== "n/a").map((c) => (
+                    <span key={c} className={`tag ${CRIT_TAG[r.criteria[c]]}`} style={{ marginRight: 4 }}
+                          title={`${CRIT_SHORT[c] || c}: ${r.criteria[c]}`}>{CRIT_SHORT[c] || c}</span>))}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -243,7 +279,9 @@ function Facts() {
       </div>
       <p className="hint">Exact values per lender and product, with the document and dates they come from. Approved values in
         force today answer questions like "HDFC home loan ROI" before any document text. CSV columns: lender, product, fact,
-        value, unit, customer_category, effective_from, effective_until, source, page.
+        value, unit, customer_category, effective_from, effective_until, source, page; optional source_url, source_type
+        (internal, regulator, lender_official, public), published_on, amount_min, amount_max. A regulator's ceiling, a
+        public-only value and a value for one amount slab are shown in answers but never become lender rules.
         Facts: {data ? Object.keys(data.kinds).join(", ") : "…"}.</p>
       {job?.running && <p className="hint" role="status">Reading document {job.done}: {job.current}. Facts appear below
         as they are found; this page refreshes when it finishes.</p>}
@@ -275,8 +313,13 @@ function Facts() {
                 <td className="small">{data.kinds[r.fact] || r.fact}</td><td><b>{r.value}</b>{r.unit ? ` ${r.unit}` : ""}
                   {r.evidence && r.evidence !== r.value && <div className="small muted" title="Text the value was read from">“{r.evidence}”</div>}</td>
                 <td className="small nowrap">{r.effective_from || "…"} → {r.effective_until || "now"}</td>
-                <td className="small">{r.source}{r.page ? `, ${/^\d+$/.test(r.page) ? "p. " : ""}${r.page}` : ""}</td>
-                <td><span className={`tag ${r.status === "approved" ? "ok" : "warn"}`}>{r.status}</span></td>
+                <td className="small">{r.source}{r.page ? `, ${/^\d+$/.test(r.page) ? "p. " : ""}${r.page}` : ""}
+                  {r.source_url && <div><a href={r.source_url} target="_blank" rel="noopener noreferrer">{r.source_url}</a></div>}
+                  {r.source_type && <div className="muted">{data.source_types?.[r.source_type] || r.source_type}
+                    {r.published_on ? `, published ${r.published_on}` : ""}</div>}</td>
+                <td><span className={`tag ${VERIFY_TAG[r.verification] || (r.status === "approved" ? "ok" : "warn")}`}
+                          title={r.verified_at ? `Approved ${r.verified_at.slice(0, 10)}${r.approved_by ? ` by ${r.approved_by}` : ""}` : r.status}>
+                  {(r.verification || r.status).replace("_", " ").toLowerCase()}</span></td>
               </tr>
             ))}</tbody>
           </table>

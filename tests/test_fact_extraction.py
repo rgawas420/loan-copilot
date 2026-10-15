@@ -118,3 +118,36 @@ def test_admin_can_start_a_run_and_see_its_status(monkeypatch):
             break
         time.sleep(0.05)
     assert s["report"]["added"] == 0 and s["by"].startswith("fx-")
+
+
+CHOLA = """APPLICANT CIBIL Minimum675forloansupto10Lakh Minimum725forloans>10Lakh
+Lap ROI- 9.25% - 10.50%  Salary>75K FOIR 70%  Loan 35 Lakh to 75 Lakh"""
+
+
+def test_labels_are_not_conditions_and_amount_bands_are_read():
+    t = fe._norm(CHOLA)
+    d = _doc(bank="Cholamandalam (Chola)", product="LAP", text=CHOLA)
+    low, _ = fe.check(P(fact="min_cibil", value="675", amount_band="upto10Lakh", quote="Minimum675forloansupto10Lakh"), d, t)
+    high, _ = fe.check(P(fact="min_cibil", value="725", amount_band=">10Lakh"), d, t)
+    assert (low["amount_min"], low["amount_max"]) == (None, 1e6) and (high["amount_min"], high["amount_max"]) == (1e6, None)
+    mid, _ = fe.check(P(fact="roi", value="9.25% - 10.50%", amount_band="35 Lakh to 75 Lakh"), d, t)
+    assert (mid["amount_min"], mid["amount_max"]) == (3.5e6, 7.5e6)
+    invented, _ = fe.check(P(fact="roi", value="9.25% - 10.50%", amount_band="up to 5 Cr"), d, t)
+    assert invented["amount_max"] is None                                       # not in the text: no band
+    for label in ("Lap ROI", "ROI", "PF", "Loan Amout", "Standard Norms", "LAP", "Minimum Credit Parametrs"):
+        row, _ = fe.check(P(fact="roi", value="9.25% - 10.50%", condition=label), d, t)
+        assert row["customer_category"] == "", label
+    real, _ = fe.check(P(fact="foir", value="70%", condition="Salary>75K"), d, t)
+    assert real["customer_category"] == "Salary>75K"
+    assert fe.band("50 Lakh") is None and fe.band("") is None                   # no direction: not guessed
+
+
+def test_an_amount_band_given_as_the_condition_is_moved_and_amount_facts_keep_their_own_range():
+    t = fe._norm(CHOLA)
+    d = _doc(bank="Cholamandalam (Chola)", product="LAP", text=CHOLA)
+    row, _ = fe.check(P(fact="min_cibil", value="675", condition="loansupto10Lakh"), d, t)
+    assert (row["customer_category"], row["amount_max"]) == ("", 1e6)
+    salary, _ = fe.check(P(fact="foir", value="70%", condition="Salary>75K"), d, t)
+    assert salary["customer_category"] == "Salary>75K" and salary["amount_min"] is None    # income, not loan amount
+    amt, _ = fe.check(P(fact="max_amount", value="75 Lakh", amount_band="35 Lakh to 75 Lakh"), d, t)
+    assert (amt["amount_min"], amt["amount_max"]) == (None, None)

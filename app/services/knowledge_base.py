@@ -107,9 +107,11 @@ def _migrate(c, path):
     for col, typ in DOC_COLUMNS.items():
         if col not in have:
             c.execute(f"ALTER TABLE kb_docs ADD COLUMN {col} {typ}")
+    from app.services.policy_facts import COLUMNS as FACT_COLUMNS
     have = {r["name"] for r in c.execute("PRAGMA table_info(policy_facts)")}
-    if "evidence" not in have:          # the source text a fact was extracted from, shown to the approving admin
-        c.execute("ALTER TABLE policy_facts ADD COLUMN evidence TEXT NOT NULL DEFAULT ''")
+    for col, typ in FACT_COLUMNS.items():
+        if col not in have:
+            c.execute(f"ALTER TABLE policy_facts ADD COLUMN {col} {typ}")
     from app.services.kb_verify import COLUMNS as VERIFIED_COLUMNS
     have = {r["name"] for r in c.execute("PRAGMA table_info(kb_verified)")}
     for col, typ in VERIFIED_COLUMNS.items():

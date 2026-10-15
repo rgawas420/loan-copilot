@@ -8,6 +8,8 @@ as "Not Suitable"):
   - a value is used only when it applies to everyone, or to a customer profile (salaried / self-employed);
     a value for a property type, program, city or amount band ("Residential 70%", "Income Program") is not
     used: those need a hand-written rule, and are listed in the report;
+  - a regulator's value (a ceiling for every lender, e.g. an RBI LTV cap), a value only a public third-party source
+    supports, and a value for one loan-amount slab are not used either;
   - a fact with two different values for the same customers is not used (the report says so);
   - a value that cannot be read as a number is not used;
   - a program needs a minimum CIBIL and at least two other criteria (FOIR, LTV, income, loan amount, age);
@@ -153,13 +155,25 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
     """(programs, report lines) from approved facts in force. hand_written: (lender key, loan type) pairs that
     already have a policy file."""
     from app.rag.questionnaire import LOAN_TYPES
+    from app.services import policy_facts
     from app.services.banker_directory import key
     groups: Dict[Tuple[str, str], List[dict]] = {}
+    report = []
     for f in facts:
         if f["fact"] in ("payout", "documents", "processing_fee"):
             continue
+        label = f"{f['lender']} / {f['product'] or 'no product'}: {f['fact']} '{f['value']}'"
+        if f.get("source_type") == policy_facts.REGULATOR:
+            report.append(f"{label} is a regulator's ceiling, not this lender's own limit; not used as a rule")
+            continue
+        if f.get("source_type") == policy_facts.PUBLIC:
+            report.append(f"{label} comes from a public (non-official) source only; not used as a rule")
+            continue
+        if f.get("amount_min") is not None or f.get("amount_max") is not None:
+            report.append(f"{label} applies to one loan-amount slab; add it as a hand-written rule")
+            continue
         groups.setdefault((f["lender"], f["product"]), []).append(f)
-    programs, report = [], []
+    programs = []
     for (lender, product), rows in sorted(groups.items()):
         label = f"{lender} / {product or 'no product'}"
         if product not in LOAN_TYPES:

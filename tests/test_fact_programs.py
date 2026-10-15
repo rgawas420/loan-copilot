@@ -106,3 +106,15 @@ def test_rebuild_feeds_the_rules_engine(approved_facts):
 def test_rebuild_removes_the_file_when_nothing_qualifies():
     fp.rebuild()
     assert not (fp.get_settings().policy_dir / fp.FILE_NAME).exists()
+
+
+def test_regulator_ceilings_public_values_and_amount_slabs_are_not_lender_rules():
+    rbi = dict(F("ltv", "90%"), source_type="regulator")                     # an RBI ceiling for every lender
+    blog = dict(F("foir", "70%"), source_type="public")                       # a third-party article only
+    slab = dict(F("ltv", "80%"), amount_max=3e6)                              # one loan-amount slab
+    progs, report = fp.build([F("min_cibil", "700+"), F("max_amount", "Up to 2 Cr"), rbi, blog, slab], set())
+    assert progs == []                                                        # CIBIL + amount only: too few criteria
+    assert any("regulator's ceiling" in r for r in report) and any("public (non-official)" in r for r in report)
+    assert any("one loan-amount slab" in r for r in report)
+    progs, _ = fp.build(GOOD + [rbi], set())
+    assert progs[0]["max_ltv"] == 0.75                                        # the lender's own 75%, not RBI's 90%
