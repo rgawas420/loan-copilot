@@ -91,6 +91,19 @@ def test_a_short_follow_up_keeps_the_insurer_of_the_conversation():
     moved = history + [{"role": "user", "text": "HDFC Bank home loan ROI"}]
     assert evidence_router.classify("and for LAP?", moved).kind != evidence_router.INSURANCE   # the chat moved on
     assert evidence_router.classify("our payout for it", history).kind == evidence_router.PRIVATE
+    long_chat = history + [m for t in ("child plan", "Child Plans") for m in
+                           ({"role": "user", "text": t}, {"role": "assistant", "text": "I couldn't find this."})]
+    assert evidence_router.classify("child plans", long_chat).institution == "SBI Life Insurance"   # beyond 3 turns
+
+
+def test_a_bank_with_an_insurance_product_means_its_insurer():
+    r = evidence_router.classify("SBI child plans")
+    assert r.kind == evidence_router.INSURANCE and r.institution == "SBI Life Insurance"
+    assert r.question == "SBI Life Insurance SBI child plans"
+    assert evidence_router.classify("HDFC health insurance claim").institution == "HDFC ERGO General Insurance"
+    assert evidence_router.classify("ICICI term plan premium").institution == "ICICI Prudential Life Insurance"
+    assert evidence_router.classify("SBI home loan ROI").kind == evidence_router.CASE          # a loan stays a loan
+    assert evidence_router.classify("SBI urban money code for term plan").kind == evidence_router.PRIVATE
 
 
 def test_an_insurer_follow_up_is_searched_on_the_insurer(tavily, monkeypatch):

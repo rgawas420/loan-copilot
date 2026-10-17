@@ -63,15 +63,43 @@ class Route:
 FOLLOWUP_WORDS = 10                  # a follow-up this short ("child plan", "and the claim process?") continues the chat
 
 
-def _insurer_of(history: Optional[list]) -> str:
-    """The insurer the last user messages of the conversation were about ("" when none, or a lender came after)."""
+# An insurance product named with a bank means the bank's insurer: SBI has no child plan, SBI Life does.
+LIFE_PRODUCT = re.compile(r"\b(child(?:ren)?'?s? (?:plans?|policy|policies|insurance)|term (?:plans?|insurance|policy)|"
+                          r"ulips?|endowment|money ?back|pension plans?|retirement plans?|life (?:insurance|cover|policy)|"
+                          r"savings? plans?|guaranteed (?:returns?|income) plans?|annuity)\b", re.I)
+GENERAL_PRODUCT = re.compile(r"\b(health (?:insurance|policy|plans?)|mediclaim|motor (?:insurance|policy)|car insurance|"
+                             r"bike insurance|home insurance|travel insurance|general insurance)\b", re.I)
+BANK_INSURERS = {"State Bank of India": ("SBI Life Insurance", "SBI General Insurance"),
+                 "HDFC Bank": ("HDFC Life Insurance", "HDFC ERGO General Insurance"),
+                 "ICICI Bank": ("ICICI Prudential Life Insurance", "ICICI Lombard General Insurance"),
+                 "Kotak Mahindra Bank": ("Kotak Life Insurance", ""),
+                 "Bajaj Finserv": ("Bajaj Allianz Life Insurance", "Bajaj Allianz General Insurance")}
+HISTORY_MESSAGES = 12                # the messages the app sends with a question (frontend chatHistory)
+
+
+def bank_insurer(question: str) -> str:
+    """The insurer a question means when it names a bank and an insurance product ("SBI child plans")."""
     from app.rag import entities
-    for m in reversed([m for m in (history or []) if m.get("role", "user") == "user"][-3:]):
+    life, general = LIFE_PRODUCT.search(question or ""), GENERAL_PRODUCT.search(question or "")
+    if not (life or general):
+        return ""
+    for bank in entities.find_banks(question):
+        pair = BANK_INSURERS.get(bank)
+        if pair:
+            return pair[0] if life else pair[1]
+    return ""
+
+
+def _insurer_of(history: Optional[list]) -> str:
+    """The insurer the conversation is about: the latest message (the partner's or the assistant's) naming one,
+    unless a later question of the partner's moved on to a lender ("" then, and when none is named)."""
+    from app.rag import entities
+    for m in reversed((history or [])[-HISTORY_MESSAGES:]):
         text = str(m.get("text", ""))
-        found = sources.insurers_in(text)
+        found = sources.insurers_in(text) or ([bank_insurer(text)] if bank_insurer(text) else [])
         if found:
             return found[0]
-        if entities.find_banks(text):
+        if m.get("role", "user") == "user" and entities.find_banks(text):
             return ""                     # the chat moved on to a lender
     return ""
 
@@ -81,6 +109,12 @@ def classify(question: str, history: Optional[list] = None) -> Route:
     question about an insurer is about that insurer."""
     from app.rag import entities, websearch
     q = question or ""
+    insurer = "" if sources.insurers_in(q) or websearch.INTERNAL.search(q) else bank_insurer(q)
+    if insurer:                           # "SBI child plans": SBI Life's
+        routed = classify(f"{insurer} {q}")
+        routed.question = f"{insurer} {q}"
+        routed.reason += f" (an insurance product of the bank's insurer, {insurer})"
+        return routed
     if history and not sources.insurers_in(q) and not entities.find_banks(q) and not websearch.INTERNAL.search(q) \
             and len(q.split()) <= FOLLOWUP_WORDS:
         insurer = _insurer_of(history)
