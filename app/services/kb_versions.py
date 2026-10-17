@@ -26,6 +26,7 @@ import json
 import re
 import shutil
 import threading
+import time
 import uuid
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
@@ -43,6 +44,11 @@ _lock = threading.RLock()
 _active_cache: Dict[str, str] = {}
 _active_loaded = False
 _authority_cache: Dict[str, dict] = {}
+# The caches above belong to one process. Another process (a sync or an import run from a script, the app's other
+# worker) changes the versions in the database, so the caches are checked against a stamp of the version tables
+# at most every STAMP_CHECK_S and reloaded when it changed.
+STAMP_CHECK_S = 5.0
+_stamp: dict = {"value": None, "checked": 0.0}
 
 # Source authority. When documents disagree, the knowledge-base metadata decides which one applies (never the
 # model): the higher priority wins. A document's priority defaults from its source type, which defaults from its
@@ -73,6 +79,34 @@ def _invalidate():
     with _lock:
         _active_loaded = False
         _authority_cache.clear()
+        _stamp.update(value=None, checked=0.0)
+
+
+def _db_stamp(db) -> tuple:
+    """Changes whenever a version is added, activated, disabled or its document's metadata is updated."""
+    v = db.execute("SELECT COUNT(*), MAX(rowid), TOTAL(CASE WHEN status=? THEN rowid END) FROM kb_versions",
+                   (ACTIVE,)).fetchone()
+    d = db.execute("SELECT COUNT(*), MAX(updated) FROM kb_docs").fetchone()
+    return tuple(v) + tuple(d)
+
+
+def _check_stamp():
+    """Drop the caches when another process changed the versions (call with _lock held)."""
+    global _active_loaded
+    now = time.monotonic()
+    if now - _stamp["checked"] < STAMP_CHECK_S:
+        return
+    _stamp["checked"] = now
+    try:
+        with closing(_db()) as db:
+            stamp = _db_stamp(db)
+    except Exception:
+        return
+    if stamp != _stamp["value"]:
+        if _stamp["value"] is not None:
+            _active_loaded = False
+            _authority_cache.clear()
+        _stamp["value"] = stamp
 
 
 def default_source(category: str) -> str:
@@ -151,6 +185,7 @@ def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date
 def authority_map() -> Dict[str, dict]:
     """path -> authority of its ACTIVE version, plus its dates and how its text was obtained (cached)."""
     with _lock:
+        _check_stamp()
         if _authority_cache:
             return _authority_cache
         with closing(_db()) as db:
@@ -387,6 +422,7 @@ def active_versions() -> Dict[str, str]:
     """path -> sha[:12] of its ACTIVE version. Retrieval drops any chunk whose version is not in here."""
     global _active_loaded
     with _lock:
+        _check_stamp()
         if not _active_loaded:
             with closing(_db()) as db:
                 rows = db.execute("SELECT d.path, v.sha FROM kb_docs d JOIN kb_versions v ON v.doc_id=d.doc_id "

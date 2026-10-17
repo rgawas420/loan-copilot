@@ -32,6 +32,7 @@ from app.services.ingestion import (ALLOWED_EXTENSIONS, CHUNKER_VERSION, Part, e
                                        load_and_chunk)
 
 log = logging.getLogger(__name__)
+STRUCTURED_PREFIX = kb_versions.STAGING_PREFIX     # row files of the imported data packages (structured_package.py)
 CORPUS = "urban_money"
 BATCH = 256
 SAVE_EVERY = 5000            # chunks between saves of the local vector index during a long sync
@@ -476,6 +477,8 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                      if r[0] not in seen and (only is None or r[0] in only)]
             db.executemany("DELETE FROM kb_fts WHERE path=?", [(p,) for p in stale])
             for p in lookup.indexed_paths(db):
+                if p.startswith(STRUCTURED_PREFIX):        # imported packages: not files of this folder
+                    continue
                 if p not in seen and (only is None or p in only):
                     lookup.remove_rows(db, p)
             if only is None and not any("upload failed" in f for f in report["failed"]):
