@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # Owner ChatGPT export folder: conversations-*.json + conversation_asset_file_names.json.
     # Empty = data/chat history.
     chat_history_dir: Optional[Path] = None
+    # Optional extracted structured-data package (contacts, codes, payouts, serviceability, bank parameters).
+    # Empty = data/Urban_Money_RAG_Data.
+    structured_data_dir: Optional[Path] = None
     # ChatGPT project / folder id to mark as the owner's Urban Money workspace in imported history.
     # Empty = accept any project id as "not Urban Money" instead of assuming one.
     urban_money_chat_project_id: str = "g-p-6a4a78bc39408191b9de33cf4d38c9d2"

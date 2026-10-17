@@ -487,7 +487,9 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                  "%d duplicates", len(report["indexed"]), report["chunks"], len(report["keyword_only"]),
                  report["unchanged"], len(report["removed"]), len(report["skipped"]), len(report["failed"]),
                  len(report["duplicates"]))
-        from app.services import banker_directory
+        from app.services import banker_directory, structured_package
+        status["progress"] = "structured package"
+        report["structured_package"] = structured_package.sync()
         status["progress"] = "banker directory"
         report["banker_directory"] = banker_directory.rebuild_quietly()   # no-op unless the RM lists changed
         return report

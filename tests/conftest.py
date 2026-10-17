@@ -21,4 +21,5 @@ os.environ.update({
     "UPLOAD_DIR": str(_tmp / "uploads"), "ATTACHMENT_DIR": str(_tmp / "attachments"),
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
+    "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
 })
