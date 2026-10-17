@@ -6,12 +6,14 @@ import ChatView from "./components/ChatView.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
-// Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/billing (usage & billing), #/admin (admin console).
+// Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/billing (usage & billing), #/keys (own AI
+// provider keys), #/admin (admin console).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
   if (hash === "#/billing") return { page: "billing" };
+  if (hash === "#/keys") return { page: "keys" };
   return { page: "chat", id: null };
 }
 
@@ -25,6 +27,7 @@ function readLegacyLink() {
 // Admin and billing screens load on demand: partners never download the admin console.
 const AdminConsole = lazy(() => import("./components/AdminConsole.jsx"));
 const BillingPage = lazy(() => import("./components/BillingPage.jsx"));
+const ApiKeys = lazy(() => import("./components/ApiKeys.jsx"));
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
@@ -48,6 +51,8 @@ function Workspace({ user, onLogout }) {
     else api.usage().then(setUsage).catch(() => {});
   }, []);
   useEffect(() => { refreshUsage(null); }, [refreshUsage]);
+  const [ownKeys, setOwnKeys] = useState(false);          // the admin offers own API keys (BYOK) to this user
+  useEffect(() => { api.byok().then((o) => setOwnKeys(o.enabled && o.plan_allows)).catch(() => {}); }, []);
   const queryRef = useRef(query);
   queryRef.current = query;
   const archivedRef = useRef(archivedView);
@@ -187,6 +192,7 @@ function Workspace({ user, onLogout }) {
                    onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
                    archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
                    onAdmin={() => go("#/admin")} onBilling={() => go("#/billing")} usage={usage}
+                   onKeys={ownKeys ? () => go("#/keys") : null}
                    onPassword={() => setPwOpen(true)}
                    onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
         </>
@@ -197,6 +203,8 @@ function Workspace({ user, onLogout }) {
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
         : route.page === "billing"
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
+        : route.page === "keys"
+        ? <ApiKeys sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
                     usage={usage} onViewUsage={() => go("#/billing")}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}

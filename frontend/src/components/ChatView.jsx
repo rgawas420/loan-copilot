@@ -6,7 +6,7 @@ import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
-import { LimitCard, UsageWarning } from "./Usage.jsx";
+import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
 
 const SUGGESTIONS = [
   { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
@@ -345,7 +345,9 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         )}
         {m.stopped && <p className="msg-flag">Stopped</p>}
 
-        {m.limit && <LimitCard limit={m.limit} />}
+        {m.limit && (m.limit.code === "byok_failed"
+          ? <OwnKeyFailCard fail={m.limit} busy={!!busy} onUsePlan={() => actions.retryOnPlan(m.id)} />
+          : <LimitCard limit={m.limit} />)}
         {m.error && !m.limit && (
           <div className="msg-alert" role="alert">
             <Icon name="alert" size={18} />
@@ -449,7 +451,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
       <div className="msg-body">
         {m.kind === "result" ? <ResultView result={m.result} /> :
          m.kind === "question" ? <p className="q-text">{m.text}</p> :
-         m.kind === "error" && m.limit ? <LimitCard limit={m.limit} /> :
+         m.kind === "error" && m.limit ? (m.limit.code === "byok_failed" ? <OwnKeyFailCard fail={m.limit} /> : <LimitCard limit={m.limit} />) :
          m.kind === "error" ? (
            <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.text}</p></div></div>
          ) : <Markdown text={m.text} />}
@@ -554,8 +556,9 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const send = c.send;
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);
-  const actions = useMemo(() => ({ retry: c.retry, resume: c.resume, regenerate: c.regenerate, rate: c.rate, explain: c.explain, suggest }),
-    [c.retry, c.resume, c.regenerate, c.rate, c.explain, suggest]);
+  const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
+                                    rate: c.rate, explain: c.explain, suggest }),
+    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, suggest]);
 
   const composer = c.status === "ready" && (
     <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}

@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
-import { BarChart, HBars, UsageBar, compact, dateTime, inr, longDate, periodText, shortDate, tokens } from "./Usage.jsx";
+import { BarChart, HBars, OwnKeyUsage, PROVIDER_LABELS, UsageBar, compact, dateTime, inr, longDate, periodText, shortDate,
+         tokens } from "./Usage.jsx";
 
 const RANGES = [{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }, { id: "period", label: "Current billing period" }];
 const STATUS = { active: "Active", trialing: "Trial", past_due: "Payment overdue", canceled: "Canceled", expired: "Expired" };
@@ -94,7 +95,8 @@ function History() {
                 <td className="nowrap">{dateTime(r.created)}</td>
                 <td>{r.feature_label}<small className="block muted">{r.purpose_label}{r.request_status !== "completed" ? ` · ${r.request_status}` : ""}
                   {r.usage_source === "estimated" ? " · estimated" : ""}</small></td>
-                <td className="muted">{r.model}</td>
+                <td className="muted">{r.model}{r.billed_to === "user_key" &&
+                  <small className="block">Your {PROVIDER_LABELS[r.provider] || r.provider} key</small>}</td>
                 <td className="num">{tokens(r.input_tokens)}</td>
                 <td className="num">{tokens(r.output_tokens)}</td>
                 <td className="num"><b>{tokens(r.total_tokens)}</b></td>
@@ -217,7 +219,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
               </section>
 
               <section className="panel">
-                <h2>Usage this billing period</h2>
+                <h2>Usage this billing period <span className="muted small">on your Urban Money plan</span></h2>
                 <div className="stats">
                   <div className="stat"><span>Used</span><b>{tokens(usage.used)}</b></div>
                   <div className="stat"><span>Limit</span><b>{tokens(usage.limit)}</b></div>
@@ -232,6 +234,8 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                 )}
               </section>
 
+              <OwnKeyUsage byok={usage.byok} />
+
               <section className="panel">
                 <div className="panel-head">
                   <h2>Token usage</h2>
@@ -245,7 +249,8 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
 
               <section className="panel">
                 <h2>Usage by model <span className="muted small">this billing period</span></h2>
-                {models && <HBars rows={models.map((m) => ({ key: m.model, label: m.model, value: m.total_tokens,
+                {models && <HBars rows={models.map((m) => ({ key: `${m.provider}/${m.model}/${m.billed_to}`,
+                  label: m.billed_to === "user_key" ? `${m.model} (your key)` : m.model, value: m.total_tokens,
                   extra: `· ${m.calls} call${m.calls === 1 ? "" : "s"}` }))} />}
               </section>
 

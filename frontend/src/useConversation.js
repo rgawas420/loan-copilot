@@ -191,8 +191,9 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
   const fail = (key, err) => patch(key, (e) => ({ data: withMessages(e.data,
     { role: "assistant", kind: "error", text: err.message, limit: limitOf(err) }) }));
 
-  /** Stream an AI answer into message msgId. continueFrom: text already there, to be continued. */
-  const streamInto = useCallback(async (key, msgId, continueFrom = "") => {
+  /** Stream an AI answer into message msgId. continueFrom: text already there, to be continued. usePlan: answer on
+   *  the Urban Money plan although the user chose their own API key (after that key failed). */
+  const streamInto = useCallback(async (key, msgId, continueFrom = "", usePlan = false) => {
     const ctrl = new AbortController();
     patch(key, () => ({ abort: ctrl }));
     updateMsg(key, msgId, () => ({ streaming: true, checking: false, stages: [], error: null, limit: null, stopped: false, interrupted: false,
@@ -207,7 +208,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       case: e.data.case, result: reply.mode === "ask" ? e.data.result || {} : {},
       loan_type: e.data.case.loan_type || null,
       attachment_ids: (ask.attachments || []).map((a) => a.id), partial: continueFrom,
-      conversation_id: isDraft(resolve(key)) ? null : resolve(key), message_id: msgId,
+      conversation_id: isDraft(resolve(key)) ? null : resolve(key), message_id: msgId, use_plan: usePlan,
     };
     let buf = "", timer = 0, wrote = !!continueFrom;
     const flush = () => {
@@ -305,6 +306,13 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     const key = currentKey.current;
     if (!begin(key, "stream")) return;
     await streamInto(key, msgId);
+  }, [streamInto]);
+
+  /** The user's own API key failed: answer the same question on their Urban Money plan (only when they ask). */
+  const retryOnPlan = useCallback(async (msgId) => {
+    const key = currentKey.current;
+    if (!begin(key, "stream")) return;
+    await streamInto(key, msgId, "", true);
   }, [streamInto]);
 
   /** Continue an answer that was cut off, appending to it. */
@@ -428,6 +436,6 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canFind: view.ready && !resultCurrent,
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, skip: () => choose(null, true), back, change, find, rename,
-    regenerate, retry: regenerate, resume, stop, rate, explain,
+    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain,
   };
 }

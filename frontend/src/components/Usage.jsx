@@ -101,6 +101,45 @@ export function LimitCard({ limit }) {
   );
 }
 
+export const PROVIDER_LABELS = { groq: "Groq", openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini",
+                                  openai_compatible: "OpenAI-compatible" };
+const providerLabel = (p) => PROVIDER_LABELS[p] || p;
+
+/** Shown in the chat when the user's own API key could not answer: the provider and the reason, and a retry on the
+ *  Urban Money plan only when the plan can answer (the app never switches to it by itself). */
+export function OwnKeyFailCard({ fail, busy, onUsePlan }) {
+  return (
+    <div className="limit-card" role="alert">
+      <Icon name="key" size={20} />
+      <div>
+        <b>Your {fail.provider_label || providerLabel(fail.provider)} key could not answer.</b>
+        <p>{fail.message}</p>
+        <div className="row-gap">
+          {onUsePlan && fail.can_use_plan && (
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={onUsePlan}>Retry on my Urban Money plan</button>
+          )}
+          <button className="btn btn-ghost btn-sm" onClick={() => { window.location.hash = "#/keys"; }}>AI provider keys</button>
+        </div>
+        {onUsePlan && !fail.can_use_plan && <p className="muted small">Your Urban Money plan has no allowance left for a retry.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Usage that ran on the user's own API keys this period: billed by their provider, not counted in the plan. */
+export function OwnKeyUsage({ byok }) {
+  if (!byok?.calls) return null;
+  return (
+    <section className="panel">
+      <h2>Billed to your own provider account <span className="muted small">this billing period</span></h2>
+      <p className="hint">These requests ran on your own API key. Your provider bills you for them under its own pricing;
+        they do not use your plan's tokens. Costs are estimates at the provider's list price.</p>
+      <HBars rows={byok.providers.map((p) => ({ key: p.provider, label: `Billed to your ${providerLabel(p.provider)} account`,
+        value: p.total_tokens, extra: `· ${p.calls} call${p.calls === 1 ? "" : "s"}${p.estimated_cost_usd ? ` · about $${p.estimated_cost_usd}` : ""}` }))} />
+    </section>
+  );
+}
+
 /** Single-series bar chart with a hover tooltip. data: [{key, label, value, detail}] */
 export function BarChart({ data, height = 150, unit = "tokens", labelEvery }) {
   const [hover, setHover] = useState(null);

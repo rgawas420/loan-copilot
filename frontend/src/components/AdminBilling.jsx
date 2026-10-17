@@ -37,6 +37,8 @@ function Overview() {
         <Stat label="Free users" value={tokens(o.free_users)} />
         <Stat label="Revenue this month" value={inr(o.monthly_revenue)} note={`MRR ${inr(o.mrr)}`} />
         <Stat label="Provider AI cost (month)" value={inr(o.provider_cost_inr)} note={`$${o.provider_cost_usd} at ₹${o.usd_to_inr}/$`} />
+        {o.own_keys?.calls > 0 && <Stat label="On partners' own keys (month)" value={compact(o.own_keys.total_tokens)}
+          note={`${tokens(o.own_keys.calls)} calls · ${o.own_keys.users} users · billed to them`} />}
         <Stat label="Tokens this month" value={compact(o.total_tokens)} note={`${tokens(o.llm_calls)} model calls`} />
         <Stat label="Average tokens / user" value={compact(o.avg_tokens_per_user)} />
         <Stat label="Overage revenue" value={inr(o.overage_revenue)} note={`${inr(o.overage_due)} due · ${inr(o.overage_accruing)} accruing`} />
@@ -110,7 +112,26 @@ function UserDetail({ id, plans, mockTools, onClose, onChanged }) {
       <UsageBar usage={u} />
       <h3 className="sub-h">Where this user's tokens go</h3>
       <HBars rows={Object.keys(COMPONENT_LABELS).filter((k) => d.components[k]).map((k) => ({ key: k, label: COMPONENT_LABELS[k], value: d.components[k] }))} />
-      {d.models.length > 0 && <HBars rows={d.models.map((m) => ({ key: m.model, label: m.model, value: m.total_tokens, extra: inr(m.cost_inr) }))} />}
+      {d.models.length > 0 && <HBars rows={d.models.map((m) => ({ key: `${m.model}/${m.billed_to}`,
+        label: m.billed_to === "user_key" ? `${m.model} (own key)` : m.model, value: m.total_tokens,
+        extra: m.billed_to === "user_key" ? "billed to the user" : inr(m.cost_inr) }))} />}
+      <h3 className="sub-h">Own API keys</h3>
+      {d.own_keys?.keys?.length ? (
+        <>
+          <p className="muted small">{d.own_keys.mode === "user_key" ? `Answers on their ${d.own_keys.active_provider} key.` : "Answers on their plan."}</p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Provider</th><th>Key</th><th>Models</th><th>Status</th><th>Added</th><th>Last used</th></tr></thead>
+              <tbody>{d.own_keys.keys.map((k) => (
+                <tr key={k.provider}><td>{k.label}</td><td>••••{k.last4}</td>
+                  <td className="small">{k.fast_model}<small className="block muted">{k.answer_model}</small></td>
+                  <td><span className={`tag ${k.status === "ok" ? "ok" : "off"}`}>{k.status.replace("_", " ")}</span></td>
+                  <td className="nowrap">{dateTime(k.created)}</td><td className="nowrap">{k.last_used ? dateTime(k.last_used) : "never"}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      ) : <p className="muted small">None{d.own_keys?.session_keys ? ` saved (${d.own_keys.session_keys} for one session only)` : ""}.</p>}
       <h3 className="sub-h">Change plan (no payment)</h3>
       <div className="row-gap">
         <select value={planId} onChange={(e) => setPlanId(e.target.value)} aria-label="Plan">
@@ -282,6 +303,7 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
       </div>
       <div className="row-gap">
         <label className="check"><input type="checkbox" checked={p.rag_enabled} onChange={set("rag_enabled", "bool")} />Knowledge-base (RAG) answers</label>
+        <label className="check"><input type="checkbox" checked={p.byok_allowed ?? true} onChange={set("byok_allowed", "bool")} />Partners may use their own API key</label>
         <label className="check"><input type="checkbox" checked={p.allow_overage} onChange={set("allow_overage", "bool")} />Allow overage (billed at period end)</label>
         <label className="check"><input type="checkbox" checked={p.is_active} onChange={set("is_active", "bool")} />Active (offered to users)</label>
         <label className="check"><input type="checkbox" checked={p.is_default} onChange={set("is_default", "bool")} />Default free plan</label>
@@ -460,15 +482,23 @@ function SharingTerms() {
 function Settings({ data, reload }) {
   const [f, setF] = useState(null);
   const [msg, setMsg] = useState("");
-  useEffect(() => { if (data) setF({ ...data.settings, warn_thresholds: data.settings.warn_thresholds.join(", ") }); }, [data]);
+  useEffect(() => { if (data) setF({ ...data.settings, warn_thresholds: data.settings.warn_thresholds.join(", "),
+    byok_providers: Object.fromEntries(Object.entries(data.settings.byok_providers || {}).map(([n, c]) => [n, {
+      ...c, models: (c.models || []).join(", "), ...(c.hosts ? { hosts: c.hosts.join(", ") } : {}) }])) }); }, [data]);
   if (!f) return <p className="empty">Loading…</p>;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const setProv = (n, k, bool) => (e) => setF((x) => ({ ...x, byok_providers: { ...x.byok_providers,
+    [n]: { ...x.byok_providers[n], [k]: bool ? e.target.checked : e.target.value } } }));
+  const listOf = (s) => String(s || "").split(",").map((v) => v.trim()).filter(Boolean);
   async function save(e) {
     e.preventDefault(); setMsg("");
     try {
       await api.billingSaveSettings({ warn_thresholds: String(f.warn_thresholds).split(",").map((x) => Number(x.trim())).filter(Boolean),
         usd_to_inr: Number(f.usd_to_inr), grace_days: Number(f.grace_days), near_limit_policy: f.near_limit_policy,
-        anonymous_daily_tokens: Number(f.anonymous_daily_tokens), anonymous_max_concurrent: Number(f.anonymous_max_concurrent) });
+        anonymous_daily_tokens: Number(f.anonymous_daily_tokens), anonymous_max_concurrent: Number(f.anonymous_max_concurrent),
+        byok_daily_requests: Number(f.byok_daily_requests), byok_vision_fallback: f.byok_vision_fallback,
+        byok_providers: Object.fromEntries(Object.entries(f.byok_providers).map(([n, c]) => [n, {
+          enabled: !!c.enabled, models: listOf(c.models), ...(c.hosts !== undefined ? { hosts: listOf(c.hosts) } : {}) }])) });
       setMsg("Saved."); reload();
     } catch (x) { setMsg(x.message); }
   }
@@ -487,6 +517,31 @@ function Settings({ data, reload }) {
           <label>USD to INR (for cost reports)<input type="number" min="0" step="0.01" value={f.usd_to_inr} onChange={set("usd_to_inr")} /></label>
           <label>Tokens per day without login (0 = log in required)<input type="number" min="0" value={f.anonymous_daily_tokens} onChange={set("anonymous_daily_tokens")} /></label>
           <label>Concurrent requests without login<input type="number" min="0" value={f.anonymous_max_concurrent} onChange={set("anonymous_max_concurrent")} /></label>
+        </div>
+        <h3 className="sub-h">Partners' own API keys</h3>
+        <p className="hint">{data.byok?.enabled
+          ? "On (BYOK_ENABLED). Partners who choose their own key are answered on it and billed by their provider; their requests do not use plan tokens."
+          : "Off: set BYOK_ENABLED=true (and BYOK_ENCRYPTION_KEY) in .env to offer it."}
+          {data.byok?.enabled && !data.byok.encryption_configured && " BYOK_ENCRYPTION_KEY is not set: keys can be used for one session only."}</p>
+        <div className="form-grid">
+          <label>Own-key requests per user per day (0 = no cap)<input type="number" min="0" value={f.byok_daily_requests} onChange={set("byok_daily_requests")} /></label>
+          <label>Images when the partner's provider reads none
+            <select value={f.byok_vision_fallback} onChange={set("byok_vision_fallback")}>
+              <option value="app">The app's vision model</option>
+              <option value="ocr">OCR only</option>
+            </select></label>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Provider</th><th>Offered</th><th>Allowed models (comma-separated)</th></tr></thead>
+            <tbody>{Object.entries(f.byok_providers).map(([n, c]) => (
+              <tr key={n}><td>{data.byok?.providers?.[n] || n}{n === "openai_compatible" && !data.byok?.openai_compatible &&
+                  <small className="block muted">needs BYOK_OPENAI_COMPATIBLE=true</small>}</td>
+                <td><input type="checkbox" aria-label={`Offer ${n}`} checked={!!c.enabled} onChange={setProv(n, "enabled", true)} /></td>
+                <td><input value={c.models} onChange={setProv(n, "models")} aria-label={`${n} models`} />
+                  {c.hosts !== undefined && <label className="small">Allowed hosts<input value={c.hosts} onChange={setProv(n, "hosts")} /></label>}</td></tr>
+            ))}</tbody>
+          </table>
         </div>
         <div className="row-gap">
           <button className="btn btn-primary btn-sm" type="submit">Save settings</button>

@@ -33,8 +33,8 @@ export const api = {
   next: (caseData) => request("/api/questionnaire/next", { body: { case: caseData } }),
   answer: (caseData, key, value, skip = false) =>
     request("/api/questionnaire/answer", { body: { case: caseData, key, value: skip ? null : String(value), skip } }),
-  intake: (caseData, text, conversationId) =>
-    request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null } }),
+  intake: (caseData, text, conversationId, usePlan = false) =>
+    request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null, use_plan: usePlan } }),
   pin: (pin) => request(`/api/pin/${encodeURIComponent(pin)}`),
   loadCase: (caseId, token) =>
     request(`/api/case/${encodeURIComponent(caseId)}`, { headers: { "X-Case-Token": token || "" } }),
@@ -68,6 +68,15 @@ export const api = {
     return request("/api/attachments", { body: fd });
   },
   deleteAttachment: (id) => request(`/api/attachments/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // own AI provider keys (BYOK): a key is sent once, when it is added; the server never sends it back
+  byok: () => request("/api/byok"),
+  byokAdd: (key) => request("/api/byok/keys", { body: key }),
+  byokTest: (provider) => request(`/api/byok/keys/${encodeURIComponent(provider)}/test`, { method: "POST" }),
+  byokModels: (provider, fast, answer) =>
+    request(`/api/byok/keys/${encodeURIComponent(provider)}`, { method: "PATCH", body: { fast_model: fast, answer_model: answer } }),
+  byokRemove: (provider) => request(`/api/byok/keys/${encodeURIComponent(provider)}`, { method: "DELETE" }),
+  byokPrefs: (prefs) => request("/api/byok/prefs", { method: "PUT", body: prefs }),
 
   // usage and billing (always the logged-in user's own)
   usage: () => request("/api/usage/current"),
@@ -314,6 +323,7 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
       const err = new Error(data?.message || "Something went wrong.");
       err.server = true;
       err.state = data?.state;                               // RATE_LIMITED / TEMPORARY_SERVICE_FAILURE / INTERNAL_ERROR
+      if (data?.code) { err.code = data.code; err.data = data; }   // e.g. byok_failed: the user's own provider
       throw err;
     }
     return true;
@@ -332,7 +342,7 @@ export async function streamRecommend(caseData, caseId, onStep, signal, onUsage)
     if (kind === "step") onStep(data);
     else if (kind === "usage") onUsage?.(data);
     else if (kind === "result") result = data;
-    else if (kind === "error") throw new Error(data?.message || "Recommendation failed.");
+    else if (kind === "error") throw httpError(424, data?.code ? data : data?.message || "Recommendation failed.");
     return true;
   }, signal);
   if (!result) throw new Error("The connection closed before a result arrived. Try again.");

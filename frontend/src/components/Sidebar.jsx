@@ -95,7 +95,7 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
   );
 }
 
-function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling }) {
+function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling, onKeys }) {
   const [open, setOpen] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
   const { canInstall, iosHint, install } = useInstallPrompt();
@@ -111,6 +111,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
             ? <button role="menuitem" onClick={() => { setOpen(false); onChat(); }}><Icon name="compose" />Back to chats</button>
             : <button role="menuitem" onClick={() => { setOpen(false); onAdmin(); }}><Icon name="shield" />Admin console</button>)}
           <button role="menuitem" onClick={() => { setOpen(false); onBilling(); }}><Icon name="card" />Usage &amp; billing</button>
+          {onKeys && <button role="menuitem" onClick={() => { setOpen(false); onKeys(); }}><Icon name="key" />AI provider keys</button>}
           <button role="menuitem" onClick={() => { setOpen(false); onPassword(); }}><Icon name="key" />Change password</button>
           {canInstall && (
             <button role="menuitem" onClick={() => { setOpen(false); install(); }}><Icon name="download" />Install app</button>
@@ -136,7 +137,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
 
 export default function Sidebar({ user, page, conversations, loading, activeId, query, onQuery, onNew, onOpen, onRename,
                                   onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
-                                  onLogout, onCollapse, onBilling, usage }) {
+                                  onLogout, onCollapse, onBilling, onKeys, usage }) {
   const groups = [];
   for (const c of conversations) {
     const g = c.pinned && !archivedView ? "Pinned" : groupOf(c.updated);
@@ -194,7 +195,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
 
       <UsageMeter usage={usage} onOpen={onBilling} />
       <UserMenu user={user} page={page} onAdmin={onAdmin} onChat={onNew} onPassword={onPassword} onLogout={onLogout}
-                onBilling={onBilling} />
+                onBilling={onBilling} onKeys={onKeys} />
     </nav>
   );
 }
