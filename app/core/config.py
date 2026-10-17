@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     # Primary, authoritative knowledge base: every supported file in this folder (and its subfolders) is
     # indexed automatically. Empty = the folder named "Urban Money" (any case) inside data/.
     urban_money_dir: Optional[Path] = None
+    # Owner ChatGPT export folder: conversations-*.json + conversation_asset_file_names.json.
+    # Empty = data/chat history.
+    chat_history_dir: Optional[Path] = None
+    # ChatGPT project / folder id to mark as the owner's Urban Money workspace in imported history.
+    # Empty = accept any project id as "not Urban Money" instead of assuming one.
+    urban_money_chat_project_id: str = "g-p-6a4a78bc39408191b9de33cf4d38c9d2"
     kb_index_db: Path = BASE_DIR / "var" / "kb_index.db"  # sync manifest + keyword (full-text) index
     kb_cache_dir: Path = BASE_DIR / "var" / "kb_cache"    # cached text extractions (avoids re-running OCR)
     kb_sync_on_startup: bool = True                      # index new / changed / deleted files at startup

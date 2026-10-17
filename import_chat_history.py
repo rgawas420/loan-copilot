@@ -17,8 +17,12 @@ from app.core.config import BASE_DIR
 from app.core.logging import setup_logging
 from app.services import chat_history
 
-FOLDER = BASE_DIR / "data" / "chat history"
-DERIVED = FOLDER / "derived"
+def _folder() -> Path:
+    return chat_history.history_dir()
+
+
+def _derived(folder: Path) -> Path:
+    return folder / "derived"
 
 
 def _llm(provider: str):
@@ -32,7 +36,7 @@ def _llm(provider: str):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["import", "questions", "flyers", "facts"])
-    ap.add_argument("--folder", type=Path, default=FOLDER)
+    ap.add_argument("--folder", type=Path, default=_folder())
     ap.add_argument("--provider", choices=["default", "openai", "groq"], default="default",
                     help="model provider for 'facts' (default: LLM_PROVIDER)")
     ap.add_argument("--limit", type=int)
@@ -41,16 +45,17 @@ if __name__ == "__main__":
     setup_logging()
     if a.step == "import":
         r = chat_history.import_export(a.folder)
-        DERIVED.mkdir(parents=True, exist_ok=True)
-        (DERIVED / "import_report.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
+        derived = _derived(a.folder)
+        derived.mkdir(parents=True, exist_ok=True)
+        (derived / "import_report.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(r, indent=1, ensure_ascii=False))
     elif a.step == "questions":
         cases = chat_history.question_candidates()
-        n = chat_history.write_candidates(DERIVED / "golden_candidates_chat.yaml", cases)
+        n = chat_history.write_candidates(_derived(a.folder) / "golden_candidates_chat.yaml", cases)
         cats = {}
         for c in cases:
             cats[c["category"]] = cats.get(c["category"], 0) + 1
-        print(f"{n} candidate questions -> {DERIVED / 'golden_candidates_chat.yaml'}")
+        print(f"{n} candidate questions -> {_derived(a.folder) / 'golden_candidates_chat.yaml'}")
         print(json.dumps(dict(sorted(cats.items(), key=lambda x: -x[1])), indent=1))
     elif a.step == "flyers":
         fl = chat_history.flyers()

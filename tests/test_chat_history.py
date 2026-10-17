@@ -103,3 +103,13 @@ def test_questions_are_deidentified_and_tasks_are_left_out(tmp_path):
     assert ch.redact("Customer is salaried, earns 50k") == "Customer is salaried, earns 50k"
     out = tmp_path / "c.yaml"
     assert ch.write_candidates(out, qs) == 1 and "PRIVATE" in out.read_text(encoding="utf-8")
+
+
+def test_urban_money_project_flag_respects_configured_project_id(tmp_path, monkeypatch):
+    _export(tmp_path)
+    db = tmp_path / "chat.db"
+    from app.core.config import get_settings          # settings are cached: an env var set now is not read
+    monkeypatch.setattr(get_settings(), "urban_money_chat_project_id", "g-p-custom-urban-money-work")
+    ch.import_export(tmp_path, db)
+    qs = ch.question_candidates(db)
+    assert qs[0]["urban_money_project"] is False

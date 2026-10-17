@@ -25,11 +25,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 
-from app.core.config import get_settings
+from app.core.config import BASE_DIR, get_settings
 
 log = logging.getLogger(__name__)
 BY = "system (ChatGPT history)"
-URBAN_MONEY_PROJECT = "g-p-6a4a78bc39408191b9de33cf4d38c9d2"     # the "Urban Money" ChatGPT project
+DEFAULT_CHAT_HISTORY_DIR = BASE_DIR / "data" / "chat history"
+URBAN_MONEY_PROJECT = "g-p-6a4a78bc39408191b9de33cf4d38c9d2"     # legacy default for tests / old envs
+
+
+def history_dir() -> Path:
+    configured = get_settings().chat_history_dir
+    if configured and str(configured) not in ("", "."):
+        return configured
+    return DEFAULT_CHAT_HISTORY_DIR
+
+
+def urban_money_project_id() -> str:
+    return (get_settings().urban_money_chat_project_id or "").strip()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations(conv_id TEXT PRIMARY KEY, title TEXT, created TEXT, updated TEXT,
@@ -87,6 +99,7 @@ def _active(mapping: dict, current: Optional[str]) -> set:
 def import_export(folder, db_path: Optional[Path] = None) -> dict:
     """Copy every conversation of the export in `folder` into the private database. Returns the import report."""
     folder = Path(folder)
+    project_id = urban_money_project_id()
     names = {}
     names_file = folder / "conversation_asset_file_names.json"
     if names_file.exists():
@@ -122,7 +135,7 @@ def import_export(folder, db_path: Optional[Path] = None) -> dict:
                         kids[n["parent"]] = kids.get(n["parent"], 0) + 1
                 branched = int(any(v > 1 for v in kids.values()))
                 r["branched"] += branched
-                r["urban_money_project"] += c.get("conversation_template_id") == URBAN_MONEY_PROJECT
+                r["urban_money_project"] += bool(project_id) and c.get("conversation_template_id") == project_id
                 active = _active(mapping, c.get("current_node"))
                 rows = []
                 for nid, n in mapping.items():
@@ -371,6 +384,7 @@ def question_candidates(db_path: Optional[Path] = None) -> List[dict]:
     question. A short question that follows another loan question in the same chat keeps that one as history."""
     from app.rag import entities, language
     out, seen = [], set()
+    project_id = urban_money_project_id()
     with closing(_db(db_path)) as db:
         prev: Dict[str, str] = {}
         for m in _user_messages(db):
@@ -390,7 +404,7 @@ def question_candidates(db_path: Optional[Path] = None) -> List[dict]:
             out.append({"category": _category(q), "question": q, "loan_type": products[0] if products else "",
                         "lenders": ", ".join(entities.find_banks(q)), "language": language.detect(q) or "en",
                         "history": history, "asked": (m["created"] or "")[:10], "chat": (m["title"] or "")[:80],
-                        "urban_money_project": m["project"] == URBAN_MONEY_PROJECT})
+                        "urban_money_project": bool(project_id) and m["project"] == project_id})
     return out
 
 
