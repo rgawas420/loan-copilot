@@ -50,7 +50,7 @@ def run(monkeypatch, case, docs=(DOC,), llm=None, web=True):
     monkeypatch.setattr(wf, "search", lambda *a, **k: list(docs))
 
     class W:
-        def invoke(self, _): return {"answer": "web says", "results": [{"title": "t", "url": "u", "content": "c"}]}
+        def invoke(self, _): return {"answer": "web says", "results": [{"title": "t", "url": "https://www.example-lender.in/hl", "content": "c"}]}
     monkeypatch.setattr(wf, "_web", lambda: W() if web else None)
     return wf.run_recommendation(case)
 

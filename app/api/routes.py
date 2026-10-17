@@ -376,7 +376,12 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
             from app.rag import states
             from app.rag.llm import rate_limit_message
             st = states.for_error(e)          # never reported as "not found"
-            if st == states.RATE_LIMITED:
+            from app.rag.websearch import SearchFailed
+            if isinstance(e, SearchFailed):           # the web search service, not the AI model
+                log.warning("Chat stream: web search %s", e.status)
+                yield _sse("error", {"message": str(e), "partial": wrote, "state": st,
+                                     **({"code": "rate_limited"} if st == states.RATE_LIMITED else {})})
+            elif st == states.RATE_LIMITED:
                 log.warning("Chat stream stopped by the AI provider's rate limit: %s", str(e)[:300])
                 yield _sse("error", {"message": rate_limit_message(e), "partial": wrote, "code": "rate_limited", "state": st})
             else:

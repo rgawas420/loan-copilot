@@ -242,7 +242,21 @@ def table(kind: str) -> Dict[str, List[str]]:
 
 
 def find_banks(text: str, extra: Iterable[str] = ()) -> List[str]:
-    return _find(text, _with_extra(table("bank"), extra))
+    """Lenders named in the text. An insurer's name is not its parent bank: "SBI Life", "HDFC ERGO", "ICICI
+    Prudential" and "Bajaj Allianz" are left out before matching (app/rag/sources.py lists the insurers)."""
+    return _find(_without_insurers(text), _with_extra(table("bank"), extra))
+
+
+def _without_insurers(text: str) -> str:
+    from app.rag import sources
+    if not text:
+        return text
+    rx = getattr(_without_insurers, "rx", None)
+    if rx is None:
+        rx = _without_insurers.rx = re.compile(
+            r"(?<![a-z0-9])(?:" + "|".join(re.escape(s).replace(r"\ ", r"[\s-]+") for s in sources.insurer_spellings())
+            + r")(?![a-z0-9])", re.I)
+    return rx.sub(" ", text)
 
 
 def _squash(text: str) -> str:

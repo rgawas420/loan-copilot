@@ -247,7 +247,7 @@ def test_public_questions_go_to_the_web_not_the_knowledge_base(monkeypatch):
     monkeypatch.setattr(get_settings(), "tavily_api_key", "test")
     results = [{"title": "State Bank of India", "url": "https://sbi.co.in/", "content": "Official website of SBI."},
                {"title": "Axis Bank", "url": "https://www.axisbank.com/", "content": "Axis Bank official site."}]
-    monkeypatch.setattr(websearch, "search", lambda q, k=6: results)
+    monkeypatch.setattr(websearch, "search_status", lambda q, k=6, domains=None, institution=None, terms=None: (results, websearch.OK))
     searched = []
     monkeypatch.setattr(retrieval, "vector_hits", lambda q, k, lt, banks=None: searched.append(q) or [])
     llm = FakeLLM(("SBI: https://sbi.co.in [W1]; ", "Axis Bank: https://www.axisbank.com [W2]; ", "also https://sbi-netbank.help"))

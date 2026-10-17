@@ -52,8 +52,8 @@ def _web():
     if not get_settings().tavily_api_key:
         return None
     from langchain_tavily import TavilySearch
-    return TavilySearch(max_results=5, topic="general", include_answer=True, include_raw_content=False,
-                        tavily_api_key=get_settings().tavily_api_key)
+    return TavilySearch(max_results=5, topic="general", include_answer=False, include_raw_content=False,
+                        tavily_api_key=get_settings().tavily_api_key)     # no generated summary: results only
 
 
 def _safe_json(case):
@@ -297,16 +297,23 @@ def search_web(state: AgentState):
     web = _web()
     if web is None:
         return {"web_results": "", "trace": ["Web search skipped (TAVILY_API_KEY not set)"]}
+    from app.rag import privacy, sources, websearch
     c = state["case"]
     q = f"{c.get('loan_type')} India lender eligibility criteria {c.get('profile') or ''} CIBIL income".strip()
+    try:
+        q = privacy.check(q)          # only the loan type and profile: never the case's personal details
+    except privacy.Blocked as e:
+        log.warning("Web search not sent: %s", e)
+        return {"web_results": "", "trace": ["Web search not sent (the query held private details)"]}
     try:
         r = web.invoke({"query": q})
     except Exception:
         log.exception("Web search failed")
         return {"web_results": "", "trace": ["Web search failed"]}
     if isinstance(r, dict):
-        lines = [f"Tavily answer: {r.get('answer', '')}"] if r.get("answer") else []
-        lines += [f"Title: {i.get('title')}\nURL: {i.get('url')}\nContent: {i.get('content')}" for i in r.get("results", [])]
+        lines = [f"Title: {websearch.untrusted(i.get('title') or '')}\nURL: {i.get('url')}\n"
+                 f"Content: {websearch.untrusted(i.get('content') or '')}"
+                 for i in r.get("results", []) if sources.public_url(i.get("url") or "")]
         text = "\n\n".join(lines)
     else:
         text = str(r)
@@ -357,10 +364,34 @@ def _initial(case):
             "result": {}, "trace": []}
 
 
+MATCHES, DOES_NOT_MATCH, MORE_INFO, CONFLICT, NO_VERIFIED = (
+    "matches_loaded_rules", "does_not_match_loaded_rules", "more_information_required", "policy_conflict",
+    "no_verified_policy")
+DECISION_NOTE = ("Compared with the lender rules loaded in the app only: not a loan approval, and not a check of "
+                 "every lender condition.")
+
+
+def rules_decision(result: dict) -> str:
+    """The recommendation as a rules decision: only the structured rules engine can match or not match a case's
+    loaded rules; a recommendation read from policy text or general web guidance has no verified rule."""
+    status, source = result.get("status") or "", result.get("evidence_source") or ""
+    if result.get("policy_conflict"):
+        return CONFLICT
+    if status == "More Information Required":
+        return MORE_INFO
+    if source != "structured_policy":
+        return NO_VERIFIED
+    return DOES_NOT_MATCH if status == "Not Suitable" else MATCHES
+
+
+def _decided(result: dict) -> dict:
+    return {**result, "rules_decision": rules_decision(result), "rules_decision_note": DECISION_NOTE}
+
+
 def run_recommendation(case: dict) -> dict:
     from app.rag.case_sections import add
     final = build_graph().invoke(_initial(case))
-    return {**add(final["result"], final["case"]), "trace": final["trace"]}
+    return {**_decided(add(final["result"], final["case"])), "trace": final["trace"]}
 
 
 def stream_recommendation(case: dict) -> Iterator[Tuple[str, object]]:
@@ -374,4 +405,4 @@ def stream_recommendation(case: dict) -> Iterator[Tuple[str, object]]:
                 yield "step", line
             if (node_update or {}).get("result"):
                 result = node_update["result"]
-    yield "result", {**add(result, start["case"]), "trace": trace}
+    yield "result", {**_decided(add(result, start["case"])), "trace": trace}

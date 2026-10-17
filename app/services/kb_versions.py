@@ -125,6 +125,9 @@ def backfill_periods(db):
     return n
 
 
+STAGING_PREFIX = "Structured Package/"     # rows imported from the delivered data package (app/services/structured_package.py)
+
+
 def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date] = None) -> dict:
     """{source_type, source_label, base, priority, reasons}: the priority used when documents disagree."""
     st = doc.get("source_type") or default_source(doc_type_of(doc))
@@ -139,6 +142,8 @@ def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date
     if until and until < (today or date.today()).isoformat():
         prio -= EXPIRED_PENALTY
         notes.append(f"expired {until}")
+    if (doc.get("path") or "").startswith(STAGING_PREFIX):
+        notes.append("imported package, pending approval")     # imported is not approved (its records say pending)
     return {"source_type": st, "source_label": label, "base": base, "priority": max(0, prio), "notes": notes,
             "custom": doc.get("priority") is not None}
 

@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (bankers, calc_question, drafting, evidence, evidence_router, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
 from langchain_core.documents import Document
 
@@ -334,6 +334,7 @@ class Prepared:
                 "context_refs": [{k: r.get(k) for k in ("ref", "source", "title", "page")} for r in self.refs],
                 "lookup": self.lookup.trace() if self.lookup else None,
                 "survey": self.survey.trace() if self.survey else None,
+                "evidence": evidence.records(answer, self.refs, {f"S{i}": d.page_content for i, d in enumerate(self.docs, 1)}),
                 "prompt": {"version": grounding.PROMPT_VERSION, "system": self.messages[0].content,
                            "context": self.context, "full": grounding.prompt_text(self.messages)},
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
@@ -527,30 +528,65 @@ def _web_trace(mode: str, question: str, results: List[dict], msgs, answer: str,
             "prompt": {"version": prompt[0], "system": prompt[1], "context": websearch.context(results),
                        "full": grounding.prompt_text(msgs) if msgs else ""},
             "generation": _generation(llm) if llm is not None and results else None, "answer": answer,
-            "citations": post["sources"], "unsupported_figures": post["unsupported"], "invalid_citations": [],
+            "evidence": post.get("evidence"), "web_status": post.get("web_status"),
+            "evidence_route": post.get("evidence_route"),
+            "citations": post["sources"], "unsupported_figures": post["unsupported"],
+            "invalid_citations": post.get("invalid_citations", []),
             "not_found": not results, "attachments": [], "timings": seconds, "config": {**cfg, "hash": rag_debug.config_hash(cfg)}}
 
 
 def _web_post(answer: str, question: str, results: List[dict]) -> dict:
+    """Checks of a web answer: figures and links not in the results, citations to results that do not exist,
+    figures stated without the source's qualifier ("starting from", "up to"), figures only a search snippet
+    supports; and the claim-level evidence record (app/rag/evidence.py)."""
     refs = websearch.refs(results)
     answer = grounding.normalize_citations(answer)
     figures = grounding.verify_figures(answer, websearch.context(results), question) if results else []
     figures = [f for f in figures if not re.fullmatch(r"W\d+", f)]
-    return {"sources": websearch.cited(answer, refs) if results else [],
-            "unsupported": list(dict.fromkeys(websearch.unsupported_links(answer, results) + figures))}
+    known = {r["ref"] for r in refs}
+    cited_refs = re.findall(r"W\d+", " ".join(re.findall(r"[\[【]((?:W\d+[,;\s†\w-]*)+)[\]】]", answer)))
+    invalid = [f"[{c}]" for c in dict.fromkeys(cited_refs) if c not in known]
+    records = evidence.records(answer, refs, {r["ref"]: res["content"] for r, res in zip(refs, results)})
+    qualifiers = list(dict.fromkeys(f for rec in records for f in rec["qualifiers_dropped"]))
+    snippet_only = list(dict.fromkeys(f for rec in records if rec["extraction_method"] == "snippet"
+                                      for f in rec["figures_supported"]))
+    unsupported = (websearch.unsupported_links(answer, results) + figures
+                   + [f"{c} (no such search result)" for c in invalid]
+                   + [f"{q} (the source says it is a minimum / maximum, e.g. \"starting from\")" for q in qualifiers]
+                   + [f"{s} (only in a search snippet; the page was not read)" for s in snippet_only])
+    return {"sources": websearch.cited(answer, refs) if results else [], "unsupported": list(dict.fromkeys(unsupported)),
+            "invalid_citations": invalid, "qualifiers": qualifiers, "snippet_only": snippet_only, "evidence": records}
 
 
-def _stream_web(mode, question, history, user_id, llm, lang=None) -> Iterator[Tuple[str, object]]:
+BLOCKED_REPLY = ("I can't search the web for this without sending personal or internal details. Ask again "
+                 "without customer names, phone numbers, PAN, account numbers or Urban Money codes.")
+
+
+def _stream_web(mode, question, history, user_id, llm, lang=None, route=None) -> Iterator[Tuple[str, object]]:
+    """A public-information answer from a web search; route (evidence_router): an insurer's plan question,
+    searched on the insurer's own site and the regulator's only."""
     from app.services import rag_debug
-    yield "status", {"stage": "search", "text": "Searching the web"}
+    yield "status", {"stage": "search", "text": f"Searching {route.institution}'s website" if route and route.institution
+                     else "Searching the web"}
     t0 = time.perf_counter()
-    results = websearch.search(question)
+    results, status = websearch.search_status(question, domains=route.domains if route else None,
+                                              institution=route.institution if route else None,
+                                              terms=route.terms if route else None)
     t_search = time.perf_counter() - t0
+    if status in (websearch.FAILED, websearch.RATE_LIMITED):     # the search did not run: never "not found"
+        rag_debug.record(_web_trace(mode, question, [], None, "", {"sources": [], "unsupported": [], "web_status": status,
+                                                                   "evidence_route": route.trace() if route else None},
+                                    llm, {"search_s": round(t_search, 3)}), user_id, "chat")
+        raise websearch.SearchFailed(status)
     yield "status", {"stage": "read", "text": f"Reading {len(results)} web result{'' if len(results) == 1 else 's'}"
                      if results else "No web results found"}
     msgs, parts, done = None, [], False
     try:
-        if not results:
+        if status == websearch.BLOCKED:
+            parts.append(BLOCKED_REPLY)
+            yield "token", BLOCKED_REPLY
+            done = True
+        elif not results:
             nothing = language.web_not_found(lang, websearch.NOT_FOUND)
             parts.append(nothing)
             yield "token", nothing
@@ -566,7 +602,8 @@ def _stream_web(mode, question, history, user_id, llm, lang=None) -> Iterator[Tu
             done = True
     finally:
         answer = "".join(parts)
-        post = _web_post(answer, question, results)
+        post = {**_web_post(answer, question, results), "web_status": status,
+                "evidence_route": route.trace() if route else None}
         rag_debug.record(_web_trace(mode, question, results, msgs, answer, post, llm,
                                     {"search_s": round(t_search, 3), "total_s": round(time.perf_counter() - t0, 3),
                                      **({} if done else {"stopped": True})}), user_id, "chat")
@@ -682,6 +719,15 @@ def _profile_stop(profile, match) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _clarify(mode, question, er, user_id, origin) -> Tuple[str, dict]:
+    """A short clarifying question (evidence_router: the question names an insurer but no plan or topic)."""
+    info = {"state": states.CLARIFICATION_REQUIRED, "retry": False, "notice": "",
+            "actions": [states.action(o["label"], o["text"], o["send"]) for o in er.options]}
+    _record_direct(mode, question, "clarify: " + er.reason, er.clarification, 0.0, user_id, origin,
+                   extra={"evidence_route": er.trace(), "state": info})
+    return er.clarification, info
+
+
 def _direct_route(mode, question, route, user_id, origin) -> Tuple[str, dict, Optional[str]]:
     """A follow-up the app answers itself (a new case, a clarifying question): (answer, state, trace id)."""
     st = states.CLARIFICATION_REQUIRED if route.relation == "clarify" else states.MORE_INFORMATION_REQUIRED
@@ -756,6 +802,18 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if not partial and language.needs_translation(lang):  # routes and search read English; the answer stays in lang
         yield "status", {"stage": "search", "text": "Reading your question"}
         question = language.to_english(question)
+    er = evidence_router.classify(question, history) if not partial and not attachments and mode == "kb" else None
+    if er is not None and er.followup:              # "child plan" after an SBI Life question: about SBI Life
+        question = er.question
+    if er is not None and er.kind == evidence_router.AMBIGUOUS:      # "SBI Life insurance policy": which plan, what?
+        text, info = _clarify(mode, question, er, user_id, "chat")
+        yield "token", text
+        yield "sources", []
+        yield "state", info
+        return
+    if er is not None and er.kind == evidence_router.INSURANCE and websearch.available():
+        yield from _stream_web(mode, question, history, user_id, llm, lang, route=er)
+        return
     if not partial and websearch.available() and websearch.is_web_question(question, attachments):
         yield from _stream_web(mode, question, history, user_id, llm, lang)
         return
@@ -871,17 +929,32 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     lang, asked = language.detect(question), question
     if llm is not None and language.needs_translation(lang):
         question = language.to_english(question)
-    if llm is not None and websearch.available() and websearch.is_web_question(question, attachments):
+    er = evidence_router.classify(question, history) if not attachments and mode == "kb" else None
+    if er is not None and er.followup:
+        question = er.question
+    if er is not None and er.kind == evidence_router.AMBIGUOUS:
+        text, info = _clarify(mode, question, er, user_id, origin)
+        return {"answer": text, "sources": [], "unsupported_figures": [], "not_found": False, "llm_skipped": False,
+                "state": info, "trace_id": None, "trace": {"evidence_route": er.trace(), "state": info}}
+    web_route = er if er is not None and er.kind == evidence_router.INSURANCE else None
+    if llm is not None and websearch.available() and (web_route or websearch.is_web_question(question, attachments)):
         from app.services import rag_debug
         t0 = time.perf_counter()
-        results = websearch.search(question)
+        results, status = websearch.search_status(question, domains=web_route.domains if web_route else None,
+                                                  institution=web_route.institution if web_route else None,
+                                                  terms=web_route.terms if web_route else None)
+        if status in (websearch.FAILED, websearch.RATE_LIMITED):
+            raise websearch.SearchFailed(status)
         msgs = websearch.messages(question, results, history, lang=lang) if results else None
         if msgs:
             with purpose("answer_web"):
                 answer = llm.invoke(msgs).content.strip()
+        elif status == websearch.BLOCKED:
+            answer = BLOCKED_REPLY
         else:
             answer = language.web_not_found(lang, websearch.NOT_FOUND)
-        post = _web_post(answer, question, results)
+        post = {**_web_post(answer, question, results), "web_status": status,
+                "evidence_route": web_route.trace() if web_route else None}
         data = _web_trace(mode, question, results, msgs, answer, post, llm, {"total_s": round(time.perf_counter() - t0, 3)})
         return {"answer": answer, "sources": post["sources"], "unsupported_figures": post["unsupported"],
                 "not_found": not results, "llm_skipped": False, "trace_id": rag_debug.record(data, user_id, origin), "trace": data}

@@ -36,13 +36,14 @@ def test_which_sites_a_search_is_limited_to():
 def _fake_tavily(monkeypatch, official_hits):
     calls = []
 
-    def fake(query, k, deep, domains=None):
+    def fake(query, k, deep, domains=None, question="", institution=None):
         calls.append(domains)
         if domains:
-            return [{"title": "HDFC", "url": "https://www.hdfcbank.com/contact", "content": "1800", "query": query,
+            hits = [{"title": "HDFC", "url": "https://www.hdfcbank.com/contact", "content": "1800", "query": query,
                      "label": "Official"}] if official_hits else []
+            return hits, ("ok" if hits else "no_results")
         return [{"title": "Agg", "url": "https://www.bankbazaar.com/hdfc", "content": "x", "query": query, "label": "Public"},
-                {"title": "HDFC", "url": "https://www.hdfcbank.com/x", "content": "y", "query": query, "label": "Official"}]
+                {"title": "HDFC", "url": "https://www.hdfcbank.com/x", "content": "y", "query": query, "label": "Official"}], "ok"
     monkeypatch.setattr(ws, "_tavily", fake)
     return calls
 

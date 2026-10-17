@@ -77,6 +77,9 @@ def query(lender: str, loan_type: str, criteria: List[str]) -> str:
     q = " ".join(q.split())
     if not _SAFE_QUERY.fullmatch(q):        # a digit, an email, a code ... must never reach the search provider
         raise UnsafeQuery(f"refusing to send this query to the web: {q[:80]!r}")
+    from app.rag import privacy
+    if privacy.findings(q):
+        raise UnsafeQuery(f"refusing to send this query to the web: {', '.join(privacy.findings(q))}")
     return q
 
 

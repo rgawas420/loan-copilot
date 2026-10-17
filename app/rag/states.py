@@ -76,6 +76,9 @@ def for_error(e: BaseException) -> str:
     from app.rag.llm import is_rate_limit
     if isinstance(e, EmptyAnswer):
         return ANSWER_CUT_OFF
+    from app.rag import websearch
+    if isinstance(e, websearch.SearchFailed):            # the web search did not run: never "not found"
+        return RATE_LIMITED if e.status == websearch.RATE_LIMITED else TEMPORARY_SERVICE_FAILURE
     if failover.reason(e) == failover.TOO_LARGE:      # before the rate limit: Groq words it "rate_limit_exceeded"
         return REQUEST_TOO_LARGE
     if is_rate_limit(e):

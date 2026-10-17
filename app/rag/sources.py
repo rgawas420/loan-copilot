@@ -8,10 +8,18 @@
 
 Web searches about a regulator are limited to regulator sites, and searches about a lender go to its own site
 first. Official lender domains below are the lenders' main Indian sites; OFFICIAL_DOMAINS_EXTRA in the environment
-(comma separated, e.g. "Some Bank=somebank.in,other.in") adds or corrects them without a release."""
+(comma separated, e.g. "Some Bank=somebank.in,other.in") adds or corrects them without a release.
+
+Insurers are institutions of their own: SBI Life is not State Bank of India, HDFC ERGO is not HDFC Bank, and a
+bank's site is not an official source for its insurance subsidiary's products (web_label(..., institution=)).
+Domains are trusted only by their parsed hostname (the host itself or a subdomain of it), never by a substring:
+"hdfcbank.com.offers.example" and "hdfcbank.com@evil.example" are Public. Every domain here should be confirmed
+against the institution's own published site before it is relied on; corrections go in OFFICIAL_DOMAINS_EXTRA."""
+import ipaddress
 import os
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
+from urllib.parse import urlparse
 
 INTERNAL, OFFICIAL, PUBLIC, ESTIMATED, NOT_FOUND = "Internal", "Official", "Public", "Estimated", "Not found"
 
@@ -65,9 +73,67 @@ LENDER_DOMAINS: Dict[str, List[str]] = {
 }
 
 
+# Insurers, keyed by canonical name: (spellings partners use, official domains). The regulator is IRDAI.
+INSURERS: Dict[str, tuple] = {
+    "SBI Life Insurance": (["sbi life"], ["sbilife.co.in"]),
+    "SBI General Insurance": (["sbi general"], ["sbigeneral.in"]),
+    "HDFC Life Insurance": (["hdfc life"], ["hdfclife.com"]),
+    "HDFC ERGO General Insurance": (["hdfc ergo"], ["hdfcergo.com"]),
+    "ICICI Prudential Life Insurance": (["icici prudential", "icici pru"], ["iciciprulife.com"]),
+    "ICICI Lombard General Insurance": (["icici lombard"], ["icicilombard.com"]),
+    "Kotak Life Insurance": (["kotak life"], ["kotaklife.com"]),
+    "Bajaj Allianz Life Insurance": (["bajaj allianz life", "bajaj life"], ["bajajallianzlife.com"]),
+    "Bajaj Allianz General Insurance": (["bajaj allianz", "bajaj general"], ["bajajallianz.com"]),
+    "Tata AIA Life Insurance": (["tata aia"], ["tataaia.com"]),
+    "Life Insurance Corporation of India": (["lic of india", "life insurance corporation"], ["licindia.in"]),
+}
+INSURANCE_REGULATOR = ["irdai.gov.in"]
+
+
+def insurers_in(text: str) -> List[str]:
+    """Insurers named in the text, longest spelling first ("bajaj allianz life" before "bajaj allianz")."""
+    t = " " + re.sub(r"[^a-z0-9&]+", " ", (text or "").lower()) + " "
+    found, taken = [], t
+    for name, sp in sorted(((n, s) for n, (ss, _) in INSURERS.items() for s in ss), key=lambda x: -len(x[1])):
+        if f" {sp} " in taken and name not in found:
+            found.append(name)
+            taken = taken.replace(f" {sp} ", " ")
+    return found
+
+
+def insurer_spellings() -> List[str]:
+    return sorted((s for ss, _ in INSURERS.values() for s in ss), key=len, reverse=True)
+
+
+def insurer_domains(name: str) -> List[str]:
+    return list(INSURERS.get(name, ((), []))[1])
+
+
+def host(url: str) -> str:
+    """The URL's hostname (lower case, no "www."), or "" when it has none or carries user info (a disguise)."""
+    try:
+        u = urlparse((url or "").strip())
+    except ValueError:
+        return ""
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or "\\" in (url or ""):
+        return ""
+    return u.hostname.lower().rstrip(".").removeprefix("www.")
+
+
+def public_url(url: str) -> bool:
+    """An https address on a public host name (not an IP address, localhost or an internal name)."""
+    h = host(url)
+    if not h or not (url or "").lower().startswith("https://") or "." not in h or h.endswith((".local", ".internal", "localhost")):
+        return False
+    try:
+        ipaddress.ip_address(h.strip("[]"))
+        return False                                   # a bare IP: not a site a lender or regulator publishes on
+    except ValueError:
+        return True
+
+
 def _domain(url: str) -> str:
-    m = re.match(r"^https?://([^/:?#]+)", url or "")
-    return (m.group(1) if m else url or "").lower().removeprefix("www.")
+    return host(url) if "://" in (url or "") else (url or "").lower().removeprefix("www.")
 
 
 def lender_domains() -> Dict[str, List[str]]:
@@ -88,10 +154,18 @@ def _matches(host: str, dom: str) -> bool:
     return host == dom or host.endswith("." + dom)
 
 
-def web_label(url: str) -> str:
-    """Official for a regulator or a known lender domain (and its subdomains), else Public."""
-    host = _domain(url)
-    return OFFICIAL if host and any(_matches(host, d) for d in _all_official()) else PUBLIC
+def web_label(url: str, institution: Optional[str] = None) -> str:
+    """Official for a regulator or a known lender domain (and its subdomains), else Public. With an institution
+    (an insurer), only that institution's own domains and the regulators are Official: its parent bank's site
+    does not describe the insurer's products."""
+    h = host(url)
+    if not h:
+        return PUBLIC
+    if institution in INSURERS:
+        allowed = insurer_domains(institution) + INSURANCE_REGULATOR + REGULATOR_DOMAINS
+    else:
+        allowed = _all_official() + [d for _, ds in INSURERS.values() for d in ds] + INSURANCE_REGULATOR
+    return OFFICIAL if any(_matches(h, d) for d in allowed) else PUBLIC
 
 
 def official_domains_for(question: str, banks: List[str]) -> List[str]:
