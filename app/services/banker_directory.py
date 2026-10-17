@@ -31,8 +31,10 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from app.rag import entities
 
 log = logging.getLogger(__name__)
-DIRECTORY_VERSION = "4"           # bump when parsing / normalisation changes: the next sync rebuilds
+DIRECTORY_VERSION = "6"           # bump when parsing / normalisation changes: the next sync rebuilds
                                   # 4: lenders of the flyer collections added to the bank list
+                                  # 5: RM-list lenders added to the bank list, list spellings ("YES")
+                                  # 6: spacing variants, "technology" as a company word
 _lock = threading.Lock()
 _cities: Dict[str, List[str]] = {}  # fingerprint -> city keys (cached between questions)
 
@@ -84,6 +86,7 @@ PRODUCT_EXTRA = [(re.compile(r"\bhluc\b|\bhl\b|home|housing", re.I), "Home Loan"
 _HONORIFIC = re.compile(r"^\s*(mr|mrs|ms|miss|dr|shri|smt|sri)\.?\s+", re.I)
 _PHONE_RUN = re.compile(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}")
 _CORPORATE = re.compile(r"\b(the|ltd|limited|pvt|private|bank|banks|finance|financial|financiers?|services?|company|"
+                        r"technology|technologies|"
                         r"co|corp|corporation|india|housing|home|capital|nbfc|hfc|sfb|small|of)\b")
 
 
@@ -120,11 +123,20 @@ def name_key(name: str) -> str:
     return key(_HONORIFIC.sub("", clean_name(name)[0]))
 
 
+# How the RM lists write some lenders, too short or too odd to be question aliases ("yes" is an ordinary word):
+# applied to RM-list rows only
+LIST_SPELLINGS = {"yes": "Yes Bank", "yes bank ltd": "Yes Bank", "chola mandalam bank": "Cholamandalam (Chola)",
+                  "chola mandalam": "Cholamandalam (Chola)", "chola ms": "Cholamandalam (Chola)"}
+
+
 @lru_cache(maxsize=8192)
 def canonical_lender(raw: str) -> Tuple[str, bool]:
     """(display name, True when it is a known bank). A raw name is mapped only when nothing but that bank's alias
     and corporate words remain, so 'HDFC Credila Financial Services' is not filed under HDFC Bank."""
     raw = " ".join((raw or "").split())
+    listed = LIST_SPELLINGS.get(re.sub(r"[^a-z& ]+", " ", raw.lower()).strip())
+    if listed:
+        return listed, True
     flat = re.sub(r"[()\[\],.]+", " ", raw)          # "SHRIRAM (Truhome Finance)": one name, not two lenders
     found = entities.find_banks(flat)
     if len(found) == 1:
@@ -180,7 +192,8 @@ def _active_row_files(db, active: Optional[dict]) -> List[Tuple[str, str, dict]]
 def fingerprint(files: Iterable[Tuple[str, str, dict]]) -> str:
     from app.rag import lookup
     from app.rag import entities
-    aliases = json.dumps([entities._ADMIN, ADMIN_CITY_ALIASES], sort_keys=True)     # a new alias changes the parse
+    # a new alias (an admin's, a built-in lender name, a list spelling) changes the parse
+    aliases = json.dumps([entities._ADMIN, ADMIN_CITY_ALIASES, entities.BANKS, LIST_SPELLINGS], sort_keys=True)
     h = hashlib.sha256(f"{DIRECTORY_VERSION}|{lookup.ROW_INDEX_VERSION}|{aliases}".encode())
     for path, sha, _ in sorted(files, key=lambda f: f[0]):
         h.update(f"\n{path}\t{sha}".encode())

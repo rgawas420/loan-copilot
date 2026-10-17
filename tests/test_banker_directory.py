@@ -206,3 +206,17 @@ def test_a_code_question_reads_the_code_book_not_the_rm_lists(folder):
     assert [f["path"] for f in look.files] == ["AUG 26 - CODES AND CONTACTS.xlsx"]
     rm = lookup.find("Kotak machinery loan rm list pune", ["Kotak Mahindra Bank"], ["Machinery Loan"])
     assert rm.files[0]["path"].startswith("03 - Banker")                     # no type preference for RMs
+
+
+def test_rm_list_lender_names_map_to_one_lender_and_lookalikes_stay_apart():
+    from app.rag import entities
+    for raw, canon in (("YES", "Yes Bank"), ("CHOLA MANDALAM BANK", "Cholamandalam (Chola)"), ("PUNJAB & SIND BANK", "Punjab & Sind Bank"),
+                       ("Bank of Maharashtra", "Bank of Maharashtra"), ("RBL", "RBL Bank"), ("INDIAN BANK", "Indian Bank"),
+                       ("Capri Global Capital Limited", "Capri Global"), ("Mahindra Financial Services Ltd", "Mahindra Finance")):
+        assert bd.canonical_lender(raw) == (canon, True), raw
+    for raw in ("KOTAK PRIME", "HDFC Credila Financial Services Private Limited", "BAJAJ FINSERV DIRECT LIMITED"):
+        assert bd.canonical_lender(raw)[1] is False, raw           # separate companies: never filed under the parent
+    assert entities.find_banks("State Bank of India home loan") == ["State Bank of India"]     # not also Bank of India
+    assert entities.find_banks("South Indian Bank and Indian Bank RM") == ["South Indian Bank", "Indian Bank"]
+    assert entities.find_banks("yes give me Shubham's number") == []                          # ordinary words
+    assert entities.find_banks("DMI Finance PL") == ["DMI Finance"]
