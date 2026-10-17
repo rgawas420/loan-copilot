@@ -24,6 +24,7 @@ import secrets
 from datetime import timedelta
 from typing import List, Optional
 
+from app.rag import providers
 from app.services import payments
 from app.services.db import iso, now, parse, read, transaction
 
@@ -39,6 +40,12 @@ DEFAULT_SETTINGS = {
     "near_limit_policy": "block",         # block | allow: a request expected to need more than what is left
     "anonymous_daily_tokens": 20000,      # AI tokens per day for the classic page without login (0 = log in)
     "anonymous_max_concurrent": 4,
+    # Own API keys (BYOK_ENABLED): providers partners may connect, with their model allowlists; requests a day on an
+    # own key (protects the servers; 0 = no cap); images of a partner whose provider reads none: "app" = the app's
+    # vision model (as for plan users), "ocr" = OCR only
+    "byok_providers": providers.default_admin_config(),
+    "byok_daily_requests": 0,
+    "byok_vision_fallback": "app",
 }
 
 PLAN_DEFAULTS = {
@@ -47,9 +54,10 @@ PLAN_DEFAULTS = {
     "max_context_tokens": 16000, "max_output_tokens": 1200, "rag_enabled": True, "max_file_mb": 5,
     "max_files_per_month": 10, "allow_overage": False, "overage_price_per_1k_minor": 0, "max_overage_tokens": 0,
     "trial_days": 0, "features": [], "external_ids": {}, "is_default": False, "is_active": True, "sort_order": 0,
+    "byok_allowed": True,                 # partners on this plan may use their own API key (when BYOK is enabled)
 }
 JSON_FIELDS = ("allowed_models", "features", "external_ids")
-BOOL_FIELDS = ("rag_enabled", "allow_overage", "is_default", "is_active")
+BOOL_FIELDS = ("rag_enabled", "allow_overage", "is_default", "is_active", "byok_allowed")
 
 # First-run plans. Everything here is data: admins change it in the admin console.
 SEED_PLANS = [
@@ -123,6 +131,8 @@ def init_db():
             UNIQUE(provider, event_id));
         CREATE TABLE IF NOT EXISTS billing_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
+        if "byok_allowed" not in {r["name"] for r in c.execute("PRAGMA table_info(plans)")}:
+            c.execute("ALTER TABLE plans ADD COLUMN byok_allowed INTEGER NOT NULL DEFAULT 1")
     with transaction() as c:
         if c.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0:
             for p in SEED_PLANS:
@@ -149,14 +159,35 @@ def update_settings(values: dict) -> dict:
             raise BillingError("near_limit_policy must be block or allow.")
         elif k == "usd_to_inr" and not 0 < float(v) < 10000:
             raise BillingError("Enter a valid USD to INR rate.")
-        elif k in ("grace_days", "anonymous_daily_tokens", "anonymous_max_concurrent") and int(v) < 0:
+        elif k in ("grace_days", "anonymous_daily_tokens", "anonymous_max_concurrent", "byok_daily_requests") and int(v) < 0:
             raise BillingError(f"{k} cannot be negative.")
+        elif k == "byok_vision_fallback" and v not in ("app", "ocr"):
+            raise BillingError("byok_vision_fallback must be app or ocr.")
+        elif k == "byok_providers":
+            v = _byok_providers(v)
         clean[k] = v
     with transaction() as c:
         for k, v in clean.items():
             c.execute("INSERT INTO billing_settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                       (k, json.dumps(v)))
         return get_settings_all(c)
+
+
+def _byok_providers(v) -> dict:
+    """Validated own-key provider settings: every known provider, an enabled flag, model ids, allowed hosts."""
+    if not isinstance(v, dict):
+        raise BillingError("byok_providers must be an object.")
+    out = providers.default_admin_config()
+    for name, conf in v.items():
+        if name not in out or not isinstance(conf, dict):
+            raise BillingError(f"Unknown provider {name}.")
+        models = [str(m).strip()[:120] for m in conf.get("models", out[name]["models"]) if str(m).strip()]
+        out[name] = {**out[name], "enabled": bool(conf.get("enabled", out[name]["enabled"])),
+                     "models": list(dict.fromkeys(models))[:50]}
+        if name == "openai_compatible":
+            hosts = [str(h).strip().lower().rstrip(".") for h in conf.get("hosts", out[name]["hosts"]) if str(h).strip()]
+            out[name]["hosts"] = list(dict.fromkeys(hosts))[:20]
+    return out
 
 
 # ------------------------------------------------------------------ plans

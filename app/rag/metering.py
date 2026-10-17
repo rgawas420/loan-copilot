@@ -11,6 +11,11 @@ as estimated from the prompt and the text received, so stopped answers still cou
 Context: the Meter lives in a context variable. A streaming response is consumed one step at a time from
 different worker threads, so streamed generators are wrapped with bind(), which runs every step in one
 persistent context.
+
+Own API keys (BYOK): the Meter also carries the request's credentials (the partner's key, provider and models,
+app/rag/providers.py), so bind() carries them into streamed steps too, and the models built on that key for this
+request (Meter.models), which end with it. Models on a user's key report to user_key_callback(): their rows are
+billed_to='user_key' and never count toward the plan.
 """
 import contextvars
 import logging
@@ -29,11 +34,17 @@ _call: contextvars.ContextVar = contextvars.ContextVar("usage_call", default=(""
 
 
 class Meter:
-    """One metered request: its quota reservation and the LLM calls recorded under it."""
+    """One metered request: its quota reservation, the LLM calls recorded under it, and (BYOK) the user's
+    credentials with the models built on them. credentials default to the reservation's."""
 
-    def __init__(self, reservation: Optional[usage.Reservation]):
+    def __init__(self, reservation: Optional[usage.Reservation], credentials=None):
         self.reservation = reservation
+        self.credentials = credentials if credentials is not None else getattr(reservation, "credentials", None)
         self.calls = []
+        self.models: dict = {}
+
+    def __repr__(self):
+        return f"Meter({getattr(self.reservation, 'id', None)}, own_key={self.credentials is not None})"
 
     @property
     def plan(self) -> dict:
@@ -42,6 +53,11 @@ class Meter:
 
 def current() -> Optional[Meter]:
     return _meter.get()
+
+
+def credentials():
+    """The partner's own-key credentials for the request in context, or None (the app's keys)."""
+    return getattr(_meter.get(), "credentials", None)
 
 
 @contextmanager
@@ -115,8 +131,8 @@ def _generated_text(response) -> str:
 class UsageCallback(BaseCallbackHandler):
     raise_error = False
 
-    def __init__(self, provider: str = "groq"):
-        self.provider = provider
+    def __init__(self, provider: str = "groq", billed_to: str = usage.PLAN):
+        self.provider, self.billed_to = provider, billed_to
         self._runs: dict = {}
         self._lock = threading.Lock()
 
@@ -155,10 +171,14 @@ class UsageCallback(BaseCallbackHandler):
             i, o, total = usage.estimate_tokens(run["prompt_chars"]), usage.estimate_tokens(len(out_text)), None
             source = "estimated"
         meter = run["meter"]
+        res = getattr(meter, "reservation", None)
+        own = self.billed_to == usage.USER_KEY
+        creds = getattr(meter, "credentials", None)
         try:
-            rec = usage.record(meter.reservation if meter else None, provider=self.provider,
+            rec = usage.record(res, provider=self.provider,
                                model=model or run["model"], input_tokens=i, output_tokens=o, total_tokens=total,
-                               source=source, purpose=run["purpose"], status=status, breakdown=run["breakdown"])
+                               source=source, purpose=run["purpose"], status=status, breakdown=run["breakdown"],
+                               billed_to=self.billed_to, user_id=creds.user_id if own and creds is not None else None)
             if meter is not None:
                 meter.calls.append(rec)
         except Exception:
@@ -167,3 +187,12 @@ class UsageCallback(BaseCallbackHandler):
 
 callback = UsageCallback()
 openai_callback = UsageCallback("openai")
+_user_key_callbacks: Dict[str, UsageCallback] = {}
+
+
+def user_key_callback(provider: str) -> UsageCallback:
+    """The callback for models on a partner's own key (one per provider; it holds no key)."""
+    cb = _user_key_callbacks.get(provider)
+    if cb is None:
+        cb = _user_key_callbacks.setdefault(provider, UsageCallback(provider, usage.USER_KEY))
+    return cb

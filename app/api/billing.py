@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
+from app.rag import providers
 from app.rag.llm import model_for
 from app.services import accounts, billing, commercial, payments, usage
 
@@ -171,6 +172,7 @@ class PlanIn(BaseModel):
     is_default: Optional[bool] = None
     is_active: Optional[bool] = None
     sort_order: Optional[int] = None
+    byok_allowed: Optional[bool] = None
 
     def values(self) -> dict:
         d = self.model_dump(exclude_none=True)
@@ -198,6 +200,9 @@ class SettingsIn(BaseModel):
     near_limit_policy: Optional[Literal["block", "allow"]] = None
     anonymous_daily_tokens: Optional[int] = None
     anonymous_max_concurrent: Optional[int] = None
+    byok_providers: Optional[Dict[str, Dict]] = None
+    byok_daily_requests: Optional[int] = None
+    byok_vision_fallback: Optional[Literal["app", "ocr"]] = None
 
 
 class ChargePatch(BaseModel):
@@ -234,11 +239,12 @@ def admin_assign_plan(user_id: int, body: PlanChoice, admin=Depends(admin_user))
 @router.get("/admin/billing/ledger")
 def admin_ledger(user_id: Optional[int] = None, date_from: Optional[str] = None, date_to: Optional[str] = None,
                  model: Optional[str] = None, provider: Optional[str] = None, conversation_id: Optional[str] = None,
-                 subscription_id: Optional[int] = None, feature: Optional[str] = None, limit: int = 100,
+                 subscription_id: Optional[int] = None, feature: Optional[str] = None,
+                 billed_to: Optional[Literal["plan", "user_key"]] = None, limit: int = 100,
                  offset: int = 0, _=Depends(admin_user)):
     return usage.history(user_id, admin=True, limit=limit, offset=offset, date_from=date_from, date_to=date_to,
                          model=model, provider=provider, conversation_id=conversation_id,
-                         subscription_id=subscription_id, feature=feature)
+                         subscription_id=subscription_id, feature=feature, billed_to=billed_to)
 
 
 @router.get("/admin/billing/plans")
@@ -277,7 +283,10 @@ def admin_settings(_=Depends(admin_user)):
     s = get_settings()
     return {"settings": billing.get_settings_all(), "provider": s.payment_provider,
             "models": sorted({model_for("fast"), model_for("smart"), model_for("rag")}),
-            "mock_tools": s.app_env != "production" and s.payment_provider == "mock"}
+            "mock_tools": s.app_env != "production" and s.payment_provider == "mock",
+            "byok": {"enabled": s.byok_enabled, "openai_compatible": s.byok_openai_compatible,
+                     "encryption_configured": bool(s.byok_encryption_key.strip()),
+                     "providers": {n: p.label for n, p in providers.REGISTRY.items()}}}
 
 
 @router.put("/admin/billing/settings")

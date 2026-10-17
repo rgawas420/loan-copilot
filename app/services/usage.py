@@ -17,13 +17,19 @@ Quota is enforced with reservations (ai_requests), not with "if used < limit":
 
 The write lock is taken before the checks, so two simultaneous requests cannot both see the same remaining
 allowance. A reservation that is never settled (crash) expires after USAGE_RESERVATION_TTL_MIN.
+
+Own API keys (BYOK, app/services/byok.py): a request on the partner's own provider key is still a reservation
+(rate limit, concurrency, the BYOK daily request cap: they protect the servers), but it reserves no tokens, and
+its ledger rows have billed_to='user_key': they are kept with their provider, model, tokens and an estimated cost
+at that provider's price, and never count toward the plan (usage_totals, overage, the fallback budget, the app's
+provider cost). Rows from before BYOK are billed_to='plan'.
 """
 import math
 import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from app.core.config import get_settings
 from app.services import billing
@@ -62,6 +68,11 @@ class Reservation:
     period_end: Optional[str] = None
     conversation_id: Optional[str] = None
     message_id: Optional[str] = None
+    billed_to: str = "plan"                       # "user_key": the partner's own API key answers (no plan tokens)
+    credentials: Any = field(default=None, repr=False, compare=False)   # that key, for this request only
+
+
+PLAN, USER_KEY = "plan", "user_key"
 
 
 def estimate_tokens(chars: int) -> int:
@@ -105,6 +116,10 @@ def init_db():
             model TEXT NOT NULL, input_per_1m REAL NOT NULL, output_per_1m REAL NOT NULL,
             currency TEXT NOT NULL DEFAULT 'USD', effective_from TEXT NOT NULL, effective_to TEXT, created TEXT);
         """)
+        for table in ("usage_ledger", "ai_requests"):   # existing rows were all paid for by the plan
+            if "billed_to" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN billed_to TEXT NOT NULL DEFAULT 'plan'")
+        c.execute("CREATE INDEX IF NOT EXISTS ai_requests_billed ON ai_requests(user_id, billed_to, created)")
     with transaction() as c:
         for prov, model, i, o in SEED_PRICES:          # a model with no price yet (later seeds reach old databases)
             if not c.execute("SELECT 1 FROM model_prices WHERE provider=? AND model=?", (prov, model)).fetchone():
@@ -157,7 +172,8 @@ def provider_tokens_today(provider: str) -> int:
     start = iso(now().replace(hour=0, minute=0, second=0, microsecond=0))
     with read() as c:
         return c.execute("""SELECT COALESCE(SUM(total_tokens), 0) FROM usage_ledger
-                            WHERE provider=? AND created>=? AND feature!='system'""", (provider, start)).fetchone()[0]
+                            WHERE provider=? AND created>=? AND feature!='system' AND billed_to='plan'""",
+                         (provider, start)).fetchone()[0]
 
 
 # ------------------------------------------------------------------ reservations
@@ -173,8 +189,9 @@ def _held(c, where: str, args: tuple) -> int:
 
 
 def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversation_id: Optional[str] = None,
-            message_id: Optional[str] = None) -> Reservation:
-    """Atomically check limits and reserve the tokens this request may use. Raises QuotaError."""
+            message_id: Optional[str] = None, byok: bool = False) -> Reservation:
+    """Atomically check limits and reserve the tokens this request may use. Raises QuotaError. byok: the request
+    runs on the user's own API key (rate, concurrency and the BYOK daily cap only; no tokens reserved)."""
     s, t = get_settings(), now()
     overhead = {"chat": s.usage_estimate_chat, "recommend": s.usage_estimate_recommend,
                 "intake": s.usage_estimate_intake}.get(feature, s.usage_estimate_chat)
@@ -187,24 +204,17 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
             return _reserve_anonymous(c, rid, feature, overhead + user_tokens + 1200, t)
         sub = billing.current(c, user["id"])
         plan = sub["plan"]
+        if byok:
+            return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t)
         if user_tokens > plan["max_context_tokens"]:
             raise QuotaError(413, "request_too_large", f"This request is too large for the {plan['name']} plan "
                              f"(about {user_tokens:,} tokens; the limit is {plan['max_context_tokens']:,}). "
                              "Shorten the question or attach fewer files.", plan=plan["name"])
-        minute_ago = iso(t - timedelta(seconds=60))
-        if c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND created>?",
-                     (user["id"], minute_ago)).fetchone()[0] >= plan["requests_per_minute"]:
-            raise QuotaError(429, "rate_limited", f"Too many requests. The {plan['name']} plan allows "
-                             f"{plan['requests_per_minute']} AI requests a minute. Wait a moment and try again.")
-        if c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND status='reserved'",
-                     (user["id"],)).fetchone()[0] >= plan["max_concurrent"]:
-            raise QuotaError(429, "too_many_concurrent", f"You already have {plan['max_concurrent']} AI request"
-                             f"{'' if plan['max_concurrent'] == 1 else 's'} running. Wait for "
-                             f"{'it' if plan['max_concurrent'] == 1 else 'one'} to finish.")
+        _check_rate(c, user, plan, t)
         period = (sub["id"], sub["current_period_start"])
         if plan["max_requests"] and c.execute(
-                "SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND status IN ('reserved','completed')",
-                period).fetchone()[0] >= plan["max_requests"]:
+                """SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND billed_to='plan'
+                   AND status IN ('reserved','completed')""", period).fetchone()[0] >= plan["max_requests"]:
             raise QuotaError(402, "request_limit", f"You have used all {plan['max_requests']:,} AI requests in this "
                              f"billing period of the {plan['name']} plan.", **_limit_details(sub, None, c))
         estimate = overhead + user_tokens + plan["max_output_tokens"]
@@ -229,6 +239,40 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
                    iso(t + timedelta(minutes=s.usage_reservation_ttl_min))))
     return Reservation(rid, user["id"], feature, estimate, sub["id"], plan, sub["current_period_start"],
                        sub["current_period_end"], conversation_id, message_id)
+
+
+def _check_rate(c, user: dict, plan: dict, t):
+    """The plan's per-minute rate and concurrency limits (every request, on the plan or the user's own key)."""
+    minute_ago = iso(t - timedelta(seconds=60))
+    if c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND created>?",
+                 (user["id"], minute_ago)).fetchone()[0] >= plan["requests_per_minute"]:
+        raise QuotaError(429, "rate_limited", f"Too many requests. The {plan['name']} plan allows "
+                         f"{plan['requests_per_minute']} AI requests a minute. Wait a moment and try again.")
+    if c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND status='reserved'",
+                 (user["id"],)).fetchone()[0] >= plan["max_concurrent"]:
+        raise QuotaError(429, "too_many_concurrent", f"You already have {plan['max_concurrent']} AI request"
+                         f"{'' if plan['max_concurrent'] == 1 else 's'} running. Wait for "
+                         f"{'it' if plan['max_concurrent'] == 1 else 'one'} to finish.")
+
+
+def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation_id, message_id, t) -> Reservation:
+    """A request on the user's own key: the server-protecting limits, and no tokens from the plan."""
+    plan = sub["plan"]
+    _check_rate(c, user, plan, t)
+    cap = int(billing.get_settings_all(c).get("byok_daily_requests") or 0)
+    day = iso(t.replace(hour=0, minute=0, second=0))
+    if cap and c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND billed_to='user_key' AND created>=?",
+                         (user["id"], day)).fetchone()[0] >= cap:
+        raise QuotaError(429, "byok_daily_limit", f"You have made today's {cap:,} requests with your own API key. "
+                         "Try again tomorrow, or switch to your Urban Money plan.")
+    c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
+                 period_start, period_end, reserved_tokens, status, created, expires, billed_to)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (rid, user["id"], sub["id"], plan["id"], conversation_id, message_id, feature, sub["current_period_start"],
+               sub["current_period_end"], 0, "reserved", iso(t),
+               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min)), USER_KEY))
+    return Reservation(rid, user["id"], feature, 0, sub["id"], plan, sub["current_period_start"],
+                       sub["current_period_end"], conversation_id, message_id, USER_KEY)
 
 
 def _reserve_anonymous(c, rid: str, feature: str, estimate: int, t) -> Reservation:
@@ -278,8 +322,12 @@ def split_input(input_tokens: int, chars: Optional[Dict[str, int]]) -> Dict[str,
 
 def record(res: Optional[Reservation], *, provider: str, model: str, input_tokens: int, output_tokens: int,
            total_tokens: Optional[int] = None, source: str = "provider", purpose: str = "", status: str = "completed",
-           breakdown: Optional[Dict[str, int]] = None, user_id: Optional[int] = None) -> dict:
-    """Append one LLM call to the ledger, with its cost, and update the period counter (one transaction)."""
+           breakdown: Optional[Dict[str, int]] = None, user_id: Optional[int] = None,
+           billed_to: Optional[str] = None) -> dict:
+    """Append one LLM call to the ledger, with its cost, and update the period counter (one transaction).
+    billed_to: who paid the provider ("plan", or "user_key" for the partner's own key: then the cost is only an
+    estimate for them, and the plan's counter is left alone); default: the reservation's."""
+    billed = billed_to or (res.billed_to if res else PLAN)
     input_tokens, output_tokens = max(0, int(input_tokens)), max(0, int(output_tokens))
     total = int(total_tokens) if total_tokens is not None else input_tokens + output_tokens
     t = iso(now())
@@ -289,7 +337,7 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
         ic, oc, tc = cost(price, input_tokens, output_tokens)
         overage = 0
         sub_id = res.subscription_id if res else None
-        if res and sub_id:
+        if res and sub_id and billed == PLAN:
             before = _period_used(c, sub_id, res.period_start)["total_tokens"]
             limit = res.plan["token_limit"]
             overage = max(0, before + total - limit) - max(0, before - limit)
@@ -306,15 +354,17 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
                      feature, purpose, provider, model, input_tokens, output_tokens, total_tokens, system_tokens,
                      history_tokens, context_tokens, question_tokens, other_tokens, usage_source, input_cost,
                      output_cost, total_cost, cost_currency, price_id, overage_tokens, billing_period_start,
-                     billing_period_end, request_status, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     billing_period_end, request_status, created, billed_to)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (res.id if res else None, res.user_id if res else user_id, sub_id,
                    res.plan.get("id") if res and res.plan else None, res.conversation_id if res else None,
                    res.message_id if res else None, res.feature if res else "system", purpose, provider, model,
                    input_tokens, output_tokens, total, parts["system"], parts["history"], parts["context"],
                    parts["question"], parts["other"], source, ic, oc, tc, price["currency"] if price else None,
                    price["id"] if price else None, overage, res.period_start if res else None,
-                   res.period_end if res else None, status, t))
-    return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total, "cost": tc}
+                   res.period_end if res else None, status, t, billed))
+    return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total, "cost": tc,
+            "billed_to": billed}
 
 
 def rebuild_totals() -> int:
@@ -323,7 +373,7 @@ def rebuild_totals() -> int:
         c.execute("DELETE FROM usage_totals")
         rows = c.execute("""SELECT l.subscription_id, l.billing_period_start, l.user_id, l.total_tokens, l.input_tokens,
                             l.output_tokens, l.total_cost, p.token_limit FROM usage_ledger l LEFT JOIN plans p ON p.id=l.plan_id
-                            WHERE l.subscription_id IS NOT NULL ORDER BY l.id""").fetchall()
+                            WHERE l.subscription_id IS NOT NULL AND l.billed_to='plan' ORDER BY l.id""").fetchall()
         acc: Dict[tuple, dict] = {}
         for r in rows:
             a = acc.setdefault((r["subscription_id"], r["billing_period_start"]),
@@ -365,7 +415,7 @@ def summary(c, sub: dict) -> dict:
     period = (sub["id"], sub["current_period_start"])
     tot = _period_used(c, *period)
     held = _held(c, "subscription_id=? AND period_start=?", period)
-    requests = c.execute("""SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=?
+    requests = c.execute("""SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND billed_to='plan'
                             AND status IN ('reserved','completed','stopped','failed') AND actual_tokens>0""", period).fetchone()[0]
     limit, used = plan["token_limit"], tot["total_tokens"]
     pct = round(used / limit * 100, 2) if limit else 100.0
@@ -382,7 +432,21 @@ def summary(c, sub: dict) -> dict:
             "overage_tokens": tot["overage_tokens"] if plan["allow_overage"] else 0,
             "overage_price_per_1k": plan["overage_price_per_1k"], "overage_amount": overage_amount,
             "currency": plan["currency"], "warning": _warning(pct, cfg, plan["allow_overage"]), "blocked": blocked,
-            "thresholds": cfg["warn_thresholds"]}
+            "thresholds": cfg["warn_thresholds"], "byok": own_key_usage(c, sub["user_id"], sub["current_period_start"])}
+
+
+def own_key_usage(c, user_id: int, since: str) -> dict:
+    """What the user's own API keys answered since a date: billed by their provider, not counted in the plan.
+    The cost is an estimate at the provider's list price (when an admin has entered one)."""
+    rows = c.execute("""SELECT provider, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o,
+                        COALESCE(SUM(total_tokens),0) t, COALESCE(SUM(total_cost),0) cost, COUNT(*) calls
+                        FROM usage_ledger WHERE user_id=? AND billed_to='user_key' AND created>=?
+                        GROUP BY provider ORDER BY t DESC""", (user_id, since)).fetchall()
+    return {"total_tokens": sum(r["t"] for r in rows), "calls": sum(r["calls"] for r in rows),
+            "estimated_cost_usd": round(sum(r["cost"] for r in rows), 4),
+            "providers": [{"provider": r["provider"], "input_tokens": r["i"], "output_tokens": r["o"],
+                           "total_tokens": r["t"], "calls": r["calls"], "estimated_cost_usd": round(r["cost"], 4)}
+                          for r in rows]}
 
 
 def current_usage(user_id: int) -> dict:
@@ -403,13 +467,15 @@ def daily(user_id: Optional[int], rng: str = "30d") -> dict:
         start, _ = _range(c, user_id, rng) if user_id else (iso(now().replace(hour=0, minute=0, second=0) - timedelta(days=29)), None)
         where, args = ("user_id=? AND " if user_id else "") + "created>=?", ((user_id,) if user_id else ()) + (start,)
         rows = c.execute(f"""SELECT substr(created,1,10) day, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t,
-                             SUM(total_cost) cost FROM usage_ledger WHERE {where} GROUP BY day ORDER BY day""", args).fetchall()
+                             SUM(CASE WHEN billed_to='user_key' THEN total_tokens ELSE 0 END) b,
+                             SUM(CASE WHEN billed_to='plan' THEN total_cost ELSE 0 END) cost
+                             FROM usage_ledger WHERE {where} GROUP BY day ORDER BY day""", args).fetchall()
     by_day = {r["day"]: r for r in rows}
     out, d, end = [], parse(start).date(), now().date()
     while d <= end:
         r = by_day.get(d.isoformat())
         out.append({"date": d.isoformat(), "input_tokens": r["i"] if r else 0, "output_tokens": r["o"] if r else 0,
-                    "total_tokens": r["t"] if r else 0, **({"cost": round(r["cost"], 6) if r else 0} if not user_id else {})})
+                    "total_tokens": r["t"] if r else 0, "own_key_tokens": r["b"] if r else 0, **({"cost": round(r["cost"], 6) if r else 0} if not user_id else {})})
         d += timedelta(days=1)
     return {"range": rng, "start": start, "days": out}
 
@@ -417,27 +483,32 @@ def daily(user_id: Optional[int], rng: str = "30d") -> dict:
 def by_model(user_id: int, rng: str = "period") -> dict:
     with transaction() as c:
         start, _ = _range(c, user_id, rng)
-        rows = c.execute("""SELECT model, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t, COUNT(*) calls
-                            FROM usage_ledger WHERE user_id=? AND created>=? GROUP BY model ORDER BY t DESC""",
-                         (user_id, start)).fetchall()
-    return {"range": rng, "start": start, "models": [{"model": r["model"], "input_tokens": r["i"], "output_tokens": r["o"],
-                                                      "total_tokens": r["t"], "calls": r["calls"]} for r in rows]}
+        rows = c.execute("""SELECT provider, model, billed_to, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t,
+                            COUNT(*) calls FROM usage_ledger WHERE user_id=? AND created>=?
+                            GROUP BY provider, model, billed_to ORDER BY t DESC""", (user_id, start)).fetchall()
+    return {"range": rng, "start": start, "models": [{"model": r["model"], "provider": r["provider"],
+                                                      "billed_to": r["billed_to"], "input_tokens": r["i"],
+                                                      "output_tokens": r["o"], "total_tokens": r["t"],
+                                                      "calls": r["calls"]} for r in rows]}
 
 
 PURPOSES = {"answer": "Answer", "answer_check": "Checking an answer", "query_rewrite": "Search preparation", "intake": "Reading a case note",
             "explain": "Explaining a match", "grade_kb": "Checking evidence", "rewrite_query": "Search preparation",
-            "recommend_from_text": "Recommendation from documents", "web_guidance": "General guidance", "": "AI call"}
+            "recommend_from_text": "Recommendation from documents", "web_guidance": "General guidance",
+            "key_test": "Checking your API key", "": "AI call"}
 FEATURES = {"chat": "Question", "recommend": "Lender match", "intake": "Case description", "system": "System"}
 
 
 def history(user_id: Optional[int] = None, *, admin: bool = False, limit: int = 50, offset: int = 0,
             date_from: Optional[str] = None, date_to: Optional[str] = None, model: Optional[str] = None,
             provider: Optional[str] = None, conversation_id: Optional[str] = None,
-            subscription_id: Optional[int] = None, feature: Optional[str] = None) -> dict:
+            subscription_id: Optional[int] = None, feature: Optional[str] = None,
+            billed_to: Optional[str] = None) -> dict:
     """Ledger rows, newest first. Users get their own rows without cost or prompt breakdown."""
     where, args = [], []
     for col, val in (("l.user_id", user_id), ("l.model", model), ("l.provider", provider),
-                     ("l.conversation_id", conversation_id), ("l.subscription_id", subscription_id), ("l.feature", feature)):
+                     ("l.conversation_id", conversation_id), ("l.subscription_id", subscription_id), ("l.feature", feature),
+                     ("l.billed_to", billed_to)):
         if val not in (None, ""):
             where.append(f"{col}=?")
             args.append(val)
@@ -454,7 +525,7 @@ def history(user_id: Optional[int] = None, *, admin: bool = False, limit: int = 
                              LEFT JOIN users u ON u.id=l.user_id LEFT JOIN plans p ON p.id=l.plan_id{sql_where}
                              ORDER BY l.id DESC LIMIT ? OFFSET ?""", (*args, max(1, min(limit, 500)), max(0, offset))).fetchall()
     user_cols = ("id", "created", "feature", "purpose", "model", "input_tokens", "output_tokens", "total_tokens",
-                 "conversation_id", "request_status", "usage_source")
+                 "conversation_id", "request_status", "usage_source", "provider", "billed_to")
     items = []
     for r in rows:
         d = dict(r) if admin else {k: r[k] for k in user_cols}
@@ -485,11 +556,15 @@ def admin_overview() -> dict:
                   if s["payment_provider"] not in ("manual", "none"))
         led = c.execute("""SELECT COALESCE(SUM(total_tokens),0) t, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o,
                            COALESCE(SUM(total_cost),0) cost, COUNT(*) calls, COUNT(DISTINCT user_id) users
-                           FROM usage_ledger WHERE created>=?""", (month,)).fetchone()
+                           FROM usage_ledger WHERE created>=? AND billed_to='plan'""", (month,)).fetchone()
+        own = c.execute("""SELECT COALESCE(SUM(total_tokens),0) t, COALESCE(SUM(total_cost),0) cost, COUNT(*) calls,
+                           COUNT(DISTINCT user_id) users FROM usage_ledger WHERE created>=? AND billed_to='user_key'""",
+                        (month,)).fetchone()
         comp = c.execute("""SELECT COALESCE(SUM(system_tokens),0) system, COALESCE(SUM(history_tokens),0) history,
                             COALESCE(SUM(context_tokens),0) context, COALESCE(SUM(question_tokens),0) question,
                             COALESCE(SUM(other_tokens),0) other, COALESCE(SUM(output_tokens),0) output
-                            FROM usage_ledger WHERE created>=? AND system_tokens IS NOT NULL""", (month,)).fetchone()
+                            FROM usage_ledger WHERE created>=? AND system_tokens IS NOT NULL AND billed_to='plan'""",
+                         (month,)).fetchone()
         revenue = one("""SELECT COALESCE(SUM(amount_minor - refunded_minor),0) FROM payments WHERE status IN
                          ('captured','partially_refunded','refunded') AND created>=?""", month)
         overage_paid = one("SELECT COALESCE(SUM(amount_minor),0) FROM charges WHERE kind='overage' AND status='paid'")
@@ -498,14 +573,15 @@ def admin_overview() -> dict:
                           JOIN subscriptions s ON s.id=t.subscription_id AND s.current_period_start=t.period_start
                           JOIN plans p ON p.id=s.plan_id WHERE s.status IN ('trialing','active','past_due') AND p.allow_overage=1""")
         top = c.execute("""SELECT l.user_id, u.name, u.email, SUM(l.total_tokens) t, SUM(l.total_cost) cost, COUNT(*) calls
-                           FROM usage_ledger l LEFT JOIN users u ON u.id=l.user_id WHERE l.created>=?
+                           FROM usage_ledger l LEFT JOIN users u ON u.id=l.user_id WHERE l.created>=? AND l.billed_to='plan'
                            GROUP BY l.user_id ORDER BY t DESC LIMIT 10""", (month,)).fetchall()
-        models = c.execute("""SELECT provider, model, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t,
-                              SUM(total_cost) cost, COUNT(*) calls FROM usage_ledger WHERE created>=?
-                              GROUP BY provider, model ORDER BY t DESC""", (month,)).fetchall()
+        models = c.execute("""SELECT provider, model, billed_to, SUM(input_tokens) i, SUM(output_tokens) o,
+                              SUM(total_tokens) t, SUM(total_cost) cost, COUNT(*) calls FROM usage_ledger WHERE created>=?
+                              GROUP BY provider, model, billed_to ORDER BY t DESC""", (month,)).fetchall()
         features = c.execute("""SELECT feature, SUM(total_tokens) t, SUM(total_cost) cost, COUNT(*) calls FROM usage_ledger
-                                WHERE created>=? GROUP BY feature ORDER BY t DESC""", (month,)).fetchall()
-        estimated = one("SELECT COUNT(*) FROM usage_ledger WHERE created>=? AND usage_source='estimated'", month)
+                                WHERE created>=? AND billed_to='plan' GROUP BY feature ORDER BY t DESC""",
+                             (month,)).fetchall()
+        estimated = one("SELECT COUNT(*) FROM usage_ledger WHERE created>=? AND usage_source='estimated' AND billed_to='plan'", month)
     user_count = len(users)
     return {
         "month_start": month, "usd_to_inr": fx,
@@ -522,7 +598,10 @@ def admin_overview() -> dict:
         "top_users": [{"user_id": r["user_id"], "name": r["name"] or ("Anonymous / system" if r["user_id"] is None else "Deleted user"),
                        "email": r["email"], "total_tokens": r["t"], "cost_usd": round(r["cost"], 4),
                        "cost_inr": round(r["cost"] * fx, 2), "calls": r["calls"]} for r in top],
-        "models": [{"provider": r["provider"], "model": r["model"], "input_tokens": r["i"], "output_tokens": r["o"],
+        "own_keys": {"total_tokens": own["t"], "calls": own["calls"], "users": own["users"],
+                     "estimated_cost_usd": round(own["cost"], 4)},       # paid by the partners' own providers
+        "models": [{"provider": r["provider"], "model": r["model"], "billed_to": r["billed_to"],
+                    "input_tokens": r["i"], "output_tokens": r["o"],
                     "total_tokens": r["t"], "cost_usd": round(r["cost"], 4), "cost_inr": round(r["cost"] * fx, 2),
                     "calls": r["calls"]} for r in models],
         "features": [{"feature": r["feature"], "label": FEATURES.get(r["feature"], r["feature"]), "total_tokens": r["t"],
@@ -563,15 +642,19 @@ def admin_user_detail(user_id: int) -> dict:
         comp = c.execute("""SELECT COALESCE(SUM(system_tokens),0) system, COALESCE(SUM(history_tokens),0) history,
                             COALESCE(SUM(context_tokens),0) context, COALESCE(SUM(question_tokens),0) question,
                             COALESCE(SUM(other_tokens),0) other FROM usage_ledger
-                            WHERE subscription_id=? AND billing_period_start=? AND system_tokens IS NOT NULL""", period).fetchone()
-        models = c.execute("""SELECT model, SUM(total_tokens) t, SUM(total_cost) cost, COUNT(*) calls FROM usage_ledger
-                              WHERE subscription_id=? AND billing_period_start=? GROUP BY model ORDER BY t DESC""", period).fetchall()
+                            WHERE subscription_id=? AND billing_period_start=? AND system_tokens IS NOT NULL
+                            AND billed_to='plan'""", period).fetchone()
+        models = c.execute("""SELECT model, billed_to, SUM(total_tokens) t, SUM(total_cost) cost, COUNT(*) calls
+                              FROM usage_ledger WHERE subscription_id=? AND billing_period_start=?
+                              GROUP BY model, billed_to ORDER BY t DESC""", period).fetchall()
         sub_view = billing.subscription_view(sub, c)
     return {"user": dict(u), "usage": s, "subscription": sub_view,
             "provider_cost_usd": round(tot["cost"], 6), "provider_cost_inr": round(tot["cost"] * fx, 2),
-            "components": dict(comp), "models": [{"model": r["model"], "total_tokens": r["t"], "calls": r["calls"],
+            "components": dict(comp), "models": [{"model": r["model"], "billed_to": r["billed_to"],
+                                                  "total_tokens": r["t"], "calls": r["calls"],
                                                   "cost_inr": round(r["cost"] * fx, 2)} for r in models],
             "subscriptions": billing.user_subscriptions(user_id)}
+
 
 
 def attachments_this_period(user_id: int) -> tuple:
