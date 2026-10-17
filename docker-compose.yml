@@ -13,6 +13,9 @@ services:
       - ./storage:/srv/var          # databases, KB index, OCR cache, attachments, ad images
       - ./kb:/srv/kb                # the knowledge-base documents (admins upload into this folder)
       - ./policies:/srv/data/policies   # structured lender policies (.yaml), kept across rebuilds
+      - ./rag_data:/srv/data/Urban_Money_RAG_Data   # the delivered RAG package: policies/ (the KB folder when
+                                    # URBAN_MONEY_DIR=/srv/data/Urban_Money_RAG_Data/policies) and the structured
+                                    # data packages (data/, batches/*/data); confidential, never baked into the image
     expose:
       - "8000"                      # reachable by Caddy only; not published to the internet
     deploy:

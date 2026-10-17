@@ -18,3 +18,6 @@ tests/
 deploy/
 bugs.md
 Urban_Money_Loan_Copilot_Prompt.md
+data/Urban_Money_RAG_Data/
+.tmp_rag_extract/
+rag_data/
