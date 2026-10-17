@@ -111,6 +111,15 @@ class Settings(BaseSettings):
     eval_judge_reasoning_effort: str = "high"            # low / medium / high; empty = model default
     openai_api_key: str = ""
 
+    # Bring your own key (app/services/byok.py): a partner connects their own AI provider key, and their requests run
+    # on their provider account instead of the plan's token allowance. Providers, model allowlists and the daily
+    # request cap are admin settings (Billing settings); these are deployment settings only.
+    byok_enabled: bool = False
+    # Master key(s) encrypting stored keys: comma-separated, the first encrypts, any of them decrypts (rotation).
+    # Generate one with: python -m app.services.byok generate-key. Required in production when BYOK is on.
+    byok_encryption_key: str = ""
+    byok_openai_compatible: bool = False                 # also offer an OpenAI-compatible base URL (e.g. OpenRouter)
+
     # User accounts (the chat app). The first account ever registered, and any email listed here, becomes admin.
     admin_emails: str = ""                               # comma-separated
     allow_registration: bool = True                      # false = only admins can create accounts

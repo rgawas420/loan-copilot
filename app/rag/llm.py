@@ -168,8 +168,10 @@ def describe_params(p: dict) -> dict:
 
 
 def structured(llm, schema, prompt: str):
-    """JSON-mode structured output with one retry when the model returns invalid JSON."""
-    return llm.with_structured_output(schema, method="json_mode").with_retry(stop_after_attempt=2).invoke(prompt)
+    """Structured output with one retry when the model returns invalid JSON: JSON mode on the app's providers, the
+    provider's own method on a partner's key (Anthropic has no JSON mode; see app/rag/providers.py)."""
+    from app.rag.providers import structured_method
+    return llm.with_structured_output(schema, method=structured_method(llm)).with_retry(stop_after_attempt=2).invoke(prompt)
 
 
 def is_rate_limit(e: BaseException) -> bool:
