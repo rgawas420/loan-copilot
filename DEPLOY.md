@@ -58,6 +58,9 @@ and for real payments `PAYMENT_PROVIDER=razorpay` with the three Razorpay values
 Use **new** API keys: the keys in the development `.env` / `.env.example` have been in files on a PC and in chat
 screenshots; rotate them in the Groq, Pinecone and Tavily dashboards.
 
+Partners' own AI keys stay off unless you set `BYOK_ENABLED=true`; then `BYOK_ENCRYPTION_KEY` is required
+(section 10).
+
 ## 5. Start
 
 ```bash
@@ -123,6 +126,34 @@ docker compose exec app python migrate_to_local_vectors.py      # copies the vec
 
 Then set `VECTOR_STORE=local` in `.env` and `docker compose up -d`. The admin console's *Knowledge base* tab shows
 "Local file (vectors.npz, N vectors)". After a day without problems, remove `PINECONE_API_KEY`.
+
+## 10. Partners' own AI keys (BYOK)
+
+Off by default. To offer it (README, *Partners' own AI keys*):
+
+```bash
+docker compose exec app python -m app.services.byok generate-key     # prints a new master key
+nano .env      # BYOK_ENABLED=true, BYOK_ENCRYPTION_KEY=<that key>; BYOK_OPENAI_COMPATIBLE=true only if wanted
+docker compose up -d                                                  # restart with the new settings
+```
+
+With `BYOK_ENABLED=true` and no valid `BYOK_ENCRYPTION_KEY`, the app refuses to start. Back the master key up with
+the other secrets: the backups hold the stored keys only in encrypted form, and without the master key partners
+must add their keys again. Then choose the providers, model allowlists and daily cap in *Admin console > Billing &
+usage > Settings*, and which plans allow it (*Partners may use their own API key*).
+
+Rotating the master key:
+
+```bash
+nano .env      # BYOK_ENCRYPTION_KEY=NEW_KEY,OLD_KEY   (new first: it encrypts; both decrypt)
+docker compose up -d
+docker compose exec app python -m app.services.byok rotate            # re-encrypts every stored key with NEW_KEY
+nano .env      # BYOK_ENCRYPTION_KEY=NEW_KEY
+docker compose up -d
+```
+
+"This session only" keys live in the app's memory, so they need the single app process this setup runs (they end
+on logout or restart).
 
 ## Useful commands
 

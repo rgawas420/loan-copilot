@@ -380,6 +380,56 @@ development), `app/rag/metering.py` (records every LLM call), `app/api/billing.p
 AI endpoints answer `402` (limit reached, with plan, limit and usage), `429` (rate or concurrency) or `413`
 (request too large for the plan) with a JSON `detail.code`; streamed answers end with a `usage` event.
 
+## Partners' own AI keys (BYOK)
+
+A partner can connect their own Groq, OpenAI, Anthropic or Google Gemini key (and, behind a switch, an
+OpenAI-compatible provider such as OpenRouter). Their answers then run on their provider account, billed by that
+provider; they use none of the plan's tokens. Hosting, retrieval, embeddings, reranking, OCR and web search stay on
+the app. Modules: `app/rag/providers.py` (provider registry), `app/services/byok.py` (key storage),
+`app/api/byok.py` (endpoints), `frontend/src/components/ApiKeys.jsx` (user menu > *AI provider keys*).
+
+| Setting | Meaning |
+|---|---|
+| `BYOK_ENABLED` | `false` (default): nothing changes for anyone. `true`: offered to plans that allow it |
+| `BYOK_ENCRYPTION_KEY` | Master key(s) for stored keys, comma-separated: the first encrypts, any decrypts. Required in production when BYOK is on (the app refuses to start without it) |
+| `BYOK_OPENAI_COMPATIBLE` | Also offer a custom OpenAI-compatible base URL (https, on an admin-allowed host) |
+
+Generate a master key with `python -m app.services.byok generate-key` and keep it with the other secrets: without
+it, stored keys cannot be read (partners would have to add them again).
+
+**Rotating the master key:** put the new key first, keep the old one after it (`BYOK_ENCRYPTION_KEY=NEW,OLD`),
+restart, run `python -m app.services.byok rotate` (re-encrypts every stored key under the first), then remove the
+old key and restart again.
+
+**Admin switches** (Admin > Billing & usage > Settings): which providers are offered and their model allowlists
+(and the allowed hosts for OpenAI-compatible), own-key requests per user per day (0 = no cap), and how images are
+read when the partner's provider reads none (the app's vision model, or OCR only). Per plan: *Partners may use
+their own API key*. The user detail shows each user's keys by provider, last 4 characters and status.
+
+How it behaves:
+- **Keys:** checked with a minimal call before they are kept, stored encrypted (AES-GCM, bound to the user and the
+  provider), never sent back to the browser (only provider, last 4, dates, status), never logged (keys are redacted
+  from every log record). "This session only" keys stay in memory until logout. Removing a key or the account
+  deletes it at once. Adding, testing and removing keys is in the activity log, without the key.
+- **Routing:** answers, rewrites, follow-up routing, intake, the claim check and explanations run on the partner's
+  provider and chosen models; the plan's model list and output cap do not apply. The golden-test judge, fact
+  extraction, policy research, the OCR second reader and the admin test bench always use the app's keys.
+- **No silent fallback:** when the partner's provider fails (invalid key, no credit, model not allowed, rate
+  limit, outage) the answer says which provider and why, and offers *Retry on my Urban Money plan* only when the
+  plan has allowance left. A partner with two keys can let the second answer when the first fails; never the app's.
+- **Metering:** own-key requests keep the per-minute rate and concurrency limits and are counted, but reserve no
+  tokens. Their calls are in the ledger with `billed_to='user_key'` (and an estimated cost at the provider's
+  price) and never count toward the plan, overage or the app's provider cost. Usage & billing shows them apart.
+- **Provider notes:** Anthropic has no JSON mode (structured output uses tool calling); Groq models read no images;
+  answer quality and speed depend on the provider and model the partner picks.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/byok` | Providers on offer, the user's keys (no key material) and mode |
+| POST | `/api/byok/keys` | Add a key (checked first; rate-limited) |
+| POST · PATCH · DELETE | `/api/byok/keys/{provider}` (`/test`) | Test, change models, remove |
+| PUT | `/api/byok/prefs` | "Use my key" / "Use Urban Money plan", own failover |
+
 ## Privacy and safety
 
 - **Personal data never reaches the LLM, web search or audit log.** Only known, non-personal questionnaire
