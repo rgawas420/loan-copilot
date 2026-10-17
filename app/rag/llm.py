@@ -52,9 +52,27 @@ def judge_model() -> str:
     return s.eval_judge_model or s.groq_model_smart
 
 
+USER_KINDS = ("fast", "smart", "rag", "vision")        # calls a partner's own key answers (never "judge")
+
+
 def get_llm(kind: str = "fast", max_tokens: Optional[int] = None):
-    """max_tokens: a larger answer budget for one kind of answer (the plan's output cap still applies on Groq)."""
+    """max_tokens: a larger answer budget for one kind of answer (the plan's output cap still applies on Groq).
+
+    A partner's request on their own key (BYOK: credentials on the request's Meter) gets a model on their provider,
+    their chosen model and their key (app/rag/providers.py), without the plan's model list or output cap, and never
+    falls back to the app's keys. Everything else (golden tests, fact extraction, the admin bench, plan users) is
+    unchanged below."""
     s = get_settings()
+    from app.rag import metering
+    creds = metering.credentials() if kind in USER_KINDS else None
+    if creds is not None:
+        from app.rag import providers
+        model = providers.user_model(creds, kind, max_tokens)
+        if model is not None or kind != "vision":
+            return model
+        from app.services import billing                 # a provider that reads no images: the admin decides
+        if billing.get_settings_all().get("byok_vision_fallback", "app") == "ocr":
+            return None
     if kind == "judge" and s.eval_judge_provider == "openai":
         if not s.openai_api_key:
             return None
@@ -160,11 +178,23 @@ def rag_params(prov: Optional[str] = None) -> dict:
     return p
 
 
-def describe_params(p: dict) -> dict:
+def describe_params(p: dict, prov: Optional[str] = None) -> dict:
     """Generation parameters for traces and the configuration (temperature / top_p do not apply on OpenAI)."""
-    return {"provider": provider(), "model": p["model"], "temperature": p.get("temperature", "n/a"),
+    return {"provider": prov or provider(), "model": p["model"], "temperature": p.get("temperature", "n/a"),
             "max_tokens": p["max_tokens"], "top_p": (p.get("model_kwargs") or {}).get("top_p", "n/a"),
             "reasoning_effort": p.get("reasoning_effort") or "model default"}
+
+
+def answer_params() -> dict:
+    """The answer's generation parameters for its trace: the app's RAG settings, or (BYOK) the partner's provider
+    and model, marked as answered on their own key."""
+    from app.rag import metering
+    creds = metering.credentials()
+    if creds is None:
+        return describe_params(rag_params())
+    from app.rag import providers
+    p = providers._params(providers.REGISTRY[creds.provider], "rag", creds.answer_model, None)
+    return {**describe_params(p, creds.provider), "billed_to": "user_key", "key": "user key"}
 
 
 def structured(llm, schema, prompt: str):

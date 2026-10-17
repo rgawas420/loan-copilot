@@ -46,7 +46,8 @@ def _render(parts) -> str:
     return "\n\n".join(out).strip()
 
 
-def save(user_id: int, filename: str, data: bytes) -> dict:
+def save(user_id: int, filename: str, data: bytes, use_vision: bool = True) -> dict:
+    """use_vision=False: OCR only (a partner's own key that cannot be used now must not fall back to the app's)."""
     s = get_settings()
     name = Path((filename or "").replace("\\", "/")).name.strip() or "attachment"
     ext = Path(name).suffix.lower()
@@ -64,7 +65,7 @@ def save(user_id: int, filename: str, data: bytes) -> dict:
     original.write_bytes(data)
     ocr, text, read_with = "", "", "text"
     try:
-        if is_image:                              # the vision model first; OCR only when it is unavailable
+        if is_image and use_vision:               # the vision model first; OCR only when it is unavailable
             from app.services import vision
             text = vision.read_image(data) or ""
             read_with = "vision" if text else "ocr"

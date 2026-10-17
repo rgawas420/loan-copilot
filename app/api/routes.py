@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -16,8 +16,9 @@ from app.api.deps import current_user, optional_user, require_admin
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import llm, metering, policies
+from app.rag.providers import ByokError
 from app.rag.questionnaire import LOAN_TYPES, apply_answer, next_payload, prune_case
-from app.services import accounts, audit, source_policy, usage
+from app.services import accounts, audit, byok, source_policy, usage
 from app.services.ingestion import ALLOWED_EXTENSIONS, POLICY_EXTENSIONS, file_hash, load_and_chunk
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/api")
 class CaseIn(BaseModel):
     case: Dict[str, Any]
     case_id: Optional[str] = None
+    use_plan: bool = False            # retry on the Urban Money plan after the user's own key failed (BYOK)
 
 
 class SaveIn(CaseIn):
@@ -44,6 +46,7 @@ class IntakeIn(BaseModel):
     case: Dict[str, Any] = Field(default_factory=dict)
     text: str = Field(min_length=3, max_length=2000)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
+    use_plan: bool = False
 
 
 class ChatIn(BaseModel):
@@ -51,6 +54,7 @@ class ChatIn(BaseModel):
     result: Dict[str, Any]
     question: str = Field(min_length=2, max_length=500)
     history: List[Dict[str, str]] = Field(default_factory=list)
+    use_plan: bool = False
 
 
 # ------------------------------------------------------------------ metering: quota, reservation, usage ledger
@@ -62,22 +66,41 @@ def _size(*parts) -> int:
     return sum(len(p) if isinstance(p, str) else len(json.dumps(p, default=str)) for p in parts if p)
 
 
-def _reserve(user, feature: str, chars: int, conversation_id=None, message_id=None, needs_rag=False):
+def _reserve(user, feature: str, chars: int, conversation_id=None, message_id=None, needs_rag=False,
+             session: Optional[str] = None, use_plan: bool = False):
     """Check rate, concurrency and token quota atomically and reserve tokens for this request (HTTP error if
-    refused). Ids from the browser are only labels: a conversation id is kept only if it is the user's own."""
+    refused). Ids from the browser are only labels: a conversation id is kept only if it is the user's own.
+
+    Own API key (BYOK): when the user chose their key, the request runs on it (no plan tokens reserved; the
+    reservation carries the credentials into the Meter). use_plan: the user asked to retry on their plan."""
+    try:
+        creds = byok.credentials_for(user, session, use_plan)
+    except ByokError as e:
+        raise _byok_http(e, user)
     if user is None or not (conversation_id and ID_RE.match(conversation_id)
                             and accounts.owns_conversation(user["id"], conversation_id)):
         conversation_id = None
     message_id = message_id if message_id and ID_RE.match(message_id) else None
     try:
-        res = usage.reserve(user, feature, chars, conversation_id, message_id)
+        res = usage.reserve(user, feature, chars, conversation_id, message_id, byok=creds is not None)
     except usage.QuotaError as e:
         raise HTTPException(e.status, e.detail())
+    res.credentials = creds
     if needs_rag and res.plan and not res.plan.get("rag_enabled", True):
         usage.settle(res, "refused")
         raise HTTPException(403, {"code": "rag_not_in_plan", "plan": res.plan["name"],
                                   "message": f"Knowledge-base answers are not included in the {res.plan['name']} plan."})
     return res
+
+
+def _can_use_plan(user) -> bool:
+    return bool(user) and byok.plan_has_quota(user["id"])
+
+
+def _byok_http(e: ByokError, user) -> HTTPException:
+    """The user's own provider could not answer: name it and the reason, and offer the plan only if it can answer
+    (the app's keys are never used without the user choosing them)."""
+    return HTTPException(424, e.payload(_can_use_plan(user)))
 
 
 @contextmanager
@@ -104,6 +127,7 @@ def health():
     return {"status": "ok", "vector_store": {"memory": "in-memory"}.get(backend(), backend()),
             "groq_configured": bool(s.groq_api_key), "tavily_configured": bool(s.tavily_api_key),
             "llm_provider": llm.provider(), "llm_configured": llm.configured(), "llm_fallback": failover.status(),
+            "byok_enabled": s.byok_enabled,
             "structured_programs": len(policies.load_programs())}
 
 
@@ -124,13 +148,16 @@ def questionnaire_answer(body: AnswerIn):
 
 
 @router.post("/intake", dependencies=[Depends(rate_limited)])
-def intake(body: IntakeIn, user=Depends(optional_user)):
+def intake(body: IntakeIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
     """Fill the case from a free-text description; then the questionnaire asks only what is missing."""
     from app.rag.intake import extract
-    res = _reserve(user, "intake", _size(body.text, body.case), body.conversation_id)
+    res = _reserve(user, "intake", _size(body.text, body.case), body.conversation_id, session=um_session,
+                   use_plan=body.use_plan)
     try:
         with _metered(res):
             case, filled, rejected = extract(body.text, prune_case(body.case))
+    except ByokError as e:
+        raise _byok_http(e, user)
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     except Exception:
@@ -190,13 +217,15 @@ def _activity(user, action, detail=""):
 
 
 @router.post("/recommend", dependencies=[Depends(rate_limited)])
-def recommend(body: CaseIn, user=Depends(optional_user)):
+def recommend(body: CaseIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
     from app.rag.workflow import run_recommendation      # heavy imports only when needed
     case = prune_case(body.case)
-    res = _reserve(user, "recommend", _size(case), body.case_id)
+    res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
     try:
         with _metered(res):
             result = run_recommendation(case)
+    except ByokError as e:
+        raise _byok_http(e, user)
     except Exception as e:
         log.exception("Recommendation failed")
         raise HTTPException(500, f"Recommendation failed: {type(e).__name__}. Check server logs.")
@@ -205,11 +234,11 @@ def recommend(body: CaseIn, user=Depends(optional_user)):
 
 
 @router.post("/recommend/stream", dependencies=[Depends(rate_limited)])
-def recommend_stream(body: CaseIn, user=Depends(optional_user)):
+def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
     """Server-sent events: 'step' for each agent step as it happens, then 'result' (or 'error')."""
     from app.rag.workflow import stream_recommendation
     case = prune_case(body.case)
-    res = _reserve(user, "recommend", _size(case), body.case_id)
+    res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
 
     def events():
         gen, status = metering.bind(metering.Meter(res), stream_recommendation(case)), "stopped"
@@ -222,6 +251,9 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user)):
                 if kind == "result":
                     payload = source_policy.result_for(user, payload)
                 yield f"event: {kind}\ndata: {json.dumps(payload, default=str)}\n\n"
+        except ByokError as e:
+            status = "failed"
+            yield _sse("error", e.payload(_can_use_plan(user)))
         except Exception as e:
             status = "failed"
             log.exception("Recommendation failed")
@@ -234,14 +266,17 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user)):
 
 
 @router.post("/chat", dependencies=[Depends(rate_limited)])
-def chat(body: ChatIn, user=Depends(optional_user)):
+def chat(body: ChatIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
     from app.rag.chat import answer
-    res = _reserve(user, "chat", _size(body.question, body.history, body.case, body.result), needs_rag=True)
+    res = _reserve(user, "chat", _size(body.question, body.history, body.case, body.result), needs_rag=True,
+                   session=um_session, use_plan=body.use_plan)
     try:
         with _metered(res):
             reply = {"answer": answer(body.question, prune_case(body.case), body.result, body.history)}
         _activity(user, "chat", "follow-up question")
         return reply
+    except ByokError as e:
+        raise _byok_http(e, user)
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     except Exception:
@@ -260,6 +295,7 @@ class ChatStreamIn(BaseModel):
     partial: str = Field(default="", max_length=20000)        # continue an answer that was cut off
     conversation_id: Optional[str] = Field(default=None, max_length=64)   # labels for the usage ledger only
     message_id: Optional[str] = Field(default=None, max_length=64)
+    use_plan: bool = False            # retry on the Urban Money plan after the user's own key failed (BYOK)
 
 
 def _sse(kind: str, payload) -> str:
@@ -286,7 +322,7 @@ def _sponsored(user, body, answer: str, state: str = ""):
 
 
 @router.post("/chat/stream", dependencies=[Depends(rate_limited)])
-def chat_stream(body: ChatStreamIn, user=Depends(current_user)):
+def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
     """Server-sent events for the chat UI: 'status' as each retrieval step starts, 'token' for each piece of
     text as the model writes it, 'replace' with the whole answer if it was rewritten after failing the source
     check, 'sources' (the passages the answer cites) when it is complete, 'verification' if a figure in the
@@ -297,7 +333,8 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user)):
     case = prune_case(body.case)
     chars = _size(body.question, body.history, body.partial, case, body.result if body.mode == "ask" else None) + \
         sum(min(len(f[1]), ATTACHMENT_CHARS) for f in files)
-    res = _reserve(user, "chat", chars, body.conversation_id, body.message_id, needs_rag=True)
+    res = _reserve(user, "chat", chars, body.conversation_id, body.message_id, needs_rag=True, session=um_session,
+                   use_plan=body.use_plan)
 
     def events():
         wrote, status, answer, state = False, "stopped", [], ""
@@ -326,6 +363,10 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user)):
             yield _sse("done", {})
             _activity(user, "chat" if body.mode == "ask" else "kb_question",
                       "streamed" + (f", {len(files)} attachment(s)" if files else ""))
+        except ByokError as e:            # the user's own provider: named, never retried on the app's keys
+            status = "failed"
+            from app.rag import states
+            yield _sse("error", {**e.payload(_can_use_plan(user)), "partial": wrote, "state": states.for_error(e)})
         except RuntimeError as e:
             status = "failed"
             from app.rag import states
@@ -424,19 +465,23 @@ class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     loan_type: Optional[str] = None
     history: List[Dict[str, str]] = Field(default_factory=list)
+    use_plan: bool = False
 
 
 @router.post("/kb/ask", dependencies=[Depends(rate_limited)])
-def kb_ask(body: AskIn, user=Depends(optional_user)):
+def kb_ask(body: AskIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
     """Answer a question from the Urban Money knowledge base, with the source files used."""
     from app.rag.chat import ask_kb
-    res = _reserve(user, "chat", _size(body.question, body.history), needs_rag=True)
+    res = _reserve(user, "chat", _size(body.question, body.history), needs_rag=True, session=um_session,
+                   use_plan=body.use_plan)
     try:
         with _metered(res):
             reply = ask_kb(body.question, body.loan_type, body.history)
         reply["sources"] = source_policy.sources_for(user, reply.get("sources"))
         _activity(user, "kb_question", body.loan_type or "")
         return reply
+    except ByokError as e:
+        raise _byok_http(e, user)
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     except Exception:

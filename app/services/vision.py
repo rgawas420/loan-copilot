@@ -101,7 +101,13 @@ def second_reading(data: bytes) -> Optional[str]:
 
 
 def available() -> bool:
+    """A vision model can read the image: the partner's own provider when it reads images (BYOK), else the app's
+    VISION_MODEL on Groq (for a BYOK partner too, unless the admin set byok_vision_fallback=ocr; see get_llm)."""
     from app.core.config import get_settings
+    from app.rag import metering, providers
+    creds = metering.credentials()
+    if creds is not None and providers.REGISTRY[creds.provider].vision:
+        return True
     s = get_settings()
     return bool(s.groq_api_key and s.vision_model)
 

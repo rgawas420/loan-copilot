@@ -205,8 +205,24 @@ def feedback(body: FeedbackIn, user=Depends(current_user)):
 
 
 # ------------------------------------------------------------------ chat attachments (owner only)
+def _save_attachment(user: dict, token: Optional[str], filename: str, data: bytes) -> dict:
+    """Read the file on a worker thread, with the partner's own key in context when they use one (BYOK: their
+    provider reads images when it can). A key that cannot be used now means OCR only: never the app's model."""
+    from app.rag import metering
+    from app.services import byok
+    try:
+        creds = byok.credentials_for(user, token)
+    except byok.ByokError:
+        return attachments.save(user["id"], filename, data, use_vision=False)
+    if creds is None:
+        return attachments.save(user["id"], filename, data)
+    with metering.metered(metering.Meter(None, creds)):
+        return attachments.save(user["id"], filename, data)
+
+
 @router.post("/attachments")
-async def attachment_upload(file: UploadFile = File(...), user=Depends(current_user)):
+async def attachment_upload(file: UploadFile = File(...), user=Depends(current_user),
+                            um_session: str | None = Cookie(default=None)):
     """Read a file attached to a chat message; returns an id to send with the question."""
     from fastapi.concurrency import run_in_threadpool
     used, plan = await run_in_threadpool(usage.attachments_this_period, user["id"])
@@ -219,7 +235,7 @@ async def attachment_upload(file: UploadFile = File(...), user=Depends(current_u
     if len(data) > max_mb * 1024 * 1024:
         raise HTTPException(413, f"{file.filename}: larger than {max_mb} MB, the limit on the {plan['name']} plan.")
     try:
-        info = await run_in_threadpool(attachments.save, user["id"], file.filename or "", data)
+        info = await run_in_threadpool(_save_attachment, user, um_session, file.filename or "", data)
     except attachments.AttachmentError as e:
         raise HTTPException(e.code, str(e))
     accounts.log(user["id"], "attachment", info["name"])

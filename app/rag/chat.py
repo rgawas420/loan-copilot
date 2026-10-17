@@ -25,7 +25,7 @@ from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
-from app.rag.llm import describe_params, get_llm, model_name, provider, rag_params
+from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
 from app.rag.questionnaire import llm_safe_case
@@ -373,7 +373,7 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
 
 
 def _generation(llm=None, stopped: bool = False, correction: Optional[dict] = None, live: Optional[dict] = None) -> dict:
-    d = describe_params(rag_params())
+    d = answer_params()                   # the partner's own provider and model on their key (BYOK)
     return {**d, "model": model_name(llm) or d["model"], "stopped": stopped,
             **({"correction": correction} if correction else {}), **({"live_check": live} if live else {})}
 
