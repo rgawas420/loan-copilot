@@ -75,3 +75,14 @@ def test_table_and_no_match_message():
     assert m.table().splitlines()[2] == "| 1 | Axis Bank | Ajit [S1] | 8983240885 | Strong |"
     assert rank([]).table() == bankers.NOT_FOUND
     assert "No matching banker was found in the knowledge base" in bankers.NOT_FOUND
+
+
+def test_combine_keeps_each_loan_types_bankers_once():
+    car = rank([(AUG, row("HDFC Bank", "Asha", "9876543210", loan="Car Loan")),
+                (AUG, row("Axis Bank", "Ravi", "9876500000", loan=""))], loan_type="Car Loan")
+    edu = rank([(AUG, row("Avanse", "Kiran", "9123456780", loan="Education Loan")),
+                (AUG, row("Axis Bank", "Ravi", "9876500000", loan=""))], loan_type="Education Loan")
+    m = bankers.combine([car, edu])
+    assert m.loan_type == "Car Loan, Education Loan"
+    assert [b.name for b in m.top] == ["Asha", "Ravi", "Kiran"]   # Ravi (no loan type) once
+    assert bankers.combine([car]) is car

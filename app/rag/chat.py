@@ -369,11 +369,13 @@ def _banker_question(question: str, plan) -> Optional["bankers.Match"]:
         city = banker_directory.known_city(text)
         if not city:
             return None
-        m = bankers.find(plan.products[0] if plan.products else "", city, plan.banks or None)
+        # "car loan, education loan and machinery loan contacts": each product's bankers, not only the first's
+        found = [bankers.find(p, city, plan.banks or None) for p in (plan.products or [""])]
+        found = [m for m in found if m.top and m.source == "directory"]
     except Exception:
         log.exception("Banker directory lookup failed")
         return None
-    return m if m.top and m.source == "directory" else None
+    return bankers.combine(found) if found else None
 
 
 def _is_contacts(doc) -> bool:

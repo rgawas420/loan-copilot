@@ -220,3 +220,11 @@ def test_rm_list_lender_names_map_to_one_lender_and_lookalikes_stay_apart():
     assert entities.find_banks("South Indian Bank and Indian Bank RM") == ["South Indian Bank", "Indian Bank"]
     assert entities.find_banks("yes give me Shubham's number") == []                          # ordinary words
     assert entities.find_banks("DMI Finance PL") == ["DMI Finance"]
+
+
+def test_close_city_reads_misspelt_cities_only():
+    names = ["Hyderabad", "Bangalore", "Pune", "Secunderabad"]
+    assert bd._close_city("contact no for hydrabad location".split(), names) == "Hyderabad"
+    assert bd._close_city("rm in banglore".split(), names) == "Bangalore"
+    assert bd._close_city("give rm list of home loan branch manager".split(), names) == ""
+    assert bd._close_city("puna".split(), names) == ""            # too short to guess

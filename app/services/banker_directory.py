@@ -495,7 +495,23 @@ def known_city(text: str) -> str:
     except sqlite3.Error:
         return ""
     hits = [n for n in names if len(n) >= 3 and f" {re.sub(r'[^a-z0-9]+', ' ', n.lower()).strip()} " in t]
-    return canonical_city(max(hits, key=len)) if hits else ""
+    if hits:
+        return canonical_city(max(hits, key=len))
+    return _close_city(t.split(), names)
+
+
+def _close_city(words: List[str], names: List[str]) -> str:
+    """A misspelt one-word city ("hydrabad", "banglor"): the closest directory city with the same first letter, or ''.
+    Only words of 5+ letters and a close match, so ordinary words ("location", "branch") do not turn into cities."""
+    import difflib
+    single = {n.lower(): n for n in names if n.isalpha() and len(n) >= 5}
+    for w in words:
+        if len(w) < 5 or not w.isalpha():
+            continue
+        close = [c for c in difflib.get_close_matches(w, list(single), n=3, cutoff=0.85) if c[0] == w[0]]
+        if close:
+            return canonical_city(single[close[0]])
+    return ""
 
 
 def quality_report(limit: int = 20) -> dict:

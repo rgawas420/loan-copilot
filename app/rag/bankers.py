@@ -337,6 +337,29 @@ def rank_records(res: Match, records: List[Banker], top: int = TOP) -> Match:
     return res
 
 
+def combine(matches: List[Match]) -> Match:
+    """One match for a question naming several loan types: each type's bankers in turn (a banker listed under no
+    loan type, so matched for every type, once)."""
+    if len(matches) == 1:
+        return matches[0]
+    first = matches[0]
+    res = Match(loan_type=", ".join(m.loan_type for m in matches if m.loan_type), city=first.city,
+                lenders_filter=first.lenders_filter, excluded=first.excluded, source=first.source)
+    seen = set()
+    for m in matches:
+        for b in m.top:
+            k = (_norm(b.lender), _norm(b.name), _digits(b.phone))
+            if k not in seen:
+                seen.add(k)
+                res.top.append(b)
+        res.also += [x for x in m.also if x not in res.also]
+        res.rows_read += m.rows_read
+        res.duplicates += m.duplicates
+        res.conflicts += m.conflicts
+        res.total += m.total
+    return res
+
+
 def number(match: Match, refs: List[dict]) -> None:
     """Give each chosen banker the [S#] of its source list's passage."""
     by_source = {r.get("source"): r.get("ref") for r in refs if r.get("ref")}
