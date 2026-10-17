@@ -86,7 +86,7 @@ def _reserve(user, feature: str, chars: int, conversation_id=None, message_id=No
     except usage.QuotaError as e:
         raise HTTPException(e.status, e.detail())
     res.credentials = creds
-    if needs_rag and res.plan and not res.plan.get("rag_enabled", True):
+    if needs_rag and res.plan and not res.plan.get("rag_enabled", True) and get_settings().plan_limits_enabled:
         usage.settle(res, "refused")
         raise HTTPException(403, {"code": "rag_not_in_plan", "plan": res.plan["name"],
                                   "message": f"Knowledge-base answers are not included in the {res.plan['name']} plan."})

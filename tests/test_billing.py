@@ -394,3 +394,14 @@ def test_admin_billing_console():
     s = admin.put("/api/admin/billing/settings", json={"warn_thresholds": [50, 80]}).json()["settings"]
     assert s["warn_thresholds"] == [50, 80]
     admin.put("/api/admin/billing/settings", json={"warn_thresholds": [75, 90]})
+
+
+def test_plan_limits_switched_off(monkeypatch):
+    from app.core.config import get_settings
+    _, u = _user()
+    billing.assign_plan(u["id"], _plan(token_limit=6000, requests_per_minute=1, max_context_tokens=1000)["id"])
+    monkeypatch.setattr(get_settings(), "plan_limits_enabled", False)
+    _spend(u["id"], 9000)
+    for _ in range(3):                      # over the token, context and per-minute limits: all allowed
+        usage.settle(usage.reserve(u, "chat", 10_000))
+    assert usage.current_usage(u["id"])["used"] >= 9000   # still recorded

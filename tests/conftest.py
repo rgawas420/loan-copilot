@@ -20,6 +20,7 @@ os.environ.update({
     "AUDIT_DB": str(_tmp / "audit.db"), "POLICY_DIR": str(_tmp / "policies"), "KB_DIR": str(_fixtures / "sample_kb"),
     "UPLOAD_DIR": str(_tmp / "uploads"), "ATTACHMENT_DIR": str(_tmp / "attachments"),
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
+    "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
 })

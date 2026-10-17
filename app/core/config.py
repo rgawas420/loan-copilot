@@ -150,6 +150,8 @@ class Settings(BaseSettings):
 
     # Usage and billing. Plans, model prices, warning thresholds and the other business settings are edited by
     # admins (Admin > Billing & usage) and stored in the database; these are deployment settings only.
+    plan_limits_enabled: bool = True                     # False: no plan limit applies (tokens, requests, rate, models,
+                                                         # files, RAG); usage is still recorded. A temporary switch.
     usage_reservation_ttl_min: int = 15                  # a reservation left open longer (crash) is released
     usage_estimate_chat: int = 4000                      # tokens reserved for a chat answer, besides the user's text
     usage_estimate_recommend: int = 6000                 # ... for a recommendation (explanation, grading, rewrites)

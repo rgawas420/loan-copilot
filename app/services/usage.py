@@ -204,15 +204,17 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
             return _reserve_anonymous(c, rid, feature, overhead + user_tokens + 1200, t)
         sub = billing.current(c, user["id"])
         plan = sub["plan"]
+        limits = s.plan_limits_enabled
         if byok:
             return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t)
-        if user_tokens > plan["max_context_tokens"]:
+        if limits and user_tokens > plan["max_context_tokens"]:
             raise QuotaError(413, "request_too_large", f"This request is too large for the {plan['name']} plan "
                              f"(about {user_tokens:,} tokens; the limit is {plan['max_context_tokens']:,}). "
                              "Shorten the question or attach fewer files.", plan=plan["name"])
-        _check_rate(c, user, plan, t)
+        if limits:
+            _check_rate(c, user, plan, t)
         period = (sub["id"], sub["current_period_start"])
-        if plan["max_requests"] and c.execute(
+        if limits and plan["max_requests"] and c.execute(
                 """SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND billed_to='plan'
                    AND status IN ('reserved','completed')""", period).fetchone()[0] >= plan["max_requests"]:
             raise QuotaError(402, "request_limit", f"You have used all {plan['max_requests']:,} AI requests in this "
@@ -221,7 +223,7 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
         used = _period_used(c, *period)["total_tokens"]
         held = _held(c, "subscription_id=? AND period_start=?", period)
         limit = plan["token_limit"]
-        if used + held + estimate > limit:
+        if limits and used + held + estimate > limit:
             cap = limit + plan["max_overage_tokens"] if plan["max_overage_tokens"] else None
             if plan["allow_overage"] and (cap is None or used + held + estimate <= cap):
                 pass                                                   # billed as overage at the period's end
@@ -258,7 +260,8 @@ def _check_rate(c, user: dict, plan: dict, t):
 def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation_id, message_id, t) -> Reservation:
     """A request on the user's own key: the server-protecting limits, and no tokens from the plan."""
     plan = sub["plan"]
-    _check_rate(c, user, plan, t)
+    if get_settings().plan_limits_enabled:
+        _check_rate(c, user, plan, t)
     cap = int(billing.get_settings_all(c).get("byok_daily_requests") or 0)
     day = iso(t.replace(hour=0, minute=0, second=0))
     if cap and c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND billed_to='user_key' AND created>=?",

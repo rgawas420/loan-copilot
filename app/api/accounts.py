@@ -226,6 +226,8 @@ async def attachment_upload(file: UploadFile = File(...), user=Depends(current_u
     """Read a file attached to a chat message; returns an id to send with the question."""
     from fastapi.concurrency import run_in_threadpool
     used, plan = await run_in_threadpool(usage.attachments_this_period, user["id"])
+    if not get_settings().plan_limits_enabled:              # plan limits switched off: only the server's file size
+        plan = {**plan, "max_files_per_month": 0, "max_file_mb": 0}
     if plan["max_files_per_month"] and used >= plan["max_files_per_month"]:
         raise HTTPException(402, {"code": "file_limit", "plan": plan["name"],
                                   "message": f"The {plan['name']} plan allows {plan['max_files_per_month']} attached files "
