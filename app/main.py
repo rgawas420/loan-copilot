@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.api.accounts import router as accounts_router
 from app.api.billing import router as billing_router
+from app.api.byok import router as byok_router
 from app.api.ads import router as ads_router
 from app.api.kb_admin import router as kb_admin_router
 from app.api.rag_admin import router as rag_admin_router
@@ -31,6 +32,9 @@ rag_debug.init_db()
 feedback.init_db()
 ads.init_db()
 recommendations.init_db()
+from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
+byok.init_db()
+byok.check_startup()
 log = logging.getLogger(__name__)
 
 
@@ -81,6 +85,7 @@ app.include_router(billing_router)
 app.include_router(kb_admin_router)
 app.include_router(rag_admin_router)
 app.include_router(ads_router)
+app.include_router(byok_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

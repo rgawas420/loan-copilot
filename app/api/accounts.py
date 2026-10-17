@@ -112,6 +112,8 @@ def google_login(body: GoogleIn, response: Response):
 def logout(response: Response, um_session: str | None = Cookie(default=None)):
     user = accounts.session_user(um_session)
     accounts.end_session(um_session)
+    from app.services import byok
+    byok.forget_session(um_session)                   # keys added for this session only
     response.delete_cookie(SESSION_COOKIE, path="/")
     if user:
         accounts.log(user["id"], "logout")

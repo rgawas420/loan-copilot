@@ -32,15 +32,28 @@ def auth_rate_limited(request: Request):
     _hit("auth:" + _ip(request), get_settings().auth_rate_limit_per_min)
 
 
-def _hit(key: str, limit: int):
+KEY_TESTS_PER_MIN, KEY_TESTS_PER_DAY = 5, 30
+
+
+def key_test_limited(user=Depends(optional_user)):
+    """Checking an own API key calls the provider: a few a minute and a day per account (keys are not guessable
+    through us, and a stolen session cannot hammer a provider)."""
+    if user:
+        _hit(f"keytest:{user['id']}", KEY_TESTS_PER_MIN, message="Too many key checks. Wait a minute and try again.")
+        _hit(f"keytest-day:{user['id']}", KEY_TESTS_PER_DAY, window=86400,
+             message="You have checked keys too many times today. Try again tomorrow.")
+
+
+def _hit(key: str, limit: int, window: int = 60, message: str = "Too many requests. Wait a minute and try again."):
     now = time.monotonic()
     with _lock:
         if len(_hits) > _SWEEP_AT:
-            for k in [k for k, q in _hits.items() if not q or now - q[-1] > 60]:
+            for k in [k for k, q in _hits.items()
+                      if not q or now - q[-1] > (86400 if k.startswith("keytest-day:") else 60)]:
                 del _hits[k]
         q = _hits[key]
-        while q and now - q[0] > 60:
+        while q and now - q[0] > window:
             q.popleft()
         if len(q) >= limit:
-            raise HTTPException(429, "Too many requests. Wait a minute and try again.")
+            raise HTTPException(429, message)
         q.append(now)

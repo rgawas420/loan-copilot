@@ -653,8 +653,13 @@ def admin_user_detail(user_id: int) -> dict:
             "components": dict(comp), "models": [{"model": r["model"], "billed_to": r["billed_to"],
                                                   "total_tokens": r["t"], "calls": r["calls"],
                                                   "cost_inr": round(r["cost"] * fx, 2)} for r in models],
-            "subscriptions": billing.user_subscriptions(user_id)}
+            "subscriptions": billing.user_subscriptions(user_id), "own_keys": _own_keys_admin(user_id)}
 
+
+def _own_keys_admin(user_id: int) -> dict:
+    """The user's own-key setup for the admin (provider, last 4, status; never the key)."""
+    from app.services import byok
+    return byok.admin_view(user_id)
 
 
 def attachments_this_period(user_id: int) -> tuple:

@@ -244,6 +244,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
             raise LookupError("User not found.")
         if row["role"] == "admin" and row["active"] and _admin_count(c) <= 1:
             raise AccountError("Keep at least one active admin.")
+        from app.services import byok
+        byok.forget_user(user_id)                                   # own API keys: overwritten, then removed
         c.execute("DELETE FROM users WHERE id=?", (user_id,))      # sessions and conversations cascade
         c.commit()
     return public_user(row)
