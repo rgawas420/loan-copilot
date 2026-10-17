@@ -19,6 +19,10 @@ RETRIEVAL_FAILURE           the vector search / RM lists failed even after a ret
 SOURCE_CONFLICT             the sources disagree (e.g. two current numbers for one RM)   no      customer follow-ups
 STALE_SOURCE                the answer cites an older edition of a document              no      customer follow-ups
 RATE_LIMITED                the AI provider's rate limit                                 yes     none
+REQUEST_TOO_LARGE           the question needs more text than the AI provider accepts    no      none
+                            in one request, even with shortened passages
+ANSWER_CUT_OFF              the model returned no text (a reasoning model used its whole  yes     none
+                            output allowance before writing)
 TEMPORARY_SERVICE_FAILURE   a timeout / connection / database error                      yes     none
 INTERNAL_ERROR              any other error                                              yes     none
 """
@@ -38,8 +42,14 @@ STALE_SOURCE = "STALE_SOURCE"
 RATE_LIMITED = "RATE_LIMITED"
 TEMPORARY_SERVICE_FAILURE = "TEMPORARY_SERVICE_FAILURE"
 INTERNAL_ERROR = "INTERNAL_ERROR"
+REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+ANSWER_CUT_OFF = "ANSWER_CUT_OFF"
 
-RETRY = {RETRIEVAL_FAILURE, RATE_LIMITED, TEMPORARY_SERVICE_FAILURE, INTERNAL_ERROR}
+RETRY = {RETRIEVAL_FAILURE, RATE_LIMITED, TEMPORARY_SERVICE_FAILURE, INTERNAL_ERROR, ANSWER_CUT_OFF}
+
+
+class EmptyAnswer(Exception):
+    """The answer model finished without writing any text."""
 NOTICES = {     # shown under the answer (the answer text itself explains the rest)
     SOURCE_CONFLICT: "The sources disagree on a detail; the answer shows both. Confirm with the RM.",
     STALE_SOURCE: "Part of this answer comes from an older edition of a document. Confirm it is still current.",
@@ -62,7 +72,12 @@ def action(label: str, text: str, send: bool = True) -> dict:
 
 def for_error(e: BaseException) -> str:
     """The state of a failed answer: never "not found"."""
+    from app.rag import failover
     from app.rag.llm import is_rate_limit
+    if isinstance(e, EmptyAnswer):
+        return ANSWER_CUT_OFF
+    if failover.reason(e) == failover.TOO_LARGE:      # before the rate limit: Groq words it "rate_limit_exceeded"
+        return REQUEST_TOO_LARGE
     if is_rate_limit(e):
         return RATE_LIMITED
     name, text = type(e).__name__.lower(), str(e).lower()
@@ -76,6 +91,12 @@ ERROR_MESSAGES = {
     TEMPORARY_SERVICE_FAILURE: "A service the answer depends on did not respond (a timeout or connection problem). "
                                "This is not a missing document. Try again in a moment.",
     INTERNAL_ERROR: "Something went wrong while preparing the answer. Try again; if it keeps failing, tell the admin.",
+    REQUEST_TOO_LARGE: "This question needs more document text than the AI provider accepts in one request, even "
+                       "with shortened passages. Ask about fewer lenders or one product at a time, or ask an admin "
+                       "to raise the AI provider's limit.",
+    ANSWER_CUT_OFF: "The AI model used up its output allowance before writing the answer (its hidden reasoning "
+                    "counts toward it), so no answer was written. Try again; if it keeps happening, ask an admin "
+                    "to raise the plan's output-token limit.",
 }
 
 

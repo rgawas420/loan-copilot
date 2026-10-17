@@ -306,6 +306,8 @@ const userText = (t) => (t || "").replace(KB_CITE, "");
 const ERROR_TITLES = {
   RATE_LIMITED: "The AI service is busy right now.",
   TEMPORARY_SERVICE_FAILURE: "A service did not respond.",
+  REQUEST_TOO_LARGE: "This question is too large for the AI service.",
+  ANSWER_CUT_OFF: "The answer was cut off.",
 };
 
 /** Next steps for this answer's state (server-chosen): send it now, or put it in the composer to complete. */
@@ -352,8 +354,9 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
           <div className="msg-alert" role="alert">
             <Icon name="alert" size={18} />
             <div><b>{ERROR_TITLES[m.errorState] || "Something went wrong."}</b><p>{m.error}</p>
-              <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.retry(m.id)}>
-                <Icon name="refresh" size={14} />Try again</button></div>
+              {m.errorState !== "REQUEST_TOO_LARGE" && (          // the same question would fail the same way
+                <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.retry(m.id)}>
+                  <Icon name="refresh" size={14} />Try again</button>)}</div>
           </div>
         )}
         {m.interrupted && (

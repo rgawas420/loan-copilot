@@ -25,6 +25,8 @@ from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (bankers, calc_question, drafting, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
+from langchain_core.documents import Document
+
 from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -97,6 +99,27 @@ def _attachment_refs(attachments, answer: str, focus: bool) -> List[dict]:
                         "kind": kind, "location": "Your upload", "primary": False,
                         "excerpt": text[:700] + ("…" if len(text) > 700 else "")})
     return out
+
+
+MIN_SHRINK = 0.3                      # passages are never cut below this share of their length
+
+
+def _shorten(text: str, n: int) -> str:
+    """The text cut to about n characters at a line end (a table row is kept whole or left out)."""
+    if len(text) <= n:
+        return text
+    cut = text[:max(n, 200)]
+    return (cut.rsplit("\n", 1)[0] if "\n" in cut[len(cut) // 2:] else cut).rstrip() + "\n[…shortened]"
+
+
+def _invoke_fitting(llm, prep) -> str:
+    """The answer, shortening the passages when the provider says the request is over its token limit."""
+    for attempt in range(3):
+        try:
+            return llm.invoke(prep.messages).content.strip()
+        except Exception as e:
+            if attempt == 2 or not prep.shrink(e):
+                raise
 
 
 def _tail(partial: str) -> str:
@@ -194,17 +217,7 @@ class Prepared:
             docs = self.survey.documents()
         if self.facts:      # approved values come before everything else
             docs = [self.facts] + docs
-        self.context, self.refs = grounding.build_context(docs)
-        if self.bankers:
-            bankers.number(self.bankers, self.refs)
-        if self.survey and self.survey.bankers:
-            bankers.number(self.survey.bankers, self.refs)
-        sections = ((_ask_sections(self.case, result or {}) if mode == "ask" else [])
-                    + (profile.sections(self.bankers) if profile else [])
-                    + ([self.calculation.section()] if self.calculation else [])
-                    + ([self.statement.section()] if self.statement else [])
-                    + _attachment_section(self.attachments))
-        self.extra_text = "\n".join(body for _, body in sections)
+        self.docs, self.shortened = docs, False
         # A knowledge-base question with no reliable evidence is answered "not found" without the LLM.
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
@@ -220,10 +233,52 @@ class Prepared:
                  else statement.RULES if self.statement
                  else survey.rules(self.survey) if self.survey else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
-        rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
+        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
+        self._result, self._partial = result, partial
+        self._compose(docs)
+
+    def _compose(self, docs: List[Document]):
+        """The numbered passages, the extra sections and the messages for the model, from these passages."""
+        self.context, self.refs = grounding.build_context(docs)
+        if self.bankers:
+            bankers.number(self.bankers, self.refs)
+        if self.survey and self.survey.bankers:
+            bankers.number(self.survey.bankers, self.refs)
+        profile = self.profile
+        sections = ((_ask_sections(self.case, self._result or {}) if self.mode == "ask" else [])
+                    + (profile.sections(self.bankers) if profile else [])
+                    + ([self.calculation.section()] if self.calculation else [])
+                    + ([self.statement.section()] if self.statement else [])
+                    + _attachment_section(self.attachments))
+        self.extra_text = "\n".join(body for _, body in sections)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
-        self.messages = grounding.messages(profile.question if profile else question, self.context, self.history,
-                                           "" if profile else self.retrieval.plan.standalone, sections, rules, _tail(partial))
+        self.messages = grounding.messages(profile.question if profile else self.question, self.context, self.history,
+                                           "" if profile else self.retrieval.plan.standalone, sections, self._rules,
+                                           _tail(self._partial))
+
+    def shrink(self, e: BaseException) -> bool:
+        """The provider refused the request as larger than its token limit (Groq's free tier: 8,000 tokens a minute,
+        prompt and answer together): shorten every passage by the same share, so each lender and source keeps its
+        place, and rebuild the prompt. False when the error is something else or the passages cannot shrink enough
+        to stay useful."""
+        from app.rag import failover
+        if failover.reason(e) != failover.TOO_LARGE or not self.docs:
+            return False
+        total = sum(len(d.page_content) for d in self.docs) or 1
+        m = re.search(r"Limit (\d+), Requested (\d+)", str(e))
+        if m:                     # cut the overshoot plus a margin, counting 4 characters a token (generous)
+            limit, requested = int(m.group(1)), int(m.group(2))
+            factor = (total - (requested - limit * 0.9) * 4) / total
+        else:
+            factor = 0.6
+        if factor < MIN_SHRINK:
+            return False
+        self.docs = [Document(page_content=_shorten(d.page_content, int(len(d.page_content) * factor)),
+                              metadata=d.metadata, id=d.id) for d in self.docs]
+        self.shortened = True
+        self._compose(self.docs)
+        log.info("Prompt over the provider's token limit: passages shortened to %.0f%%", factor * 100)
+        return True
 
     def breakdown(self) -> dict:
         """Prompt size by component (characters), to split the provider's input tokens for admin reports."""
@@ -752,12 +807,20 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     answer, post, correction, live, conf = partial or "", None, None, None, None
     try:
         with purpose("answer", prep.breakdown()):
-            for chunk in llm.stream(prep.messages):
-                if chunk.content:
-                    parts.append(chunk.content)
-                    yield "token", chunk.content
-        done = True
+            for attempt in range(3):          # over the provider's token limit: shorter passages (nothing written yet)
+                try:
+                    for chunk in llm.stream(prep.messages):
+                        if chunk.content:
+                            parts.append(chunk.content)
+                            yield "token", chunk.content
+                    break
+                except Exception as e:
+                    if parts or attempt == 2 or not prep.shrink(e):
+                        raise
         answer = (partial or "") + "".join(parts)
+        if not answer.strip():                 # e.g. a reasoning model spent its whole output allowance thinking
+            raise states.EmptyAnswer("The model returned no text.")
+        done = True
         post = prep.finish(answer)
         if not partial and prep.problems(post):          # failed the source check: one rewrite
             yield "status", {"stage": "check", "text": "Double-checking figures against the sources"}
@@ -862,7 +925,7 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         answer = ""
     else:
         with purpose("answer", prep.breakdown()):
-            answer = llm.invoke(prep.messages).content.strip()
+            answer = _invoke_fitting(llm, prep)
         generation = _generation(llm)
     post = prep.finish(answer)
     correction, live, conf = None, None, None
