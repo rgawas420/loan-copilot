@@ -152,6 +152,7 @@ class Settings(BaseSettings):
     doc_chat_max_files: int = 10                         # per chat
     doc_chat_retained_quota_mb: int = 200                # saved documents per user
     doc_chat_sweep_minutes: int = 15
+    doc_chat_small_chunks: int = 40                      # up to this many chunks: keyword search only, no embeddings
     ads_enabled: bool = True                             # sponsored cards under knowledge-base answers
     ads_every_n_answers: int = 3                         # at most one ad per this many answers, per user
     # Branch map under customer-profile answers: OpenStreetMap (Nominatim) search, no key; cached, 1 request/s.

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
-from app.services import doc_chat_store as store
+from app.services import doc_chat_process as process, doc_chat_store as store
 
 router = APIRouter(prefix="/api/doc-chat")
 
@@ -68,8 +68,20 @@ def delete(sid: str, user=Depends(current_user)):
 
 @router.post("/sessions/{sid}/files", dependencies=[Depends(enabled)])
 def upload(sid: str, file: UploadFile = File(...), user=Depends(current_user)):
-    """The upload is copied to the chat's temporary folder in pieces (checked and size-limited as it goes)."""
-    return _call(store.add_file, user["id"], sid, file.filename or "", file.file)
+    """The upload is copied to the chat's temporary folder in pieces (checked and size-limited as it goes), then
+    read in the background: poll the chat for its status."""
+    f = _call(store.add_file, user["id"], sid, file.filename or "", file.file)
+    if f["status"] == "uploaded":
+        process.enqueue(f["id"])
+    return f
+
+
+@router.post("/sessions/{sid}/files/{fid}/retry", dependencies=[Depends(enabled)])
+def retry(sid: str, fid: str, user=Depends(current_user)):
+    f = _call(store.retry_file, user["id"], sid, fid)
+    if f["status"] == "uploaded":
+        process.enqueue(f["id"])
+    return f
 
 
 @router.delete("/sessions/{sid}/files/{fid}", dependencies=[Depends(enabled)])

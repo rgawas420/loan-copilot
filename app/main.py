@@ -57,6 +57,8 @@ def _warmup():
         try:
             from app.services import doc_chat_store
             doc_chat_store.ensure_sweeper()                # expired Document Chat sessions, now and periodically
+            from app.services import doc_chat_process
+            doc_chat_process.start()                       # files a restart left waiting to be read
         except Exception:
             log.exception("Could not start the Document Chat cleanup")
     try:

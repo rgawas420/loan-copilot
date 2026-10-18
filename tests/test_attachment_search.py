@@ -46,8 +46,10 @@ def test_chunks_keep_their_page_and_table_titles():
              ingestion.Part("Sheet: LAP", context="Lender | ROI", rows=[f"Bank {i} | {8 + i / 10}%" for i in range(200)])]
     chunks = search.chunks_from_parts(parts)
     assert chunks[0] == {"label": "Page 2", "text": "Intro"}
-    table = [c for c in chunks if c["label"] == "Sheet: LAP"]
+    table = [c for c in chunks if c["label"].startswith("Sheet: LAP")]
     assert len(table) > 1 and all(c["text"].startswith("Lender | ROI") and len(c["text"]) <= 1000 for c in table)
+    assert table[0]["label"].startswith("Sheet: LAP · rows 1–") and table[-1]["label"].endswith("–200")
+    assert search.chunks_from_parts([ingestion.Part(rows=["a | b"])])[0]["label"] == "Rows 1–1"
 
 
 def test_page_30_of_a_long_upload_is_found():

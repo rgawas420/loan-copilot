@@ -428,6 +428,42 @@ def delete_saved(owner: int, fid: str):
     _delete_files("id=?", (fid,))
 
 
+def file_by_id(fid: str) -> Optional[dict]:
+    """A file's record for the processing job (internal: never reached from a request without an owner check)."""
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM doc_files WHERE id=?", (fid,)).fetchone()
+        return dict(row) if row else None
+
+
+def pending_ids() -> List[str]:
+    """Files waiting to be processed (e.g. after a restart)."""
+    with closing(_conn()) as c:
+        return [r["id"] for r in c.execute("SELECT id FROM doc_files WHERE status='uploaded' ORDER BY created")]
+
+
+def retry_file(owner: int, sid: str, fid: str) -> dict:
+    """A failed file is queued again (its original is still there: temporary originals are deleted only once
+    processing succeeded)."""
+    with closing(_conn()) as c:
+        srow = _session_row(c, owner, sid)
+        row = _file_row(c, owner, fid)
+        if not c.execute("SELECT 1 FROM doc_session_files WHERE session_id=? AND file_id=? AND removed IS NULL",
+                         (sid, fid)).fetchone():
+            raise DocChatError("File not found.", 404)
+        if row["status"] != "failed":
+            return file_view(row, srow["expires_at"])
+        c.execute("UPDATE doc_files SET status='uploaded', error='', updated=? WHERE id=? AND owner=?", (_now(), fid, owner))
+        _event(c, "file_retry", owner, sid, fid)
+        c.commit()
+        return file_view(c.execute("SELECT * FROM doc_files WHERE id=?", (fid,)).fetchone(), srow["expires_at"])
+
+
+def record(kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):
+    with closing(_conn()) as c:
+        _event(c, kind, owner, session_id, file_id, ok, nbytes, detail)
+        c.commit()
+
+
 def set_status(fid: str, status: str, error: str = "", **fields):
     """Processing progress (used by the processing job). Only live files change."""
     cols = {k: v for k, v in fields.items() if k in ("pages", "chars", "extractor_version")}

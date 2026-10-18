@@ -25,6 +25,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(s, "doc_chat_max_file_mb", 1)
     monkeypatch.setattr(s, "doc_chat_max_files", 3)
     monkeypatch.setattr(s, "doc_chat_retained_quota_mb", 1)
+    from app.services import doc_chat_process
+    monkeypatch.setattr(doc_chat_process, "enqueue", lambda fid: None)   # processing: tests/test_doc_chat_process.py
     return tmp_path
 
 

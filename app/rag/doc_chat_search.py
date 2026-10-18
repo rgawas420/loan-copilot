@@ -1,0 +1,96 @@
+"""Document Chat search: the passages of a chat's own documents that answer one question.
+
+Only the files linked to the chat, owned by its user and ready are searched (the caller passes them from
+app/services/doc_chat_store.session_files). The knowledge base is never searched here.
+
+  - When everything the chat holds fits the budget, it is all sent (no search needed for small documents).
+  - Otherwise each document is ranked on its own: keyword (BM25), plus embeddings when it has an index; the best
+    candidates of every document are reranked together and the best ones that fit the budget are kept.
+  - A comparison ("compare", "difference", "both", "each document" ...) keeps at least the two best passages of
+    every document, so none is left out of the answer.
+  - A summary takes passages spread over each document.
+Duplicate passages (the same text in two files) are sent once. Each passage carries its file and its page /
+sheet label for the citation."""
+import re
+from dataclasses import dataclass
+from typing import List
+
+from app.rag import attachment_search as base
+from app.services import doc_chat_store as store
+from app.services.doc_chat_process import INDEX
+
+BUDGET_CHARS = 12000
+PER_FILE_CANDIDATES = 15
+COMPARE_MIN_PER_FILE = 2
+_COMPARE = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?|both|each (document|file|one)|"
+                      r"all (the )?(documents|files)|between)\b", re.I)
+
+
+@dataclass
+class Passage:
+    file_id: str
+    file: str                        # the file name
+    label: str                       # "Page 30", "Sheet: LAP"
+    text: str
+    order: int                       # position in its file
+    score: float = 0.0
+
+
+def _load(row: dict):
+    folder = store.file_dir(row)
+    return base.load(str(folder / INDEX))
+
+
+def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List[Passage]:
+    """Passages for the question from these files, grouped by file in file order, in document order."""
+    docs = []
+    for f in files:
+        chunks, vecs = _load(f)
+        if chunks:
+            docs.append((f, chunks, vecs))
+    if not docs:
+        return []
+    total = sum(len(c["text"]) + len(c["label"]) + 8 for _, chunks, _ in docs for c in chunks)
+    if total <= budget:                                   # small documents: send everything
+        return [Passage(f["id"], f["name"], c["label"], c["text"], i) for f, chunks, _ in docs for i, c in enumerate(chunks)]
+    cands = []                                            # (doc index, chunk index)
+    if base.is_summary(question):
+        share = budget // len(docs)
+        for d, (f, chunks, vecs) in enumerate(docs):
+            cands += [(d, i) for i in base.select(question, chunks, vecs, share)]
+        ranked = [(1.0, d, i) for d, i in cands]
+    else:
+        for d, (f, chunks, vecs) in enumerate(docs):
+            cands += [(d, i) for i in base.candidates(question, chunks, vecs, PER_FILE_CANDIDATES)]
+        texts = [docs[d][1][i]["label"] + "\n" + docs[d][1][i]["text"] for d, i in cands]
+        scores = base.rerank_scores(question, texts) or [1.0 / (1 + n) for n in range(len(cands))]
+        ranked = sorted(((sc, d, i) for sc, (d, i) in zip(scores, cands)), key=lambda x: -x[0])
+    picked, used, seen = [], 0, set()
+
+    def take(sc, d, i) -> bool:
+        nonlocal used
+        c = docs[d][1][i]
+        key = re.sub(r"\s+", " ", c["text"]).strip().lower()
+        size = len(c["text"]) + len(c["label"]) + 8
+        if (d, i) in {(p[1], p[2]) for p in picked} or key in seen or used + size > budget:
+            return False
+        picked.append((sc, d, i))
+        seen.add(key)
+        used += size
+        return True
+
+    if len(docs) > 1 and _COMPARE.search(question or ""):
+        for d in range(len(docs)):
+            for sc, dd, i in [r for r in ranked if r[1] == d][:COMPARE_MIN_PER_FILE]:
+                take(sc, dd, i)
+    for sc, d, i in ranked:
+        take(sc, d, i)
+    picked.sort(key=lambda x: (x[1], x[2]))
+    return [Passage(docs[d][0]["id"], docs[d][0]["name"], docs[d][1][i]["label"], docs[d][1][i]["text"], i, sc)
+            for sc, d, i in picked]
+
+
+def full_text(row: dict) -> str:
+    """A file's whole extracted text (for the app's own statement / financials analysis)."""
+    p = store.file_dir(row) / "text.txt"
+    return p.read_text(encoding="utf-8") if p.exists() else ""

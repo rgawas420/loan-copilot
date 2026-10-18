@@ -48,11 +48,24 @@ def chunks_from_parts(parts) -> List[dict]:
         if getattr(p, "text", ""):
             out += [{"label": label, "text": piece} for piece in _split(p.text)]
         rows = getattr(p, "rows", None) or []
-        if rows:
+        if rows:                                          # whole rows per chunk, labelled with their row numbers
             head = (getattr(p, "context", "") or "").strip()
-            for piece in _split("\n".join(rows), CHUNK_CHARS - len(head)):
-                out.append({"label": label, "text": (head + "\n" + piece).strip() if head else piece})
+            size, start, cur = CHUNK_CHARS - len(head), 0, []
+            for n, row in enumerate(rows):
+                if cur and sum(len(x) + 1 for x in cur) + len(row) > size:
+                    out.append(_rows_chunk(label, head, cur, start))
+                    start, cur = n, []
+                cur.append(row)
+            if cur:
+                out.append(_rows_chunk(label, head, cur, start))
     return out
+
+
+def _rows_chunk(label: str, head: str, rows: List[str], start: int) -> dict:
+    span = f"rows {start + 1}–{start + len(rows)}"
+    body = "\n".join(rows)
+    return {"label": f"{label} · {span}" if label else span.capitalize(),
+            "text": (head + "\n" + body).strip() if head else body}
 
 
 def chunks_from_text(text: str) -> List[dict]:
@@ -140,35 +153,48 @@ def _rrf(*rankings: List[int], k: int = 60) -> List[int]:
     return [i for i, _ in score.most_common()]
 
 
+def is_summary(question: str) -> bool:
+    return bool(_SUMMARY.search(question or ""))
+
+
+def candidates(question: str, chunks: List[dict], vecs=None, k: int = CANDIDATES) -> List[int]:
+    """The k most promising chunks: keyword (BM25) and embedding rankings fused (keyword only without vectors)."""
+    texts = [c["label"] + "\n" + c["text"] for c in chunks]
+    kw = _bm25(question, texts)
+    rankings = [[i for i in sorted(range(len(chunks)), key=lambda i: -kw[i]) if kw[i] > 0]]
+    if vecs is not None:
+        try:
+            import numpy as np
+            from app.rag.vectorstore import get_embeddings
+            q = np.asarray(get_embeddings().embed_query(question), dtype="float32")
+            rankings.append([int(i) for i in np.argsort(-(vecs @ q))])
+        except Exception as e:
+            log.warning("Embedding search over a document failed (keyword only): %s", type(e).__name__)
+    return _rrf(*rankings)[:k] or list(range(min(len(chunks), k)))
+
+
+def rerank_scores(question: str, texts: List[str]) -> Optional[List[float]]:
+    """The app's reranker scores (0..1), or None when it is off or fails."""
+    try:
+        from app.rag import rerank
+        scores, _ = rerank.score(question, texts)
+        return scores if scores and scores[0] is not None else None
+    except Exception as e:
+        log.warning("Reranking passages failed: %s", type(e).__name__)
+        return None
+
+
 def select(question: str, chunks: List[dict], vecs=None, budget: int = BUDGET_CHARS) -> List[int]:
     """Indexes of the chunks to send, in document order."""
     if not chunks:
         return []
-    if _SUMMARY.search(question or ""):                  # spread over the whole document
+    if is_summary(question):                              # spread over the whole document
         per = max(1, sum(len(c["text"]) for c in chunks) // budget + 1)
         order = list(range(0, len(chunks), per))
     else:
-        texts = [c["label"] + "\n" + c["text"] for c in chunks]
-        kw = _bm25(question, texts)
-        rankings = [[i for i in sorted(range(len(chunks)), key=lambda i: -kw[i]) if kw[i] > 0]]
-        if vecs is not None:
-            try:
-                import numpy as np
-                from app.rag.vectorstore import get_embeddings
-                q = np.asarray(get_embeddings().embed_query(question), dtype="float32")
-                sims = vecs @ q
-                rankings.append([int(i) for i in np.argsort(-sims)])
-            except Exception as e:
-                log.warning("Embedding search over an upload failed (keyword only): %s", type(e).__name__)
-        fused = _rrf(*rankings)[:CANDIDATES] or list(range(min(len(chunks), CANDIDATES)))
-        try:
-            from app.rag import rerank
-            scores, _ = rerank.score(question, [texts[i] for i in fused])
-            if scores and scores[0] is not None:
-                fused = [i for _, i in sorted(zip(scores, fused), key=lambda x: -x[0])]
-        except Exception as e:
-            log.warning("Reranking an upload's passages failed: %s", type(e).__name__)
-        order = fused
+        fused = candidates(question, chunks, vecs)
+        scores = rerank_scores(question, [chunks[i]["label"] + "\n" + chunks[i]["text"] for i in fused])
+        order = [i for _, i in sorted(zip(scores, fused), key=lambda x: -x[0])] if scores else fused
     picked, used = [], 0
     for i in order:
         size = len(chunks[i]["text"]) + len(chunks[i]["label"]) + 8
