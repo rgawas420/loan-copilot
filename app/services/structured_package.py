@@ -13,8 +13,8 @@ payout_raw / numeric_payout_candidates, serviceability_status / listed_status ..
 Employers, rules, requirements, claims, candidate facts, FAQs, bank parameters and policy chunks are also
 imported as reference rows. All imported tables feed keyword retrieval as well as exact table lookups;
 policy facts still require approval before the approved-fact answer path uses them.
-Raw staging rows (source_rows.jsonl) are kept with the package but never indexed: the delivery says they must not
-become a shared knowledge base, and the tables above already hold their business content.
+Raw staging rows (source_rows.jsonl) are not imported here: the tables above hold their business content. They are
+keyword-searchable through their own index (app/services/raw_evidence.py), marked as raw, unreviewed data.
 
 A package is imported again when its files change, and also when its rows are missing from the row index (a sync
 must never leave the lookups empty because a fingerprint said "unchanged").

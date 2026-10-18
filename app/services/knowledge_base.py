@@ -506,6 +506,13 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
         from app.services import banker_directory, structured_package
         status["progress"] = "structured package"
         report["structured_package"] = structured_package.sync()
+        status["progress"] = "raw evidence"
+        try:
+            from app.services import raw_evidence
+            report["raw_evidence"] = raw_evidence.sync()
+        except Exception as exc:                        # the curated index is complete without it
+            log.exception("Raw evidence index failed")
+            report["raw_evidence"] = {"failed": f"{type(exc).__name__}: {exc}"}
         status["progress"] = "banker directory"
         report["banker_directory"] = banker_directory.rebuild_quietly()   # no-op unless the RM lists changed
         return report
@@ -638,15 +645,20 @@ def joined_terms(query: str) -> List[str]:
     return out[:MAX_JOINED]
 
 
-def lexical_search(query: str, k: int = 6, require_any: Optional[List[str]] = None) -> List[Document]:
-    """BM25 over the meaningful words of the query: rare words (lender / person names) weigh most.
-    require_any: phrases of which a chunk must contain at least one (e.g. a bank's aliases)."""
+def lexical_match(query: str) -> str:
+    """The FTS5 query for the meaningful words of a question ("" when it has none)."""
     words = list(dict.fromkeys(w for w in re.findall(r"[a-z0-9]{2,}", query.lower())
                                if (len(w) >= 3 or w in _SHORT) and w not in _STOP))[:16]
     words += [j for j in joined_terms(query) if j not in words]
-    if not words:
+    return " OR ".join(f'"{w}"' for w in words)
+
+
+def lexical_search(query: str, k: int = 6, require_any: Optional[List[str]] = None) -> List[Document]:
+    """BM25 over the meaningful words of the query: rare words (lender / person names) weigh most.
+    require_any: phrases of which a chunk must contain at least one (e.g. a bank's aliases)."""
+    match = lexical_match(query)
+    if not match:
         return []
-    match = " OR ".join(f'"{w}"' for w in words)
     if require_any:
         need = " OR ".join('"' + a.replace('"', "") + '"' for a in dict.fromkeys(require_any))
         match = f"({need}) AND ({match})"

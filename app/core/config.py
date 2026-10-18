@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     urban_money_chat_project_id: str = "g-p-6a4a78bc39408191b9de33cf4d38c9d2"
     kb_index_db: Path = BASE_DIR / "var" / "kb_index.db"  # sync manifest + keyword (full-text) index
     kb_cache_dir: Path = BASE_DIR / "var" / "kb_cache"    # cached text extractions (avoids re-running OCR)
+    raw_index_db: Path = BASE_DIR / "var" / "raw_index.db"  # keyword index of the package's raw rows and Drive originals
     kb_sync_on_startup: bool = True                      # index new / changed / deleted files at startup
     kb_max_file_mb: int = 200                            # larger files are skipped and reported
     kb_upload_max_mb: int = 50                           # largest file an admin can upload in the browser

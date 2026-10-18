@@ -15,6 +15,7 @@ mkdir -p "$DEST/db"
 
 for db in storage/*.db; do
   [ -f "$db" ] || continue
+  [ "$(basename "$db")" = raw_index.db ] && continue   # rebuilt from the RAG package by the next KB sync
   # SQLite's online backup: safe while the app is writing
   docker compose exec -T app python -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close()" \
     "/srv/var/$(basename "$db")" "/srv/var/.backup-$(basename "$db")"
@@ -29,7 +30,8 @@ done
 # Everything else: documents, attachments, ad images and the extraction cache (rebuilding that means OCR and the
 # paid second reading of every scanned page again).
 tar -czf "$DEST/files.tar.gz" --exclude='storage/*.db' --exclude='storage/*.db-wal' --exclude='storage/*.db-shm' \
-    --exclude='storage/vectors.npz' --exclude='storage/.vectors.npz.*' storage kb
+    --exclude='storage/vectors.npz' --exclude='storage/.vectors.npz.*' \
+    --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' storage kb
 find backups -maxdepth 1 -type d -name '20*' -mtime +14 -exec rm -rf {} +    # keep two weeks on the server
 
 REMOTE=${BACKUP_REMOTE:-$(sed -n 's/^BACKUP_REMOTE=\([^ #]*\).*/\1/p' .env 2>/dev/null | tail -n 1)}

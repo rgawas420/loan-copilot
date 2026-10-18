@@ -230,7 +230,7 @@ def _archive_staging(source, target, report):
     same = target.is_file() and digest(source) == digest(target)
     report["datasets"]["source_rows"] = {"found": count, "new": 0 if same else count,
                                             "duplicates": count if same else 0, "updated": 0,
-                                            "indexed": 0, "reason": "internal_staging; excluded from shared search"}
+                                            "indexed": 0, "reason": "internal_staging; keyword-searchable through the raw evidence index"}
     if same:
         report["files_skipped"] += 1
     else:

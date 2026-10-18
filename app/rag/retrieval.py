@@ -33,7 +33,8 @@ from app.rag.entities import METRICS, VALUE_PATTERNS
 log = logging.getLogger(__name__)
 RETRIEVAL_VERSION = "hybrid-rerank-v3"      # v3: one longer retry when the vector search failed
 RRF_K = 60
-WEIGHTS = {"vector": 1.0, "lexical": 1.0, "exact": 2.0}
+WEIGHTS = {"vector": 1.0, "lexical": 1.0, "exact": 2.0, "raw": 0.5}
+RAW_K = 3                       # raw staging rows / Drive originals added per question (app/services/raw_evidence.py)
 PER_DOCUMENT_CAP = 4                  # passages from one document in the final context
 BANK_BONUS, PRODUCT_BONUS, PRODUCT_PENALTY = 0.05, 0.03, 0.08
 PRIORITY_WEIGHT = 0.06               # priority 100 -> +0.06, 50 -> 0, 0 -> -0.06 (orders evidence; never filters it)
@@ -287,6 +288,15 @@ def keyword_hits(query: str, k: int, exact: bool) -> List[Document]:
     return keyword_search(query, k) if exact else lexical_search(query, k)
 
 
+def raw_hits(query: str, k: int) -> List[Document]:
+    from app.services import raw_evidence
+    try:
+        return raw_evidence.search(query, k)
+    except Exception:
+        log.exception("Raw evidence search failed")
+        return []
+
+
 def gather(plan: Plan, k: int) -> Dict[str, Candidate]:
     """Run every query through vector, BM25 and exact-term search and fuse the ranked lists (RRF)."""
     from app.rag import vectorstore as vstore
@@ -303,7 +313,7 @@ def gather(plan: Plan, k: int) -> Dict[str, Candidate]:
         if kind == "vector":
             c.vector_score = max(c.vector_score or 0.0, float(score))
             c.vector_rank = rank + 1 if c.vector_rank is None else min(c.vector_rank, rank + 1)
-        elif kind == "lexical":
+        elif kind == "lexical" or (kind == "raw" and d.metadata.get("match") != "exact"):
             c.keyword_score = max(c.keyword_score or 0.0, float(d.metadata.get("keyword_score") or 0.0))
         else:
             c.exact = True
@@ -338,6 +348,7 @@ def gather(plan: Plan, k: int) -> Dict[str, Candidate]:
         banked = run(scoped, queries[0]) if banked_on else None
         bank_lex = run(bank_keyword_hits, queries[-1], max(4, k // 2), plan.banks) if banked_on else None
         exact = [run(keyword_hits, q, k, True) for q in exact_qs]
+        raw = run(raw_hits, plan.standalone or plan.question, RAW_K)
     for v_hits, l_hits in zip(vectors, lexical):
         for rank, (d, s) in enumerate(v_hits.result()):
             add("vector", rank, d, s)
@@ -351,6 +362,8 @@ def gather(plan: Plan, k: int) -> Dict[str, Candidate]:
     for hits in exact:
         for rank, d in enumerate(hits.result()):
             add("exact", rank, d, None)
+    for rank, d in enumerate(raw.result()):
+        add("raw", rank, d, None)
     for c in cands.values():                     # FTS copies of a chunk carry scores the vector copy lacks
         c.doc.metadata.pop("keyword_score", None)
         c.doc.metadata.pop("match", None)
