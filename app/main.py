@@ -48,6 +48,11 @@ def _warmup():
     except Exception:
         log.exception("Could not load name aliases")
     try:
+        from app.services import attachments
+        attachments.ensure_sweeper()                       # deletes expired chat uploads, now and hourly
+    except Exception:
+        log.exception("Could not start the attachment cleanup")
+    try:
         from app.rag.vectorstore import get_vectorstore, is_persistent
         get_vectorstore()
         from app.rag import rerank

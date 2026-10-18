@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (attachment_search, bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
 from langchain_core.documents import Document
 
@@ -34,7 +34,7 @@ from app.rag.questionnaire import llm_safe_case
 
 log = logging.getLogger(__name__)
 CONTACT_FIELDS = {"banker_rm", "mobile", "urban_money_code"}
-ATTACHMENT_CHARS = 12000
+ATTACHMENT_CHARS = attachment_search.BUDGET_CHARS
 NOTHING_FOUND = grounding.NOT_FOUND
 PLACES_WAIT_S = 20                    # how long a finished answer waits for its branch map
 PROFILE_POLICY_PASSAGES = 3           # policy passages sent with a profile's banker match
@@ -65,17 +65,25 @@ def _att(a):
     return name, text, (a[2] if len(a) > 2 else ""), (a[3] if len(a) > 3 else "file")
 
 
-def _attachment_section(attachments) -> List[Tuple[str, str]]:
+def _attachment_section(attachments, question: str = "") -> List[Tuple[str, str]]:
+    """Each upload whole when it fits the budget; a longer one as its passages most relevant to the question,
+    found by searching the whole file (app/rag/attachment_search.py), each labelled with its page or sheet."""
     if not attachments:
         return []
     blocks = []
     for i, a in enumerate(attachments, 1):
         name, text, _, kind = _att(a)
-        what = "image, transcribed" if kind == "image" else "file"
-        blocks.append(f"[A{i}] {name} ({what})\n{text[:ATTACHMENT_CHARS]}")
+        whole = a[4] if len(a) > 4 and a[4] else text     # a long statement's full text (text is cut at 60,000)
+        body, searched = attachment_search.context(question, whole, a[5] if len(a) > 5 else "", ATTACHMENT_CHARS)
+        what = ("image, transcribed" if kind == "image" else "expired, no longer available" if kind == "expired"
+                else "file")
+        if searched:
+            what += "; only its passages most relevant to this question are shown, each labelled with its page or sheet"
+        blocks.append(f"[A{i}] {name} ({what})\n{body}")
     return [("FILES ATTACHED BY THE USER to this question (user-provided, not part of the knowledge base). If the "
              "question is about them, answer from them with the same rules (exact figures, nothing invented) and cite "
-             "them as [A1], [A2]", "\n\n".join(blocks))]
+             "them as [A1], [A2], naming the page or sheet when the passage shows one (e.g. \"[A1], page 30\")",
+             "\n\n".join(blocks))]
 
 
 # "Summarize this", "what does the image say", "explain the attached file": answer from the upload alone.
@@ -256,7 +264,7 @@ class Prepared:
                     + ([self.calculation.section()] if self.calculation else [])
                     + ([self.statement.section()] if self.statement else [])
                     + ([self.financials.section()] if self.financials else [])
-                    + _attachment_section(self.attachments))
+                    + _attachment_section(self.attachments, self.question))
         self.extra_text = "\n".join(body for _, body in sections)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
         self.messages = grounding.messages(profile.question if profile else self.question, self.context, self.history,

@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Nightly backup of everything the app cannot rebuild quickly: the SQLite databases (consistent copies, taken while
-# the app runs), the local vector index, the OCR / text-extraction cache, attachments, ad images and the
+# the app runs), the local vector index, the OCR / text-extraction cache, ad images and the
 # knowledge-base documents. Run from the project folder on the server:
 #   crontab -e   ->   30 2 * * * cd /opt/urban-money && ./deploy/backup.sh >> backups/backup.log 2>&1
 #
@@ -27,11 +27,12 @@ done
 # always a complete file. Kept uncompressed: vectors do not compress, and its text is compressed inside it.
 [ -f storage/vectors.npz ] && cp storage/vectors.npz "$DEST/vectors.npz"
 
-# Everything else: documents, attachments, ad images and the extraction cache (rebuilding that means OCR and the
-# paid second reading of every scanned page again).
+# Everything else: documents, ad images and the extraction cache (rebuilding that means OCR and the paid second
+# reading of every scanned page again). Chat uploads are left out: they are users' private files, deleted
+# ATTACHMENT_RETENTION_DAYS after last use, and a backup would keep them past that.
 tar -czf "$DEST/files.tar.gz" --exclude='storage/*.db' --exclude='storage/*.db-wal' --exclude='storage/*.db-shm' \
     --exclude='storage/vectors.npz' --exclude='storage/.vectors.npz.*' \
-    --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' storage kb
+    --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' --exclude='storage/attachments' storage kb
 find backups -maxdepth 1 -type d -name '20*' -mtime +14 -exec rm -rf {} +    # keep two weeks on the server
 
 REMOTE=${BACKUP_REMOTE:-$(sed -n 's/^BACKUP_REMOTE=\([^ #]*\).*/\1/p' .env 2>/dev/null | tail -n 1)}

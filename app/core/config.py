@@ -141,6 +141,7 @@ class Settings(BaseSettings):
     max_conversation_kb: int = 2048                      # largest saved conversation
     attachment_dir: Path = BASE_DIR / "var" / "attachments"  # text extracted from files attached to chats
     attachment_max_mb: int = 15
+    attachment_retention_days: int = 30                  # an upload is deleted this long after it was last used
     ads_enabled: bool = True                             # sponsored cards under knowledge-base answers
     ads_every_n_answers: int = 3                         # at most one ad per this many answers, per user
     # Branch map under customer-profile answers: OpenStreetMap (Nominatim) search, no key; cached, 1 request/s.

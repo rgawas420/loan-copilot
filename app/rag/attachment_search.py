@@ -1,0 +1,197 @@
+"""Search inside an uploaded file, so a question about page 30 of a long upload finds page 30.
+
+A file whose text fits the prompt budget is sent whole, as before. A longer one is split once, at upload, into
+chunks that keep their page / sheet / section label, and the chunks are embedded with the app's local
+embedding model (no AI cost); both are stored next to the upload and expire with it (app/services/
+attachments.py). At each question the chunks are ranked by keyword (BM25) and by embedding, fused, reranked
+with the app's reranker, and the best ones that fit the budget are sent in document order, each with its label.
+A request for a summary gets chunks spread over the whole document instead of the closest matches."""
+import json
+import logging
+import math
+import re
+from collections import Counter
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple
+
+log = logging.getLogger(__name__)
+
+BUDGET_CHARS = 12000             # characters of one upload sent with a question (as before the search)
+CHUNK_CHARS = 1000
+CANDIDATES = 30                  # fused candidates the reranker scores
+_SUMMARY = re.compile(r"\b(summari[sz]e|summary|overview|gist|brief|key points|what is (this|the) (doc|document|file)|"
+                      r"explain (this|the) (doc|document|file))\b", re.I)
+_STOP = {"the", "and", "for", "with", "this", "that", "from", "what", "which", "are", "was", "were", "has", "have",
+         "how", "does", "did", "can", "per", "its", "into", "about", "give", "tell", "show", "please"}
+
+
+# ------------------------------------------------------------------ chunks
+def _split(text: str, size: int = CHUNK_CHARS) -> List[str]:
+    """Pieces of about `size` characters, cut at line ends (a table row is never split)."""
+    out, cur = [], []
+    for line in (text or "").splitlines():
+        if cur and sum(len(x) + 1 for x in cur) + len(line) > size:
+            out.append("\n".join(cur))
+            cur = []
+        cur.append(line)
+    if cur and "\n".join(cur).strip():
+        out.append("\n".join(cur))
+    return [p for p in (x.strip() for x in out) if p]
+
+
+def chunks_from_parts(parts) -> List[dict]:
+    """Chunks of extracted parts (app/services/ingestion.py): each keeps its label ("Page 30", "Sheet: LAP"), and
+    a table's chunks repeat its title rows so each can be read on its own."""
+    out = []
+    for p in parts:
+        label = " · ".join(x for x in (getattr(p, "label", ""), getattr(p, "heading", "")) if x)[:80]
+        if getattr(p, "text", ""):
+            out += [{"label": label, "text": piece} for piece in _split(p.text)]
+        rows = getattr(p, "rows", None) or []
+        if rows:
+            head = (getattr(p, "context", "") or "").strip()
+            for piece in _split("\n".join(rows), CHUNK_CHARS - len(head)):
+                out.append({"label": label, "text": (head + "\n" + piece).strip() if head else piece})
+    return out
+
+
+def chunks_from_text(text: str) -> List[dict]:
+    """Chunks of plain extracted text, labelled by the "Page N" / "Sheet: X" lines it carries."""
+    out, label, buf = [], "", []
+
+    def flush():
+        if buf:
+            out.extend({"label": label, "text": piece} for piece in _split("\n".join(buf)))
+            buf.clear()
+
+    for line in (text or "").splitlines():
+        if re.fullmatch(r"\s*(Page \d+|Sheet: .{1,60}|Table \d+)\s*", line):
+            flush()
+            label = line.strip()
+            continue
+        buf.append(line)
+    flush()
+    return out
+
+
+def build(path_base: Path, chunks: List[dict]) -> bool:
+    """Store the chunks and their embeddings at path_base (.chunks.json, .vec.npy). False when the embeddings
+    could not be made (the keyword search still works from the chunks)."""
+    Path(f"{path_base}.chunks.json").write_text(json.dumps(chunks, ensure_ascii=False), encoding="utf-8")
+    try:
+        import numpy as np
+        from app.rag.vectorstore import get_embeddings
+        vecs = get_embeddings().embed_documents([c["text"] for c in chunks])
+        np.save(Path(f"{path_base}.vec.npy"), np.asarray(vecs, dtype=np.float16))
+        return True
+    except Exception as e:
+        log.warning("Could not embed an upload's chunks (keyword search only): %s", type(e).__name__)
+        return False
+
+
+def load(path_base: Optional[str]):
+    """(chunks, vectors or None) stored for an upload, or (None, None)."""
+    if not path_base:
+        return None, None
+    base = Path(path_base)
+    try:
+        chunks = json.loads(Path(f"{base}.chunks.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    vecs = None
+    try:
+        import numpy as np
+        if Path(f"{base}.vec.npy").exists():
+            vecs = np.load(Path(f"{base}.vec.npy")).astype("float32")
+            vecs = vecs if len(vecs) == len(chunks) else None
+    except Exception:
+        vecs = None
+    return chunks, vecs
+
+
+# ------------------------------------------------------------------ ranking
+def _terms(text: str) -> List[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in _STOP and (len(w) > 2 or w.isdigit())]
+
+
+def _bm25(query: str, docs: Sequence[str], k1: float = 1.5, b: float = 0.75) -> List[float]:
+    toks = [_terms(d) for d in docs]
+    n = len(toks) or 1
+    avg = sum(len(t) for t in toks) / n or 1
+    df = Counter(w for t in toks for w in set(t))
+    q = list(dict.fromkeys(_terms(query)))
+    out = []
+    for t in toks:
+        tf = Counter(t)
+        s = 0.0
+        for w in q:
+            if tf[w]:
+                idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
+                s += idf * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * len(t) / avg))
+        out.append(s)
+    return out
+
+
+def _rrf(*rankings: List[int], k: int = 60) -> List[int]:
+    score = Counter()
+    for r in rankings:
+        for pos, i in enumerate(r):
+            score[i] += 1 / (k + pos + 1)
+    return [i for i, _ in score.most_common()]
+
+
+def select(question: str, chunks: List[dict], vecs=None, budget: int = BUDGET_CHARS) -> List[int]:
+    """Indexes of the chunks to send, in document order."""
+    if not chunks:
+        return []
+    if _SUMMARY.search(question or ""):                  # spread over the whole document
+        per = max(1, sum(len(c["text"]) for c in chunks) // budget + 1)
+        order = list(range(0, len(chunks), per))
+    else:
+        texts = [c["label"] + "\n" + c["text"] for c in chunks]
+        kw = _bm25(question, texts)
+        rankings = [[i for i in sorted(range(len(chunks)), key=lambda i: -kw[i]) if kw[i] > 0]]
+        if vecs is not None:
+            try:
+                import numpy as np
+                from app.rag.vectorstore import get_embeddings
+                q = np.asarray(get_embeddings().embed_query(question), dtype="float32")
+                sims = vecs @ q
+                rankings.append([int(i) for i in np.argsort(-sims)])
+            except Exception as e:
+                log.warning("Embedding search over an upload failed (keyword only): %s", type(e).__name__)
+        fused = _rrf(*rankings)[:CANDIDATES] or list(range(min(len(chunks), CANDIDATES)))
+        try:
+            from app.rag import rerank
+            scores, _ = rerank.score(question, [texts[i] for i in fused])
+            if scores and scores[0] is not None:
+                fused = [i for _, i in sorted(zip(scores, fused), key=lambda x: -x[0])]
+        except Exception as e:
+            log.warning("Reranking an upload's passages failed: %s", type(e).__name__)
+        order = fused
+    picked, used = [], 0
+    for i in order:
+        size = len(chunks[i]["text"]) + len(chunks[i]["label"]) + 8
+        if used + size > budget:
+            continue
+        picked.append(i)
+        used += size
+    return sorted(picked)
+
+
+def context(question: str, text: str, index_base: Optional[str] = None, budget: int = BUDGET_CHARS) -> Tuple[str, bool]:
+    """(the text to send for one upload, whether it was searched). A file that fits the budget is sent whole."""
+    if len(text or "") <= budget:
+        return text or "", False
+    chunks, vecs = load(index_base)
+    if not chunks:
+        chunks, vecs = chunks_from_text(text), None    # an upload made before the index existed
+    keep = select(question, chunks, vecs, budget)
+    parts, last = [], None
+    for i in keep:
+        if last is not None and i != last + 1:
+            parts.append("…")
+        c = chunks[i]
+        parts.append((f"({c['label']})\n" if c["label"] else "") + c["text"])
+        last = i
+    return "\n\n".join(parts), True

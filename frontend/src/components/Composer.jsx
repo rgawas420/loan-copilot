@@ -89,7 +89,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
     setFiles((cur) => [...cur, ...added]);
     picked.forEach((f, i) => {
       api.uploadAttachment(f)
-        .then((r) => setFiles((cur) => cur.map((x) => (x.key === added[i].key ? { ...x, status: "ready", id: r.id, kind: r.kind || x.kind, readWith: r.read_with } : x))))
+        .then((r) => setFiles((cur) => cur.map((x) => (x.key === added[i].key ? { ...x, status: "ready", id: r.id, kind: r.kind || x.kind, readWith: r.read_with, keepDays: r.retention_days } : x))))
         .catch((e) => setFiles((cur) => cur.map((x) => (x.key === added[i].key ? { ...x, status: "error", error: e.message } : x))));
     });
   }
@@ -140,16 +140,17 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
       {files.length > 0 && (
         <ul className="attachments" aria-label="Attached files">
           {files.map((f) => (f.preview ? (
-            <li key={f.key} className={`att-img ${f.status}`} title={f.error || f.name}>
+            <li key={f.key} className={`att-img ${f.status}`} title={f.error || (f.keepDays ? `${f.name} — deleted ${f.keepDays} days after its last use` : f.name)}>
               <img src={f.preview} alt={f.name} />
               {f.status === "uploading" && <span className="att-img-state"><span className="spinner light" /><small>Reading…</small></span>}
               {f.status === "error" && <span className="att-img-state err"><Icon name="alert" size={16} /><small>{f.error}</small></span>}
               <button type="button" className="att-remove" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}><Icon name="x" size={12} /></button>
             </li>
           ) : (
-            <li key={f.key} className={`att ${f.status}`} title={f.error || f.name}>
+            <li key={f.key} className={`att ${f.status}`} title={f.error || (f.keepDays ? `${f.name} — deleted ${f.keepDays} days after its last use` : f.name)}>
               <span className="att-icon">{f.status === "uploading" ? <span className="spinner" /> : <Icon name={f.status === "error" ? "x" : "file"} size={16} />}</span>
-              <span className="att-text"><b>{f.name}</b><small>{f.status === "error" ? f.error : f.status === "uploading" ? "Reading…" : size(f.size)}</small></span>
+              <span className="att-text"><b>{f.name}</b><small>{f.status === "error" ? f.error : f.status === "uploading" ? "Reading…"
+                : `${size(f.size)}${f.keepDays ? ` · kept ${f.keepDays} days` : ""}`}</small></span>
               <button type="button" className="att-remove" aria-label={`Remove ${f.name}`} onClick={() => remove(f)}><Icon name="x" size={12} /></button>
             </li>
           )))}

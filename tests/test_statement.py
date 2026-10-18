@@ -306,7 +306,8 @@ def test_the_full_text_of_a_long_statement_is_read():
 
 def test_a_long_statement_upload_keeps_its_full_text(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    monkeypatch.setattr(attachments, "get_settings", lambda: SimpleNamespace(attachment_dir=tmp_path, attachment_max_mb=20))
+    monkeypatch.setattr(attachments, "get_settings", lambda: SimpleNamespace(attachment_dir=tmp_path, attachment_max_mb=20,
+                                                                              attachment_retention_days=30))
     monkeypatch.setattr(attachments, "MAX_CHARS", 3000)
     monkeypatch.setattr(attachments, "extract", lambda p: [ingestion.Part(text=ICICI)])
     info = attachments.save(1, "stmt.pdf", b"%PDF-1.4")
