@@ -496,7 +496,7 @@ def by_model(user_id: int, rng: str = "period") -> dict:
 
 
 PURPOSES = {"answer": "Answer", "answer_check": "Checking an answer", "query_rewrite": "Search preparation", "intake": "Reading a case note",
-            "statement_classify": "Reading a bank statement",
+            "statement_classify": "Reading a bank statement", "financials_extract": "Reading financial statements",
             "explain": "Explaining a match", "grade_kb": "Checking evidence", "rewrite_query": "Search preparation",
             "recommend_from_text": "Recommendation from documents", "web_guidance": "General guidance",
             "key_test": "Checking your API key", "": "AI call"}

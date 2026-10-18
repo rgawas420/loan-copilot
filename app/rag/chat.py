@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (bankers, calc_question, drafting, evidence, evidence_router, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, retrieval, smalltalk, states, websearch)
 from langchain_core.documents import Document
 
@@ -156,6 +156,9 @@ class Prepared:
         # an uploaded bank statement: ABB, credits, bounces ... computed by the app (app/rag/statement.py)
         self.statement = (statement.from_attachments(question, self.attachments, self.focus, use_llm=use_llm)
                           if not profile else None)
+        # uploaded company financials: line items, ratios and loan eligibility computed by the app (financials.py)
+        self.financials = (financials.from_attachments(question, self.attachments, self.focus, use_llm=use_llm)
+                           if not profile and not self.statement else None)
         if self.direct:
             plan = retrieval.understand(question, self.history, loan_type, use_llm=False)
             self.retrieval = retrieval.Retrieval(
@@ -232,7 +235,9 @@ class Prepared:
                  else calc_question.CALC_RULES if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
                  else statement.RULES if self.statement
-                 else survey.rules(self.survey) if self.survey else "")
+                 else financials.RULES if self.financials
+                 else survey.rules(self.survey) if self.survey
+                 else financials.UPLOAD_RULES if self.focus else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
         self._rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         self._result, self._partial = result, partial
@@ -250,6 +255,7 @@ class Prepared:
                     + (profile.sections(self.bankers) if profile else [])
                     + ([self.calculation.section()] if self.calculation else [])
                     + ([self.statement.section()] if self.statement else [])
+                    + ([self.financials.section()] if self.financials else [])
                     + _attachment_section(self.attachments))
         self.extra_text = "\n".join(body for _, body in sections)
         # a profile carried over from earlier in the chat is answered for the whole customer, not "city pune"
@@ -319,6 +325,10 @@ class Prepared:
             out.append({"app": True, "label": "Estimated", "title": "Statement analysed by the app",
                         "location": "Indicative; the lender's banking analysis decides",
                         "excerpt": self.statement.section()[1][:1500]})
+        if self.financials:
+            out.append({"app": True, "label": "Estimated", "title": "Financials analysed by the app",
+                        "location": "Indicative; the lender's credit assessment decides",
+                        "excerpt": self.financials.section()[1][:1500]})
         if self.profile and (self.profile.calc or {}).get("table"):
             out.append({"app": True, "label": "Estimated", "title": "Eligibility calculated by the app",
                         "location": "Indicative; final approval is the lender's", "excerpt": self.profile.calc["table"]})
@@ -345,6 +355,7 @@ class Prepared:
                 "language": self.language, "draft": self.draft,
                 "asked": self.asked if self.asked != self.question else None,
                 "statement": self.statement.trace() if self.statement else None,
+                "financials": self.financials.trace() if self.financials else None,
                 "state": self.state_info,
                 "bankers": self.bankers.trace() if self.bankers else None,
                 "generation": generation, "answer": answer, "citations": post["sources"],
