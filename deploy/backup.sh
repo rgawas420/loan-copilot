@@ -28,11 +28,13 @@ done
 [ -f storage/vectors.npz ] && cp storage/vectors.npz "$DEST/vectors.npz"
 
 # Everything else: documents, ad images and the extraction cache (rebuilding that means OCR and the paid second
-# reading of every scanned page again). Chat uploads are left out: they are users' private files, deleted
-# ATTACHMENT_RETENTION_DAYS after last use, and a backup would keep them past that.
+# reading of every scanned page again). Chat uploads and Document Chat's temporary files are left out: they are
+# users' private files, deleted after their retention period, and a backup would keep them past it (documents a
+# user chose to save, storage/doc_chat/retained, are backed up).
 tar -czf "$DEST/files.tar.gz" --exclude='storage/*.db' --exclude='storage/*.db-wal' --exclude='storage/*.db-shm' \
     --exclude='storage/vectors.npz' --exclude='storage/.vectors.npz.*' \
-    --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' --exclude='storage/attachments' storage kb
+    --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' --exclude='storage/attachments' \
+    --exclude='storage/doc_chat/tmp' storage kb
 find backups -maxdepth 1 -type d -name '20*' -mtime +14 -exec rm -rf {} +    # keep two weeks on the server
 
 REMOTE=${BACKUP_REMOTE:-$(sed -n 's/^BACKUP_REMOTE=\([^ #]*\).*/\1/p' .env 2>/dev/null | tail -n 1)}

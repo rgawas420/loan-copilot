@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from app.api.accounts import router as accounts_router
 from app.api.billing import router as billing_router
 from app.api.byok import router as byok_router
+from app.api.doc_chat import router as doc_chat_router
 from app.api.ads import router as ads_router
 from app.api.kb_admin import router as kb_admin_router
 from app.api.rag_admin import router as rag_admin_router
@@ -52,6 +53,12 @@ def _warmup():
         attachments.ensure_sweeper()                       # deletes expired chat uploads, now and hourly
     except Exception:
         log.exception("Could not start the attachment cleanup")
+    if get_settings().doc_chat_enabled:
+        try:
+            from app.services import doc_chat_store
+            doc_chat_store.ensure_sweeper()                # expired Document Chat sessions, now and periodically
+        except Exception:
+            log.exception("Could not start the Document Chat cleanup")
     try:
         from app.rag.vectorstore import get_vectorstore, is_persistent
         get_vectorstore()
@@ -91,6 +98,7 @@ app.include_router(kb_admin_router)
 app.include_router(rag_admin_router)
 app.include_router(ads_router)
 app.include_router(byok_router)
+app.include_router(doc_chat_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

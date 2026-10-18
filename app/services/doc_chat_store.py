@@ -1,0 +1,587 @@
+"""Document Chat storage and lifecycle: sessions, their files, and the cleanup that deletes what has expired.
+
+Three kinds of documents are kept strictly apart:
+  - temporary (the default): belongs to one session and is deleted with it, DOC_CHAT_RETENTION_HOURS after the
+    session's last activity (or at once when the user deletes the session);
+  - retained: kept only when the user chooses "Save for future chats"; reusable in the owner's later sessions,
+    counted against DOC_CHAT_RETAINED_QUOTA_MB, deleted when the owner deletes it;
+  - the shared knowledge base: never stored, read or deleted here.
+
+Files live under DOC_CHAT_DIR (outside any public folder), records in a separate database (DOC_CHAT_DB). Folder names
+are made from generated ids only, never from a file name, and every path is checked to lie in its owner's folder
+before anything is deleted. Every query filters by owner, so one user can never see, use or delete another's.
+
+The lifecycle is kept in the database, not in a timer: sweep() (every DOC_CHAT_SWEEP_MINUTES, and at startup)
+marks expired sessions, deletes their temporary files, removed files and orphaned folders, retries what failed
+and records each deletion in doc_events, so a restart in the middle of a cleanup only delays it."""
+import hashlib
+import logging
+import secrets
+import shutil
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import BinaryIO, Dict, List, Optional
+
+from app.core.config import get_settings
+
+log = logging.getLogger(__name__)
+
+ID_LEN = 24
+STALE_PROCESSING_S = 3600        # a file still "processing" after an hour lost its job (restart): failed, retryable
+EVENTS_KEEP_DAYS = 90
+MAX_DELETE_ATTEMPTS = 10
+
+TEMPORARY, RETAINED = "temporary", "retained"
+# file status: uploaded -> processing -> ready | failed; deleting -> deleted
+LIVE = ("uploaded", "processing", "ready", "failed")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS doc_sessions (
+    id TEXT PRIMARY KEY, owner INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
+    last_activity REAL NOT NULL, expires_at REAL NOT NULL, status TEXT NOT NULL DEFAULT 'active');
+CREATE INDEX IF NOT EXISTS doc_sessions_owner ON doc_sessions(owner, status);
+CREATE TABLE IF NOT EXISTS doc_files (
+    id TEXT PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL, ext TEXT NOT NULL, size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+    origin_session TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, extractor_version TEXT NOT NULL DEFAULT '',
+    pages INTEGER, chars INTEGER, created REAL NOT NULL, updated REAL NOT NULL, delete_attempts INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS doc_files_owner ON doc_files(owner, mode, status);
+CREATE INDEX IF NOT EXISTS doc_files_sha ON doc_files(owner, sha256);
+CREATE TABLE IF NOT EXISTS doc_session_files (
+    session_id TEXT NOT NULL, file_id TEXT NOT NULL, added REAL NOT NULL, removed REAL,
+    PRIMARY KEY (session_id, file_id));
+CREATE TABLE IF NOT EXISTS doc_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, owner INTEGER, session_id TEXT,
+    file_id TEXT, ok INTEGER NOT NULL DEFAULT 1, bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS doc_events_at ON doc_events(at);
+"""
+
+
+class DocChatError(Exception):
+    def __init__(self, message: str, code: int = 400):
+        super().__init__(message)
+        self.code = code
+
+
+# ------------------------------------------------------------------ database
+_init_lock = threading.Lock()
+_ready_for: Optional[str] = None
+
+
+def _db_path() -> Path:
+    return get_settings().doc_chat_db
+
+
+def _conn() -> sqlite3.Connection:
+    global _ready_for
+    path = _db_path()
+    if _ready_for != str(path):
+        with _init_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(path)) as c:
+                c.execute("PRAGMA journal_mode=WAL")
+                c.executescript(_SCHEMA)
+                c.commit()
+            _ready_for = str(path)
+    c = sqlite3.connect(path, timeout=15)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA busy_timeout=15000")
+    return c
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _new_id() -> str:
+    return secrets.token_hex(ID_LEN // 2)
+
+
+def _valid_id(x: Optional[str]) -> bool:
+    return bool(x) and len(x) == ID_LEN and all(ch in "0123456789abcdef" for ch in x)
+
+
+def _event(c, kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):
+    c.execute("INSERT INTO doc_events(at, kind, owner, session_id, file_id, ok, bytes, detail) VALUES (?,?,?,?,?,?,?,?)",
+              (_now(), kind, owner, session_id, file_id, 1 if ok else 0, int(nbytes), detail[:300]))
+
+
+def _retention_s() -> float:
+    return max(1, get_settings().doc_chat_retention_hours) * 3600
+
+
+# ------------------------------------------------------------------ paths
+def _root() -> Path:
+    return get_settings().doc_chat_dir
+
+
+def _owner_dir(kind: str, owner: int) -> Path:
+    return _root() / ("tmp" if kind == TEMPORARY else "retained") / str(int(owner))
+
+
+def file_dir(row) -> Path:
+    """The folder of a file's original, extracted text and index, checked to lie inside its owner's folder."""
+    base = _owner_dir(row["mode"], row["owner"]).resolve()
+    p = (_root() / row["path"]).resolve()
+    if base not in p.parents:
+        raise DocChatError("Invalid storage path.", 500)
+    return p
+
+
+def _dir_bytes(p: Path) -> int:
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.exists() else 0
+
+
+# ------------------------------------------------------------------ sessions
+def _session_view(c, row) -> dict:
+    files = c.execute(
+        "SELECT f.* FROM doc_files f JOIN doc_session_files l ON l.file_id = f.id "
+        "WHERE l.session_id = ? AND l.removed IS NULL AND f.owner = ? AND f.status IN (%s) ORDER BY l.added"
+        % ",".join("?" * len(LIVE)), (row["id"], row["owner"], *LIVE)).fetchall()
+    return {"id": row["id"], "title": row["title"], "created": row["created"], "last_activity": row["last_activity"],
+            "expires_at": row["expires_at"], "retention_hours": get_settings().doc_chat_retention_hours,
+            "files": [file_view(f, row["expires_at"]) for f in files]}
+
+
+def file_view(f, session_expires: Optional[float] = None) -> dict:
+    return {"id": f["id"], "name": f["name"], "size": f["size"], "mode": f["mode"], "status": f["status"],
+            "error": f["error"], "pages": f["pages"], "chars": f["chars"],
+            "expires_at": session_expires if f["mode"] == TEMPORARY else None}
+
+
+def create_session(owner: int, title: str = "") -> dict:
+    now = _now()
+    sid = _new_id()
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO doc_sessions(id, owner, title, created, last_activity, expires_at) VALUES (?,?,?,?,?,?)",
+                  (sid, owner, title.strip()[:120], now, now, now + _retention_s()))
+        c.commit()
+        return _session_view(c, c.execute("SELECT * FROM doc_sessions WHERE id=?", (sid,)).fetchone())
+
+
+def _session_row(c, owner: int, sid: str):
+    if not _valid_id(sid):
+        raise DocChatError("Chat not found.", 404)
+    row = c.execute("SELECT * FROM doc_sessions WHERE id=? AND owner=? AND status='active'", (sid, owner)).fetchone()
+    if row is None or row["expires_at"] <= _now():
+        raise DocChatError("Chat not found or expired.", 404)
+    return row
+
+
+def get_session(owner: int, sid: str) -> dict:
+    with closing(_conn()) as c:
+        return _session_view(c, _session_row(c, owner, sid))
+
+
+def list_sessions(owner: int) -> List[dict]:
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM doc_sessions WHERE owner=? AND status='active' AND expires_at > ? "
+                         "ORDER BY last_activity DESC", (owner, _now())).fetchall()
+        return [{"id": r["id"], "title": r["title"], "last_activity": r["last_activity"], "expires_at": r["expires_at"]}
+                for r in rows]
+
+
+def touch(owner: int, sid: str, title: Optional[str] = None):
+    """Activity in a session: its expiry moves to DOC_CHAT_RETENTION_HOURS from now."""
+    now = _now()
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        c.execute("UPDATE doc_sessions SET last_activity=?, expires_at=?" + (", title=?" if title is not None else "")
+                  + " WHERE id=? AND owner=?",
+                  (now, now + _retention_s(), *((title.strip()[:120],) if title is not None else ()), sid, owner))
+        c.commit()
+
+
+def rename_session(owner: int, sid: str, title: str) -> dict:
+    touch(owner, sid, title)
+    return get_session(owner, sid)
+
+
+def delete_session(owner: int, sid: str) -> dict:
+    """The user deletes a chat: it disappears at once and its temporary files are deleted now (retried by the
+    cleanup if a deletion fails). Retained files stay in the owner's library."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        c.execute("UPDATE doc_sessions SET status='deleting', title='' WHERE id=? AND owner=?", (sid, owner))
+        _event(c, "session_deleted_by_user", owner, sid)
+        c.commit()
+    return _finish_session(sid)
+
+
+# ------------------------------------------------------------------ files
+_SIGNATURES = {
+    ".pdf": [b"%PDF-"], ".docx": [b"PK\x03\x04"], ".xlsx": [b"PK\x03\x04"], ".xlsm": [b"PK\x03\x04"],
+    ".doc": [b"\xd0\xcf\x11\xe0"], ".xls": [b"\xd0\xcf\x11\xe0", b"PK\x03\x04"],
+    ".png": [b"\x89PNG"], ".jpg": [b"\xff\xd8\xff"], ".jpeg": [b"\xff\xd8\xff"], ".gif": [b"GIF8"],
+    ".webp": [b"RIFF"], ".bmp": [b"BM"], ".tif": [b"II*\x00", b"MM\x00*"], ".tiff": [b"II*\x00", b"MM\x00*"],
+}
+_TEXT_TYPES = {".txt", ".text", ".csv", ".json", ".md", ".html", ".htm", ".vcf", ".tsv"}
+
+
+def allowed_extensions() -> set:
+    from app.services.ingestion import ALLOWED_EXTENSIONS
+    return set(ALLOWED_EXTENSIONS) & (set(_SIGNATURES) | _TEXT_TYPES)
+
+
+def _check_content(ext: str, head: bytes, name: str):
+    """The file's bytes must match its extension (a renamed executable or archive is refused)."""
+    if ext in _SIGNATURES:
+        if not any(head.startswith(sig) for sig in _SIGNATURES[ext]):
+            raise DocChatError(f"{name}: the content does not match a {ext} file.", 415)
+    elif ext in _TEXT_TYPES:
+        if b"\x00" in head:
+            raise DocChatError(f"{name}: this does not look like a text file.", 415)
+        try:
+            head.decode("utf-8")
+        except UnicodeDecodeError as e:
+            if e.start < len(head) - 4:                      # not just a character cut at the end of the sample
+                try:
+                    head.decode("cp1252")
+                except UnicodeDecodeError:
+                    raise DocChatError(f"{name}: this does not look like a text file.", 415)
+    else:
+        raise DocChatError(f"{name}: this file type cannot be read here.", 415)
+
+
+def add_file(owner: int, sid: str, filename: str, stream: BinaryIO) -> dict:
+    """Store an upload for a session: type checked by content, size limited while it is copied in pieces (never
+    read whole into memory), hashed. An identical file already in the owner's library, or already in this chat,
+    is reused instead of stored again."""
+    s = get_settings()
+    name = Path((filename or "").replace("\\", "/")).name.strip()[:160] or "document"
+    ext = Path(name).suffix.lower()
+    if ext not in allowed_extensions():
+        raise DocChatError(f"{name}: this file type cannot be read. Use PDF, Word, Excel, CSV, text, JSON or an image.",
+                           415)
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        active = c.execute("SELECT COUNT(*) FROM doc_session_files l JOIN doc_files f ON f.id = l.file_id "
+                           "WHERE l.session_id=? AND l.removed IS NULL AND f.status IN (%s)" % ",".join("?" * len(LIVE)),
+                           (sid, *LIVE)).fetchone()[0]
+        if active >= s.doc_chat_max_files:
+            raise DocChatError(f"A chat can hold {s.doc_chat_max_files} files; remove one first.", 409)
+    fid = _new_id()
+    folder = _owner_dir(TEMPORARY, owner) / sid / fid
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"original{ext}"
+    limit = s.doc_chat_max_file_mb * 1024 * 1024
+    digest, size, head = hashlib.sha256(), 0, b""
+    try:
+        with open(target, "wb") as out:
+            while True:
+                piece = stream.read(1024 * 1024)
+                if not piece:
+                    break
+                if not head:
+                    head = piece[:8192]
+                    _check_content(ext, head, name)
+                size += len(piece)
+                if size > limit:
+                    raise DocChatError(f"{name}: larger than {s.doc_chat_max_file_mb} MB.", 413)
+                digest.update(piece)
+                out.write(piece)
+        if size == 0:
+            raise DocChatError(f"{name}: the file is empty.")
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    sha = digest.hexdigest()
+    now = _now()
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        same = c.execute("SELECT f.* FROM doc_files f LEFT JOIN doc_session_files l ON l.file_id = f.id AND "
+                         "l.session_id = ? WHERE f.owner = ? AND f.sha256 = ? AND f.status IN (%s) AND "
+                         "(f.mode = ? OR (l.session_id IS NOT NULL AND l.removed IS NULL)) LIMIT 1"
+                         % ",".join("?" * len(LIVE)), (sid, owner, sha, *LIVE, RETAINED)).fetchone()
+        if same is not None:                                  # nothing new to store: link the existing copy
+            shutil.rmtree(folder, ignore_errors=True)
+            c.execute("INSERT INTO doc_session_files(session_id, file_id, added, removed) VALUES (?,?,?,NULL) "
+                      "ON CONFLICT(session_id, file_id) DO UPDATE SET removed=NULL", (sid, same["id"], now))
+            _event(c, "file_reused", owner, sid, same["id"], nbytes=size)
+            c.commit()
+            return file_view(same, c.execute("SELECT expires_at FROM doc_sessions WHERE id=?", (sid,)).fetchone()[0])
+        rel = folder.relative_to(_root()).as_posix()
+        c.execute("INSERT INTO doc_files(id, owner, name, ext, size, sha256, mode, status, origin_session, path, created, "
+                  "updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (fid, owner, name, ext, size, sha, TEMPORARY, "uploaded", sid, rel, now, now))
+        c.execute("INSERT INTO doc_session_files(session_id, file_id, added) VALUES (?,?,?)", (sid, fid, now))
+        _event(c, "file_uploaded", owner, sid, fid, nbytes=size)
+        c.commit()
+    touch(owner, sid)
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM doc_files WHERE id=?", (fid,)).fetchone()
+        return file_view(row, c.execute("SELECT expires_at FROM doc_sessions WHERE id=?", (sid,)).fetchone()[0])
+
+
+def _file_row(c, owner: int, fid: str):
+    if not _valid_id(fid):
+        raise DocChatError("File not found.", 404)
+    row = c.execute("SELECT * FROM doc_files WHERE id=? AND owner=? AND status IN (%s)" % ",".join("?" * len(LIVE)),
+                    (fid, owner, *LIVE)).fetchone()
+    if row is None:
+        raise DocChatError("File not found.", 404)
+    return row
+
+
+def session_files(owner: int, sid: str, only_ready: bool = True) -> List[dict]:
+    """The files a question in this session may use: owned by the user, linked to the session, not removed."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        rows = c.execute("SELECT f.* FROM doc_files f JOIN doc_session_files l ON l.file_id = f.id "
+                         "WHERE l.session_id=? AND l.removed IS NULL AND f.owner=? AND f.status IN (%s)"
+                         % ",".join("?" * len(LIVE)), (sid, owner, *LIVE)).fetchall()
+        return [dict(r) for r in rows if not only_ready or r["status"] == "ready"]
+
+
+def remove_file(owner: int, sid: str, fid: str):
+    """Take a file out of a chat: unavailable to the chat at once; a temporary file is then deleted by the next
+    cleanup (a retained one stays in the library)."""
+    now = _now()
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        row = _file_row(c, owner, fid)
+        n = c.execute("UPDATE doc_session_files SET removed=? WHERE session_id=? AND file_id=? AND removed IS NULL",
+                      (now, sid, fid)).rowcount
+        if not n:
+            raise DocChatError("File not found.", 404)
+        if row["mode"] == TEMPORARY:
+            c.execute("UPDATE doc_files SET status='deleting', updated=? WHERE id=? AND owner=?", (now, fid, owner))
+        _event(c, "file_removed", owner, sid, fid)
+        c.commit()
+
+
+def set_retained(owner: int, sid: str, fid: str, retain: bool) -> dict:
+    """Save a temporary file for future chats (moved to the owner's library, within the quota), or turn a saved
+    file back into a temporary one of this chat."""
+    s = get_settings()
+    with closing(_conn()) as c:
+        srow = _session_row(c, owner, sid)
+        row = _file_row(c, owner, fid)
+        if not c.execute("SELECT 1 FROM doc_session_files WHERE session_id=? AND file_id=? AND removed IS NULL",
+                         (sid, fid)).fetchone():
+            raise DocChatError("File not found.", 404)
+        if retain == (row["mode"] == RETAINED):
+            return file_view(row, srow["expires_at"])
+        if retain:
+            used = c.execute("SELECT COALESCE(SUM(size), 0) FROM doc_files WHERE owner=? AND mode=? AND status IN (%s)"
+                             % ",".join("?" * len(LIVE)), (owner, RETAINED, *LIVE)).fetchone()[0]
+            if used + row["size"] > s.doc_chat_retained_quota_mb * 1024 * 1024:
+                raise DocChatError(f"Saving this file would exceed your {s.doc_chat_retained_quota_mb} MB of saved "
+                                   "documents; delete a saved document first.", 409)
+            new_mode, new_dir = RETAINED, _owner_dir(RETAINED, owner) / fid
+        else:
+            others = c.execute("SELECT COUNT(*) FROM doc_session_files l JOIN doc_sessions s ON s.id = l.session_id "
+                               "WHERE l.file_id=? AND l.removed IS NULL AND l.session_id<>? AND s.status='active'",
+                               (fid, sid)).fetchone()[0]
+            if others:
+                raise DocChatError("This saved document is used in other chats; delete it from the library instead.", 409)
+            new_mode, new_dir = TEMPORARY, _owner_dir(TEMPORARY, owner) / sid / fid
+        old_dir = file_dir(row)
+        new_dir.parent.mkdir(parents=True, exist_ok=True)
+        if old_dir.exists():
+            shutil.move(str(old_dir), str(new_dir))
+        else:
+            new_dir.mkdir(parents=True, exist_ok=True)
+        c.execute("UPDATE doc_files SET mode=?, path=?, origin_session=?, updated=? WHERE id=? AND owner=?",
+                  (new_mode, new_dir.relative_to(_root()).as_posix(), "" if retain else sid, _now(), fid, owner))
+        _event(c, "file_retained" if retain else "file_unretained", owner, sid, fid, nbytes=row["size"])
+        c.commit()
+        return file_view(c.execute("SELECT * FROM doc_files WHERE id=?", (fid,)).fetchone(), srow["expires_at"])
+
+
+def library(owner: int) -> dict:
+    s = get_settings()
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM doc_files WHERE owner=? AND mode=? AND status IN (%s) ORDER BY created DESC"
+                         % ",".join("?" * len(LIVE)), (owner, RETAINED, *LIVE)).fetchall()
+    return {"files": [file_view(r) for r in rows], "used_bytes": sum(r["size"] for r in rows),
+            "quota_bytes": s.doc_chat_retained_quota_mb * 1024 * 1024}
+
+
+def attach_saved(owner: int, sid: str, fid: str) -> dict:
+    """Use a saved document in a chat (no copy, no reprocessing)."""
+    with closing(_conn()) as c:
+        srow = _session_row(c, owner, sid)
+        row = _file_row(c, owner, fid)
+        if row["mode"] != RETAINED:
+            raise DocChatError("File not found.", 404)
+        c.execute("INSERT INTO doc_session_files(session_id, file_id, added, removed) VALUES (?,?,?,NULL) "
+                  "ON CONFLICT(session_id, file_id) DO UPDATE SET removed=NULL", (sid, fid, _now()))
+        c.commit()
+        return file_view(row, srow["expires_at"])
+
+
+def delete_saved(owner: int, fid: str):
+    """The owner deletes a saved document: gone from every chat at once, deleted from disk now (retried later)."""
+    with closing(_conn()) as c:
+        row = _file_row(c, owner, fid)
+        if row["mode"] != RETAINED:
+            raise DocChatError("File not found.", 404)
+        now = _now()
+        c.execute("UPDATE doc_session_files SET removed=? WHERE file_id=? AND removed IS NULL", (now, fid))
+        c.execute("UPDATE doc_files SET status='deleting', updated=? WHERE id=? AND owner=?", (now, fid, owner))
+        _event(c, "saved_deleted_by_user", owner, None, fid)
+        c.commit()
+    _delete_files("id=?", (fid,))
+
+
+def set_status(fid: str, status: str, error: str = "", **fields):
+    """Processing progress (used by the processing job). Only live files change."""
+    cols = {k: v for k, v in fields.items() if k in ("pages", "chars", "extractor_version")}
+    with closing(_conn()) as c:
+        c.execute("UPDATE doc_files SET status=?, error=?, updated=?" + "".join(f", {k}=?" for k in cols)
+                  + " WHERE id=? AND status IN (%s)" % ",".join("?" * len(LIVE)),
+                  (status, error[:300], _now(), *cols.values(), fid, *LIVE))
+        c.commit()
+
+
+# ------------------------------------------------------------------ cleanup
+def _delete_files(where: str, args: tuple) -> dict:
+    """Delete the folders of the files marked 'deleting' that match; record each result."""
+    done = {"deleted": 0, "failed": 0, "bytes": 0}
+    with closing(_conn()) as c:
+        rows = c.execute(f"SELECT * FROM doc_files WHERE status='deleting' AND {where}", args).fetchall()
+    for row in rows:
+        try:
+            d = file_dir(row)
+            nbytes = _dir_bytes(d)
+            shutil.rmtree(d, ignore_errors=False) if d.exists() else None
+            with closing(_conn()) as c:
+                c.execute("UPDATE doc_files SET status='deleted', name='', updated=? WHERE id=?", (_now(), row["id"]))
+                _event(c, "file_deleted", row["owner"], row["origin_session"] or None, row["id"], nbytes=nbytes)
+                c.commit()
+            done["deleted"] += 1
+            done["bytes"] += nbytes
+        except Exception as e:
+            with closing(_conn()) as c:
+                c.execute("UPDATE doc_files SET delete_attempts=delete_attempts+1, updated=? WHERE id=?", (_now(), row["id"]))
+                _event(c, "file_delete_failed", row["owner"], row["origin_session"] or None, row["id"], ok=False,
+                       detail=type(e).__name__)
+                c.commit()
+            done["failed"] += 1
+    return done
+
+
+def _finish_session(sid: str) -> dict:
+    """Delete a 'deleting' session's temporary files and folder; the session is 'deleted' once all are gone."""
+    with closing(_conn()) as c:
+        srow = c.execute("SELECT * FROM doc_sessions WHERE id=? AND status='deleting'", (sid,)).fetchone()
+        if srow is None:
+            return {"deleted": 0, "failed": 0, "bytes": 0}
+        c.execute("UPDATE doc_files SET status='deleting', updated=? WHERE mode=? AND origin_session=? AND status IN (%s)"
+                  % ",".join("?" * len(LIVE)), (_now(), TEMPORARY, sid, *LIVE))
+        c.execute("UPDATE doc_session_files SET removed=COALESCE(removed, ?) WHERE session_id=?", (_now(), sid))
+        c.commit()
+    done = _delete_files("mode=? AND origin_session=?", (TEMPORARY, sid))
+    if not done["failed"]:
+        shutil.rmtree(_owner_dir(TEMPORARY, srow["owner"]) / sid, ignore_errors=True)
+        with closing(_conn()) as c:
+            c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
+            _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
+            c.commit()
+    return done
+
+
+def sweep(now: Optional[float] = None) -> dict:
+    """One cleanup pass (safe to run again at any time, from any process)."""
+    now = now or _now()
+    report = {"sessions_expired": 0, "files_deleted": 0, "delete_failures": 0, "bytes": 0, "orphans": 0,
+              "stale_processing": 0}
+    with closing(_conn()) as c:
+        expired = [r["id"] for r in c.execute("SELECT id FROM doc_sessions WHERE status='active' AND expires_at<=?", (now,))]
+        if expired:
+            c.executemany("UPDATE doc_sessions SET status='deleting', title='' WHERE id=?", [(x,) for x in expired])
+            for x in expired:
+                _event(c, "session_expired", None, x)
+        report["stale_processing"] = c.execute(
+            "UPDATE doc_files SET status='failed', error='Processing was interrupted; retry.', updated=? "
+            "WHERE status IN ('uploaded', 'processing') AND updated < ?", (now, now - STALE_PROCESSING_S)).rowcount
+        c.commit()
+        report["sessions_expired"] = len(expired)
+        deleting = [r["id"] for r in c.execute("SELECT id FROM doc_sessions WHERE status='deleting'")]
+    for sid in deleting:                                 # this pass's expired ones and earlier failures
+        d = _finish_session(sid)
+        report["files_deleted"] += d["deleted"]
+        report["delete_failures"] += d["failed"]
+        report["bytes"] += d["bytes"]
+    d = _delete_files("delete_attempts < ?", (MAX_DELETE_ATTEMPTS,))    # removed files and earlier failures
+    report["files_deleted"] += d["deleted"]
+    report["delete_failures"] += d["failed"]
+    report["bytes"] += d["bytes"]
+    report["orphans"] = _orphans()
+    with closing(_conn()) as c:
+        c.execute("DELETE FROM doc_events WHERE at < ?", (now - EVENTS_KEEP_DAYS * 86400,))
+        if any(report.values()):
+            _event(c, "sweep", detail=str(report), ok=not report["delete_failures"])
+        c.commit()
+    if any(report.values()):
+        log.info("Document Chat cleanup: %s", report)
+    return report
+
+
+def _orphans() -> int:
+    """Folders under tmp/ and retained/ that no live file or active session owns (an interrupted upload or
+    deletion). Only id-named folders are touched."""
+    n = 0
+    with closing(_conn()) as c:
+        live_files = {r["id"] for r in c.execute("SELECT id FROM doc_files WHERE status IN (%s) OR status='deleting'"
+                                                 % ",".join("?" * len(LIVE)), LIVE)}
+        live_sessions = {r["id"] for r in c.execute("SELECT id FROM doc_sessions WHERE status IN ('active', 'deleting')")}
+    cutoff = _now() - 3600                               # an upload being written right now is never an orphan
+    for owner_dir in (_root() / "tmp").glob("*") if (_root() / "tmp").exists() else []:
+        for sdir in owner_dir.iterdir():
+            if not (sdir.is_dir() and _valid_id(sdir.name)):
+                continue
+            for fdir in [p for p in sdir.iterdir() if p.is_dir() and _valid_id(p.name)]:
+                if fdir.name not in live_files and fdir.stat().st_mtime < cutoff:
+                    shutil.rmtree(fdir, ignore_errors=True)
+                    n += 1
+            if sdir.name not in live_sessions and sdir.stat().st_mtime < cutoff and not any(sdir.iterdir()):
+                sdir.rmdir()
+                n += 1
+    for owner_dir in (_root() / "retained").glob("*") if (_root() / "retained").exists() else []:
+        for fdir in owner_dir.iterdir():
+            if fdir.is_dir() and _valid_id(fdir.name) and fdir.name not in live_files and fdir.stat().st_mtime < cutoff:
+                shutil.rmtree(fdir, ignore_errors=True)
+                n += 1
+    return n
+
+
+def storage_report() -> dict:
+    """Bytes on disk by kind (for the admin metrics)."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT mode, COUNT(*) n, COALESCE(SUM(size), 0) b FROM doc_files WHERE status IN (%s) "
+                         "GROUP BY mode" % ",".join("?" * len(LIVE)), LIVE).fetchall()
+        sessions = c.execute("SELECT COUNT(*) FROM doc_sessions WHERE status='active'").fetchone()[0]
+    out = {"active_sessions": sessions, "temporary_files": 0, "temporary_upload_bytes": 0, "retained_files": 0,
+           "retained_upload_bytes": 0}
+    for r in rows:
+        out[f"{r['mode']}_files"], out[f"{r['mode']}_upload_bytes"] = r["n"], r["b"]
+    out["disk_bytes"] = {"tmp": _dir_bytes(_root() / "tmp"), "retained": _dir_bytes(_root() / "retained")}
+    return out
+
+
+_sweeper: Optional[threading.Thread] = None
+_sweeper_lock = threading.Lock()
+
+
+def ensure_sweeper():
+    """Start the periodic cleanup once per process (from the app's start-up warm-up, app/main.py)."""
+    global _sweeper
+    with _sweeper_lock:
+        if _sweeper is not None and _sweeper.is_alive():
+            return
+
+        def run():
+            while True:
+                try:
+                    sweep()
+                except Exception:
+                    log.exception("Document Chat cleanup failed")
+                time.sleep(max(1, get_settings().doc_chat_sweep_minutes) * 60)
+
+        _sweeper = threading.Thread(target=run, name="doc-chat-cleanup", daemon=True)
+        _sweeper.start()

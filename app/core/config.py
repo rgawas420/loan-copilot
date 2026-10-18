@@ -142,6 +142,16 @@ class Settings(BaseSettings):
     attachment_dir: Path = BASE_DIR / "var" / "attachments"  # text extracted from files attached to chats
     attachment_max_mb: int = 15
     attachment_retention_days: int = 30                  # an upload is deleted this long after it was last used
+    # Document Chat (app/services/doc_chat_store.py): temporary by default, retained only by the user's choice
+    doc_chat_enabled: bool = True
+    doc_chat_dir: Path = BASE_DIR / "var" / "doc_chat"   # tmp/ (deleted with the session) and retained/
+    doc_chat_db: Path = BASE_DIR / "var" / "doc_chat.db"
+    doc_chat_retention_hours: int = 24                   # a temporary session expires this long after its last activity
+    doc_chat_max_file_mb: int = 25
+    doc_chat_max_pages: int = 300
+    doc_chat_max_files: int = 10                         # per chat
+    doc_chat_retained_quota_mb: int = 200                # saved documents per user
+    doc_chat_sweep_minutes: int = 15
     ads_enabled: bool = True                             # sponsored cards under knowledge-base answers
     ads_every_n_answers: int = 3                         # at most one ad per this many answers, per user
     # Branch map under customer-profile answers: OpenStreetMap (Nominatim) search, no key; cached, 1 request/s.
