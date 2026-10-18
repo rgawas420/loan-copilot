@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.services.ingestion import ALLOWED_EXTENSIONS, IMAGE_EXTENSIONS, extract
 
 MAX_CHARS = 60000
+FULL_MAX_CHARS = 2_000_000      # a bank statement longer than MAX_CHARS is kept whole for its analysis
 ID_RE = re.compile(r"^[0-9a-f]{24}$")
 MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
          ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff"}
@@ -25,6 +26,7 @@ class Attachment(NamedTuple):
     text: str
     id: str = ""
     kind: str = "file"                 # "image" or "file"
+    full: str = ""                     # the whole text of a long bank statement (text is cut at MAX_CHARS)
 
 
 class AttachmentError(Exception):
@@ -83,9 +85,15 @@ def save(user_id: int, filename: str, data: bytes, use_vision: bool = True) -> d
         raise
     if not is_image:
         original.unlink(missing_ok=True)          # only images are kept (to show them in the chat)
+    full = ""
+    if not is_image and len(text) > MAX_CHARS:    # a long bank statement: every month is needed for ABB / BTO
+        from app.rag import statement
+        if statement.looks_like(text):
+            full = text[:FULL_MAX_CHARS]
     info = {"id": aid, "name": name[:160], "size": len(data), "chars": len(text), "truncated": len(text) > MAX_CHARS,
             "kind": "image" if is_image else "file", "read_with": read_with}
-    (d / f"{aid}.json").write_text(json.dumps({**info, "ext": ext, "text": text[:MAX_CHARS], "ocr": ocr[:MAX_CHARS]},
+    (d / f"{aid}.json").write_text(json.dumps({**info, "ext": ext, "text": text[:MAX_CHARS], "ocr": ocr[:MAX_CHARS],
+                                               **({"full": full} if full else {})},
                                               ensure_ascii=False), encoding="utf-8")
     return info
 
@@ -99,7 +107,7 @@ def load(user_id: int, ids: List[str]) -> List[Attachment]:
         f = _dir(user_id) / f"{aid}.json"
         if f.exists():
             data = json.loads(f.read_text(encoding="utf-8"))
-            out.append(Attachment(data["name"], data["text"], aid, data.get("kind", "file")))
+            out.append(Attachment(data["name"], data["text"], aid, data.get("kind", "file"), data.get("full", "")))
     return out
 
 

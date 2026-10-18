@@ -105,18 +105,47 @@ def _cell(v) -> str:
     return re.sub(r"\s+", " ", str(v)).strip()
 
 
+def _header_index(grid: List[List[str]]) -> Optional[int]:
+    """The header row of a grid of cell strings: the first well-filled row that is mostly words, not figures."""
+    window = grid[:HEADER_SCAN_ROWS]
+    widest = max(sum(1 for v in r if v) for r in window)
+    return next((i for i, r in enumerate(window)
+                 if sum(1 for v in r if v) >= max(2, widest / 2)
+                 and sum(1 for v in r if v and not re.fullmatch(r"[\d.,%\-/ ]+", v)) >= sum(1 for v in r if v) / 2),
+                None)
+
+
+_DATA_CELL = re.compile(r"-?[\d,]+(?:\.\d+)?")
+
+
+def continue_tables(tables: List[list]) -> List[list]:
+    """A table that runs over several pages (a bank statement) prints its header on the first page only. A table
+    with the same number of columns as the one before it that starts with a data row (a bare number in it) is
+    its continuation: it gets that header, so its first row is read as a row and not as the header."""
+    out, header = [], None
+    for rows in tables:
+        grid = [r for r in ([_cell(v) for v in r] for r in rows) if any(r)]
+        if not grid:
+            out.append(rows)
+            continue
+        first = grid[0]
+        if header and len(first) == len(header) and first != header and any(_DATA_CELL.fullmatch(v) for v in first):
+            out.append([header] + grid)
+            continue
+        h = _header_index(grid)
+        header = grid[h] if h is not None and not any(_DATA_CELL.fullmatch(v) for v in grid[h]) else None
+        out.append(rows)
+    return out
+
+
 def table_part(label: str, rows: Iterable[Iterable]) -> Optional[Part]:
     """Render a grid as "Header: value | ..." rows. Title rows above the header become context."""
     grid = [[_cell(v) for v in r] for r in rows]
     grid = [r for r in grid if any(r)]
     if not grid:
         return None
-    window = grid[:HEADER_SCAN_ROWS]
-    widest = max(sum(1 for v in r if v) for r in window)
-    h = next((i for i, r in enumerate(window)
-              if sum(1 for v in r if v) >= max(2, widest / 2)
-              and sum(1 for v in r if v and not re.fullmatch(r"[\d.,%\-/ ]+", v)) >= sum(1 for v in r if v) / 2),
-             None)
+    widest = max(sum(1 for v in r if v) for r in grid[:HEADER_SCAN_ROWS])
+    h = _header_index(grid)
     if h is None or widest < 2:                       # no usable header: plain rows
         rows = [" | ".join(v for v in r if v) for r in grid]
         if widest == 1 and len(rows) > 1 and not re.search(r"\d", rows[0]):   # single column with a title
@@ -237,6 +266,8 @@ def _pdf(path: Path) -> List[Part]:
             if sum(len(ln["text"]) for ln in lines) < MIN_PAGE_TEXT and not tables and ocr.available():
                 ocr_text = ocr.ocr_image(page.get_pixmap(dpi=150).tobytes("png"))
             pages.append((i, lines, tables, ocr_text))
+    flat = iter(continue_tables([t for _, _, tables, _ in pages for t in tables]))
+    pages = [(i, lines, [next(flat) for _ in tables], ocr_text) for i, lines, tables, ocr_text in pages]
 
     sizes = Counter()
     for _, lines, _, _ in pages:

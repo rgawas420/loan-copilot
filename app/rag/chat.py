@@ -154,7 +154,8 @@ class Prepared:
         # unrelated passages cannot leak into a summary of the user's own document.
         self.focus = about_upload(question, self.attachments)
         # an uploaded bank statement: ABB, credits, bounces ... computed by the app (app/rag/statement.py)
-        self.statement = statement.from_attachments(question, self.attachments, self.focus) if not profile else None
+        self.statement = (statement.from_attachments(question, self.attachments, self.focus, use_llm=use_llm)
+                          if not profile else None)
         if self.direct:
             plan = retrieval.understand(question, self.history, loan_type, use_llm=False)
             self.retrieval = retrieval.Retrieval(
