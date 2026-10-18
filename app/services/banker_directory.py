@@ -31,7 +31,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from app.rag import entities
 
 log = logging.getLogger(__name__)
-DIRECTORY_VERSION = "6"           # bump when parsing / normalisation changes: the next sync rebuilds
+DIRECTORY_VERSION = "7"           # unwrap imported business records before parsing contact labels
                                   # 4: lenders of the flyer collections added to the bank list
                                   # 5: RM-list lenders added to the bank list, list spellings ("YES")
                                   # 6: spacing variants, "technology" as a company word

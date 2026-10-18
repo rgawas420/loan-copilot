@@ -188,7 +188,11 @@ Every upload, reprocess, sync, archive, restore and delete is recorded in the ac
 - **`VECTOR_STORE=local`** (recommended) keeps the vectors in one file (`VECTOR_INDEX_PATH`, default `var/vectors.npz`)
   and searches them in memory: exact cosine search, a few milliseconds, no network (Pinecone queries stall now and
   then for 8-45 s). The sync keeps it up to date and saves it after each change; at startup it re-indexes any file
-  whose vectors are missing from it (e.g. an older backup restored). `python migrate_to_local_vectors.py` copies the
+  whose vectors are missing from it (e.g. an older backup restored). A running app checks for a newly saved index
+  on each search and loads completed imports automatically, without a restart or a user selecting files. It keeps
+  unsaved in-process indexing work and the last valid snapshot if a replacement cannot be read. Normal loan
+  questions also search the structured tables and banker directory automatically; sources and pending approval
+  remain attached to the retrieved evidence. `python migrate_to_local_vectors.py` copies the
   vectors from Pinecone once, without re-embedding. See [app/rag/localvectors.py](app/rag/localvectors.py).
 - **Without `PINECONE_API_KEY`** the app builds an in-memory KB from the Urban Money folder, `data/sample_kb/`
   and earlier uploads at startup (re-embedding everything on each start; OCR results are cached). Set the key to use Pinecone; the index dimension 384 matches `BAAI/bge-small-en-v1.5` (changing `EMBEDDING_MODEL` re-indexes every file once at the next sync).
@@ -487,3 +491,15 @@ frontend/src/api.js         API client + SSE stream       frontend/src/component
 ```
 
 The review findings that led to this version, and their status, are in [bugs.md](bugs.md).
+
+### Structured business data search
+
+Startup knowledge-base sync imports the main `data/Urban_Money_RAG_Data/data/` package and every `batches/*/data/` package. Contacts, codes, payouts, serviceability, employers, eligibility rules, document requirements, policy claims, fact candidates, FAQs, bank parameters, and policy chunks feed SQLite table lookup and keyword retrieval. Reference datasets accept CSV or JSONL (CSV takes precedence); the original specialized code/payout/serviceability imports require CSV. Source metadata supplies provenance.
+
+Searchable records retain their approval status. Pending records are reference evidence, not approved lending rules; the approved policy-fact path still requires admin approval. Imports refresh changed files, remove deleted dataset content, and preserve package search entries across policy-folder syncs. Changes are picked up at the next startup or manual KB sync, not by a live filesystem watcher.
+
+`database/`, `schemas/`, `reports/`, and `scripts/` are operational resources rather than answer evidence. Raw `source_rows.jsonl` staging data remains excluded. No PostgreSQL server or new embeddings are required for this structured-data search.
+
+External delivery intake is configured in `data/Urban_Money_RAG_Data/delivery_sources.json` and runs before every full startup/manual KB sync. Run `python import_data_deliveries.py --sync` to import and index on demand. This uses startup/manual background sync, not a live filesystem watcher. Missing source folders are reported without removing imported data.
+
+Intake checks file SHA-256 hashes and stable record IDs, preferring JSONL over CSV. New business records are published as immutable delta batches with CSV mirrors for specialized lookups. Identical records are skipped; changed records with an existing ID are reported as conflicts for review and do not overwrite existing data. New supported policy documents are content-deduplicated into the configured policy folder, where the existing extraction, chunking, metadata, embedding and vector-sync pipeline handles them. Operational files retain their batch subfolders. Staging rows stay archived and outside shared retrieval. Content-addressed import reports are written under the package's `reports/` folder.

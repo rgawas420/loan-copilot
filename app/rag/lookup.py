@@ -102,9 +102,10 @@ CREATE TABLE IF NOT EXISTS kb_row_files(path TEXT PRIMARY KEY, sha TEXT, meta TE
 """
 
 
-def index_rows(db, rel: str, parts, meta: dict) -> int:
+def index_rows(db, rel: str, parts, meta: dict, *, replace: bool = True) -> int:
     """Replace one file's rows. Only table parts have rows (spreadsheets, CSV); other files get none."""
-    remove_rows(db, rel)
+    if replace:
+        remove_rows(db, rel)
     doc_line = " | ".join(x for x in (meta.get("title"), meta.get("bank"), meta.get("product"), meta.get("category")) if x)
     rows = [(rel, p.label, " | ".join(x for x in (doc_line, p.label, p.context) if x), r)
             for p in parts for r in p.rows if r.strip()]

@@ -61,6 +61,7 @@ _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun",
 
 def _fields(text: str) -> Dict[str, str]:
     """'Lender Name: X | City*: Pune | ...' -> {'lender': 'X', 'city': 'Pune', ...} (labelled columns only)."""
+    text = re.sub(r"^\s*Business record:\s*", "", text, flags=re.I)
     raw = {}
     for part in text.split("|"):
         if ":" not in part:

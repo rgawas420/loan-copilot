@@ -178,6 +178,8 @@ def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date
         notes.append(f"expired {until}")
     if (doc.get("path") or "").startswith(STAGING_PREFIX):
         notes.append("imported package, pending approval")     # imported is not approved (its records say pending)
+    elif (doc.get("path") or "").startswith("Drive Imports/"):
+        notes.append("Drive import, pending approval")
     return {"source_type": st, "source_label": label, "base": base, "priority": max(0, prio), "notes": notes,
             "custom": doc.get("priority") is not None}
 

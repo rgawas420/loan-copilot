@@ -197,3 +197,18 @@ def test_a_pincode_list_of_any_size_goes_to_the_keyword_index_only(folder):
     assert r["keyword_only"] == ["Lender Pincode List.csv"] and r["indexed"] == ["policy.txt"]
     assert not any("400010" in d.page_content for d in store.docs.values())     # no pincode vectors
     assert kb.keyword_search("is 400010 serviceable?")                             # still found exactly
+
+
+def test_keyword_replacement_by_rowid_preserves_other_sources(folder):
+    with kb._db() as db:
+        kb._index_keywords(db, 'changed.txt', ['old'], [Document(page_content='obsolete rate')])
+        kb._index_keywords(db, 'retained.txt', ['keep'], [Document(page_content='retained rate')])
+        rowids = [r[0] for r in db.execute("SELECT rowid FROM kb_fts WHERE path='changed.txt'")]
+        statements = []
+        db.set_trace_callback(statements.append)
+        kb._index_keywords(db, 'changed.txt', ['new'], [Document(page_content='current rate')],
+                           old_rowids=rowids)
+        assert [tuple(r) for r in db.execute('SELECT id,path,text FROM kb_fts ORDER BY id')] == [
+            ('keep', 'retained.txt', 'retained rate'), ('new', 'changed.txt', 'current rate')]
+        deletes = [s for s in statements if s.startswith('DELETE FROM kb_fts WHERE')]
+        assert deletes and all('WHERE rowid=' in s for s in deletes)

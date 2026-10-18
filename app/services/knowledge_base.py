@@ -346,9 +346,19 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     report["repaired"] = lost
                     log.warning("KB: %d indexed files have no vectors in the local index; indexing them again", len(lost))
             unsaved = 0
+            if only is None:
+                from app.services import delivery_import
+                report["delivery_import"] = delivery_import.sync()
             files = discover(root)
             if only is not None:
                 files = [p for p in files if _rel(p, root) in only]
+            # FTS path columns are UNINDEXED. Inventory once rather than scan the
+            # entire corpus twice for every brand-new file, including text-only files.
+            keyword_rowids = {}
+            for row in db.execute("SELECT rowid, path FROM kb_fts"):
+                keyword_rowids.setdefault(row[1], []).append(row[0])
+            keyword_paths = set(keyword_rowids)
+            row_paths = {r[0] for r in db.execute("SELECT DISTINCT path FROM kb_rows")}
             # content hash -> the one path searched for it. A file identical to one already indexed (the same list
             # saved in two folders) is not indexed again: its copies would be counted and quoted twice.
             sha_owner: Dict[str, str] = {}
@@ -416,8 +426,9 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                 ids = chunk_ids(rel, sha, len(docs))
                 if len(docs) > max_vector_chunks or _doc_type(db, rel, parts) in KEYWORD_ONLY_TYPES:
                     # a huge list, or a pincode / company list: exact lookups, keyword index only
-                    _index_keywords(db, rel, ids, docs)
-                    lookup.index_rows(db, rel, parts, meta)
+                    _index_keywords(db, rel, ids, docs, replace=rel in keyword_paths,
+                                    old_rowids=keyword_rowids.get(rel))
+                    lookup.index_rows(db, rel, parts, meta, replace=rel in row_paths)
                     db.execute("INSERT OR REPLACE INTO kb_files VALUES (?,?,?,?,?,?,?,?,?)",
                                (store, rel, sha, st.st_size, st.st_mtime, len(docs), "keyword", None, _now()))
                     db.commit()
@@ -441,8 +452,9 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     log.exception("KB: vector upload failed for %s", rel)
                     report["failed"].append(f"{rel}: upload failed ({type(e).__name__}); will retry")
                     continue
-                _index_keywords(db, rel, ids, docs)
-                lookup.index_rows(db, rel, parts, meta)
+                _index_keywords(db, rel, ids, docs, replace=rel in keyword_paths,
+                                old_rowids=keyword_rowids.get(rel))
+                lookup.index_rows(db, rel, parts, meta, replace=rel in row_paths)
                 db.execute("UPDATE kb_files SET status='indexed' WHERE store=? AND path=?", (store, rel))
                 db.commit()
                 report["indexed"].append(rel)
@@ -474,7 +486,8 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     kb_audit.record("remove", by, rel, detail=why)
                 log.info("KB: removed %s", rel)
             stale = [r[0] for r in db.execute("SELECT DISTINCT path FROM kb_fts")
-                     if r[0] not in seen and (only is None or r[0] in only)]
+                     if not r[0].startswith(STRUCTURED_PREFIX)
+                     and r[0] not in seen and (only is None or r[0] in only)]
             db.executemany("DELETE FROM kb_fts WHERE path=?", [(p,) for p in stale])
             for p in lookup.indexed_paths(db):
                 if p.startswith(STRUCTURED_PREFIX):        # imported packages: not files of this folder
@@ -543,8 +556,13 @@ def _backfill_rows(db, path: Path, rel: str, sha: str):
         log.exception("KB: could not build the row index for %s", rel)
 
 
-def _index_keywords(db, rel: str, ids: List[str], docs: List[Document]):
-    db.execute("DELETE FROM kb_fts WHERE path=?", (rel,))
+def _index_keywords(db, rel: str, ids: List[str], docs: List[Document], *, replace: bool = True,
+                    old_rowids=None):
+    if replace:
+        if old_rowids is None:
+            db.execute("DELETE FROM kb_fts WHERE path=?", (rel,))
+        else:
+            db.executemany("DELETE FROM kb_fts WHERE rowid=?", [(i,) for i in old_rowids])
     db.executemany("INSERT INTO kb_fts(id, path, meta, text) VALUES (?,?,?,?)",
                    [(i, rel, json.dumps(d.metadata), d.page_content) for i, d in zip(ids, docs)])
 

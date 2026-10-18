@@ -79,6 +79,60 @@ def test_saved_file_reloads_and_another_embedding_model_is_not_used(tmp_path):
     assert len(make(path)) == 0                                   # unreadable: start empty, the sync repairs it
 
 
+def test_running_reader_sees_external_import_and_replacement_on_next_search(tmp_path):
+    path = tmp_path / "vectors.npz"
+    reader = make(path)  # app starts before the first import
+    writer = make(path)
+    writer.add_documents(docs(("old loan rule", {"source": "old.md"})), ids=["old"])
+    writer.flush()
+    assert reader.similarity_search("loan")[0].id == "old"
+    writer.delete(ids=["old"])
+    writer.add_documents(docs(("new loan rule", {"source": "Drive Imports/new.md", "approval_status": "pending"})),
+                         ids=["new"])
+    writer.flush()
+    hits = reader.similarity_search("loan")
+    assert [d.id for d in hits] == ["new"]
+    assert hits[0].metadata["approval_status"] == "pending"
+    assert not reader.refresh_if_changed()  # unchanged file is not loaded repeatedly
+
+
+def test_external_refresh_preserves_unsaved_in_process_documents(tmp_path):
+    path = tmp_path / "vectors.npz"
+    writer = make(path)
+    writer.add_documents(docs(("base loan rule", {})), ids=["base"])
+    writer.flush()
+    reader = make(path)
+    reader.add_documents(docs(("local unsaved loan rule", {})), ids=["local"])
+    writer.add_documents(docs(("external loan rule", {})), ids=["external"])
+    writer.flush()
+    assert not reader.refresh_if_changed()
+    assert {d.id for d in reader.similarity_search("loan", k=10)} == {"base", "local"}
+
+
+def test_bad_external_index_keeps_last_good_search_then_recovers(tmp_path):
+    path = tmp_path / "vectors.npz"
+    writer = make(path)
+    writer.add_documents(docs(("existing loan rule", {})), ids=["base"])
+    writer.flush()
+    reader = make(path)
+    path.write_bytes(b"incomplete index")
+    assert reader.similarity_search("loan")[0].id == "base"
+    assert not reader.refresh_if_changed()
+    writer.add_documents(docs(("repaired loan rule", {})), ids=["repair"])
+    writer.flush()
+    assert reader.has_all(["base", "repair"])
+
+
+def test_external_snapshot_is_loaded_before_local_update(tmp_path):
+    path = tmp_path / "vectors.npz"
+    writer, reader = make(path), make(path)
+    writer.add_documents(docs(("imported loan rule", {})), ids=["imported"])
+    writer.flush()
+    reader.add_documents(docs(("uploaded loan rule", {})), ids=["uploaded"])
+    reader.flush()
+    assert make(path).has_all(["imported", "uploaded"])
+
+
 @pytest.fixture
 def local_kb(monkeypatch, tmp_path):
     root = tmp_path / "Urban Money"

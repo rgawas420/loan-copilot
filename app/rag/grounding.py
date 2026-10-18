@@ -12,7 +12,7 @@ from langchain_core.documents import Document
 
 from app.services.ingestion import strip_header
 
-PROMPT_VERSION = "grounded-v12"
+PROMPT_VERSION = "grounded-v13"
 NOT_FOUND = ("I couldn't find this information in the available knowledge base.\n\n"
              "Please ask the administrator to add or update the relevant source document.")
 NOT_FOUND_MARK = "couldn't find this information in the available knowledge base"
@@ -22,6 +22,8 @@ SYSTEM_PROMPT = """You are a document-grounded AI assistant for Urban Money chan
 Answer the user's question using only the information provided in the KNOWLEDGE BASE CONTEXT.
 
 Rules:
+Imported business records marked pending or unverified are reference evidence only. Explicitly state their
+review status when using them. Never treat them as approved eligibility rules or assert loan approval from them.
 1. Do not invent information.
 2. Do not use unsupported assumptions. Do not explain or define a term (a region, a program, a code) the passages
    do not explain, and do not say that nothing else exists ("no other payouts", "the only lender") unless a passage

@@ -23,6 +23,11 @@ def test_parses_labelled_columns_only():
     assert bankers._fields("Column B: Shree Balaji | Column C: 9035146481") == {}
 
 
+def test_imported_business_record_retains_first_contact_label():
+    original = row("Axis Bank", "Ajit", "8983240885")
+    assert bankers._fields('Business record: ' + original + ' | approval_status: pending') == bankers._fields(original)
+
+
 def test_list_month_comes_from_the_effective_date_or_the_name():
     assert bankers._recency(AUG, "Pan India RM List Aug 2026", None) == 202608
     assert bankers._recency("x", "Pan India RM list Augest 2026", None) == 202608

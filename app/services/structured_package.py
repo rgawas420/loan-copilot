@@ -10,6 +10,9 @@ Packages: the main one (<package dir>/data, published as "Structured Package/...
 beside it in <package dir>/batches/<name>/data (published as "Structured Package/batches/<name>/..."). A batch is
 an addition: it never replaces the main package's rows. Deliveries differ in their columns (contact_role / role,
 payout_raw / numeric_payout_candidates, serviceability_status / listed_status ...), so each builder reads both.
+Employers, rules, requirements, claims, candidate facts, FAQs, bank parameters and policy chunks are also
+imported as reference rows. All imported tables feed keyword retrieval as well as exact table lookups;
+policy facts still require approval before the approved-fact answer path uses them.
 Raw staging rows (source_rows.jsonl) are kept with the package but never indexed: the delivery says they must not
 become a shared knowledge base, and the tables above already hold their business content.
 
@@ -39,7 +42,7 @@ BY = "system (structured package)"
 PREFIX = "Structured Package/"
 META_ROWS_KEY = "structured_package:rows"
 META_FACTS_KEY = "structured_package:facts"
-PACKAGE_VERSION = "3"             # bump when the rows built from the package change: the next sync re-imports
+PACKAGE_VERSION = "4"             # bump when the rows built from the package change: the next sync re-imports
                                   # 2: contacts split back into their RM lists (contact_evidence.csv)
                                   # 3: batches, both column layouts, code holders / asset and area conditions
 
@@ -273,11 +276,33 @@ def _serviceability_rows(path: Path, sources: Dict[str, dict]) -> List[Part]:
     return _part(out, "Sheet: serviceability")
 
 
+def _business_rows(path: Path, sources: Dict[str, dict]) -> List[Part]:
+    """Keep business records searchable with their original labels and review status."""
+    rows = []
+    for record in _records(path.parent, path.stem):
+        bits = ["Imported business data; verify pending records before applying lending rules"]
+        for key, value in record.items():
+            if value is None or value == "" or key in {"embedding", "vector"}:
+                continue
+            rendered = json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+            bits.append(f"{key.replace('_', ' ')}: {rendered}")
+        title = _source_title(record, sources)
+        if title:
+            bits.append(f"SOURCE TITLE: {title}")
+        rows.append(" | ".join(bits))
+    return _part(rows, f"Sheet: {path.stem}")
+
+
 ROW_SPECS = {
     "urban_money_codes.csv": {"title": "Structured Urban Money codes", "category": "Codes", "builder": _codes_rows},
     "payouts.csv": {"title": "Structured payouts", "category": "Payout", "builder": _payout_rows},
     "serviceability.csv": {"title": "Structured serviceability", "category": "Pincode list", "builder": _serviceability_rows},
 }
+ROW_SPECS.update({name + ".csv": {"title": "Structured " + name.replace("_", " "),
+                                  "category": "Company list" if name == "employers" else "Reference",
+                                  "builder": _business_rows}
+                  for name in ("employers", "eligibility_rules", "document_requirements", "policy_claims",
+                               "fact_candidates", "faqs", "bank_parameters", "policy_chunks")})
 
 
 def _rel(name: str, prefix: str = PREFIX) -> str:
@@ -286,7 +311,7 @@ def _rel(name: str, prefix: str = PREFIX) -> str:
 
 def _row_fingerprint(d: Path) -> str:
     h = hashlib.sha256(PACKAGE_VERSION.encode())
-    for name in sorted([*ROW_SPECS, "contacts.csv", "contacts.jsonl", "contact_evidence.csv", "contact_evidence.jsonl",
+    for name in sorted([*ROW_SPECS, *(Path(n).stem + ".jsonl" for n in ROW_SPECS), "contacts.csv", "contacts.jsonl", "contact_evidence.csv", "contact_evidence.jsonl",
                         "sources.csv"]):
         path = d / name
         if path.is_file():
@@ -362,7 +387,17 @@ def _upsert_row_source(db, rel: str, path: Optional[Path], meta: dict, parts: Li
                (clean["title"], clean["bank"], clean["product"], clean["category"], clean["category"],
                 datetime.now(timezone.utc).isoformat(timespec="seconds"), rel))
     chunk_meta = kb_versions.chunk_meta(rel, sha) or {**meta, "sha": sha[:12]}
-    return lookup.index_rows(db, rel, parts, chunk_meta)
+    count = lookup.index_rows(db, rel, parts, chunk_meta)
+    # Also expose business rows to ordinary questions, not only the table-intent router.
+    # Group rows to bound the size of the second full-text index; no embedding download is needed.
+    from app.services.knowledge_base import _index_keywords, chunk_ids
+    from langchain_core.documents import Document
+    rows = [row for part in parts for row in part.rows]
+    docs = [Document(page_content="Source: " + rel + "\n" + "\n".join(rows[i:i + 10]),
+                     metadata={**chunk_meta, "source": rel, "corpus": "urban_money"})
+            for i in range(0, len(rows), 10)]
+    _index_keywords(db, rel, chunk_ids(rel, sha, len(docs)), docs)
+    return count
 
 
 def _own_paths(db, pkg: Package) -> List[str]:
@@ -378,7 +413,13 @@ def _sync_rows(pkg: Package, report: dict) -> List[str]:
     gone: List[str] = []
     with closing(_db()) as db:
         prior = db.execute("SELECT value FROM kb_meta WHERE key=?", (pkg.key(META_ROWS_KEY),)).fetchone()
-        if prior and prior[0] == fp and _own_paths(db, pkg):
+        owned = _own_paths(db, pkg)
+        keywords_present = False
+        if prior and prior[0] == fp and owned:
+            searchable = {r[0] for r in db.execute("SELECT DISTINCT path FROM kb_fts WHERE path LIKE ?",
+                                                  (pkg.prefix + "%",))}
+            keywords_present = set(owned).issubset(searchable)
+        if prior and prior[0] == fp and owned and keywords_present:
             return []
         if prior and prior[0] == fp:
             log.warning("Structured package %s: rows missing from the row index; importing them again", pkg.name or "main")
@@ -390,10 +431,21 @@ def _sync_rows(pkg: Package, report: dict) -> List[str]:
         gone = [p for p in _own_paths(db, pkg) if p.startswith(pkg.prefix + "contacts") and p not in contacts]
         for rel in gone:                                  # a list no longer in the package
             lookup.remove_rows(db, rel)
+            db.execute("DELETE FROM kb_fts WHERE path=?", (rel,))
         for name, spec in ROW_SPECS.items():
             path, rel = d / name, _rel(name, pkg.prefix)
+            if not path.is_file() and spec["builder"] is _business_rows:
+                path = path.with_suffix(".jsonl")
             if not path.is_file():
                 lookup.remove_rows(db, rel)
+                db.execute("DELETE FROM kb_fts WHERE path=?", (rel,))
+                continue
+            # Deliveries often repeat the entire employer master. Reuse the main
+            # package's identical dataset instead of storing hundreds of thousands of rows twice.
+            main_path = data_dir() / path.name
+            if pkg.name and main_path.is_file() and _sha(path) == _sha(main_path):
+                lookup.remove_rows(db, rel)
+                db.execute("DELETE FROM kb_fts WHERE path=?", (rel,))
                 continue
             parts = spec["builder"](path, sources)
             title = spec["title"] + (f" ({pkg.name})" if pkg.name else "")

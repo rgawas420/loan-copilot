@@ -63,7 +63,7 @@ def test_sync_imports_structured_rows_and_pending_facts(monkeypatch, tmp_path):
            "b1,HDFC Bank,Home Loan,Salaried,cibil_score,gte,700,,,score,{},[],pending,False,2026-08-01,,internal,src5,v5,https://example.com/src5,\"{\"\"line_start\"\": 10, \"\"line_end\"\": 10}\",Min CIBIL 700\n")
 
     report = kb.sync()
-    assert report["structured_package"]["row_files"] == 4
+    assert report["structured_package"]["row_files"] == 5
     assert report["structured_package"]["facts"]["added"] == 1
 
     with closing(kb._db()) as db:
@@ -217,3 +217,42 @@ def test_version_caches_follow_changes_made_by_another_process(monkeypatch, tmp_
         db.execute("UPDATE kb_versions SET status='DISABLED' WHERE doc_id=?", (doc,))
         db.commit()
     assert rel not in kb_versions.active_versions()
+
+def test_business_data_is_searchable_and_stays_current(monkeypatch, tmp_path):
+    import json
+    _setup(monkeypatch, tmp_path)
+    pkg = tmp_path / 'pkg' / 'data'
+    _write(pkg / 'faqs.jsonl', json.dumps({'faq_id': 'f1', 'question': 'What is the Zephyr program?',
+                                         'answer': 'Zephyr supports solar equipment.', 'approval_status': 'pending'}) + '\n')
+    kb.sync()
+    hits = kb.lexical_search('Zephyr solar', 5)
+    assert any('solar equipment' in d.page_content and 'pending' in d.page_content for d in hits)
+    kb.sync()
+    assert kb.lexical_search('Zephyr solar', 5)
+    with closing(kb._db()) as db:
+        db.execute("DELETE FROM kb_fts WHERE path='Structured Package/faqs.csv'")
+        db.commit()
+    kb.sync()
+    assert kb.lexical_search('Zephyr solar', 5)
+    _write(pkg / 'faqs.jsonl', json.dumps({'faq_id': 'f1', 'question': 'What is the Orion program?',
+                                         'answer': 'Orion supports wind equipment.'}) + '\n')
+    kb.sync()
+    assert not kb.lexical_search('Zephyr', 5)
+    assert kb.lexical_search('Orion', 5)
+    (pkg / 'faqs.jsonl').unlink()
+    kb.sync()
+    assert not kb.lexical_search('Orion', 5)
+
+def test_identical_batch_dataset_reuses_main_search_entries(monkeypatch, tmp_path):
+    main = _setup(monkeypatch, tmp_path)
+    text = 'record_id,lender_name,employer_name,approval_status\ne1,HDFC Bank,Zephyr Solar,pending\n'
+    _write(main / 'employers.csv', text)
+    batch = tmp_path / 'pkg' / 'batches' / 'repeat' / 'data'
+    _write(batch / 'employers.csv', text)
+    kb.sync()
+    assert 'Structured Package/employers.csv' in _paths()
+    assert 'Structured Package/batches/repeat/employers.csv' not in _paths()
+    hits = kb.lexical_search('Zephyr Solar', 5)
+    assert len(hits) == 1
+    kb.sync()
+    assert len(kb.lexical_search('Zephyr Solar', 5)) == 1

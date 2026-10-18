@@ -127,30 +127,53 @@ class LocalVectorStore:
         self._write = threading.RLock()
         self._snap = _Snapshot.empty(dim)
         self._dirty = False
+        self._disk_stamp = None
         self.info: dict = {}
         self._load()
 
     # ------------------------------------------------------------------ persistence
+    def _stamp(self):
+        try:
+            st = self.path.stat()
+            return (st.st_mtime_ns, st.st_size, st.st_ino)
+        except FileNotFoundError:
+            return None
+
+    def refresh_if_changed(self) -> bool:
+        """Pick up a completed external import without discarding an in-process sync."""
+        with self._write:
+            if self._dirty:
+                return False
+            stamp = self._stamp()
+            if stamp is None or stamp == self._disk_stamp:
+                return False
+            return self._load()
+
     def _load(self):
-        if not self.path.exists():
+        # Capture before opening: a concurrent atomic replacement will be noticed
+        # on the next read, even if this load reads the preceding file.
+        self._disk_stamp = self._stamp()
+        if self._disk_stamp is None:
             log.info("Local vector index %s not found; it is built by the knowledge-base sync", self.path)
-            return
+            return False
         try:
             with np.load(self.path, allow_pickle=False) as z:
                 info = json.loads(bytes(z["info"]).decode())
                 if info.get("format") != FORMAT or info.get("model") != self.model or info.get("dim") != self.dim:
                     log.warning("Local vector index %s was made with %s (%s dims); the current model is %s: rebuilding",
                                 self.path, info.get("model"), info.get("dim"), self.model)
-                    return
+                    return False
                 vectors = np.array(z["vectors"], dtype=np.float32)
                 docs = json.loads(zlib.decompress(bytes(z["docs"])).decode())
-            if len(docs) != len(vectors):
-                raise ValueError(f"{len(docs)} documents for {len(vectors)} vectors")
+            if vectors.shape != (len(docs), self.dim):
+                raise ValueError(f"expected {(len(docs), self.dim)} vectors, got {vectors.shape}")
             self._snap = _Snapshot([d[0] for d in docs], vectors, [d[1] for d in docs], [d[2] for d in docs])
             self.info = info
             log.info("Local vector index: %d vectors loaded from %s", len(docs), self.path)
+            return True
         except Exception:
             log.exception("Local vector index %s could not be read; it is rebuilt by the next sync", self.path)
+            return False
 
     def flush(self) -> bool:
         """Save the index if it changed since the last save. True when a file was written."""
@@ -169,10 +192,13 @@ class LocalVectorStore:
                              info=np.frombuffer(json.dumps(info).encode(), dtype=np.uint8))
                     f.flush()
                     os.fsync(f.fileno())
+                    st = os.fstat(f.fileno())
+                    saved_stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
                 os.replace(tmp, self.path)              # atomic: readers and backups see the old or the new file
             finally:
                 tmp.unlink(missing_ok=True)
             self.info, self._dirty = info, False
+            self._disk_stamp = saved_stamp
             log.info("Local vector index saved: %d vectors", len(snap.ids))
             return True
 
@@ -193,6 +219,7 @@ class LocalVectorStore:
         last = {i: n for n, i in enumerate(ids)}                  # a repeated id in one batch: the last one wins
         keep_new = sorted(last.values())
         with self._write:
+            self.refresh_if_changed()
             old = self._snap
             keep_old = [n for n, i in enumerate(old.ids) if i not in last]
             self._snap = _Snapshot([old.ids[n] for n in keep_old] + [ids[n] for n in keep_new],
@@ -204,6 +231,7 @@ class LocalVectorStore:
     def delete(self, ids: Optional[Iterable[str]] = None, **_) -> bool:
         drop = set(ids or [])
         with self._write:
+            self.refresh_if_changed()
             old = self._snap
             keep = [n for n, i in enumerate(old.ids) if i not in drop]
             if len(keep) != len(old.ids):
@@ -214,13 +242,16 @@ class LocalVectorStore:
 
     # ------------------------------------------------------------------ reads
     def __len__(self) -> int:
+        self.refresh_if_changed()
         return len(self._snap.ids)
 
     def has_all(self, ids: Iterable[str]) -> bool:
+        self.refresh_if_changed()
         pos = self._snap.pos
         return all(i in pos for i in ids)
 
     def similarity_search_by_vector_with_score(self, embedding, k: int = 4, filter=None, **_) -> List[Tuple[Document, float]]:
+        self.refresh_if_changed()
         snap = self._snap
         if not snap.ids or k <= 0:
             return []
