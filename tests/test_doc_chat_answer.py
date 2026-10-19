@@ -94,6 +94,32 @@ def test_the_passages_are_the_question_s_own(monkeypatch):
     assert "The processing fee is" not in llm.prompts[1].split("CONVERSATION SO FAR")[0]   # no earlier answer as evidence
 
 
+class FailingLLM(FakeLLM):
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def stream(self, msgs):
+        raise self.error
+        yield
+
+
+def test_provider_failures_say_why(monkeypatch):
+    """The main chat's wording: an empty AI account or an oversized request is named, not "something went wrong"."""
+    from tests.test_llm_failover import _status_error
+    import groq
+    import openai
+    cases = [(_status_error(openai.RateLimitError, 429, "You have no credits remaining", "insufficient_quota"),
+              "run out of credit"),
+             (_status_error(groq.APIStatusError, 413, "Request too large on tokens per minute (TPM)", "rate_limit_exceeded"),
+              "more document text than the AI provider accepts")]
+    for error, words in cases:
+        c, u, sid, _ = _setup(monkeypatch, FailingLLM(error))
+        r = c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": "What is the processing fee?"})
+        err = next(p for k, p in _events(r.text) if k == "error")
+        assert words in err["message"], err
+
+
 def test_full_width_citations_still_cite(monkeypatch):
     c, u, sid, _ = _setup(monkeypatch, FakeLLM(answer="**Processing fee:** 1% of the loan amount【D1】 (page 30)."))
     _, _, sources = _ask(c, sid, "What is the processing fee?")

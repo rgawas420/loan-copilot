@@ -210,6 +210,22 @@ def test_while_groq_is_paused_a_failing_openai_falls_back_to_groq(metered):
         "reason": "unavailable", "seconds_left": failover.status()["paused"]["openai"]["seconds_left"]}}
 
 
+def test_a_paused_main_provider_out_of_credit_is_still_the_error_reported(metered):
+    """OpenAI main and out of credit, so paused and tried last; Groq then refuses a big request. The partner must
+    hear about the empty account (an admin can fix it), not about Groq's size limit."""
+    no_credit = _status_error(openai.RateLimitError, 429, "You have no credits remaining", "insufficient_quota")
+    too_big = _status_error(groq.APIStatusError, 413, "Request too large on tokens per minute (TPM)", "rate_limit_exceeded")
+    o = Fake(replies=[no_credit], model_name="gpt-5-mini")
+    g = Fake(replies=[too_big], model_name="openai/gpt-oss-120b")
+    chat_model = failover.FailoverChat([("openai", o, o.model_name), ("groq", g, g.model_name)])
+    with pytest.raises(openai.RateLimitError):
+        chat_model.invoke("q")                            # openai is paused now
+    with pytest.raises(openai.RateLimitError) as e:
+        list(chat_model.stream("q"))                      # groq first, then the paused openai
+    assert (o.calls, g.calls) == (2, 2)
+    assert "run out of credit" in llm.rate_limit_message(e.value)
+
+
 # ------------------------------------------------------------------ budget
 def test_fallback_stops_at_its_daily_token_budget(metered, monkeypatch):
     monkeypatch.setattr(llm.get_settings(), "llm_fallback_daily_tokens", 1000)

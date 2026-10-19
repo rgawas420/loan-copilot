@@ -141,13 +141,16 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
             yield _sse("error", {"message": str(e), "partial": wrote})
         except Exception as e:
             status = "failed"
-            from app.rag.llm import rate_limit_message, is_rate_limit
-            if is_rate_limit(e):
+            import logging
+            from app.rag import states
+            from app.rag.llm import rate_limit_message
+            st = states.for_error(e)                     # the main chat's reasons and wording
+            if st == states.RATE_LIMITED:                # includes "the AI account has run out of credit"
+                logging.getLogger(__name__).warning("Document Chat stopped by the AI provider: %s", str(e)[:300])
                 yield _sse("error", {"message": rate_limit_message(e), "partial": wrote, "code": "rate_limited"})
             else:
-                import logging
-                logging.getLogger(__name__).exception("Document Chat answer failed")
-                yield _sse("error", {"message": "The answer could not be completed. Please try again.", "partial": wrote})
+                logging.getLogger(__name__).exception("Document Chat answer failed (%s)", st)
+                yield _sse("error", {"message": states.ERROR_MESSAGES[st], "partial": wrote})
         finally:
             gen.close()
             usage.settle(res, status)

@@ -159,7 +159,9 @@ class FailoverChat(Runnable):
         _pause(provider, why, e)
         log.warning("AI provider %s (%s) could not answer after %.1fs (%s)%s: %s", provider, name,
                     time.perf_counter() - t0, why, "; trying the next provider" if more else "", _short(e))
-        return first or e
+        if provider == self.models[0][0]:
+            return e              # if nothing answers, report the main provider's error, even when it was paused and
+        return first or e         # tried last (e.g. its account is out of credit, not the fallback's size limit)
 
     def _answered(self, provider: str, name: Optional[str], t0: float):
         _served.set((self.key, provider, name))
