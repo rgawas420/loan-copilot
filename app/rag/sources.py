@@ -168,6 +168,61 @@ def web_label(url: str, institution: Optional[str] = None) -> str:
     return OFFICIAL if any(_matches(h, d) for d in allowed) else PUBLIC
 
 
+# Within Public: established financial news (reports what lenders and the RBI announce) and comparison /
+# aggregator sites (rates and fees often out of date or "starting from"). Everything else is "other".
+NEWS_DOMAINS = ["economictimes.indiatimes.com", "livemint.com", "business-standard.com", "moneycontrol.com",
+                "thehindubusinessline.com", "financialexpress.com", "reuters.com", "ndtvprofit.com", "cnbctv18.com",
+                "thehindu.com", "indianexpress.com", "hindustantimes.com", "timesofindia.indiatimes.com"]
+AGGREGATOR_DOMAINS = ["bankbazaar.com", "paisabazaar.com", "policybazaar.com", "myloancare.in", "wishfin.com",
+                      "basichomeloan.com", "andromedaloans.com", "creditmantri.com", "loanadda.com", "dialabank.com",
+                      "magicbricks.com", "99acres.com", "nobroker.in", "cleartax.in", "groww.in", "bajajfinservmarkets.in"]
+OFFICIAL_KIND, NEWS_KIND, AGGREGATOR_KIND, OTHER_KIND = "official", "news", "aggregator", "other"
+
+
+def kind(url: str, institution: Optional[str] = None) -> str:
+    """official (a regulator or the institution's own site), news, aggregator, or other."""
+    if web_label(url, institution) == OFFICIAL:
+        return OFFICIAL_KIND
+    h = host(url)
+    if any(_matches(h, d) for d in NEWS_DOMAINS):
+        return NEWS_KIND
+    if any(_matches(h, d) for d in AGGREGATOR_DOMAINS):
+        return AGGREGATOR_KIND
+    return OTHER_KIND
+
+
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance (small strings only)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def lookalike(url: str) -> Optional[str]:
+    """The official domain a non-official host imitates, else None: one typo away from it ("hdfcbnk.com"), or its
+    brand name with a hyphen or digits added ("hdfcbank-loans.in", "sbihomeloan24.com"). A lender's group sites
+    without such marks (kotaksecurities.com) are not look-alikes, only Public."""
+    h = host(url)
+    if not h or web_label(url) == OFFICIAL:
+        return None
+    for dom in _all_official():
+        if dom + "." in h + "." and not _matches(h, dom):          # "icicibank.com.offers.example"
+            return dom
+        if len(dom) >= 8 and _edits(h, dom) == 1:
+            return dom
+        brand, label = dom.split(".")[0], h.split(".")[0]
+        if len(brand) < 3 or brand in ("gov", "nic", "mca", "gst"):
+            continue
+        named = label.startswith(brand) or f"-{brand}" in label        # the brand starts a word, not "taxis"
+        if named and ("-" in label or re.search(r"\d", label)):
+            return dom
+    return None
+
+
 def official_domains_for(question: str, banks: List[str]) -> List[str]:
     """The domains a web search should be limited to: regulator sites for a regulatory question, the lenders' own
     sites when every lender named has a known domain, else [] (search the whole web, results labelled)."""

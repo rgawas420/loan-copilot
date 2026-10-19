@@ -575,7 +575,9 @@ def _web_post(answer: str, question: str, results: List[dict]) -> dict:
     unsupported = (websearch.unsupported_links(answer, results) + figures
                    + [f"{c} (no such search result)" for c in invalid]
                    + [f"{q} (the source says it is a minimum / maximum, e.g. \"starting from\")" for q in qualifiers]
-                   + [f"{s} (only in a search snippet; the page was not read)" for s in snippet_only])
+                   + [f"{s} (only in a search snippet; the page was not read)" for s in snippet_only]
+                   + [f"{f} (only one non-official website gives this; verify on the official site)"
+                      for f in websearch.single_source(answer, results) if f not in figures])
     return {"sources": websearch.cited(answer, refs) if results else [], "unsupported": list(dict.fromkeys(unsupported)),
             "invalid_citations": invalid, "qualifiers": qualifiers, "snippet_only": snippet_only, "evidence": records}
 

@@ -59,9 +59,12 @@ Rules:
    A result marked "search snippet only" is a search engine's excerpt, not the page: do not state a rate, fee,
    amount or limit from it alone; say the page needs to be checked.
    Keep a figure's wording: "starting from 8.5%" is not "8.5%", and "up to ₹50 lakh" is not "₹50 lakh".
-8. Each result is marked Official (a regulator or the lender's own website) or Public (any other website).
-   Prefer Official results. When a fact comes only from a Public result, add "(public source, verify on the
-   official site)" after it. When Official and Public results differ, give the Official value."""
+8. Each result is marked Official (a regulator or the lender's own website) or Public (any other website; a
+   Public one may also say "news" or "comparison site"). Prefer Official results, then news; a comparison site's
+   rates and fees are often out of date. When a fact comes only from a Public result, add "(public source, verify
+   on the official site)" after it. When Official and Public results differ, give the Official value.
+9. When a result shows a page date, give it with a rate, fee or news fact ("as of 12 Aug 2026"). For a question
+   about what applies now, prefer the most recent page, and say so when the only source is over a year old."""
 
 NOT_FOUND = "I couldn't find this in the web search results."
 
@@ -146,15 +149,66 @@ def _excerpt(raw: str, question: str, limit: int = PAGE_EXCERPT) -> str:
     return "\n".join(out)
 
 
+# Questions about what is true now: searched over the last year only, and an older page is marked as such.
+FRESH = re.compile(r"\b(latest|current(?:ly)?|today|now|news|recent(?:ly)?|this (?:week|month|year)|repo rate|"
+                   r"mclr|base rate|interest rates?|roi|offers?)\b", re.I)
+_MONTH = r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+_PAGE_DATE = re.compile(r"(?i)\b(?:last\s+updated|updated\s+on|updated|as\s+on|as\s+of|w\.?\s?e\.?\s?f\.?|effective\s+(?:from|date)|"
+                        rf"published(?:\s+on)?|dated|posted\s+on)\s*[:\-]?\s*((?:\d{{1,2}}(?:st|nd|rd|th)?[\s\-/.]*(?:{_MONTH})[a-z]*[\s\-/.,]*\d{{4}})|"
+                        rf"(?:(?:{_MONTH})[a-z]*\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}})|(?:\d{{1,2}}[/.-]\d{{1,2}}[/.-]\d{{4}})|"
+                        r"(?:\d{4}-\d{2}-\d{2}))")
+OLD_DAYS = 365
+
+
+def page_date(raw: str, published: str = "") -> str:
+    """The date a page says it was updated / takes effect (ISO, "" when none): the provider's published date first,
+    else a "Last updated: 12 Aug 2026" / "w.e.f. 01/10/2026" line of the page."""
+    for cand in ([published] if published else []) + [m.group(1) for m in _PAGE_DATE.finditer((raw or "")[:20000])]:
+        d = _parse_date(cand)
+        if d and 2000 <= d.year <= datetime.now(timezone.utc).year + 1:
+            return d.isoformat()
+    return ""
+
+
+_MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+
+
+def _parse_date(s: str):
+    """'12 Aug 2026', 'August 12, 2026', '12/08/2026' (day first, as in India), '2026-08-12' (or an ISO
+    timestamp) -> date, else None."""
+    from datetime import date
+    s = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", (s or "").strip().lower())
+    try:
+        if m := re.match(r"(\d{4})-(\d{2})-(\d{2})", s):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", s):
+            return date(int(m[3]), int(m[2]), int(m[1]))
+        if m := re.fullmatch(r"(\d{1,2})[\s\-/.]*([a-z]{3})[a-z]*[\s\-/.,]*(\d{4})", s):
+            return date(int(m[3]), _MONTHS[m[2]], int(m[1]))
+        if m := re.fullmatch(r"([a-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})", s):
+            return date(int(m[3]), _MONTHS[m[1]], int(m[2]))
+    except (ValueError, KeyError):
+        return None
+    return None
+
+
+def _stale(iso: str) -> bool:
+    try:
+        return (datetime.now(timezone.utc).date() - datetime.fromisoformat(iso).date()).days > OLD_DAYS
+    except ValueError:
+        return False
+
+
 def _status_of(e: BaseException) -> str:
     from app.rag import llm
     return RATE_LIMITED if getattr(e, "status_code", None) == 429 or llm.is_rate_limit(e) else FAILED
 
 
 def _tavily(query: str, k: int, deep: bool, domains: Optional[List[str]] = None,
-            question: str = "", institution: Optional[str] = None) -> Tuple[List[dict], str]:
+            question: str = "", institution: Optional[str] = None, fresh: bool = False) -> Tuple[List[dict], str]:
     """(results, status) of one search. The query passes the privacy gate first (status "blocked" when refused);
-    an outage or a rate limit is its own status, not "no results"."""
+    an outage or a rate limit is its own status, not "no results". fresh: only pages of the last year. A site
+    imitating an official one (app/rag/sources.lookalike) is dropped."""
     from langchain_tavily import TavilySearch
     from app.rag import privacy
     try:
@@ -164,7 +218,7 @@ def _tavily(query: str, k: int, deep: bool, domains: Optional[List[str]] = None,
         return [], BLOCKED
     tool = TavilySearch(max_results=k, topic="general", search_depth="advanced" if deep else "basic",
                         include_answer=False, include_raw_content=True, tavily_api_key=get_settings().tavily_api_key,
-                        **({"include_domains": domains} if domains else {}))
+                        **({"include_domains": domains} if domains else {}), **({"time_range": "year"} if fresh else {}))
     for attempt in range(2):                     # one retry on an outage; a rate limit is not retried at once
         try:
             r = tool.invoke({"query": query})
@@ -180,11 +234,15 @@ def _tavily(query: str, k: int, deep: bool, domains: Optional[List[str]] = None,
         url = (it.get("url") or "").strip()
         if not sources.public_url(url):
             continue                             # http, a bare IP or an internal host: never used
+        if imitated := sources.lookalike(url):
+            log.warning("Web result dropped: %s imitates %s", sources.host(url), imitated)
+            continue
         raw = it.get("raw_content") or ""
         page = untrusted(_excerpt(raw, question or query)) if raw else ""
         out.append({"title": untrusted(it.get("title") or url)[:200] or url, "url": url,
                     "content": page or untrusted(it.get("content") or "")[:PAGE_EXCERPT], "query": query,
                     "label": sources.web_label(url, institution), "extraction": "page" if page else "snippet",
+                    "kind": sources.kind(url, institution), "page_date": page_date(raw, it.get("published_date") or ""),
                     "retrieved_at": now})
     return out, OK if out else NO_RESULTS
 
@@ -205,13 +263,14 @@ def search_status(question: str, k: int = 6, domains: Optional[List[str]] = None
     if not qs:
         return [], BLOCKED
     deep = bool(DEEP.search(question))
+    fresh = bool(FRESH.search(question))
     per = max(3, k // len(qs)) if len(qs) > 1 else k
     banks = entities.find_banks(question) + (["Urban Money"] if re.search(r"\burban ?money\b", question, re.I) else [])
     fixed = domains is not None
     domains = domains if fixed else sources.official_domains_for(question, banks)
-    runs = [_tavily(q, per, deep, domains, question, institution) for q in qs] if domains else []
+    runs = [_tavily(q, per, deep, domains, question, institution, fresh) for q in qs] if domains else []
     if not fixed and not any(r for r, _ in runs):
-        runs = [_tavily(q, per, deep, None, question, institution) for q in qs]
+        runs = [_tavily(q, per, deep, None, question, institution, fresh) for q in qs]
     lists = [r for r, _ in runs]
     statuses = {s for _, s in runs}
     if not any(lists):
@@ -225,7 +284,8 @@ def search_status(question: str, k: int = 6, domains: Optional[List[str]] = None
             if i < len(lst) and lst[i]["url"] not in seen:
                 seen.add(lst[i]["url"])
                 out.append(lst[i])
-    out.sort(key=lambda r: r["label"] != sources.OFFICIAL)              # stable: Official first, order kept
+    tier = {sources.OFFICIAL_KIND: 0, sources.NEWS_KIND: 1, sources.OTHER_KIND: 2, sources.AGGREGATOR_KIND: 3}
+    out.sort(key=lambda r: (r["label"] != sources.OFFICIAL, tier.get(r.get("kind"), 2)))   # stable: order kept
     return out[:MAX_RESULTS], OK
 
 
@@ -233,8 +293,17 @@ def domain(url: str) -> str:
     return sources.host(url)
 
 
+_KIND_NOTE = {sources.NEWS_KIND: ", news", sources.AGGREGATOR_KIND: ", comparison site"}
+
+
+def _date_note(r: dict) -> str:
+    d = r.get("page_date")
+    return f", page dated {d}" + (" (over a year old)" if _stale(d) else "") if d else ""
+
+
 def context(results: List[dict]) -> str:
-    return "\n\n".join(f"[W{i}] ({r.get('label') or sources.web_label(r['url'])}"
+    return "\n\n".join(f"[W{i}] ({r.get('label') or sources.web_label(r['url'])}{_KIND_NOTE.get(r.get('kind'), '')}"
+                       f"{_date_note(r)}"
                        f"{', search snippet only' if r.get('extraction') == 'snippet' else ''}) {untrusted(r['title'])}"
                        f"\nURL: {r['url']}\n{untrusted(r['content'])}" for i, r in enumerate(results, 1))
 
@@ -243,7 +312,8 @@ def refs(results: List[dict]) -> List[dict]:
     return [{"ref": f"W{i}", "title": r["title"], "source": r["url"], "url": r["url"], "web": True,
              "label": r.get("label") or sources.web_label(r["url"]),
              "location": domain(r["url"]), "primary": False, "excerpt": r["content"][:600],
-             "extraction": r.get("extraction") or "snippet", "retrieved_at": r.get("retrieved_at")}
+             "extraction": r.get("extraction") or "snippet", "retrieved_at": r.get("retrieved_at"),
+             "kind": r.get("kind") or sources.kind(r["url"]), "publication_date": r.get("page_date") or None}
             for i, r in enumerate(results, 1)]
 
 
@@ -251,6 +321,19 @@ def cited(answer: str, all_refs: List[dict]) -> List[dict]:
     nums = {int(n) for n in re.findall(r"W(\d+)", " ".join(re.findall(r"[\[【]((?:W\d+[,;\s†\w-]*)+)[\]】]", answer)))}
     used = [r for r in all_refs if int(r["ref"][1:]) in nums]
     return used or ([] if NOT_FOUND.lower()[:30] in answer.lower() else all_refs[:3])
+
+
+def single_source(answer: str, results: List[dict]) -> List[str]:
+    """Figures of the answer that no official result states and only one non-official website does: a rate, fee,
+    phone number or date to verify before relying on it."""
+    from app.rag import evidence
+    out = []
+    for fig in dict.fromkeys(evidence._figures(answer or "")):
+        holders = [r for r in results if evidence._find(fig, r.get("content") or "")]
+        if holders and not any(r.get("label") == sources.OFFICIAL for r in holders) \
+                and len({sources.host(r["url"]) for r in holders}) < 2:
+            out.append(fig)
+    return out
 
 
 _URL = re.compile(r"(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:/[^\s)\]>,]*)?", re.I)

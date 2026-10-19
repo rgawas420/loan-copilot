@@ -36,7 +36,7 @@ def test_which_sites_a_search_is_limited_to():
 def _fake_tavily(monkeypatch, official_hits):
     calls = []
 
-    def fake(query, k, deep, domains=None, question="", institution=None):
+    def fake(query, k, deep, domains=None, question="", institution=None, fresh=False):
         calls.append(domains)
         if domains:
             hits = [{"title": "HDFC", "url": "https://www.hdfcbank.com/contact", "content": "1800", "query": query,
@@ -204,3 +204,36 @@ def test_web_answers_take_the_language_of_a_translated_question():
     msgs = ws.messages("HDFC customer care number", [], lang="mr")
     assert "Write the whole answer in clear, simple Marathi" in msgs[0].content
     assert language.web_not_found("hi", ws.NOT_FOUND) != ws.NOT_FOUND and language.web_not_found(None, "x") == "x"
+
+
+def test_look_alike_sites_are_recognised_and_group_sites_are_not():
+    assert sources.lookalike("https://hdfcbnk.com") == "hdfcbank.com"                    # one typo away
+    assert sources.lookalike("https://hdfcbank-loans.in/apply") == "hdfcbank.com"        # brand + hyphen
+    assert sources.lookalike("https://sbihomeloan24.com") == "sbi.co.in"                 # brand + digits
+    assert sources.lookalike("https://www.icicibank.com.offers.example") == "icicibank.com"
+    for fine in ("https://www.hdfcbank.com", "https://netbanking.hdfcbank.com", "https://www.kotaksecurities.com",
+                 "https://sbicard.com", "https://taxis-24.com", "https://clinic-24.com"):
+        assert sources.lookalike(fine) is None, fine
+    assert sources.kind("https://www.paisabazaar.com/x") == "aggregator"
+    assert sources.kind("https://economictimes.indiatimes.com/x") == "news"
+    assert sources.kind("https://www.rbi.org.in/x") == "official"
+
+
+def test_page_dates_freshness_and_tiers_reach_the_model(monkeypatch):
+    assert ws.page_date("Rates. Last updated: 12 Aug 2026. From 8.5%") == "2026-08-12"
+    assert ws.page_date("w.e.f. 01/10/2026 the MCLR is") == "2026-10-01"
+    assert ws.page_date("no date 8.5%") == "" and ws.page_date("", "2025-01-05T10:00:00Z") == "2025-01-05"
+    results = [{"title": "Agg", "url": "https://www.bankbazaar.com/x", "content": "HDFC home loan from 8.5%",
+                "label": "Public", "kind": "aggregator", "page_date": "2024-03-01", "extraction": "page"}]
+    ctx = ws.context(results)
+    assert "[W1] (Public, comparison site, page dated 2024-03-01 (over a year old))" in ctx
+    assert ws.refs(results)[0]["publication_date"] == "2024-03-01"
+    assert ws.single_source("Rates start at 8.5% [W1].", results) == ["8.5%"]          # one public site only
+    two = results + [{"title": "News", "url": "https://www.livemint.com/x", "content": "8.5%", "label": "Public"}]
+    assert ws.single_source("Rates start at 8.5% [W1][W2].", two) == []
+    calls = []
+    monkeypatch.setattr(ws, "_tavily", lambda q, k, deep, domains=None, question="", institution=None, fresh=False:
+                        (calls.append(fresh) or [], "no_results"))
+    ws.search_status("current RBI repo rate")
+    ws.search_status("HDFC Bank head office address")
+    assert calls[0] is True and calls[-1] is False
