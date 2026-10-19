@@ -140,6 +140,7 @@ def _migrate(c, path):
     _migrated.add(str(path))
     kb_versions.backfill_doc_types(c)
     kb_versions.backfill_periods(c)
+    kb_versions.backfill_opaque_titles(c)            # queued for the next sync to re-index
 
 
 def policy_facts_schema() -> str:
@@ -261,7 +262,7 @@ def _kind(parts: List[Part], suffix: str) -> str:
 
 
 def _sample(parts: List[Part]) -> str:
-    return "\n".join(p.text or "\n".join([p.context, *p.rows[:20]]) for p in parts[:3])[:3000]
+    return kb_versions.sample_of(parts)
 
 
 def chunk_file(path: Path, root: Path, sha: str, meta: Optional[dict] = None,
@@ -335,6 +336,8 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                 log.info("KB: pipeline is now %s; re-indexing every file", _pipeline_version())
             rebuild_rows = not _rows_current(db)            # row index added or changed: fill it from the cache
             known = {r["path"]: dict(r) for r in db.execute("SELECT * FROM kb_files WHERE store=?", (store,))}
+            r = db.execute("SELECT value FROM kb_meta WHERE key=?", (kb_versions.REINDEX_KEY,)).fetchone()
+            retitled = set(json.loads(r[0])) if r else set()     # their title changed: chunks carry it
             if only is None and hasattr(vs, "has_all"):
                 # Local index: a file recorded as indexed whose vectors are not in the index file (a backup restored
                 # from before it was added, or a crash before the index was saved) is indexed again.
@@ -389,7 +392,8 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     _mark_duplicate(db, store, rel, sha, st, old, owner, persistent or only is not None, report,
                                     audit, by)
                     continue
-                if old and old["sha"] == sha and old["status"] in ("indexed", "keyword", "failed") and not full:
+                if old and old["sha"] == sha and old["status"] in ("indexed", "keyword", "failed") and not full \
+                        and rel not in retitled:
                     if old["status"] == "failed":
                         report["failed"].append(f"{rel}: {old['error']}")
                     else:
@@ -494,6 +498,11 @@ def sync(vs=None, full: bool = False, on_progress: Optional[Callable[[str], None
                     continue
                 if p not in seen and (only is None or p in only):
                     lookup.remove_rows(db, p)
+            if retitled:                                    # re-indexed (or gone): off the queue
+                failed = {f.split(":")[0] for f in report["failed"]}
+                left = sorted(p for p in retitled if (only is not None and p not in only) or p in failed)
+                db.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES (?,?)",
+                           (kb_versions.REINDEX_KEY, json.dumps(left)))
             if only is None and not any("upload failed" in f for f in report["failed"]):
                 db.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES (?,?)", (_pipeline_key(store), _pipeline_version()))
             if only is None:

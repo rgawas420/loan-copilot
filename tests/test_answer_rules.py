@@ -47,6 +47,14 @@ def test_file_names_with_underscores_match_the_expected_document():
     assert rag_debug._doc_matches("Pan India RM list Aug", "03/Pan_India_RM_List_Aug_2026_Bank_Wise.xlsx")
 
 
+def test_an_expected_document_can_name_several_editions():
+    expected = "AUG  26 PAYOUT SHEET|OCT 26 FESTIVALS  PAYOUT SHEET"
+    assert rag_debug._doc_matches(expected, "Structured Package/payouts.csv", "OCT 26 FESTIVALS  PAYOUT SHEET")
+    assert rag_debug._doc_matches(expected, "AUG  26 PAYOUT SHEET.xlsx")
+    assert not rag_debug._doc_matches(expected, "Structured Package/payouts.csv", "Structured payouts")
+    assert not rag_debug._doc_matches("|", "anything.xlsx")
+
+
 def test_banker_passage_says_the_lender_name_was_matched():
     from app.rag.bankers import Banker, Match
     b = Banker.__new__(Banker)

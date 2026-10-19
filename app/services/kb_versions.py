@@ -23,6 +23,7 @@ Metadata (bank, product, category, title) is inferred from the file name and tex
 seen, and can be corrected by an admin; it is written into every chunk and used for metadata filtering.
 """
 import json
+import logging
 import re
 import shutil
 import threading
@@ -34,6 +35,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from app.rag import entities
+
+log = logging.getLogger(__name__)
 
 ACTIVE, ARCHIVED, DISABLED = "ACTIVE", "ARCHIVED", "DISABLED"
 DOC_TYPES = ["Policy", "Payout", "Codes", "Rate sheet", "Eligibility", "Product brochure", "Contacts", "Pincode list",
@@ -141,6 +144,53 @@ def backfill_doc_types(db):
     return len(rows)
 
 
+def sample_of(parts) -> str:
+    """The start of a document's text for inferring its metadata: its first heading (the original name of a
+    delivered text file, "# BL - One Pager Policy V2.pdf", which extraction keeps apart), then the first parts."""
+    head = (getattr(parts[0], "heading", "") or "").split(" > ")[0].strip() if parts else ""
+    body = "\n".join(p.text or "\n".join([p.context, *p.rows[:20]]) for p in parts[:3])
+    return ((f"# {head}\n" if head else "") + body)[:3000]
+
+
+REINDEX_KEY = "reindex_paths"          # kb_meta: paths the next sync re-indexes (their title changed)
+
+
+def backfill_opaque_titles(db) -> List[str]:
+    """Documents registered under an opaque file name (a Drive id) get the title, bank, product, category and
+    document type of their own first heading, read from the cached text of the active version. Only metadata
+    the app inferred is changed (an admin's edit stays). The paths are queued for re-indexing, since chunks,
+    vectors and table rows carry the title."""
+    rows = db.execute("SELECT d.path, d.title, v.sha FROM kb_docs d LEFT JOIN kb_versions v ON v.doc_id=d.doc_id "
+                      "AND v.status=? WHERE COALESCE(d.meta_source, 'auto')='auto'", (ACTIVE,)).fetchall()
+    changed = []
+    for path, title, sha in rows:
+        if not opaque_name(path) or not sha:
+            continue
+        sample = sample_of(cached_parts(sha, verified=False) or [])
+        meta = infer(path, sample)
+        if not meta["title"] or meta["title"] == title:
+            continue
+        doc_type = meta["category"] if meta["category"] in DOC_TYPES and meta["category"] != "General" \
+            else entities.infer_doc_type(meta["title"], sample)
+        db.execute("UPDATE kb_docs SET title=?, bank=?, product=?, category=?, doc_type=?, updated=? WHERE path=?",
+                   (meta["title"], meta["bank"], meta["product"], meta["category"], doc_type, _now(), path))
+        period = parse_period(meta["title"])
+        if period:
+            db.execute("UPDATE kb_versions SET effective_from=?, label=? WHERE doc_id=(SELECT doc_id FROM kb_docs "
+                       "WHERE path=?) AND effective_from IS NULL AND COALESCE(label, '')=''",
+                       (period.isoformat(), period_label(period), path))
+        changed.append(path)
+    if changed:
+        r = db.execute("SELECT value FROM kb_meta WHERE key=?", (REINDEX_KEY,)).fetchone()
+        queued = set(json.loads(r[0])) if r else set()
+        db.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES (?, ?)",
+                   (REINDEX_KEY, json.dumps(sorted(queued | set(changed)))))
+        log.info("KB: %d documents named by an id were given their own titles; queued for re-indexing", len(changed))
+    db.commit()
+    _invalidate()
+    return changed
+
+
 def backfill_periods(db):
     """Date versions whose file name names a month the parser did not know when they were registered
     (e.g. 'Augest 2026'). Only versions without a date and without an admin-set label are touched."""
@@ -219,16 +269,42 @@ def set_authority(rel: str, source_type: Optional[str], priority: Optional[int])
 
 
 # ------------------------------------------------------------------ metadata inference
-def _title(rel: str) -> str:
-    stem = Path(rel).stem
-    stem = stem.replace("_", " ").replace("  ", " ")
-    return " ".join(stem.split()).strip(" -.") or Path(rel).name
+# Names that say nothing about the document, or bury its name behind ids: a Google Drive file id
+# ("1IvYe2STehck9...md"), a ChatGPT library file ("libfile_<32 hex>__Entity_Documents.md") or a Drive import
+# ("1g1QAOVE8k_0001ee973c63__Hdfc Shrikant Lap.vcf.md"). The delivered package's text files start with
+# "# <real name>"; without one, the name after "__" is used.
+_OPAQUE = re.compile(r"^(?:1[0-9A-Za-z_-]{27,43}|libfile_[0-9a-f]{32}__.*|[0-9A-Za-z_-]{10}_[0-9a-f]{12}__.+)$")
+_AFTER_IDS = re.compile(r"^(?:libfile_[0-9a-f]{32}|[0-9A-Za-z_-]{10}_[0-9a-f]{12})__(.+)$")
+_HEADING = re.compile(r"\A\s*#\s+(.{3,200}?)\s*$", re.M)
+_EXT = re.compile(r"\s*\.(pdf|docx?|xlsx?|xlsm|xls|csv|pptx?|png|jpe?g|txt|md|vcf|json|html?)\b", re.I)
+
+
+def opaque_name(rel: str) -> bool:
+    return bool(_OPAQUE.match(Path(rel).stem))
+
+
+def _clean(name: str) -> str:
+    return " ".join(name.replace("_", " ").split()).strip(" -.")
+
+
+def _title(rel: str, sample: str = "") -> str:
+    """The file name, cleaned; for an opaque name, the text's first heading (the original document's name)."""
+    if opaque_name(rel):
+        m = _HEADING.match(sample or "")
+        if m and _clean(_EXT.sub("", m.group(1))):
+            return _clean(_EXT.sub("", m.group(1)))
+        m = _AFTER_IDS.match(Path(rel).stem)
+        if m and _clean(_EXT.sub("", m.group(1))):
+            return _clean(_EXT.sub("", m.group(1)))
+    return _clean(Path(rel).stem) or Path(rel).name
 
 
 def infer(rel: str, sample: str = "") -> dict:
     """Title, bank, product and category from the file name, falling back to the start of the text.
-    A file that names several banks (code books, RM lists) gets no bank: it is not about one bank."""
-    name = Path(rel).name
+    A file that names several banks (code books, RM lists) gets no bank: it is not about one bank.
+    An opaque file name (a Drive id) is replaced by the document's own title before anything is inferred."""
+    title = _title(rel, sample)
+    name = title if opaque_name(rel) else Path(rel).name
     banks = entities.find_banks(name)
     if not banks and sample:
         found = entities.find_banks(sample[:3000])
@@ -237,7 +313,7 @@ def infer(rel: str, sample: str = "") -> dict:
     if not products and sample:
         found = entities.find_products(sample[:3000])
         products = found if len(found) == 1 else []
-    return {"title": _title(rel), "bank": banks[0] if len(banks) == 1 else "",
+    return {"title": title, "bank": banks[0] if len(banks) == 1 else "",
             "product": products[0] if len(products) == 1 else "",
             "category": entities.infer_category(name, products)}
 
@@ -361,7 +437,7 @@ def register(rel: str, sha: str, size: int, sample: str = "", by: str = "", db=N
         row = db.execute("SELECT * FROM kb_versions WHERE doc_id=? AND sha=? "
                          "ORDER BY status='ACTIVE' DESC, version DESC", (doc["doc_id"], sha)).fetchone()
         if row is None:
-            period = parse_period(rel)
+            period = parse_period(rel) or parse_period(doc.get("title") or "")   # a Drive id: its title's date
             version = _insert_version(db, doc["doc_id"], sha, size, rel, ARCHIVED, by=by, label=period_label(period),
                                       effective_from=period.isoformat() if period else None)
         else:

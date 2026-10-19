@@ -63,16 +63,19 @@ class Lookup:
     missing: List[str] = field(default_factory=list)  # several banks asked: those no row names
 
     def documents(self) -> List[Document]:
-        """One passage per file: what was filtered, the exact count, and the rows."""
+        """One passage per file: what was filtered, the exact count, and the rows. A structured import's rows are
+        split by the sheet they were imported from, so the answer cites that sheet, newest edition first."""
         docs = []
         about = "; ".join(f"{k}: {', '.join(v)}" for k, v in self.filters.items() if v) or "the question's words"
-        for i, f in enumerate(self.files):
+        for i, f in enumerate(_by_original(self.files)):
             shown = len(f["rows"])
-            lines = [f"Source: {f['path']} | Table lookup", f"Document: {f['title']}",
+            lines = [f"Source: {f['path']} | Table lookup", f"Document: {f['title']}"
+                     + (f" (rows imported from it into {f['via']})" if f.get("via") else ""),
                      f"TABLE LOOKUP: exact rows from this spreadsheet matching {about}."
                      + (f" (No row names the {', '.join(self.relaxed)}, so that filter was not applied.)" if self.relaxed else ""),
                      f"Matching rows in this file: {f['matched']}"
-                     + (" (all shown)." if shown == f["matched"] else f" (only the first {shown} are shown here).")]
+                     + (" shown here (the import has more matching rows)." if f.get("more") else
+                        " (all shown)." if shown == f["matched"] else f" (only the first {shown} are shown here).")]
             if i == 0 and self.file_count > 1:
                 lines.append(f"Matching rows across the knowledge base: {self.total} in {self.file_count} files"
                              + (f" (the {len(self.files)} files with most matches are shown)." if self.file_count > len(self.files) else "."))
@@ -81,7 +84,8 @@ class Lookup:
             lines += f["rows"]
             docs.append(Document(id=f"lookup-{i}", page_content="\n".join(lines),
                                  metadata={**f["meta"], "source": f["path"], "section": "Table lookup",
-                                           "part": "Table lookup", "lookup": True}))
+                                           "part": "Table lookup", "lookup": True,
+                                           **({"title": f["title"], "via": f["via"]} if f.get("via") else {})}))
         return docs
 
     @property
@@ -92,6 +96,32 @@ class Lookup:
         return {"filters": self.filters, "relaxed": self.relaxed, "total": self.total, "missing": self.missing,
                 "count_question": self.count_question, "file_count": self.file_count,
                 "files": [{"path": f["path"], "matched": f["matched"], "shown": len(f["rows"])} for f in self.files]}
+
+
+IMPORTED = "Structured Package/"             # app/services/structured_package.PREFIX (that module imports this one)
+_SOURCE_TITLE = re.compile(r"\|\s*SOURCE TITLE:\s*([^|]+?)\s*(?:\||$)")
+
+
+def _by_original(files: List[dict]) -> List[dict]:
+    """Files as given, except that a structured import becomes one entry per sheet its shown rows came from
+    ("SOURCE TITLE: AUG 26 - CODES AND CONTACTS.xls"), titled with that sheet and dated editions newest first."""
+    from app.services.kb_versions import parse_period
+    out = []
+    for f in files:
+        groups: Dict[str, List[str]] = {}
+        for row in f["rows"]:
+            m = _SOURCE_TITLE.search(row)
+            groups.setdefault(m.group(1) if m else "", []).append(row)
+        if not f["path"].startswith(IMPORTED) or "" in groups or len(f["rows"]) == 0:
+            out.append(f)
+            continue
+        dated = sorted(((parse_period(t), n, t) for n, t in enumerate(groups)), key=lambda x: (x[0] is None, x[0] and -x[0].toordinal(), x[1]))
+        complete = f["matched"] == len(f["rows"])
+        for _, _, title in dated:
+            rows = groups[title]
+            out.append({**f, "title": re.sub(r"\.(xlsx?|xlsm|csv|pdf)$", "", title, flags=re.I).strip(),
+                        "via": f["title"], "rows": rows, "matched": len(rows), "more": not complete})
+    return out
 
 
 # ------------------------------------------------------------------ index (called by the knowledge-base sync)

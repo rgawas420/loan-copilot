@@ -213,3 +213,21 @@ def test_codes_for_several_lenders_come_from_each_lenders_product_row(folder):
 def test_edition_numbers_in_file_names():
     assert [lookup._edition(p) for p in ["x/Code Book-6.xlsx", "Payout v2.xls", "RM list (3).xlsx",
                                          "Pan India RM list Aug 2026.xlsx", "CODES AND CONTACTS.xls"]] == [6, 2, 3, 0, 0]
+
+
+def test_imported_rows_cite_the_sheet_they_came_from_newest_first():
+    """A structured import holds rows of several sheets; the answer cites each sheet (dated editions first),
+    not "Structured Urban Money codes"."""
+    from app.rag.lookup import Lookup
+    look = Lookup(question="Kotak code", filters={"bank": ["Kotak"]}, relaxed=[], total=3, count_question=False,
+                  file_count=1)
+    look.files = [{"path": "Structured Package/urban_money_codes.csv", "title": "Structured Urban Money codes",
+                   "meta": {"title": "Structured Urban Money codes"}, "matched": 3,
+                   "rows": ["Sheet: codes: BANK NAME: KOTAK | CODE: 171504070 | SOURCE TITLE: Code Book-6.xlsx",
+                            "Sheet: codes: BANK NAME: KOTAK | CODE: 171504070 | SOURCE TITLE: 215 PLUS CODES APRIL 2026.xls",
+                            "Sheet: codes: BANK NAME: KOTAK | CODE: 171504070 | SOURCE TITLE: AUG  26 - CODES AND CONTACTS.xls"]}]
+    docs = look.documents()
+    assert [d.metadata["title"] for d in docs] == ["AUG  26 - CODES AND CONTACTS", "215 PLUS CODES APRIL 2026", "Code Book-6"]
+    assert all(d.metadata["via"] == "Structured Urban Money codes" for d in docs)
+    assert "Document: AUG  26 - CODES AND CONTACTS (rows imported from it into Structured Urban Money codes)" in docs[0].page_content
+    assert "Matching rows in this file: 1 (all shown)." in docs[0].page_content

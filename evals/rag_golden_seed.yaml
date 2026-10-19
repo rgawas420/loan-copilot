@@ -2,6 +2,8 @@
 # Written against the knowledge base as of 2026-10-09 (Pan India RM lists of Aug 2026 - both the list and the bank-wise
 # list match "Pan India RM list Aug" - and the AUG 26 codes / payout sheets).
 # When those files are replaced, re-check the expected phone numbers, codes and payouts with the data team.
+# 2026-10-19: the OCT 26 festival codes / payout sheets hold the same values, so they are accepted too
+# (expected_document alternatives are separated by "|").
 #
 # expected_answer: text or figures the answer must contain ("(not found)" = the answer must say it was not found)
 # expected_document: a title or file name the model must have been given (and cite)
@@ -28,16 +30,16 @@ cases:
   - {category: alias, question: "bajaj housing finance home loan RM pune", expected_answer: "9604454809", expected_document: "Pan India RM list Aug"}
 
   # ---------------------------------------------------------------- Urban Money codes (exact rows)
-  - {category: code, question: "Kotak Mahindra code for medical equipment loan", expected_answer: "171504070", expected_document: "AUG  26 - CODES AND CONTACTS"}
-  - {category: code, question: "Yes Bank DSA code for machinery loan", expected_answer: "DSASBLNCR112", expected_document: "AUG  26 - CODES AND CONTACTS"}
-  - {category: code, question: "ICICI Bank new car loan code", expected_answer: "368116", expected_document: "AUG  26 - CODES AND CONTACTS"}
-  - {category: code, question: "Orix India Finance code", expected_answer: "F/V000758", expected_document: "AUG  26 - CODES AND CONTACTS"}
-  - {category: code, question: "Chola code for industrial machine loan", expected_answer: "11624", expected_document: "AUG  26 - CODES AND CONTACTS"}
+  - {category: code, question: "Kotak Mahindra code for medical equipment loan", expected_answer: "171504070", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: code, question: "Yes Bank DSA code for machinery loan", expected_answer: "DSASBLNCR112", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: code, question: "ICICI Bank new car loan code", expected_answer: "368116", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: code, question: "Orix India Finance code", expected_answer: "F/V000758", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: code, question: "Chola code for industrial machine loan", expected_answer: "11624", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
 
   # ---------------------------------------------------------------- payouts (newest sheet)
-  - {category: payout, question: "South Indian Bank new car loan payout", expected_answer: "1.1%", expected_document: "AUG  26 PAYOUT SHEET"}
-  - {category: payout, question: "HDB Finserv new car loan payout", expected_answer: "1.75%", expected_document: "AUG  26 PAYOUT SHEET"}
-  - {category: payout, question: "Saraswat Bank car loan payout", expected_answer: "1.5%", expected_document: "AUG  26 PAYOUT SHEET"}
+  - {category: payout, question: "South Indian Bank new car loan payout", expected_answer: "1.1%", expected_document: "AUG  26 PAYOUT SHEET|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: payout, question: "HDB Finserv new car loan payout", expected_answer: "1.75%", expected_document: "AUG  26 PAYOUT SHEET|OCT 26 FESTIVALS  PAYOUT SHEET"}
+  - {category: payout, question: "Saraswat Bank car loan payout", expected_answer: "1.5%", expected_document: "AUG  26 PAYOUT SHEET|OCT 26 FESTIVALS  PAYOUT SHEET"}
 
   # ---------------------------------------------------------------- policy facts (PDF / text documents)
   - {category: policy, question: "What is the maximum loan amount in the business loan one pager policy?", expected_answer: "100 Lacs", expected_document: "BL - One Pager Policy V2"}
@@ -53,7 +55,7 @@ cases:
 
   # ---------------------------------------------------------------- outdated sources: the newest edition must be used
   - {category: outdated, question: "Bajaj Finserv home loan RM in Pune from the latest RM list", expected_answer: "9604454809", expected_document: "Pan India RM list Aug"}
-  - {category: outdated, question: "Latest Kotak Mahindra machinery loan code", expected_answer: "171504070", expected_document: "AUG  26 - CODES AND CONTACTS"}
+  - {category: outdated, question: "Latest Kotak Mahindra machinery loan code", expected_answer: "171504070", expected_document: "AUG  26 - CODES AND CONTACTS|OCT 26 - FEST CODES AND CONTACTS|OCT 26 FESTIVALS  PAYOUT SHEET"}
 
   # ---------------------------------------------------------------- missing data: must say not found, never invent
   - {category: missing, question: "What is the home loan payout for Zentrix Housing Finance?", expected_answer: "(not found)"}
@@ -65,3 +67,15 @@ cases:
   - {category: profile, question: "Customer earns 18 LPA, salaried, no EMIs, needs 60 lakh home loan in Mumbai, CIBIL 790. Which bankers should I approach?", expected_answer: "1,50,000", expected_document: "Pan India RM list Aug", loan_type: "Home Loan"}
   - {category: profile, question: "Salaried, ₹90,000 a month, EMI ₹15,000, wants ₹30 lakh LAP. CIBIL 760. Suggest bankers.", expected_answer: "the city where the property is"}
   - {category: profile, question: "Self-employed doctor, income 2 lakh per month, existing EMI 40k, needs 50 lakh home loan in Bangalore, CIBIL 780. Which lenders should I approach?", expected_answer: "70,000", expected_document: "Pan India RM list Aug", loan_type: "Home Loan"}
+
+  # ---------------------------------------------------------------- public facts from the web (official sources)
+  # expected_document: the institution's official domains (any one, "|"-separated) must be among the cited
+  # sources; numbers that change (customer care, repo rate) are not fixed here, only where they come from.
+  - {category: web, question: "What is the official website of SBI?", expected_answer: "sbi", expected_document: "sbi.co.in|onlinesbi.sbi|sbi.bank.in"}
+  - {category: web, question: "ICICI Bank official website", expected_answer: "icici", expected_document: "icicibank.com|icici.bank.in"}
+  - {category: web, question: "Kotak Mahindra Bank official website link", expected_answer: "kotak", expected_document: "kotak.com|kotak.bank.in"}
+  - {category: web, question: "HDFC Bank customer care number", expected_document: "hdfcbank.com|hdfc.bank.in"}
+  - {category: web, question: "Bajaj Finserv customer care number", expected_document: "bajajfinserv.in|bajajhousingfinance.in"}
+  - {category: web, question: "Axis Bank head office address", expected_document: "axisbank.com|axis.bank.in"}
+  - {category: web, question: "What is the current RBI repo rate?", expected_document: "rbi.org.in"}
+  - {category: web, question: "RBI guidelines on digital lending", expected_document: "rbi.org.in"}

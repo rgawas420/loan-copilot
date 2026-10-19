@@ -212,3 +212,37 @@ def test_keyword_replacement_by_rowid_preserves_other_sources(folder):
             ('keep', 'retained.txt', 'retained rate'), ('new', 'changed.txt', 'current rate')]
         deletes = [s for s in statements if s.startswith('DELETE FROM kb_fts WHERE')]
         assert deletes and all('WHERE rowid=' in s for s in deletes)
+
+
+def test_files_named_by_an_id_take_their_own_title_and_are_re_indexed(folder):
+    """The delivered package names its text files by Drive id ("1IvYe2...md"): the title, bank and product come from
+    the text's heading. Documents registered before that are renamed once and re-indexed by the next sync."""
+    from contextlib import closing
+    from app.services import kb_versions
+    root, store = folder
+    rel = "1IvYe2STehck9pMtTBUzh3LSCwDk-Aa1k.md"
+    (root / rel).write_text("# BL - One Pager Policy V2.pdf\n\nSource: https://drive.google.com/x\n\nMaximum loan 50 lakh.",
+                            encoding="utf-8")
+    (root / "Code Book-6.md").write_text("Axis Bank home loan code 6159MUM", encoding="utf-8")
+    assert sorted(kb.sync()["indexed"]) == ["1IvYe2STehck9pMtTBUzh3LSCwDk-Aa1k.md", "Code Book-6.md"]
+    assert kb_versions.get_doc(rel)["title"] == "BL - One Pager Policy V2"
+    assert {d.metadata["title"] for d in store.docs.values() if d.metadata["source"] == rel} == {"BL - One Pager Policy V2"}
+    assert kb_versions.get_doc("Code Book-6.md")["title"] == "Code Book-6"            # ordinary names unchanged
+    with closing(kb._db()) as db:                                  # as registered before this change
+        db.execute("UPDATE kb_docs SET title='1IvYe2STehck9pMtTBUzh3LSCwDk-Aa1k', product='' WHERE path=?", (rel,))
+        db.commit()
+        assert kb_versions.backfill_opaque_titles(db) == [rel]
+    assert kb_versions.get_doc(rel)["title"] == "BL - One Pager Policy V2"
+    assert kb_versions.get_doc(rel)["product"] == "Business Loan"
+    r = kb.sync()
+    assert r["indexed"] == [rel] and r["unchanged"] == 1                 # only the renamed file
+    assert kb.sync()["indexed"] == []                                     # and only once
+
+
+def test_ids_in_imported_file_names_are_dropped_from_titles():
+    from app.services.kb_versions import infer
+    assert infer("Chat/1UIDeIcDhG_787348e05dc3__Bank_of_Maharashtra_PAN_India_Car_HL_Contacts.txt.md", "source_id: x")[
+        "title"] == "Bank of Maharashtra PAN India Car HL Contacts"
+    assert infer("libfile_16a0c2a7a574819181468d6850f9116d__Master_Summary.md",
+                 "# Vehicle_Loan_Checklist.xlsx — Master Summary\n")["title"] == "Vehicle Loan Checklist — Master Summary"
+    assert infer("Pan India RM list Augest 2026..xlsx")["title"] == "Pan India RM list Augest 2026"

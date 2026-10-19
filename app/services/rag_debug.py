@@ -210,10 +210,14 @@ def _norm(s: str) -> str:
 
 
 def _doc_matches(expected: str, source: str, title: str = "") -> bool:
+    """expected: a title or file name, or several separated by "|" (any edition that holds the answer)."""
     if not expected:
         return False
-    e = _norm(expected).replace(".pdf", "").replace(".xlsx", "")
-    return e in _norm(source) or e in _norm(title) or (_norm(title) and _norm(title) in e)
+    for alt in (x for x in expected.split("|") if x.strip()):
+        e = _norm(alt).replace(".pdf", "").replace(".xlsx", "")
+        if e in _norm(source) or e in _norm(title) or (_norm(title) and _norm(title) in e):
+            return True
+    return False
 
 
 def answer_matches(expected: str, answer: str) -> bool:
