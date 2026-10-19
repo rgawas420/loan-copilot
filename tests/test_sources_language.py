@@ -237,3 +237,21 @@ def test_page_dates_freshness_and_tiers_reach_the_model(monkeypatch):
     ws.search_status("current RBI repo rate")
     ws.search_status("HDFC Bank head office address")
     assert calls[0] is True and calls[-1] is False
+
+
+def test_the_same_search_within_a_day_is_served_from_the_cache(monkeypatch):
+    calls = []
+
+    def search(query, k, deep, domains=None, question="", institution=None, fresh=False):
+        calls.append(query)
+        return ([{"title": "HDFC", "url": "https://www.hdfcbank.com/contact", "content": "1800 202 6161",
+                  "label": "Official"}], "ok") if len(calls) == 1 else ([], "provider_failure")
+    monkeypatch.setattr(ws, "_tavily_search", search)
+    first = ws._tavily("HDFC Bank customer care India", 6, True, ["hdfcbank.com"], "HDFC customer care number")
+    again = ws._tavily("HDFC Bank customer care India", 6, True, ["hdfcbank.com"], "HDFC customer care number")
+    assert first == again and first[1] == "ok" and len(calls) == 1
+    again[0][0]["content"] = "changed by a caller"                       # callers get copies
+    assert ws._tavily("HDFC Bank customer care India", 6, True, ["hdfcbank.com"], "HDFC customer care number")[0][0][
+        "content"] == "1800 202 6161"
+    assert ws._tavily("other query", 6, True)[1] == "provider_failure"
+    assert ws._tavily("other query", 6, True)[1] == "provider_failure" and len(calls) == 3   # failures are not kept

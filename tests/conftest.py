@@ -24,3 +24,15 @@ os.environ.update({
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
 })
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_web_cache():
+    """Each test starts with an empty web-search cache (app/rag/websearch.py): a stand-in search must be called."""
+    from app.rag import websearch
+    websearch._cache.clear()
+    yield
+    websearch._cache.clear()

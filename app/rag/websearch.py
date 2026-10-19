@@ -22,7 +22,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app.core.config import get_settings
 from app.rag import sources
@@ -204,8 +204,29 @@ def _status_of(e: BaseException) -> str:
     return RATE_LIMITED if getattr(e, "status_code", None) == 429 or llm.is_rate_limit(e) else FAILED
 
 
+# The same search within a day gets the same pages: consistent answers, and no repeated provider calls. Only
+# successful searches are kept (an outage or a rate limit is retried next time); in memory, per process.
+CACHE_S = 24 * 3600
+CACHE_MAX = 500
+_cache: Dict[tuple, Tuple[float, List[dict], str]] = {}
+
+
 def _tavily(query: str, k: int, deep: bool, domains: Optional[List[str]] = None,
             question: str = "", institution: Optional[str] = None, fresh: bool = False) -> Tuple[List[dict], str]:
+    key = (query.strip().lower(), k, deep, tuple(domains or ()), (question or "").strip().lower(), institution, fresh)
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < CACHE_S:
+        return [dict(r) for r in hit[1]], hit[2]
+    results, status = _tavily_search(query, k, deep, domains, question, institution, fresh)
+    if status in (OK, NO_RESULTS):
+        if len(_cache) >= CACHE_MAX:
+            _cache.pop(min(_cache, key=lambda x: _cache[x][0]))
+        _cache[key] = (time.time(), [dict(r) for r in results], status)
+    return results, status
+
+
+def _tavily_search(query: str, k: int, deep: bool, domains: Optional[List[str]] = None,
+                   question: str = "", institution: Optional[str] = None, fresh: bool = False) -> Tuple[List[dict], str]:
     """(results, status) of one search. The query passes the privacy gate first (status "blocked" when refused);
     an outage or a rate limit is its own status, not "no results". fresh: only pages of the last year. A site
     imitating an official one (app/rag/sources.lookalike) is dropped."""
