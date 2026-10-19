@@ -27,3 +27,6 @@ storage/
 kb/
 /policies/
 *.bundle
+# not needed by the server image
+mobile/
+.tmp_*/
