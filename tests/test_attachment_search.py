@@ -145,3 +145,13 @@ def test_delete_removes_the_index_too(store):
     info = attachments.save(7, "policy.pdf", b"%PDF-1.4")
     assert attachments.delete(7, info["id"]) and list((store / "7").iterdir()) == []
     assert not attachments.delete(7, "../../etc/passwd")
+
+
+def test_loan_terms_worded_differently_still_match():
+    from app.rag.attachment_search import candidates, expand
+    assert "foreclosure" in expand("What do I pay to close my loan early?")
+    assert "ltv" in expand("max loan to value for LAP")
+    assert expand("Who is the RM in Pune?") == "Who is the RM in Pune?"          # nothing touched: unchanged
+    chunks = [{"label": f"Page {i}", "text": f"General terms of the facility, section {i}."} for i in range(30)]
+    chunks[17] = {"label": "Page 17", "text": "Foreclosure: 4% of the principal outstanding within 12 months."}
+    assert candidates("What do I pay to close my loan early?", chunks)[0] == 17

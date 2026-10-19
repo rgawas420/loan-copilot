@@ -145,6 +145,37 @@ def _bm25(query: str, docs: Sequence[str], k1: float = 1.5, b: float = 0.75) -> 
     return out
 
 
+# Loan documents and partners name the same thing differently ("close the loan early" / "foreclosure"). A question
+# word (or phrase) from a group adds the group's other words to the keyword search only; the embedding search and
+# the reranker still read the question as asked.
+SYNONYMS = [
+    ({"foreclosure", "foreclose", "preclosure", "prepayment", "prepay", "prepaying"},
+     r"close\w* (?:\w+ ){0,3}early|repay\w* early|pay\w* off early|early (?:closure|repayment)"),
+    ({"roi", "interest"}, r"rate of interest|interest rate"),
+    ({"ltv", "margin"}, r"loan[- ]to[- ]value|how much (?:of the )?(?:property|value)"),
+    ({"processing", "fee", "fees", "charges", "charge"}, r"\bpf\b"),
+    ({"cibil", "bureau"}, r"credit score|cibil score"),
+    ({"foir", "obligation", "obligations"}, r"emi to income|existing emis?"),
+    ({"tenure", "tenor"}, r"how long|repayment period|loan term"),
+    ({"age", "aged", "retirement"}, r"age (?:cap|limit)|how old|older"),
+    ({"stamp", "duty", "registration", "registering", "register"}, r"government fees?"),
+    ({"bounce", "bounced", "dishonour", "dishonor", "returned"}, None),
+    ({"penal", "penalty", "late"}, r"late payment"),
+    ({"turnover", "sales", "revenue", "receipts"}, None),
+    ({"moratorium", "holiday"}, r"emi holiday"),
+]
+
+
+def expand(question: str) -> str:
+    """The question plus the other words of every synonym group it touches (keyword search only)."""
+    words, low = set(_terms(question)), (question or "").lower()
+    extra = []
+    for group, phrase in SYNONYMS:
+        if words & group or (phrase and re.search(phrase, low)):
+            extra += sorted(group - words)
+    return f"{question} {' '.join(extra)}" if extra else question
+
+
 def _rrf(*rankings: List[int], k: int = 60) -> List[int]:
     score = Counter()
     for r in rankings:
@@ -160,7 +191,7 @@ def is_summary(question: str) -> bool:
 def candidates(question: str, chunks: List[dict], vecs=None, k: int = CANDIDATES) -> List[int]:
     """The k most promising chunks: keyword (BM25) and embedding rankings fused (keyword only without vectors)."""
     texts = [c["label"] + "\n" + c["text"] for c in chunks]
-    kw = _bm25(question, texts)
+    kw = _bm25(expand(question), texts)
     rankings = [[i for i in sorted(range(len(chunks)), key=lambda i: -kw[i]) if kw[i] > 0]]
     if vecs is not None:
         try:

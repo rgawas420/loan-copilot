@@ -330,3 +330,33 @@ def test_chat_gets_the_analysis_for_an_uploaded_statement(monkeypatch):
     app = [s for s in post["sources"] if s.get("app")]
     assert app and app[0]["label"] == "Estimated" and app[0]["title"].startswith("Statement analysed")
     assert prep.trace("x", prep.finish("x"), None, {})["statement"]["transactions"] == len(ICICI_ROWS)
+
+
+def test_the_statements_printed_totals_are_checked():
+    """A printed closing balance or total that the transactions read do not add up to means pages or lines were
+    missed: said in the analysis, not hidden."""
+    txns, _ = statement.parse(PDF)
+    last = sorted(txns, key=lambda t: t.when)[-1].balance
+    credits = sum(t.amount for t in txns if t.direction == "C")
+    ok = PDF + f"\nClosing Balance : {last:,.2f}\nTotal Credits : {credits:,.2f}\n"
+    assert statement.printed_totals(ok) == {"opening": 50000, "closing": last, "credits": credits}
+    rows = ("Date: 02/06/2026 | Narration: UPI | Closing Balance: 19,000.00\n"
+            "Date: 01/06/2026 | Closing Balance: 20,000.00")
+    assert statement.printed_totals(rows) == {}                       # each row's own balance is not a total
+    assert not [w for w in statement.analyse(ok).warnings if "prints" in w]
+    bad = PDF + f"\nClosing Balance : {last + 5000:,.2f}\nTotal Credits : Rs. {credits + 70000:,.2f}\n"
+    warns = [w for w in statement.analyse(bad).warnings if "prints" in w]
+    assert len(warns) == 2 and "pages or lines may be missing" in warns[0] and "total credits" in warns[1]
+    assert statement.printed_totals("Date | Narration | Closing Balance\n") == {}       # a header is not a total
+
+
+def test_the_analysis_sent_is_the_part_the_question_needs():
+    a = statement.analyse(ICICI)
+    names = lambda q: [ln[5:] for ln in a.section(q)[1].splitlines() if ln.startswith("#### ")]
+    everything = names("")
+    assert names("Analyse this statement") == everything                  # no topic named: all of it
+    abb = names("What is the ABB?")
+    assert "ABB TABLE" in abb and "HEADLINE FIGURES" in abb and "CHEQUE TABLE" not in abb and "EMI TABLE" not in abb
+    assert len(a.section("What is the ABB?")[1]) < len(a.section("")[1]) * 0.7
+    both = names("cheque bounces and EMI")
+    assert "CHEQUE TABLE" in both and "EMI TABLE" in both and "ABB TABLE" not in both

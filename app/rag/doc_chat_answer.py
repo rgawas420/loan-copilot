@@ -32,6 +32,11 @@ ROW_MATCH_MAX = 150
 _FOLLOWUP = re.compile(r"\b(it|its|this|that|these|those|they|them|same|also|above|previous|earlier|second|first|"
                        r"other|another|what about|how about|and the|instead)\b|^\s*(and|or|but|also)\b", re.I)
 _LIST = re.compile(r"\b(list|which|how many|count|number of|all|every|show|names? of)\b", re.I)
+# Words of a question that are never a row filter: what is asked, not which rows ("cheque count", "bank balance").
+_GENERIC = set("""bank banks balance balances average avg calculate calculation total totals amount amounts loan loans
+statement statements account accounts entry entries monthly month months credit credits debit debits inward outward
+cheque cheques check emi emis turnover bto abb row rows file files document documents attached read give show
+list count number all every which value values figure figures details detail data sheet sheets banking""".split())
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
 
@@ -94,7 +99,7 @@ def row_match(question: str, files: List[dict]) -> Optional[Tuple[str, str]]:
     word in at most half the rows, e.g. a city or a product), counted by the app. None when it does not apply."""
     if not _LIST.search(question or ""):
         return None
-    terms = list(dict.fromkeys(attachment_search._terms(question)))
+    terms = [t for t in dict.fromkeys(attachment_search._terms(question)) if t not in _GENERIC]
     blocks = []
     for f in files:
         chunks, _ = doc_chat_search._load(f)
@@ -124,7 +129,7 @@ def _analysis(question: str, files: List[dict], use_llm: bool):
     texts = [(f["name"], doc_chat_search.full_text(f), f["id"], "file") for f in files]
     a = statement.from_attachments(question, texts, focus=False, use_llm=use_llm)
     if a:
-        return a.section(), statement.RULES
+        return a.section(question), statement.RULES
     fin = financials.from_attachments(question, texts, focus=False, use_llm=use_llm)
     if fin:
         return fin.section(), financials.RULES
@@ -178,10 +183,10 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
     passages = doc_chat_search.search(q, files)
     t_search = time.perf_counter() - t_search
     sections = []
-    rows = row_match(q, files)
+    analysis, rules = _analysis(q, files, use_llm)
+    rows = None if analysis else row_match(q, files)       # the analysis has counted already
     if rows:
         sections.append(rows)
-    analysis, rules = _analysis(q, files, use_llm)
     if analysis:
         sections.append(analysis)
     context = "\n\n".join(f"[D{i}] File: {p.file}" + (f" · {p.label}" if p.label else "") + f"\n{p.text}"

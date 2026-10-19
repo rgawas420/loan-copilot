@@ -98,13 +98,35 @@ class Analysis:
     warnings: List[str] = field(default_factory=list)
     labelled_by: str = "rules"               # "rules" or "rules+model"
 
-    def section(self) -> Tuple[str, str]:
-        body = "\n\n".join(f"#### {name}\n{text}" for name, text in self.blocks if text)
+    def section(self, question: str = "") -> Tuple[str, str]:
+        """The analysis as a prompt section; with a question that names topics (ABB, BTO, cheques, EMI...), only
+        those tables besides the account, headline figures, flags and checks. Without one, everything."""
+        keep = _blocks_for(question)
+        body = "\n\n".join(f"#### {name}\n{text}" for name, text in self.blocks if text and (keep is None or name in keep))
         return ("STATEMENT ANALYSIS (built by the app from the uploaded statement; copy exactly)", body)
 
     def trace(self) -> dict:
         return {"transactions": len(self.txns), "unreconciled": self.unreconciled, "summary": dict(self.summary),
                 "bounces": len(self.bounces), "labelled_by": self.labelled_by}
+
+
+_ALWAYS = {"ACCOUNT", "HEADLINE FIGURES", "FLAGS", "UNRECONCILED", "NEXT STEP"}
+_TOPICS = [(r"\babb\b|average\s+(?:bank\s+)?balance", {"ABB TABLE", "ABB METHOD"}),
+           (r"\bbto\b|turnover|inflow|credits?\b|receipts?", {"BTO TABLE", "CREDIT MIX TABLE", "OWN-ACCOUNT NOTE", "MONTHLY TABLE"}),
+           (r"month|debits?\b|outflow|expens|withdraw", {"MONTHLY TABLE"}),
+           (r"cheque|check\b|bounce|return", {"CHEQUE TABLE"}),
+           (r"\bemis?\b|loans?\b|obligation|repayment", {"EMI TABLE", "THIRD-PARTY EMI TABLE", "OD / CREDIT-LINE TABLE", "EMI TOTAL"}),
+           (r"overdra|negative|\bod\b|\bcc\b|cash credit|limit", {"OVERDRAFT", "OD / CREDIT-LINE TABLE"}),
+           (r"unclear|unclassified|who (?:paid|pays)|part(?:y|ies)|counterpart", {"UNCLEAR", "CREDIT MIX TABLE"})]
+
+
+def _blocks_for(question: str) -> Optional[set]:
+    """The analysis blocks a question needs, or None for all of them (it names no topic)."""
+    wanted = set()
+    for pattern, blocks in _TOPICS:
+        if re.search(pattern, question or "", re.I):
+            wanted |= blocks
+    return (wanted | _ALWAYS) if wanted else None
 
 
 # ------------------------------------------------------------------ parsing
@@ -173,9 +195,15 @@ def _starts_record(line: str) -> bool:
     return all(re.fullmatch(r"\d{1,6}|[A-Za-z]{0,3}\d{4,}", tok) for tok in before.split()) and len(before.split()) <= 2
 
 
+_SUMMARY_LINE = re.compile(r"closing\s+balance|total\s+(?:credits?|debits?|deposits?|withdrawals?)|statement\s+summary|"
+                           r"end\s+of\s+statement|grand\s+total", re.I)
+
+
 def _records(text: str):
     """Text lines grouped into transactions: a transaction starts at a line that opens with a date and runs until
-    the next one (its narration and amounts may wrap). Page footers and table headers are dropped."""
+    the next one (its narration and amounts may wrap). Page footers and table headers are dropped, and a summary
+    line ("Closing Balance : ...", "Total Credits ...") ends the transaction before it: its amounts are never
+    read as that transaction's amount and balance."""
     current: List[str] = []
     for line in (text or "").splitlines():
         if re.search(r"opening balance", line, re.I):
@@ -185,6 +213,11 @@ def _records(text: str):
             yield line
             continue
         if _FOOTER.search(line):
+            continue
+        if _SUMMARY_LINE.search(line) and not _starts_record(line):
+            if current:
+                yield "\n".join(current)
+                current = []
             continue
         if _starts_record(line):
             if current:
@@ -561,6 +594,43 @@ def _table(head: List[str], rows: List[List[str]], right_from: int = 1) -> str:
                      + ["| " + " | ".join(r) + " |" for r in rows])
 
 
+_PRINTED = {"opening": r"opening\s+balance", "closing": r"closing\s+balance",
+            "credits": r"total\s+(?:credits?|deposits?|cr\b)", "debits": r"total\s+(?:debits?|withdrawals?|dr\b)"}
+_DATE_IN_LINE = re.compile(r"\b\d{1,2}[/.-](?:\d{1,2}|[A-Za-z]{3})[/.-]\d{2,4}\b")
+_PRINTED_AMOUNT = r"\s*(?:\(?\s*(?:rs\.?|inr|₹)\s*\)?)?\s*[:=-]?\s*(?:rs\.?|inr|₹)?\s*(-?\s?\d[\d,]*\.\d{2}(?:\s*(?:dr|cr)\b)?)"
+
+
+def printed_totals(text: str) -> Dict[str, float]:
+    """The totals a statement prints with a label on the same line ("Closing Balance : 1,25,430.50"): the first
+    opening balance, the last closing balance and the last total credits / debits. A column header without an
+    amount is not a total, nor is a transaction row's own "Closing Balance: ..." cell (a line with "|" or a date)."""
+    out = {}
+    lines = [ln for ln in (text or "").splitlines() if "|" not in ln and not _DATE_IN_LINE.search(ln)]
+    for key, label in _PRINTED.items():
+        found = [_amount(m.group(1)) for ln in lines for m in re.finditer(label + _PRINTED_AMOUNT, ln, re.I)]
+        found = [v for v in found if v is not None]
+        if found:
+            out[key] = found[0] if key == "opening" else found[-1]
+    return out
+
+
+def _totals_check(text: str, txns: List[Txn]) -> List[str]:
+    """Compare what was read with the totals the statement prints: a gap means a page or lines were not read."""
+    p = printed_totals(text)
+    out = []
+    tol = lambda v: max(1.0, abs(v) * 0.0005)
+    if "closing" in p and abs(p["closing"] - txns[-1].balance) > tol(p["closing"]):
+        out.append(f"The statement prints a closing balance of {rupees(p['closing'])}, but the last balance read is "
+                   f"{rupees(txns[-1].balance)}: pages or lines may be missing; check before relying on the figures")
+    for key, d in (("credits", "C"), ("debits", "D")):
+        if key in p:
+            read = sum(t.amount for t in txns if t.direction == d)
+            if abs(abs(p[key]) - read) > tol(p[key]):
+                out.append(f"The statement prints total {key} of {rupees(abs(p[key]))}; the transactions read add up to "
+                           f"{rupees(read)}: some entries may be missing or unclassified")
+    return out
+
+
 def analyse(text: str, use_llm: bool = False) -> Optional[Analysis]:
     """The analysis of a statement, or None when the text does not read as one (too few transactions)."""
     txns, unreconciled = parse(text)
@@ -743,6 +813,7 @@ def analyse(text: str, use_llm: bool = False) -> Optional[Analysis]:
     if unreconciled:
         recon.append(f"{unreconciled} line(s) do not match the running balance: the file may have been read out of order "
                      "or a line was missed; check the totals against the statement")
+    recon += _totals_check(text, txns)
     a.warnings = flags + recon
     if own_note:
         next_step = ("Collect the statements of the holder's other account(s) for the same period: most credits here "

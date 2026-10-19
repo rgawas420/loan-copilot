@@ -181,3 +181,16 @@ def test_nobody_else_can_ask_in_my_chat_and_deleting_it_deletes_the_answers(monk
     c.delete(f"/api/doc-chat/sessions/{sid}")
     with store.closing(store._conn()) as db:
         assert db.execute("SELECT COUNT(*) FROM doc_messages WHERE session_id=?", (sid,)).fetchone()[0] == 0
+
+
+def test_row_match_ignores_what_is_asked_and_steps_aside_for_the_analysis(monkeypatch):
+    """"cheque count" and "bank" say what is asked, not which rows: they never select rows (a statement question
+    once got "2 of 511 rows contain 'bank'")."""
+    from app.rag import doc_chat_search
+    rows = "\n".join([f"Lender: Bank {i} | City: {'Pune' if i % 5 == 0 else 'Delhi'} | Note: {'bank' if i == 3 else 'nbfc'}"
+                      for i in range(40)])
+    monkeypatch.setattr(doc_chat_search, "_load", lambda f: ([{"label": "Sheet: L · rows 1–40", "text": rows}], None))
+    f = {"id": "x", "name": "lenders.xlsx"}
+    assert doc_chat_answer.row_match("count the bank entries and cheque count", [f]) is None
+    title, body = doc_chat_answer.row_match("How many lenders in Pune?", [f])
+    assert "8 of 40 rows contain 'pune'" in body
