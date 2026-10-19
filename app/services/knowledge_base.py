@@ -141,6 +141,7 @@ def _migrate(c, path):
     kb_versions.backfill_doc_types(c)
     kb_versions.backfill_periods(c)
     kb_versions.backfill_opaque_titles(c)            # queued for the next sync to re-index
+    backfill_keyword_text(c)
 
 
 def policy_facts_schema() -> str:
@@ -572,6 +573,37 @@ def _backfill_rows(db, path: Path, rel: str, sha: str):
         log.exception("KB: could not build the row index for %s", rel)
 
 
+# Lender policies abbreviate turnover ("GST Program - Min TO: INR 40 Lacs", "Banking T/O", "ITR TO"), which a
+# keyword search for "turnover" cannot find. The keyword copy of such a chunk says it: "Min TO (turnover)".
+# Only an upper-case TO after Min / Max / GST / ITR / Banking / Annual / Business, or T/O: never the word "to".
+_TURNOVER = re.compile(r"(\b(?:Min(?:imum)?|Max(?:imum)?|GST|ITR|Banking|Annual|Business|Audited)\.?\s+(?:Banking\s+)?TO\b"
+                       r"|\bT/O\b)(?!\s*\(turnover\))")
+KEYWORD_TEXT_VERSION = "turnover-1"
+
+
+def keyword_text(text: str) -> str:
+    return _TURNOVER.sub(r"\1 (turnover)", text or "")
+
+
+def backfill_keyword_text(db) -> int:
+    """Apply keyword_text() once to the chunks indexed before it existed (no re-embedding: keyword index only)."""
+    r = db.execute("SELECT value FROM kb_meta WHERE key='keyword_text'").fetchone()
+    if r and r[0] == KEYWORD_TEXT_VERSION:
+        return 0
+    n = 0
+    rows = db.execute("SELECT rowid, text FROM kb_fts WHERE text GLOB '*[A-Za-z] TO*' OR text GLOB '*T/O*'").fetchall()
+    for rowid, text in rows:
+        new = keyword_text(text)
+        if new != text:
+            db.execute("UPDATE kb_fts SET text=? WHERE rowid=?", (new, rowid))
+            n += 1
+    db.execute("INSERT OR REPLACE INTO kb_meta(key, value) VALUES ('keyword_text', ?)", (KEYWORD_TEXT_VERSION,))
+    db.commit()
+    if n:
+        log.info("KB: %d keyword chunks now spell out abbreviated turnover", n)
+    return n
+
+
 def _index_keywords(db, rel: str, ids: List[str], docs: List[Document], *, replace: bool = True,
                     old_rowids=None):
     if replace:
@@ -580,7 +612,7 @@ def _index_keywords(db, rel: str, ids: List[str], docs: List[Document], *, repla
         else:
             db.executemany("DELETE FROM kb_fts WHERE rowid=?", [(i,) for i in old_rowids])
     db.executemany("INSERT INTO kb_fts(id, path, meta, text) VALUES (?,?,?,?)",
-                   [(i, rel, json.dumps(d.metadata), d.page_content) for i, d in zip(ids, docs)])
+                   [(i, rel, json.dumps(d.metadata), keyword_text(d.page_content)) for i, d in zip(ids, docs)])
 
 
 def files(limit: int = 1000) -> List[dict]:

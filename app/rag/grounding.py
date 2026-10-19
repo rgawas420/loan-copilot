@@ -12,7 +12,7 @@ from langchain_core.documents import Document
 
 from app.services.ingestion import strip_header
 
-PROMPT_VERSION = "grounded-v16"
+PROMPT_VERSION = "grounded-v17"
 NOT_FOUND = ("I couldn't find this information in the available knowledge base.\n\n"
              "Please ask the administrator to add or update the relevant source document.")
 NOT_FOUND_MARK = "couldn't find this information in the available knowledge base"
@@ -60,6 +60,10 @@ eligibility rules or assert loan approval from them.
    Values from different tables, grids or programs of the same document are never a conflict, even when a table
    does not name its program: report each with the table or condition it comes from. If you cannot tell whether
    two values in the same document apply to the same case, treat them as different cases, not as a conflict.
+   Values of different lenders are never the same fact either. When the question names no lender and the
+   passages give the value for several lenders (or a document's lender is not named), give each lender's
+   value with the lender or document it comes from, in a short table; never answer with one lender's value
+   as if it were the only one. Then offer to narrow it down if they name the lender.
    Values from different documents follow the priority and edition rules below.
    Each passage header shows its authority priority (0-100), set by the knowledge-base administrators. If
    passages give different values for the same fact, the passage with the higher priority applies: answer with

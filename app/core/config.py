@@ -94,7 +94,8 @@ class Settings(BaseSettings):
     rag_top_p: float = 1.0
     rag_reasoning_effort: str = ""                       # gpt-oss on Groq: low / medium / high; empty = model default
     reranker: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"   # a cross-encoder model, "lexical", or "none"
-    rag_candidates: int = 20                             # candidates kept after hybrid search, before reranking
+    rag_candidates: int = 30                             # candidates kept after hybrid search, before reranking (30: a
+                                                         # policy's other sections reach the reranker; no slower)
     rag_top_k: int = 6                                   # passages sent to the LLM (5-8)
     rag_min_relevance: float = 0.2                       # 0..1 reranker score a passage needs to count as evidence
     vector_timeout_s: float = 5.0                        # a vector search slower than this is skipped (0 = no limit)

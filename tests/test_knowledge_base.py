@@ -246,3 +246,16 @@ def test_ids_in_imported_file_names_are_dropped_from_titles():
     assert infer("libfile_16a0c2a7a574819181468d6850f9116d__Master_Summary.md",
                  "# Vehicle_Loan_Checklist.xlsx — Master Summary\n")["title"] == "Vehicle Loan Checklist — Master Summary"
     assert infer("Pan India RM list Augest 2026..xlsx")["title"] == "Pan India RM list Augest 2026"
+
+
+def test_abbreviated_turnover_is_found_by_keyword(folder):
+    """"GST Program - Min TO: INR 40 Lacs": a search for "turnover" finds it; the word "to" is never touched."""
+    root, _ = folder
+    assert kb.keyword_text("GST Program - Min TO: INR 40 Lacs") == "GST Program - Min TO (turnover): INR 40 Lacs"
+    assert kb.keyword_text("Minimum T/O Requirement") == "Minimum T/O (turnover) Requirement"
+    assert kb.keyword_text("EMI to ABB up to 75%") == "EMI to ABB up to 75%"
+    assert kb.keyword_text(kb.keyword_text("Min TO: 1")) == "Min TO (turnover): 1"           # applied once
+    (root / "bl.txt").write_text("Surrogate programs. GST Program - Min TO: INR 40 Lacs. Vintage 3 years.")
+    (root / "other.txt").write_text("Home loan tenure up to 30 years for salaried applicants.")
+    kb.sync()
+    assert any("40 Lacs" in d.page_content for d in kb.lexical_search("minimum turnover GST program"))
