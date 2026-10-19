@@ -87,9 +87,25 @@ def _warmup():
 async def lifespan(_app):
     import anyio.to_thread
     anyio.to_thread.current_default_thread_limiter().total_tokens = get_settings().threadpool_size
+    ready = threading.Event()
+    def warmup_ready():
+        try:
+            _warmup()
+        finally:
+            ready.set()
     if get_settings().warmup:
-        threading.Thread(target=_warmup, daemon=True).start()
-    yield
+        threading.Thread(target=warmup_ready, daemon=True).start()
+    else:
+        ready.set()
+    drive_stop = None
+    if get_settings().drive_sync_enabled:
+        from app.services.drive_sync import start_worker
+        drive_stop = start_worker(ready)
+    try:
+        yield
+    finally:
+        if drive_stop is not None:
+            drive_stop.set()
 
 
 app = FastAPI(title="Urban Money Loan Copilot", lifespan=lifespan)

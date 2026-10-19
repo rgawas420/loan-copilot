@@ -143,7 +143,7 @@ function UserRow({ u, me, onChanged, onActivity }) {
   return (
     <>
       <tr className={u.active ? "" : "inactive"}>
-        <td><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small></td>
+        <td><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small><small className="block muted">Account #{u.id}</small></td>
         <td>
           <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.email}</label>
           <select id={`role-${u.id}`} value={u.role} disabled={self}

@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     kb_cache_dir: Path = BASE_DIR / "var" / "kb_cache"    # cached text extractions (avoids re-running OCR)
     raw_index_db: Path = BASE_DIR / "var" / "raw_index.db"  # keyword index of the package's raw rows and Drive originals
     kb_sync_on_startup: bool = True                      # index new / changed / deleted files at startup
+    drive_sync_enabled: bool = False
+    drive_sync_folder_ids: str = ""                      # comma-separated Drive folder IDs, recursively scanned
+    drive_sync_credentials: Optional[Path] = None        # service-account or authorized-user JSON; never logged
+    drive_sync_interval_s: int = 900
+    drive_sync_min_free_mb: int = 1024
+    drive_sync_max_file_mb: int = 50
     kb_max_file_mb: int = 200                            # larger files are skipped and reported
     kb_upload_max_mb: int = 50                           # largest file an admin can upload in the browser
     kb_vector_max_chunks: int = 5000                     # bigger files (huge lists) go to the keyword index only

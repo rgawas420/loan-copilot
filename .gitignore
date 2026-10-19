@@ -16,3 +16,6 @@ backups/
 
 # Lender documents (payout sheets, codes, contacts): confidential, kept on the server, never in git
 data/
+
+# pytest scratch folders
+.tmp_*/
