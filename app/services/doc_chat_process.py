@@ -27,7 +27,7 @@ from app.services import doc_chat_store as store
 
 log = logging.getLogger(__name__)
 
-CHUNKER = "doc-chunks-1"
+CHUNKER = "doc-chunks-2"                 # 2: OCR pages are labelled
 INDEX = "index"                      # <file folder>/index.chunks.json, index.vec.npy, text.txt
 
 

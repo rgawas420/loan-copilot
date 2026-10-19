@@ -44,7 +44,9 @@ def chunks_from_parts(parts) -> List[dict]:
     a table's chunks repeat its title rows so each can be read on its own."""
     out = []
     for p in parts:
-        label = " · ".join(x for x in (getattr(p, "label", ""), getattr(p, "heading", "")) if x)[:80]
+        label = " · ".join(x for x in (getattr(p, "label", ""), getattr(p, "heading", "")) if x)[:74]
+        if getattr(p, "ocr", False):                     # read from a scanned page: figures may be misread
+            label = f"{label} · OCR" if label else "OCR"
         if getattr(p, "text", ""):
             out += [{"label": label, "text": piece} for piece in _split(p.text)]
         rows = getattr(p, "rows", None) or []

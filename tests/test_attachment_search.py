@@ -155,3 +155,10 @@ def test_loan_terms_worded_differently_still_match():
     chunks = [{"label": f"Page {i}", "text": f"General terms of the facility, section {i}."} for i in range(30)]
     chunks[17] = {"label": "Page 17", "text": "Foreclosure: 4% of the principal outstanding within 12 months."}
     assert candidates("What do I pay to close my loan early?", chunks)[0] == 17
+
+
+def test_scanned_pages_are_labelled_ocr():
+    from app.rag.attachment_search import chunks_from_parts
+    from app.services.ingestion import Part
+    got = chunks_from_parts([Part(label="Page 1", text="ROI 9.5%"), Part(label="Page 2", text="ROI 8.5%", ocr=True)])
+    assert [c["label"] for c in got] == ["Page 1", "Page 2 · OCR"]
