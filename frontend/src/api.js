@@ -77,6 +77,10 @@ export const api = {
   docDeleteSaved: (fid) => request(`/api/doc-chat/library/${encodeURIComponent(fid)}`, { method: "DELETE" }),
   docAdminStorage: () => request("/api/doc-chat/admin/storage"),
   docAdminCleanup: () => request("/api/doc-chat/admin/cleanup", { method: "POST" }),
+  docAdminSettings: () => request("/api/doc-chat/admin/settings"),
+  docAdminSaveSettings: (values) => request("/api/doc-chat/admin/settings", { method: "PUT", body: values }),
+  docAdminMetrics: (hours = 24) => request(`/api/doc-chat/admin/metrics?hours=${hours}`),
+  docAdminCleanupLog: () => request("/api/doc-chat/admin/cleanup-log"),
 
   // conversations (the server only ever returns the logged-in user's own)
   conversations: (q = "", archived = false) =>

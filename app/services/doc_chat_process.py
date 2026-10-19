@@ -46,6 +46,46 @@ class ProcessingError(Exception):
     pass
 
 
+class _Probe:
+    """Peak memory (RSS) and CPU time of this process while one file is processed, sampled every 50 ms (psutil;
+    nothing is measured without it). CPU includes the server's other threads, so on a busy server it is an upper
+    bound."""
+
+    def __init__(self):
+        try:
+            import psutil
+            self._p = psutil.Process()
+            self._rss0 = self._peak = self._p.memory_info().rss
+            self._cpu0 = sum(self._p.cpu_times()[:2])
+        except Exception:
+            self._p = None
+            return
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._sample, name="doc-chat-probe", daemon=True)
+        self._t.start()
+
+    def _sample(self):
+        while not self._stop.wait(0.05):
+            try:
+                self._peak = max(self._peak, self._p.memory_info().rss)
+            except Exception:
+                return
+
+    def stop(self) -> dict:
+        if self._p is None:
+            return {}
+        self._stop.set()
+        self._t.join(1)
+        try:
+            self._peak = max(self._peak, self._p.memory_info().rss)
+            cpu = sum(self._p.cpu_times()[:2]) - self._cpu0
+        except Exception:
+            return {}
+        mb = 1024 * 1024
+        return {"rss_peak_mb": round(self._peak / mb, 1), "rss_delta_mb": round((self._peak - self._rss0) / mb, 1),
+                "cpu_s": round(cpu, 3)}
+
+
 def _pdf_pages(path: Path) -> Optional[int]:
     try:
         import pymupdf
@@ -61,7 +101,7 @@ def process(fid: str) -> str:
     from app.services.attachments import _render
     from app.services.ingestion import extract
 
-    s = get_settings()
+    s = store.conf()
     row = store.file_by_id(fid)
     if row is None or row["status"] not in ("uploaded", "processing"):
         return row["status"] if row else "missing"
@@ -73,12 +113,13 @@ def process(fid: str) -> str:
     store.set_status(fid, "processing")
     original = folder / f"original{row['ext']}"
     t0 = time.perf_counter()
+    probe = _Probe()
     try:
         if not original.exists():
             raise ProcessingError("The original file is no longer available; upload it again.")
         pages = _pdf_pages(original) if row["ext"] == ".pdf" else None
-        if pages and pages > s.doc_chat_max_pages:
-            raise ProcessingError(f"{pages} pages: more than the {s.doc_chat_max_pages}-page limit.")
+        if pages and pages > s["max_pages"]:
+            raise ProcessingError(f"{pages} pages: more than the {s['max_pages']}-page limit.")
         try:
             parts = extract(original)
         except Exception as e:
@@ -94,7 +135,7 @@ def process(fid: str) -> str:
         t1 = time.perf_counter()
         base = folder / INDEX
         embedded = False
-        if len(chunks) > s.doc_chat_small_chunks:          # worth an embedding index
+        if len(chunks) > s["small_chunks"]:          # worth an embedding index
             embedded = attachment_search.build(base, chunks)
         else:
             _write_atomic(Path(f"{base}.chunks.json"), json.dumps(chunks, ensure_ascii=False).encode("utf-8"))
@@ -103,17 +144,21 @@ def process(fid: str) -> str:
         if row["mode"] == store.TEMPORARY:
             original.unlink(missing_ok=True)             # the text is out: the original is no longer needed
         index_bytes = sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
+        resources = probe.stop()
         store.set_status(fid, "ready", pages=pages, chars=len(text), extractor_version=want)
         store.record("file_processed", row["owner"], row["origin_session"] or None, fid, nbytes=index_bytes,
                      detail=json.dumps({"extract_s": round(t_extract, 3), "index_s": round(t_index, 3),
                                         "chunks": len(chunks), "embedded": embedded, "ocr_pages": ocr_pages,
-                                        "pages": pages, "chars": len(text), "upload_bytes": row["size"]}))
+                                        "pages": pages, "chars": len(text), "upload_bytes": row["size"],
+                                        **resources}))
         return "ready"
     except ProcessingError as e:
+        probe.stop()
         store.set_status(fid, "failed", str(e))
         store.record("file_failed", row["owner"], row["origin_session"] or None, fid, ok=False, detail=str(e))
         return "failed"
     except Exception as e:
+        probe.stop()
         log.exception("Document Chat processing failed")
         store.set_status(fid, "failed", "Processing failed; retry.")
         store.record("file_failed", row["owner"], row["origin_session"] or None, fid, ok=False,

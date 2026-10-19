@@ -198,10 +198,11 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
-    parts = []
+    parts, t_first = [], None
     with purpose("doc_chat_answer"):
         for chunk in llm.stream(msgs):
             if chunk.content:
+                t_first = t_first or time.perf_counter() - t0
                 parts.append(chunk.content)
                 yield "token", chunk.content
     answer = re.sub(r"\[S(\d+)\]", r"[D\1]", grounding.normalize_citations("".join(parts)))   # a habit of [S#]
@@ -226,10 +227,13 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
             "context_chars": len(context) + len(extra), "unsupported": figures,
-            "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3)}
+            "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
+            "first_token_s": round(t_first, 2) if t_first else None,
+            "not_found": NOT_FOUND.lower()[:30] in answer.lower()}
     store.add_message(owner, sid, "assistant", answer, sources, meta)
-    store.record("answer", owner, sid, detail=json.dumps({k: meta[k] for k in
-                                                          ("passages", "context_chars", "seconds", "search_s")}))
+    store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
+                                                                                 "search_s", "first_token_s", "not_found")},
+                                                          "unsupported": len(figures)}))
     yield "sources", sources
     if figures:
         yield "verification", {"unsupported": figures}

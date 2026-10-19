@@ -9,11 +9,13 @@ app/services/doc_chat_store.session_files). The knowledge base is never searched
   - A comparison ("compare", "difference", "both", "each document" ...) keeps at least the two best passages of
     every document, so none is left out of the answer.
   - A summary takes passages spread over each document.
+  - A code or number the question names ("scheme QX-12016", an account number) keeps the passages that contain it:
+    the reranker cannot tell such codes apart and would otherwise rank a neighbour's figures above them.
 Duplicate passages (the same text in two files) are sent once. Each passage carries its file and its page /
 sheet label for the citation."""
 import re
 from dataclasses import dataclass
-from typing import List
+from typing import List, Tuple
 
 from app.rag import attachment_search as base
 from app.services import doc_chat_store as store
@@ -22,6 +24,7 @@ from app.services.doc_chat_process import INDEX
 BUDGET_CHARS = 12000
 PER_FILE_CANDIDATES = 15
 COMPARE_MIN_PER_FILE = 2
+EXACT_MAX_CHUNKS = 3             # a code found in more chunks than this is not distinctive enough to pin
 _COMPARE = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?|both|each (document|file|one)|"
                       r"all (the )?(documents|files)|between)\b", re.I)
 
@@ -39,6 +42,21 @@ class Passage:
 def _load(row: dict):
     folder = store.file_dir(row)
     return base.load(str(folder / INDEX))
+
+
+def _exact(question: str, docs) -> List[Tuple[int, int]]:
+    """(doc, chunk) of the chunks holding a code or number the question names: a term with a digit, of three or more
+    characters, found in at most EXACT_MAX_CHUNKS chunks."""
+    codes = {w for w in base._terms(question) if len(w) >= 3 and any(ch.isdigit() for ch in w)}
+    if not codes:
+        return []
+    found = {w: [] for w in codes}
+    for d, (_, chunks, _) in enumerate(docs):
+        for i, c in enumerate(chunks):
+            terms = set(base._terms(c["label"] + " " + c["text"]))
+            for w in codes & terms:
+                found[w].append((d, i))
+    return list(dict.fromkeys(x for hits in found.values() if len(hits) <= EXACT_MAX_CHUNKS for x in hits))
 
 
 def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List[Passage]:
@@ -79,6 +97,9 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
         used += size
         return True
 
+    score_of = {(d, i): sc for sc, d, i in ranked}
+    for d, i in _exact(question, docs):
+        take(score_of.get((d, i), 1.0), d, i)
     if len(docs) > 1 and _COMPARE.search(question or ""):
         for d in range(len(docs)):
             for sc, dd, i in [r for r in ranked if r[1] == d][:COMPARE_MIN_PER_FILE]:

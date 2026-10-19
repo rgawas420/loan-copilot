@@ -86,7 +86,7 @@ function Answer({ m }) {
   );
 }
 
-function FileChip({ f, onRemove, onRetain, onRetry, expires }) {
+function FileChip({ f, onRemove, onRetain, onRetry, expires, canSave = true }) {
   const status = STATUS[f.status] || f.status;
   const busy = f.status === "uploading" || f.status === "uploaded" || f.status === "processing";
   return (
@@ -106,7 +106,7 @@ function FileChip({ f, onRemove, onRetain, onRetry, expires }) {
           <Icon name="refresh" size={13} />
         </button>
       )}
-      {f.id && f.status === "ready" && (
+      {f.id && f.status === "ready" && (canSave || f.mode === "retained") && (
         <button type="button" className={`att-act${f.mode === "retained" ? " on" : ""}`} aria-pressed={f.mode === "retained"}
                 title={f.mode === "retained" ? "Saved for future chats (click to make temporary)" : "Save for future chats"}
                 aria-label={f.mode === "retained" ? `Make ${f.name} temporary` : `Save ${f.name} for future chats`}
@@ -294,7 +294,7 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
       {chips.length > 0 && (
         <ul className="attachments" aria-label="Documents in this chat">
           {chips.map((f) => (
-            <FileChip key={f.id || f.key} f={f} expires={session?.expires_at}
+            <FileChip key={f.id || f.key} f={f} expires={session?.expires_at} canSave={cfg?.save_enabled !== false}
                       onRemove={(x) => (x.id ? act(() => api.docRemoveFile(sid, x.id)) : setPending((c) => c.filter((p) => p.key !== x.key)))}
                       onRetain={(x, keep) => act(() => api.docRetain(sid, x.id, keep))}
                       onRetry={(x) => act(() => api.docRetry(sid, x.id))} />

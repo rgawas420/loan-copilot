@@ -1,8 +1,9 @@
 """Document Chat API: the user's chats over their own uploaded documents (app/services/doc_chat_store.py).
 
 Every route needs a signed-in user and acts only on that user's chats and files (the store filters by owner);
-an unknown or someone else's id is "not found". The whole API answers 404 when DOC_CHAT_ENABLED is off."""
-from fastapi import APIRouter, Cookie, Depends, File, HTTPException, UploadFile
+an unknown or someone else's id is "not found". The whole user API answers 404 when Document Chat is switched off
+(DOC_CHAT_ENABLED, or the admin console's switch); the admin routes keep working, so cleanup and metrics do too."""
+from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user
@@ -14,8 +15,9 @@ router = APIRouter(prefix="/api/doc-chat")
 
 
 def enabled():
-    if not get_settings().doc_chat_enabled:
+    if not store.conf()["enabled"]:
         raise HTTPException(404, "Document Chat is not enabled.")
+    store.ensure_sweeper()                                # switched on in the console after a start with it off
 
 
 def _call(fn, *args):
@@ -35,10 +37,9 @@ class RetainIn(BaseModel):
 
 @router.get("/config", dependencies=[Depends(enabled)])
 def config(user=Depends(current_user)):
-    s = get_settings()
-    return {"retention_hours": s.doc_chat_retention_hours, "max_file_mb": s.doc_chat_max_file_mb,
-            "max_pages": s.doc_chat_max_pages, "max_files": s.doc_chat_max_files,
-            "retained_quota_mb": s.doc_chat_retained_quota_mb, "extensions": sorted(store.allowed_extensions())}
+    s = store.conf()
+    return {**{k: s[k] for k in ("retention_hours", "max_file_mb", "max_pages", "max_files", "retained_quota_mb",
+                                 "save_enabled")}, "extensions": sorted(store.allowed_extensions())}
 
 
 @router.get("/sessions", dependencies=[Depends(enabled)])
@@ -172,11 +173,55 @@ def delete_saved(fid: str, user=Depends(current_user)):
 
 
 # ------------------------------------------------------------------ admin
+class SettingsIn(BaseModel):
+    enabled: bool | None = None
+    save_enabled: bool | None = None
+    retention_hours: int | None = None
+    max_file_mb: int | None = None
+    max_pages: int | None = None
+    max_files: int | None = None
+    retained_quota_mb: int | None = None
+    small_chunks: int | None = None
+
+
+@router.get("/admin/settings")
+def admin_settings(_=Depends(admin_user)):
+    return {"settings": store.conf(), "defaults": store.defaults(),
+            "limits": {k: {"min": lo, "max": hi} for k, (kind, lo, hi) in store.SETTINGS.items() if kind is int},
+            "sweep_minutes": get_settings().doc_chat_sweep_minutes}
+
+
+@router.put("/admin/settings")
+def admin_settings_update(body: SettingsIn, admin=Depends(admin_user)):
+    from app.services import accounts
+    out = _call(store.update_conf, body.model_dump(exclude_none=True))
+    if out["enabled"]:
+        store.ensure_sweeper()
+    accounts.log(admin["id"], "admin_doc_chat_settings")
+    return {"settings": out}
+
+
 @router.get("/admin/storage")
 def admin_storage(_=Depends(admin_user)):
     return store.storage_report()
 
 
+@router.get("/admin/metrics")
+def admin_metrics(hours: int = Query(24, ge=1, le=24 * 90), _=Depends(admin_user)):
+    return store.metrics(hours)
+
+
+@router.get("/admin/cleanup-log")
+def admin_cleanup_log(limit: int = Query(100, ge=1, le=500), _=Depends(admin_user)):
+    return {"events": store.cleanup_log(limit)}
+
+
 @router.post("/admin/cleanup")
-def admin_cleanup(_=Depends(admin_user)):
-    return store.sweep()
+def admin_cleanup(admin=Depends(admin_user)):
+    import json
+    from app.services import accounts
+    report = store.sweep()
+    store.record("cleanup_run", admin["id"], ok=not report["delete_failures"], nbytes=report["bytes"],
+                 detail=json.dumps(report))
+    accounts.log(admin["id"], "admin_doc_chat_cleanup")
+    return report

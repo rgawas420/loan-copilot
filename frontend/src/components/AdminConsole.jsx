@@ -6,6 +6,7 @@ import KnowledgeBase from "./KnowledgeBase.jsx";
 import RagQuality from "./RagQuality.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
+import DocChatAdmin from "./DocChatAdmin.jsx";
 import Icon from "./Icon.jsx";
 
 const TABS = [
@@ -15,6 +16,7 @@ const TABS = [
   { id: "kb", label: "Knowledge base", icon: "book" },
   { id: "rag", label: "RAG quality", icon: "shield" },
   { id: "data", label: "Data quality", icon: "sheet" },
+  { id: "docchat", label: "Document Chat", icon: "file" },
   { id: "ads", label: "Ads", icon: "spark" },
   { id: "activity", label: "Activity", icon: "spark" },
   { id: "policies", label: "Policies and audit", icon: "folder" },
@@ -34,6 +36,7 @@ const ACTIONS = {
   subscription_canceled: "Canceled a subscription", admin_assigned_plan: "Assigned a plan", admin_plan_saved: "Saved a plan",
   admin_price_set: "Set a model price", admin_billing_settings: "Changed billing settings", admin_charge_updated: "Updated a charge",
   admin_rebuilt_usage_totals: "Recomputed usage counters", attachment: "Attached a file",
+  admin_doc_chat_settings: "Changed Document Chat settings", admin_doc_chat_cleanup: "Ran the Document Chat cleanup",
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -274,6 +277,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar }) {
           {tab === "kb" && <KnowledgeBase />}
           {tab === "rag" && <RagQuality />}
           {tab === "data" && <DataQuality />}
+          {tab === "docchat" && <DocChatAdmin />}
           {tab === "ads" && <AdsAdmin />}
           {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
           {tab === "policies" && <AdminPage />}

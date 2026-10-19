@@ -495,6 +495,21 @@ def by_model(user_id: int, rng: str = "period") -> dict:
                                                       "calls": r["calls"]} for r in rows]}
 
 
+def feature_summary(feature: str, since_epoch: float) -> dict:
+    """Requests, tokens and estimated cost of one feature since a time, over all users (admin metrics)."""
+    from datetime import datetime, timezone
+    start = iso(datetime.fromtimestamp(since_epoch, timezone.utc))
+    with read() as c:
+        r = c.execute("""SELECT COUNT(DISTINCT request_id) requests, COUNT(*) calls, COALESCE(SUM(input_tokens), 0) i,
+                         COALESCE(SUM(output_tokens), 0) o, COALESCE(SUM(total_tokens), 0) t,
+                         COALESCE(SUM(total_cost), 0) cost FROM usage_ledger WHERE feature=? AND created>=?""",
+                      (feature, start)).fetchone()
+        own = c.execute("SELECT COUNT(DISTINCT request_id) FROM usage_ledger WHERE feature=? AND created>=? AND "
+                        "billed_to=?", (feature, start, USER_KEY)).fetchone()[0]
+    return {"requests": r["requests"], "calls": r["calls"], "input_tokens": r["i"], "output_tokens": r["o"],
+            "total_tokens": r["t"], "cost": round(r["cost"], 6), "own_key_requests": own}
+
+
 PURPOSES = {"answer": "Answer", "answer_check": "Checking an answer", "query_rewrite": "Search preparation", "intake": "Reading a case note",
             "statement_classify": "Reading a bank statement", "financials_extract": "Reading financial statements",
             "doc_chat_answer": "Document Chat answer",

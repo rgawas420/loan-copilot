@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS doc_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, owner INTEGER, session_id TEXT,
     file_id TEXT, ok INTEGER NOT NULL DEFAULT 1, bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS doc_events_at ON doc_events(at);
+CREATE TABLE IF NOT EXISTS doc_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -113,8 +114,61 @@ def _event(c, kind: str, owner=None, session_id=None, file_id=None, ok=True, nby
               (_now(), kind, owner, session_id, file_id, 1 if ok else 0, int(nbytes), detail[:300]))
 
 
+# ------------------------------------------------------------------ settings
+# What an admin can change in the console (stored in doc_settings); the DOC_CHAT_* values in .env are the defaults.
+# key: (type, lowest, highest)
+SETTINGS = {"enabled": (bool, None, None), "save_enabled": (bool, None, None), "retention_hours": (int, 1, 720),
+            "max_file_mb": (int, 1, 200), "max_pages": (int, 1, 5000), "max_files": (int, 1, 50),
+            "retained_quota_mb": (int, 0, 10000), "small_chunks": (int, 0, 100000)}
+
+
+def defaults() -> dict:
+    s = get_settings()
+    return {"enabled": s.doc_chat_enabled, "save_enabled": True, "retention_hours": s.doc_chat_retention_hours,
+            "max_file_mb": s.doc_chat_max_file_mb, "max_pages": s.doc_chat_max_pages, "max_files": s.doc_chat_max_files,
+            "retained_quota_mb": s.doc_chat_retained_quota_mb, "small_chunks": s.doc_chat_small_chunks}
+
+
+def conf() -> dict:
+    """The settings in force: the admin's values over the .env defaults."""
+    import json
+    with closing(_conn()) as c:
+        stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM doc_settings")}
+    return {**defaults(), **{k: v for k, v in stored.items() if k in SETTINGS}}
+
+
+def update_conf(values: dict) -> dict:
+    """Validate and store an admin's changes; a value equal to the .env default is stored too (it stays fixed if
+    .env changes later). A new retention applies to each chat from its next activity."""
+    import json
+    clean = {}
+    for k, v in values.items():
+        if k not in SETTINGS or v is None:
+            continue
+        kind, lo, hi = SETTINGS[k]
+        if kind is bool:
+            if not isinstance(v, bool):
+                raise DocChatError(f"{k} must be true or false.")
+        else:
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                raise DocChatError(f"{k} must be a whole number.")
+            if not lo <= v <= hi:
+                raise DocChatError(f"{k} must be between {lo} and {hi}.")
+        clean[k] = v
+    with closing(_conn()) as c:
+        for k, v in clean.items():
+            c.execute("INSERT INTO doc_settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      (k, json.dumps(v)))
+        if clean:
+            _event(c, "settings_changed", detail=json.dumps(clean))
+        c.commit()
+    return conf()
+
+
 def _retention_s() -> float:
-    return max(1, get_settings().doc_chat_retention_hours) * 3600
+    return max(1, conf()["retention_hours"]) * 3600
 
 
 # ------------------------------------------------------------------ paths
@@ -146,7 +200,7 @@ def _session_view(c, row) -> dict:
         "WHERE l.session_id = ? AND l.removed IS NULL AND f.owner = ? AND f.status IN (%s) ORDER BY l.added"
         % ",".join("?" * len(LIVE)), (row["id"], row["owner"], *LIVE)).fetchall()
     return {"id": row["id"], "title": row["title"], "created": row["created"], "last_activity": row["last_activity"],
-            "expires_at": row["expires_at"], "retention_hours": get_settings().doc_chat_retention_hours,
+            "expires_at": row["expires_at"], "retention_hours": conf()["retention_hours"],
             "files": [file_view(f, row["expires_at"]) for f in files]}
 
 
@@ -162,6 +216,7 @@ def create_session(owner: int, title: str = "") -> dict:
     with closing(_conn()) as c:
         c.execute("INSERT INTO doc_sessions(id, owner, title, created, last_activity, expires_at) VALUES (?,?,?,?,?,?)",
                   (sid, owner, title.strip()[:120], now, now, now + _retention_s()))
+        _event(c, "session_created", owner, sid)
         c.commit()
         return _session_view(c, c.execute("SELECT * FROM doc_sessions WHERE id=?", (sid,)).fetchone())
 
@@ -254,7 +309,7 @@ def add_file(owner: int, sid: str, filename: str, stream: BinaryIO) -> dict:
     """Store an upload for a session: type checked by content, size limited while it is copied in pieces (never
     read whole into memory), hashed. An identical file already in the owner's library, or already in this chat,
     is reused instead of stored again."""
-    s = get_settings()
+    s = conf()
     name = Path((filename or "").replace("\\", "/")).name.strip()[:160] or "document"
     ext = Path(name).suffix.lower()
     if ext not in allowed_extensions():
@@ -265,13 +320,13 @@ def add_file(owner: int, sid: str, filename: str, stream: BinaryIO) -> dict:
         active = c.execute("SELECT COUNT(*) FROM doc_session_files l JOIN doc_files f ON f.id = l.file_id "
                            "WHERE l.session_id=? AND l.removed IS NULL AND f.status IN (%s)" % ",".join("?" * len(LIVE)),
                            (sid, *LIVE)).fetchone()[0]
-        if active >= s.doc_chat_max_files:
-            raise DocChatError(f"A chat can hold {s.doc_chat_max_files} files; remove one first.", 409)
+        if active >= s["max_files"]:
+            raise DocChatError(f"A chat can hold {s['max_files']} files; remove one first.", 409)
     fid = _new_id()
     folder = _owner_dir(TEMPORARY, owner) / sid / fid
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"original{ext}"
-    limit = s.doc_chat_max_file_mb * 1024 * 1024
+    limit = s["max_file_mb"] * 1024 * 1024
     digest, size, head = hashlib.sha256(), 0, b""
     try:
         with open(target, "wb") as out:
@@ -284,7 +339,7 @@ def add_file(owner: int, sid: str, filename: str, stream: BinaryIO) -> dict:
                     _check_content(ext, head, name)
                 size += len(piece)
                 if size > limit:
-                    raise DocChatError(f"{name}: larger than {s.doc_chat_max_file_mb} MB.", 413)
+                    raise DocChatError(f"{name}: larger than {s['max_file_mb']} MB.", 413)
                 digest.update(piece)
                 out.write(piece)
         if size == 0:
@@ -360,7 +415,7 @@ def remove_file(owner: int, sid: str, fid: str):
 def set_retained(owner: int, sid: str, fid: str, retain: bool) -> dict:
     """Save a temporary file for future chats (moved to the owner's library, within the quota), or turn a saved
     file back into a temporary one of this chat."""
-    s = get_settings()
+    s = conf()
     with closing(_conn()) as c:
         srow = _session_row(c, owner, sid)
         row = _file_row(c, owner, fid)
@@ -370,10 +425,12 @@ def set_retained(owner: int, sid: str, fid: str, retain: bool) -> dict:
         if retain == (row["mode"] == RETAINED):
             return file_view(row, srow["expires_at"])
         if retain:
+            if not s["save_enabled"]:
+                raise DocChatError("Saving documents for future chats is switched off.", 403)
             used = c.execute("SELECT COALESCE(SUM(size), 0) FROM doc_files WHERE owner=? AND mode=? AND status IN (%s)"
                              % ",".join("?" * len(LIVE)), (owner, RETAINED, *LIVE)).fetchone()[0]
-            if used + row["size"] > s.doc_chat_retained_quota_mb * 1024 * 1024:
-                raise DocChatError(f"Saving this file would exceed your {s.doc_chat_retained_quota_mb} MB of saved "
+            if used + row["size"] > s["retained_quota_mb"] * 1024 * 1024:
+                raise DocChatError(f"Saving this file would exceed your {s['retained_quota_mb']} MB of saved "
                                    "documents; delete a saved document first.", 409)
             new_mode, new_dir = RETAINED, _owner_dir(RETAINED, owner) / fid
         else:
@@ -397,12 +454,12 @@ def set_retained(owner: int, sid: str, fid: str, retain: bool) -> dict:
 
 
 def library(owner: int) -> dict:
-    s = get_settings()
+    s = conf()
     with closing(_conn()) as c:
         rows = c.execute("SELECT * FROM doc_files WHERE owner=? AND mode=? AND status IN (%s) ORDER BY created DESC"
                          % ",".join("?" * len(LIVE)), (owner, RETAINED, *LIVE)).fetchall()
     return {"files": [file_view(r) for r in rows], "used_bytes": sum(r["size"] for r in rows),
-            "quota_bytes": s.doc_chat_retained_quota_mb * 1024 * 1024}
+            "quota_bytes": s["retained_quota_mb"] * 1024 * 1024}
 
 
 def attach_saved(owner: int, sid: str, fid: str) -> dict:
@@ -629,6 +686,87 @@ def storage_report() -> dict:
         out[f"{r['mode']}_files"], out[f"{r['mode']}_upload_bytes"] = r["n"], r["b"]
     out["disk_bytes"] = {"tmp": _dir_bytes(_root() / "tmp"), "retained": _dir_bytes(_root() / "retained")}
     return out
+
+
+def _pct(xs: List[float], p: float) -> Optional[float]:
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))], 3)
+
+
+def metrics(hours: int = 24) -> dict:
+    """The admin dashboard over the last `hours`, from doc_events (counts, sizes and timings only: events never
+    hold document text or file names)."""
+    import json
+    since = _now() - hours * 3600
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT kind, ok, bytes, detail FROM doc_events WHERE at >= ?", (since,)).fetchall()
+    n = {}
+    nbytes = {}
+    details = {}
+    for r in rows:
+        n[r["kind"]] = n.get(r["kind"], 0) + 1
+        nbytes[r["kind"]] = nbytes.get(r["kind"], 0) + r["bytes"]
+        if r["kind"] in ("file_processed", "answer") and r["detail"].startswith("{"):
+            try:
+                details.setdefault(r["kind"], []).append(json.loads(r["detail"]))
+            except ValueError:
+                pass
+    proc = details.get("file_processed", [])
+    ans = details.get("answer", [])
+    seconds = lambda ds, k: [d[k] for d in ds if isinstance(d.get(k), (int, float))]
+    total_proc = [d.get("extract_s", 0) + d.get("index_s", 0) for d in proc]
+    answered, cached = n.get("answer", 0), n.get("answer_cached", 0)
+    out = {
+        "hours": hours,
+        "sessions": {"created": n.get("session_created", 0), "expired": n.get("session_expired", 0),
+                     "deleted_by_user": n.get("session_deleted_by_user", 0)},
+        "uploads": {"files": n.get("file_uploaded", 0), "bytes": nbytes.get("file_uploaded", 0),
+                    "reused": n.get("file_reused", 0), "saved": n.get("file_retained", 0)},
+        "processing": {"ready": len(proc), "failed": n.get("file_failed", 0),
+                       "seconds_p50": _pct(total_proc, 50), "seconds_p95": _pct(total_proc, 95),
+                       "extract_s_p50": _pct(seconds(proc, "extract_s"), 50),
+                       "index_s_p50": _pct(seconds(proc, "index_s"), 50),
+                       "embedded": sum(1 for d in proc if d.get("embedded")),
+                       "ocr_pages": sum(d.get("ocr_pages") or 0 for d in proc),
+                       "index_bytes": nbytes.get("file_processed", 0),
+                       "rss_peak_mb": max(seconds(proc, "rss_peak_mb") or [0]) or None,
+                       "cpu_s_p50": _pct(seconds(proc, "cpu_s"), 50)},
+        "answers": {"answered": answered, "cached": cached,
+                    "cache_hit_rate": round(cached / (answered + cached), 3) if answered + cached else None,
+                    "not_found": sum(1 for d in ans if d.get("not_found")),
+                    "with_unsupported_figures": sum(1 for d in ans if d.get("unsupported")),
+                    "seconds_p50": _pct(seconds(ans, "seconds"), 50), "seconds_p95": _pct(seconds(ans, "seconds"), 95),
+                    "first_token_s_p50": _pct(seconds(ans, "first_token_s"), 50),
+                    "search_s_p50": _pct(seconds(ans, "search_s"), 50), "search_s_p95": _pct(seconds(ans, "search_s"), 95)},
+        "cleanup": {"runs": n.get("sweep", 0), "files_deleted": n.get("file_deleted", 0),
+                    "bytes_freed": nbytes.get("file_deleted", 0), "failures": n.get("file_delete_failed", 0)},
+        "storage": storage_report(),
+    }
+    try:
+        from app.services import usage
+        out["usage"] = usage.feature_summary("doc_chat", since)
+        q = answered or None
+        out["usage"]["tokens_per_answer"] = round(out["usage"]["total_tokens"] / q) if q else None
+        out["usage"]["cost_per_answer"] = round(out["usage"]["cost"] / q, 6) if q else None
+    except Exception:
+        log.exception("Document Chat usage summary failed")
+        out["usage"] = None
+    return out
+
+
+CLEANUP_KINDS = ("sweep", "session_expired", "session_deleted", "session_deleted_by_user", "saved_deleted_by_user",
+                 "file_deleted", "file_delete_failed", "cleanup_run")
+
+
+def cleanup_log(limit: int = 100) -> List[dict]:
+    """Recent deletions and cleanup runs, newest first (ids and sizes only)."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM doc_events WHERE kind IN (%s) ORDER BY id DESC LIMIT ?"
+                         % ",".join("?" * len(CLEANUP_KINDS)), (*CLEANUP_KINDS, max(1, min(limit, 500)))).fetchall()
+    return [{"id": r["id"], "at": r["at"], "kind": r["kind"], "owner": r["owner"], "session_id": r["session_id"],
+             "file_id": r["file_id"], "ok": bool(r["ok"]), "bytes": r["bytes"], "detail": r["detail"]} for r in rows]
 
 
 _sweeper: Optional[threading.Thread] = None

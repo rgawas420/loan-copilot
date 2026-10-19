@@ -149,6 +149,21 @@ def test_search_finds_page_30_and_cites_it():
     assert sum(len(p.text) for p in hits) <= doc_chat_search.BUDGET_CHARS
 
 
+def test_a_code_the_question_names_keeps_its_passage(monkeypatch):
+    """A cross-encoder cannot tell QX-12016 from QX-12036; the passage holding the exact code is kept anyway."""
+    c, u = _user()
+    sid = _chat(c)
+    pages = [FILLER * 3 + f" For scheme code QX-12{i:03d}, the processing fee is {i / 10:.2f}% of the loan. " + FILLER * 3
+             for i in range(1, 41)]
+    f = _upload(c, sid, "schemes.pdf", _pdf(pages))
+    process.process(f["id"])
+    monkeypatch.setattr(rerank, "score", lambda q, p, weights=None: ([0.0 if "QX-12016" in t else 1.0 for t in p], "x"))
+    hits = doc_chat_search.search("What is the processing fee for scheme QX-12016?", store.session_files(u["id"], sid))
+    assert any("QX-12016" in p.text and "1.60%" in p.text for p in hits)
+    common = doc_chat_search._exact("fee for 2024", [(None, [{"label": "", "text": f"2024 row {i}"} for i in range(9)], None)])
+    assert common == []                                   # in more than EXACT_MAX_CHUNKS chunks: not distinctive
+
+
 def test_small_documents_are_sent_whole_and_a_comparison_keeps_every_document():
     c, u = _user()
     sid = _chat(c)
