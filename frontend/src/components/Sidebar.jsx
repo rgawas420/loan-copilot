@@ -110,7 +110,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
           {user.role === "admin" && (page === "admin"
             ? <button role="menuitem" onClick={() => { setOpen(false); onChat(); }}><Icon name="compose" />Back to chats</button>
             : <button role="menuitem" onClick={() => { setOpen(false); onAdmin(); }}><Icon name="shield" />Admin console</button>)}
-          <button role="menuitem" onClick={() => { setOpen(false); onBilling(); }}><Icon name="card" />Usage &amp; billing</button>
+          {onBilling && <button role="menuitem" onClick={() => { setOpen(false); onBilling(); }}><Icon name="card" />Usage &amp; billing</button>}
           {onKeys && <button role="menuitem" onClick={() => { setOpen(false); onKeys(); }}><Icon name="key" />AI provider keys</button>}
           <button role="menuitem" onClick={() => { setOpen(false); onPassword(); }}><Icon name="key" />Change password</button>
           {canInstall && (

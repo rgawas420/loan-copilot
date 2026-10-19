@@ -119,7 +119,7 @@ def _model(kind: str, prov: str, max_tokens: Optional[int], retries: Optional[in
         return None
     from app.rag import metering
     meter = metering.current()
-    plan = meter.plan if meter and get_settings().plan_limits_enabled else {}
+    plan = meter.plan if meter and get_settings().limits_on else {}
     params = rag_params(prov) if kind == "rag" else {"model": model_for(kind, prov), "temperature": 0}
     if retries is not None:
         params = {**params, "max_retries": retries}

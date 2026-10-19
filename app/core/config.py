@@ -163,6 +163,8 @@ class Settings(BaseSettings):
 
     # Usage and billing. Plans, model prices, warning thresholds and the other business settings are edited by
     # admins (Admin > Billing & usage) and stored in the database; these are deployment settings only.
+    billing_enabled: bool = True                         # False: no usage meter, plans or checkout for users and no plan
+                                                         # limits; usage is still recorded for the admin console.
     plan_limits_enabled: bool = True                     # False: no plan limit applies (tokens, requests, rate, models,
                                                          # files, RAG); usage is still recorded. A temporary switch.
     usage_reservation_ttl_min: int = 15                  # a reservation left open longer (crash) is released
@@ -174,6 +176,11 @@ class Settings(BaseSettings):
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
     mock_payment_secret: str = ""                        # empty = a random secret per process
+
+    @property
+    def limits_on(self) -> bool:
+        """Plan limits apply: billing is on and the temporary PLAN_LIMITS_ENABLED switch is not off."""
+        return self.billing_enabled and self.plan_limits_enabled
 
 
 @lru_cache

@@ -48,10 +48,16 @@ function Workspace({ user, onLogout }) {
   const [pwOpen, setPwOpen] = useState(false);
   const [health, setHealth] = useState({ text: "Checking service", ok: null });
   const [usage, setUsage] = useState(null);
+  const [billingOn, setBillingOn] = useState(true);         // BILLING_ENABLED: off = no meter, warnings or billing page
+  const billingRef = useRef(true);
   // The server's usage summary: set from a response that carries it, or fetched again (null).
   const refreshUsage = useCallback((u) => {
+    if (!billingRef.current) return;
     if (u) setUsage(u);
-    else api.usage().then(setUsage).catch(() => {});
+    else api.usage().then((r) => {
+      if (r.enabled === false) { billingRef.current = false; setBillingOn(false); setUsage(null); }
+      else setUsage(r);
+    }).catch(() => {});
   }, []);
   useEffect(() => { refreshUsage(null); }, [refreshUsage]);
   const [ownKeys, setOwnKeys] = useState(false);          // the admin offers own API keys (BYOK) to this user
@@ -200,7 +206,7 @@ function Workspace({ user, onLogout }) {
                    query={query} onQuery={setQuery} onNew={() => go("#/")} onOpen={(id) => go(`#/c/${id}`)}
                    onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
                    archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
-                   onAdmin={() => go("#/admin")} onBilling={() => go("#/billing")} usage={usage}
+                   onAdmin={() => go("#/admin")} onBilling={billingOn ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys ? () => go("#/keys") : null}
                    onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
                    activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
@@ -212,7 +218,7 @@ function Workspace({ user, onLogout }) {
       <Suspense fallback={<PageLoading />}>
       {route.page === "admin" && user.role === "admin"
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-        : route.page === "billing"
+        : route.page === "billing" && billingOn
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
         : route.page === "keys"
         ? <ApiKeys sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />

@@ -27,28 +27,36 @@ def _guard(fn, *args, **kwargs):
                                  "change your plan.")
 
 
+def billing_on():
+    """BILLING_ENABLED=false: users see no usage, plans or checkout (admins still see usage in the console)."""
+    if not get_settings().billing_enabled:
+        raise HTTPException(404, "Usage and billing are not enabled.")
+
+
 # ------------------------------------------------------------------ usage (own data only)
 Range = Literal["7d", "30d", "90d", "period"]
 
 
 @router.get("/usage/current")
 def usage_current(user=Depends(current_user)):
-    return usage.current_usage(user["id"])
+    if not get_settings().billing_enabled:
+        return {"enabled": False}                    # the app hides the meter, warnings and billing page
+    return {"enabled": True, **usage.current_usage(user["id"])}
 
 
-@router.get("/usage/history")
+@router.get("/usage/history", dependencies=[Depends(billing_on)])
 def usage_history(limit: int = 50, offset: int = 0, date_from: Optional[str] = None, date_to: Optional[str] = None,
                   model: Optional[str] = None, conversation_id: Optional[str] = None, user=Depends(current_user)):
     return usage.history(user["id"], limit=limit, offset=offset, date_from=date_from, date_to=date_to, model=model,
                          conversation_id=conversation_id)
 
 
-@router.get("/usage/daily")
+@router.get("/usage/daily", dependencies=[Depends(billing_on)])
 def usage_daily(range: Range = "7d", user=Depends(current_user)):
     return usage.daily(user["id"], range)
 
 
-@router.get("/usage/by-model")
+@router.get("/usage/by-model", dependencies=[Depends(billing_on)])
 def usage_by_model(range: Range = "period", user=Depends(current_user)):
     return usage.by_model(user["id"], range)
 
@@ -68,58 +76,58 @@ class MockPayIn(BaseModel):
     outcome: Literal["success", "fail"] = "success"
 
 
-@router.get("/plans")
+@router.get("/plans", dependencies=[Depends(billing_on)])
 def plans_list(_=Depends(current_user)):
     return {"plans": billing.list_plans(), "provider": get_settings().payment_provider}
 
 
-@router.get("/subscription")
+@router.get("/subscription", dependencies=[Depends(billing_on)])
 def subscription_get(user=Depends(current_user)):
     return billing.get_subscription(user["id"])
 
 
-@router.post("/subscription/checkout")
+@router.post("/subscription/checkout", dependencies=[Depends(billing_on)])
 def subscription_checkout(body: PlanChoice, user=Depends(current_user)):
     client = _guard(billing.start_checkout, user, body.plan_id)
     accounts.log(user["id"], "checkout_started", f"plan {body.plan_id}")
     return {"checkout": client}
 
 
-@router.post("/subscription/upgrade")
+@router.post("/subscription/upgrade", dependencies=[Depends(billing_on)])
 def subscription_upgrade(body: PlanChoice, user=Depends(current_user)):
     client = _guard(billing.start_checkout, user, body.plan_id, "upgrade")
     accounts.log(user["id"], "checkout_started", f"upgrade to plan {body.plan_id}")
     return {"checkout": client}
 
 
-@router.post("/subscription/trial")
+@router.post("/subscription/trial", dependencies=[Depends(billing_on)])
 def subscription_trial(body: PlanChoice, user=Depends(current_user)):
     sub = _guard(billing.start_trial, user, body.plan_id)
     accounts.log(user["id"], "trial_started", sub["plan"]["name"])
     return {"subscription": sub}
 
 
-@router.post("/subscription/verify")
+@router.post("/subscription/verify", dependencies=[Depends(billing_on)])
 def subscription_verify(body: VerifyIn, user=Depends(current_user)):
     """The browser's checkout finished: the server confirms the payment with the provider before activating."""
     return _guard(billing.verify_checkout, user, body.checkout_id, body.payload)
 
 
-@router.post("/subscription/downgrade")
+@router.post("/subscription/downgrade", dependencies=[Depends(billing_on)])
 def subscription_downgrade(body: PlanChoice, user=Depends(current_user)):
     sub = _guard(billing.downgrade, user, body.plan_id)
     accounts.log(user["id"], "plan_downgrade_scheduled", f"plan {body.plan_id}")
     return {"subscription": sub}
 
 
-@router.post("/subscription/cancel")
+@router.post("/subscription/cancel", dependencies=[Depends(billing_on)])
 def subscription_cancel(user=Depends(current_user)):
     sub = _guard(billing.cancel, user)
     accounts.log(user["id"], "subscription_canceled", sub["plan"]["name"])
     return {"subscription": sub}
 
 
-@router.post("/subscription/mock/complete")
+@router.post("/subscription/mock/complete", dependencies=[Depends(billing_on)])
 def subscription_mock_complete(body: MockPayIn, user=Depends(current_user)):
     """Development only: finish a test checkout. Sends signed test webhooks through the normal webhook path."""
     if get_settings().app_env == "production":

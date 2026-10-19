@@ -204,7 +204,7 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
             return _reserve_anonymous(c, rid, feature, overhead + user_tokens + 1200, t)
         sub = billing.current(c, user["id"])
         plan = sub["plan"]
-        limits = s.plan_limits_enabled
+        limits = s.limits_on
         if byok:
             return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t)
         if limits and user_tokens > plan["max_context_tokens"]:
@@ -260,7 +260,7 @@ def _check_rate(c, user: dict, plan: dict, t):
 def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation_id, message_id, t) -> Reservation:
     """A request on the user's own key: the server-protecting limits, and no tokens from the plan."""
     plan = sub["plan"]
-    if get_settings().plan_limits_enabled:
+    if get_settings().limits_on:
         _check_rate(c, user, plan, t)
     cap = int(billing.get_settings_all(c).get("byok_daily_requests") or 0)
     day = iso(t.replace(hour=0, minute=0, second=0))
