@@ -53,6 +53,10 @@ CREATE INDEX IF NOT EXISTS doc_files_sha ON doc_files(owner, sha256);
 CREATE TABLE IF NOT EXISTS doc_session_files (
     session_id TEXT NOT NULL, file_id TEXT NOT NULL, added REAL NOT NULL, removed REAL,
     PRIMARY KEY (session_id, file_id));
+CREATE TABLE IF NOT EXISTS doc_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, owner INTEGER NOT NULL, role TEXT NOT NULL,
+    text TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', meta TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS doc_messages_session ON doc_messages(session_id, id);
 CREATE TABLE IF NOT EXISTS doc_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, kind TEXT NOT NULL, owner INTEGER, session_id TEXT,
     file_id TEXT, ok INTEGER NOT NULL DEFAULT 1, bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
@@ -458,6 +462,32 @@ def retry_file(owner: int, sid: str, fid: str) -> dict:
         return file_view(c.execute("SELECT * FROM doc_files WHERE id=?", (fid,)).fetchone(), srow["expires_at"])
 
 
+def add_message(owner: int, sid: str, role: str, text: str, sources: Optional[list] = None,
+                meta: Optional[dict] = None) -> int:
+    """A question or answer of the chat (deleted with the chat: answers quote the documents)."""
+    import json
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        mid = c.execute("INSERT INTO doc_messages(session_id, owner, role, text, sources, meta, created) "
+                        "VALUES (?,?,?,?,?,?,?)", (sid, owner, role, text, json.dumps(sources or [], ensure_ascii=False),
+                                                   json.dumps(meta or {}, ensure_ascii=False), _now())).lastrowid
+        if role == "user" and not c.execute("SELECT title FROM doc_sessions WHERE id=?", (sid,)).fetchone()[0]:
+            c.execute("UPDATE doc_sessions SET title=? WHERE id=?", (text.strip().splitlines()[0][:80], sid))
+        c.commit()
+    touch(owner, sid)
+    return mid
+
+
+def messages(owner: int, sid: str, limit: int = 200) -> List[dict]:
+    import json
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        rows = c.execute("SELECT * FROM doc_messages WHERE session_id=? AND owner=? ORDER BY id DESC LIMIT ?",
+                         (sid, owner, limit)).fetchall()
+    return [{"id": r["id"], "role": r["role"], "text": r["text"], "sources": json.loads(r["sources"]),
+             "meta": json.loads(r["meta"]), "created": r["created"]} for r in reversed(rows)]
+
+
 def record(kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):
     with closing(_conn()) as c:
         _event(c, kind, owner, session_id, file_id, ok, nbytes, detail)
@@ -515,6 +545,7 @@ def _finish_session(sid: str) -> dict:
     if not done["failed"]:
         shutil.rmtree(_owner_dir(TEMPORARY, srow["owner"]) / sid, ignore_errors=True)
         with closing(_conn()) as c:
+            c.execute("DELETE FROM doc_messages WHERE session_id=?", (sid,))     # answers quote the documents
             c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
             _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
             c.commit()

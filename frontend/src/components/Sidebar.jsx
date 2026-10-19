@@ -137,7 +137,9 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
 
 export default function Sidebar({ user, page, conversations, loading, activeId, query, onQuery, onNew, onOpen, onRename,
                                   onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
-                                  onLogout, onCollapse, onBilling, onKeys, usage }) {
+                                  onLogout, onCollapse, onBilling, onKeys, usage,
+                                  onDocs, docSessions = [], activeDocId, onOpenDoc }) {
+  const docsPage = page === "docs";
   const groups = [];
   for (const c of conversations) {
     const g = c.pinned && !archivedView ? "Pinned" : groupOf(c.updated);
@@ -157,12 +159,36 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       <button className="side-new" onClick={onNew}>
         <span className="logo" aria-hidden="true">₹</span><span>New chat</span><Icon name="compose" />
       </button>
+      {onDocs && (
+        <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>
+          <Icon name="file" /><span>Document Chat</span>
+        </button>
+      )}
       {user.role === "admin" && (
         <button className={`side-link${page === "admin" ? " active" : ""}`} onClick={onAdmin}>
           <Icon name="shield" /><span>Admin console</span>
         </button>
       )}
 
+      {docsPage ? (
+        <div className="side-list">
+          <section>
+            <h2>Document chats</h2>
+            {!docSessions.length && <p className="side-empty">Your document chats appear here until they expire.</p>}
+            <ul>
+              {docSessions.map((s) => (
+                <li key={s.id} className={`chat-item${s.id === activeDocId ? " active" : ""}`}>
+                  <a href={`#/docs/${s.id}`} onClick={(e) => { e.preventDefault(); onOpenDoc(s.id); }}
+                     aria-current={s.id === activeDocId ? "page" : undefined} title={s.title || "Untitled document chat"}>
+                    {s.title || "Untitled document chat"}
+                    <span className="side-doc-meta">deleted in {Math.max(1, Math.round((s.expires_at - Date.now() / 1000) / 3600))} h if unused</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      ) : (<>
       <div className="side-search">
         <Icon name="search" />
         <label htmlFor="chat-search" className="sr-only">Search chats</label>
@@ -192,6 +218,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
           <button className="side-archived" onClick={() => onArchivedView(true)}><Icon name="archive" size={15} />Archived chats</button>
         )}
       </div>
+      </>)}
 
       <UsageMeter usage={usage} onOpen={onBilling} />
       <UserMenu user={user} page={page} onAdmin={onAdmin} onChat={onNew} onPassword={onPassword} onLogout={onLogout}

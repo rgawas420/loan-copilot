@@ -212,15 +212,15 @@ def build_context(docs: List[Document]) -> Tuple[str, List[dict]]:
 
 
 # ------------------------------------------------------------------ citations
-_SOURCE_LABEL = re.compile(r"[\[(]\s*sources?\s*:?\s*((?:[SAW]\d+(?:\s*(?:,|;|and|&)\s*)?)+)\s*[\])]", re.I)
+_SOURCE_LABEL = re.compile(r"[\[(]\s*sources?\s*:?\s*((?:[SAWD]\d+(?:\s*(?:,|;|and|&)\s*)?)+)\s*[\])]", re.I)
 
 
 def normalize_citations(answer: str) -> str:
     """Some models write citations with full-width brackets (【S1】, 【A1†L3】) or as labels ([Source: S1],
-    (Sources: S1, S3)); make them [S1] / [S1][S3]."""
-    answer = re.sub(r"【\s*([SAW]\d+)[^】]{0,20}】", r"[\1]", answer)
-    answer = re.sub(r"\[\s+([SAW]\d+)\s*\]|\[([SAW]\d+)\s+\]", lambda m: f"[{m.group(1) or m.group(2)}]", answer)
-    return _SOURCE_LABEL.sub(lambda m: "".join(f"[{x.upper()}]" for x in re.findall(r"[SAW]\d+", m.group(1), re.I)), answer)
+    (Sources: S1, S3)); make them [S1] / [S1][S3]. (D: Document Chat passages.)"""
+    answer = re.sub(r"【\s*([SAWD]\d+)[^】]{0,20}】", r"[\1]", answer)
+    answer = re.sub(r"\[\s+([SAWD]\d+)\s*\]|\[([SAWD]\d+)\s+\]", lambda m: f"[{m.group(1) or m.group(2)}]", answer)
+    return _SOURCE_LABEL.sub(lambda m: "".join(f"[{x.upper()}]" for x in re.findall(r"[SAWD]\d+", m.group(1), re.I)), answer)
 
 
 def cited_refs(answer: str, refs: List[dict]) -> List[dict]:

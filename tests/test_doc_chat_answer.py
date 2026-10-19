@@ -1,0 +1,157 @@
+"""Document Chat answers: fresh evidence from the chat's own documents for every question, cited by file and page,
+never the knowledge base; figures checked; identical questions reuse the answer; follow-ups rewritten; spreadsheet
+rows counted by the app; the plan's usage recorded; nobody else's chat reachable."""
+import io
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.main import app
+from app.rag import doc_chat_answer, rerank, retrieval, vectorstore
+from app.services import doc_chat_process as process, doc_chat_store as store
+from tests.test_attachment_search import FakeEmbeddings
+from tests.test_chat_stream import _events
+from tests.test_doc_chat_process import FILLER, _pdf, _policy
+
+
+class FakeLLM:
+    def __init__(self, answer="The processing fee is **1% of the loan amount plus GST** (HDFC LAP policy, page 30) [D1].",
+                 fixed=None, rewrite="What does page 5 of the policy say?"):
+        self.answer, self.fixed, self.rewrite = answer, fixed, rewrite
+        self.prompts, self.invokes = [], []
+
+    def stream(self, msgs):
+        self.prompts.append("\n".join(m.content for m in msgs))
+        for i in range(0, len(self.answer), 20):
+            yield type("Chunk", (), {"content": self.answer[i:i + 20]})()
+
+    def invoke(self, msgs):
+        text = msgs if isinstance(msgs, str) else "\n".join(m.content for m in msgs)
+        self.invokes.append(text)
+        out = self.rewrite if "standalone question" in text else (self.fixed or self.answer)
+        return type("Msg", (), {"content": out})()
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    s = get_settings()
+    for k, v in {"doc_chat_dir": tmp_path / "doc_chat", "doc_chat_db": tmp_path / "doc_chat.db",
+                 "doc_chat_enabled": True, "doc_chat_small_chunks": 40}.items():
+        monkeypatch.setattr(s, k, v)
+    monkeypatch.setattr(process, "enqueue", lambda fid: None)
+    monkeypatch.setattr(vectorstore, "get_embeddings", lambda: FakeEmbeddings())
+    monkeypatch.setattr(rerank, "score", lambda q, p, weights=None: (rerank.lexical_scores(q, p), "lexical"))
+
+    def no_kb(*a, **k):
+        raise AssertionError("Document Chat must never search the knowledge base")
+    monkeypatch.setattr(retrieval, "vector_hits", no_kb)
+    monkeypatch.setattr(retrieval, "keyword_hits", no_kb)
+
+
+def _setup(monkeypatch, llm=None, files=(("hdfc-lap.pdf", None),)):
+    llm = llm or FakeLLM()
+    monkeypatch.setattr(doc_chat_answer, "get_llm", lambda kind="fast": llm)
+    c = TestClient(app)
+    u = c.post("/api/auth/register", json={"email": f"da-{uuid.uuid4().hex[:8]}@example.com", "name": "A",
+                                           "password": "correct-horse"}).json()["user"]
+    sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    for name, data in files:
+        f = c.post(f"/api/doc-chat/sessions/{sid}/files", files={"file": (name, io.BytesIO(data or _policy()))}).json()
+        process.process(f["id"])
+    return c, u, sid, llm
+
+
+def _ask(c, sid, q):
+    r = c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": q})
+    assert r.status_code == 200, r.text
+    ev = _events(r.text)
+    return ev, "".join(p for k, p in ev if k == "token"), next((p for k, p in ev if k == "sources"), None)
+
+
+def test_an_answer_from_page_30_cited_by_file_and_page(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    ev, text, sources = _ask(c, sid, "What is the processing fee?")
+    kinds = [k for k, _ in ev]
+    assert kinds[0] == "status" and "token" in kinds and kinds[-2:] == ["usage", "done"]
+    assert "Processing fee: 1%" in llm.prompts[0] and "[D1] File: hdfc-lap.pdf · Page" in llm.prompts[0]
+    assert "I couldn't find this in the attached documents." in llm.prompts[0]           # the not-found rule
+    assert sources[0]["file"] == "hdfc-lap.pdf" and sources[0]["ref"] == "D1"
+    msgs = c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["sources"] == sources
+    assert c.get("/api/doc-chat/sessions").json()["sessions"][0]["title"] == "What is the processing fee?"
+
+
+def test_the_passages_are_the_question_s_own(monkeypatch):
+    pages = [f"Page {i}. " + FILLER * 3 for i in range(1, 41)]
+    pages[29] = "Processing fee: 1% of the loan amount. " + FILLER * 3
+    pages[4] = "Foreclosure: allowed after 12 EMIs with 4% charges. " + FILLER * 3
+    c, u, sid, llm = _setup(monkeypatch, files=(("policy.pdf", _pdf(pages)),))
+    _ask(c, sid, "What is the processing fee?")
+    _ask(c, sid, "What are the foreclosure charges?")
+    assert "Foreclosure: allowed after 12 EMIs" in llm.prompts[1]                   # fresh evidence each time
+    assert "The processing fee is" not in llm.prompts[1].split("CONVERSATION SO FAR")[0]   # no earlier answer as evidence
+
+
+def test_full_width_citations_still_cite(monkeypatch):
+    c, u, sid, _ = _setup(monkeypatch, FakeLLM(answer="**Processing fee:** 1% of the loan amount【D1】 (page 30)."))
+    _, _, sources = _ask(c, sid, "What is the processing fee?")
+    assert [s["ref"] for s in sources] == ["D1"]
+    assert c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"][-1]["text"].endswith("amount[D1] (page 30).")
+
+
+def test_a_figure_not_in_the_documents_is_corrected(monkeypatch):
+    llm = FakeLLM(answer="The processing fee is 3% [D1].", fixed="The processing fee is 1% of the loan amount [D1].")
+    c, u, sid, _ = _setup(monkeypatch, llm)
+    ev, text, _ = _ask(c, sid, "What is the processing fee?")
+    assert ("replace", "The processing fee is 1% of the loan amount [D1].") in ev
+    assert c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"][-1]["text"].startswith("The processing fee is 1%")
+
+
+def test_an_identical_question_reuses_the_answer(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _, first, _ = _ask(c, sid, "What is the processing fee?")
+    _, again, sources = _ask(c, sid, "what is the  processing fee?")
+    assert again == first and sources and len(llm.prompts) == 1                     # no second model call
+    f = c.post(f"/api/doc-chat/sessions/{sid}/files", files={"file": ("other.pdf", io.BytesIO(_pdf(["Other. " + FILLER])))}).json()
+    process.process(f["id"])
+    _ask(c, sid, "What is the processing fee?")
+    assert len(llm.prompts) == 2                                                     # the files changed: answered again
+
+
+def test_a_follow_up_is_rewritten_with_the_conversation(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the processing fee?")
+    _ask(c, sid, "and on page 5?")
+    assert any("standalone question" in x and "and on page 5?" in x for x in llm.invokes)
+    assert "(Interpreted as: What does page 5 of the policy say?)" in llm.prompts[1]
+
+
+def test_spreadsheet_rows_are_selected_and_counted_by_the_app(monkeypatch):
+    csv = "Lender,Product,City,ROI\n" + "\n".join(f"Bank {i},LAP,{['Pune', 'Mumbai', 'Goa'][i % 3]},{8 + i / 10:.1f}%"
+                                                  for i in range(60))
+    c, u, sid, llm = _setup(monkeypatch, files=(("rates.csv", csv.encode()),))
+    _ask(c, sid, "Which lenders are in Goa?")
+    p = llm.prompts[0]
+    assert "ROW MATCH" in p and "20 of 60 rows contain 'goa'" in p
+    assert p.count("City: Goa") >= 20
+
+
+def test_no_document_yet(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=())
+    _, text, sources = _ask(c, sid, "What is the fee?")
+    assert text.startswith("Attach a document") and sources == [] and not llm.prompts
+
+
+def test_nobody_else_can_ask_in_my_chat_and_deleting_it_deletes_the_answers(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the processing fee?")
+    other = TestClient(app)
+    other.post("/api/auth/register", json={"email": f"db-{uuid.uuid4().hex[:8]}@example.com", "name": "B",
+                                           "password": "correct-horse"})
+    assert other.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": "fee?"}).status_code == 404
+    assert other.get(f"/api/doc-chat/sessions/{sid}/messages").status_code == 404
+    c.delete(f"/api/doc-chat/sessions/{sid}")
+    with store.closing(store._conn()) as db:
+        assert db.execute("SELECT COUNT(*) FROM doc_messages WHERE session_id=?", (sid,)).fetchone()[0] == 0

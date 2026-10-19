@@ -497,10 +497,12 @@ def by_model(user_id: int, rng: str = "period") -> dict:
 
 PURPOSES = {"answer": "Answer", "answer_check": "Checking an answer", "query_rewrite": "Search preparation", "intake": "Reading a case note",
             "statement_classify": "Reading a bank statement", "financials_extract": "Reading financial statements",
+            "doc_chat_answer": "Document Chat answer",
             "explain": "Explaining a match", "grade_kb": "Checking evidence", "rewrite_query": "Search preparation",
             "recommend_from_text": "Recommendation from documents", "web_guidance": "General guidance",
             "key_test": "Checking your API key", "": "AI call"}
-FEATURES = {"chat": "Question", "recommend": "Lender match", "intake": "Case description", "system": "System"}
+FEATURES = {"chat": "Question", "recommend": "Lender match", "intake": "Case description", "doc_chat": "Document Chat",
+            "system": "System"}
 
 
 def history(user_id: Optional[int] = None, *, admin: bool = False, limit: int = 50, offset: int = 0,

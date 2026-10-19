@@ -6,11 +6,13 @@ import ChatView from "./components/ChatView.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
-// Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/billing (usage & billing), #/keys (own AI
-// provider keys), #/admin (admin console).
+// Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
+// #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
+  const d = hash.match(/^#\/docs(?:\/([a-f0-9]{24}))?$/);
+  if (d) return { page: "docs", id: d[1] || null };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
@@ -28,6 +30,7 @@ function readLegacyLink() {
 const AdminConsole = lazy(() => import("./components/AdminConsole.jsx"));
 const BillingPage = lazy(() => import("./components/BillingPage.jsx"));
 const ApiKeys = lazy(() => import("./components/ApiKeys.jsx"));
+const DocumentChat = lazy(() => import("./components/DocumentChat.jsx"));
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
@@ -53,6 +56,12 @@ function Workspace({ user, onLogout }) {
   useEffect(() => { refreshUsage(null); }, [refreshUsage]);
   const [ownKeys, setOwnKeys] = useState(false);          // the admin offers own API keys (BYOK) to this user
   useEffect(() => { api.byok().then((o) => setOwnKeys(o.enabled && o.plan_allows)).catch(() => {}); }, []);
+  const [docsOn, setDocsOn] = useState(false);              // Document Chat is switched on (DOC_CHAT_ENABLED)
+  const [docSessions, setDocSessions] = useState([]);
+  const refreshDocs = useCallback(() => {
+    api.docSessions().then((r) => { setDocsOn(true); setDocSessions(r.sessions); }).catch(() => setDocsOn(false));
+  }, []);
+  useEffect(() => { refreshDocs(); }, [refreshDocs]);
   const queryRef = useRef(query);
   queryRef.current = query;
   const archivedRef = useRef(archivedView);
@@ -193,6 +202,8 @@ function Workspace({ user, onLogout }) {
                    archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
                    onAdmin={() => go("#/admin")} onBilling={() => go("#/billing")} usage={usage}
                    onKeys={ownKeys ? () => go("#/keys") : null}
+                   onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
+                   activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
                    onPassword={() => setPwOpen(true)}
                    onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
         </>
@@ -205,6 +216,12 @@ function Workspace({ user, onLogout }) {
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
         : route.page === "keys"
         ? <ApiKeys sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+        : route.page === "docs"
+        ? <DocumentChat sid={route.id} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
+                        onSid={(id) => { window.history.replaceState(null, "", `${window.location.pathname}#/docs/${id}`);
+                                         setRoute({ page: "docs", id }); refreshDocs(); }}
+                        onChanged={refreshDocs} onNew={() => go("#/docs")} onUsage={refreshUsage}
+                        onDeleted={() => { refreshDocs(); go("#/docs"); }} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
                     usage={usage} onViewUsage={() => go("#/billing")}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}

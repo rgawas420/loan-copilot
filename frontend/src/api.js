@@ -52,6 +52,32 @@ export const api = {
   logout: () => request("/api/auth/logout", { method: "POST" }),
   changePassword: (current, next) => request("/api/auth/password", { body: { current, new: next } }),
 
+  // Document Chat (the server only ever returns the logged-in user's own chats and files)
+  docConfig: () => request("/api/doc-chat/config"),
+  docSessions: () => request("/api/doc-chat/sessions"),
+  docCreate: (title = "") => request("/api/doc-chat/sessions", { body: { title } }),
+  docSession: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}`),
+  docRename: (sid, title) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}`, { method: "PATCH", body: { title } }),
+  docDelete: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" }),
+  docMessages: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages`),
+  docUpload: (sid, file) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files`, { body: fd });
+  },
+  docRemoveFile: (sid, fid) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}`, { method: "DELETE" }),
+  docRetain: (sid, fid, retain) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/retain`, { body: { retain } }),
+  docRetry: (sid, fid) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/retry`, { method: "POST" }),
+  docLibrary: () => request("/api/doc-chat/library"),
+  docAttachSaved: (sid, fid) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/saved/${encodeURIComponent(fid)}`, { method: "POST" }),
+  docDeleteSaved: (fid) => request(`/api/doc-chat/library/${encodeURIComponent(fid)}`, { method: "DELETE" }),
+  docAdminStorage: () => request("/api/doc-chat/admin/storage"),
+  docAdminCleanup: () => request("/api/doc-chat/admin/cleanup", { method: "POST" }),
+
   // conversations (the server only ever returns the logged-in user's own)
   conversations: (q = "", archived = false) =>
     request(`/api/conversations?q=${encodeURIComponent(q)}${archived ? "&archived=true" : ""}`),
@@ -324,6 +350,32 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
       err.server = true;
       err.state = data?.state;                               // RATE_LIMITED / TEMPORARY_SERVICE_FAILURE / INTERNAL_ERROR
       if (data?.code) { err.code = data.code; err.data = data; }   // e.g. byok_failed: the user's own provider
+      throw err;
+    }
+    return true;
+  }, signal);
+  if (!done) {
+    const err = new Error("The connection was interrupted.");
+    err.network = true;
+    throw err;
+  }
+}
+
+/** A Document Chat answer, streamed like the main chat's (status, token, replace, sources, verification, usage). */
+export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onUsage, signal }) {
+  let done = false;
+  await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question }, (kind, data) => {
+    if (kind === "status") onStatus?.(data);
+    else if (kind === "token") onToken?.(data);
+    else if (kind === "replace") onReplace?.(data);
+    else if (kind === "sources") onSources?.(data);
+    else if (kind === "verification") onVerification?.(data);
+    else if (kind === "usage") onUsage?.(data);
+    else if (kind === "done") { done = true; return false; }
+    else if (kind === "error") {
+      const err = new Error(data?.message || "Something went wrong.");
+      err.server = true;
+      if (data?.code) { err.code = data.code; err.data = data; }
       throw err;
     }
     return true;

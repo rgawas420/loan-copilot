@@ -113,7 +113,7 @@ export function Inline({ text }) {
   const onCite = useContext(CiteContext);
   const parts = (text || "").split(INLINE);
   return parts.map((p, i) => {
-    if (onCite && /^\[S\d+\]$/.test(p)) {
+    if (onCite && /^\[[SD]\d+\]$/.test(p)) {          // [S#] knowledge base, [D#] Document Chat
       const ref = p.slice(1, -1);
       return <button key={i} type="button" className="cite cite-link" onClick={() => onCite(ref)}
                      title={`Show source ${ref}`} aria-label={`Show source ${ref}`}>{ref}</button>;
@@ -215,10 +215,10 @@ const Block = memo(function Block({ b, tail }) {
 export default function Markdown({ text, streaming = false, onCite = null }) {
   // Some models cite with full-width brackets (【S1】), labels ([Source: S1]) or spaces ([ S1 ]); show them as [S1].
   const blocks = useMemo(() => parseBlocks((text || "")
-    .replace(/【\s*([SAW]\d+)[^】]{0,20}】/g, "[$1]")
-    .replace(/\[\s*sources?\s*:\s*([SAW]\d+(?:\s*(?:,|;|and|&)\s*[SAW]\d+)*)\s*\]/gi,
-             (_, refs) => refs.match(/[SAW]\d+/gi).map((r) => `[${r.toUpperCase()}]`).join(""))
-    .replace(/\[\s+([SAW]\d+)\s*\]|\[([SAW]\d+)\s+\]/g, (_, a, b) => `[${a || b}]`)), [text]);
+    .replace(/【\s*([SAWD]\d+)[^】]{0,20}】/g, "[$1]")
+    .replace(/\[\s*sources?\s*:\s*([SAWD]\d+(?:\s*(?:,|;|and|&)\s*[SAWD]\d+)*)\s*\]/gi,
+             (_, refs) => refs.match(/[SAWD]\d+/gi).map((r) => `[${r.toUpperCase()}]`).join(""))
+    .replace(/\[\s+([SAWD]\d+)\s*\]|\[([SAWD]\d+)\s+\]/g, (_, a, b) => `[${a || b}]`)), [text]);
   return (
     <CiteContext.Provider value={onCite}>
       <div className={`md${streaming ? " streaming" : ""}`}>

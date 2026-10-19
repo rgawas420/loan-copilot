@@ -2,11 +2,12 @@
 
 Every route needs a signed-in user and acts only on that user's chats and files (the store filters by owner);
 an unknown or someone else's id is "not found". The whole API answers 404 when DOC_CHAT_ENABLED is off."""
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
+from app.core.ratelimit import rate_limited
 from app.services import doc_chat_process as process, doc_chat_store as store
 
 router = APIRouter(prefix="/api/doc-chat")
@@ -98,6 +99,65 @@ def retain(sid: str, fid: str, body: RetainIn, user=Depends(current_user)):
 @router.post("/sessions/{sid}/saved/{fid}", dependencies=[Depends(enabled)])
 def attach_saved(sid: str, fid: str, user=Depends(current_user)):
     return _call(store.attach_saved, user["id"], sid, fid)
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    use_plan: bool = False
+
+
+@router.get("/sessions/{sid}/messages", dependencies=[Depends(enabled)])
+def messages(sid: str, user=Depends(current_user)):
+    return {"messages": [{k: m[k] for k in ("id", "role", "text", "sources", "created")}
+                         for m in _call(store.messages, user["id"], sid)]}
+
+
+@router.post("/sessions/{sid}/ask", dependencies=[Depends(enabled), Depends(rate_limited)])
+def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
+    """Server-sent events like the main chat: 'status', 'token', 'replace', 'sources', 'verification', 'usage',
+    then 'done' (or 'error'). The plan's token allowance and the user's own key apply as in the main chat."""
+    from fastapi.responses import StreamingResponse
+    from app.api.routes import _reserve, _sse, _usage_event
+    from app.rag import metering
+    from app.rag.doc_chat_answer import answer_stream
+    from app.services import usage
+    _call(store.get_session, user["id"], sid)             # the user's own live chat, before anything is reserved
+    res = _reserve(user, "doc_chat", len(body.question) + doc_chat_search_budget(), session=um_session,
+                   use_plan=body.use_plan)
+
+    def events():
+        status, wrote = "stopped", False
+        gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip()))
+        try:
+            for kind, payload in gen:
+                wrote = wrote or kind == "token"
+                yield _sse(kind, payload)
+            status = "completed"
+            yield _sse("usage", _usage_event(res, usage.settle(res, status)))
+            yield _sse("done", {})
+        except store.DocChatError as e:
+            status = "failed"
+            yield _sse("error", {"message": str(e), "partial": wrote})
+        except Exception as e:
+            status = "failed"
+            from app.rag.llm import rate_limit_message, is_rate_limit
+            if is_rate_limit(e):
+                yield _sse("error", {"message": rate_limit_message(e), "partial": wrote, "code": "rate_limited"})
+            else:
+                import logging
+                logging.getLogger(__name__).exception("Document Chat answer failed")
+                yield _sse("error", {"message": "The answer could not be completed. Please try again.", "partial": wrote})
+        finally:
+            gen.close()
+            usage.settle(res, status)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def doc_chat_search_budget() -> int:
+    from app.rag.doc_chat_search import BUDGET_CHARS
+    return BUDGET_CHARS
 
 
 @router.get("/library", dependencies=[Depends(enabled)])
