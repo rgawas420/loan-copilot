@@ -5,7 +5,7 @@ import { api } from "../api.js";
 // structured policy facts (ROI, payout, fees ...) that answer exact questions once approved.
 
 const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["aliases", "Name aliases"], ["facts", "Policy facts"],
-                  ["checklist", "Document checklist"]];
+                  ["checklist", "Document checklist"], ["sites", "Official sites"]];
 const RULES_TAG = { missing: ["warn", "No rules"], sample: ["warn", "Sample"], stale: ["warn", "Overdue check"], loaded: ["ok", "Loaded"] };
 // Per criterion: how far the policy facts give it (app/services/policy_gaps.py)
 const CRIT_TAG = { verified: "ok", partial: "info", pending: "warn", expired: "bad", missing: "off", "n/a": "" };
@@ -449,6 +449,79 @@ function Checklist() {
   );
 }
 
+const ORIGIN = { "built-in": "Built in", environment: "Server setting", admin: "Added by admin" };
+
+function OfficialSites() {
+  const [rows, setRows] = useState(null);
+  const [f, setF] = useState({ institution: "", domain: "", note: "" });
+  const [blocking, setBlocking] = useState(null);       // the row whose "Block" note is being typed
+  const [why, setWhy] = useState("");
+  const [q, setQ] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(() => api.officialSites().then((r) => setRows(r.sites)).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  const run = async (fn) => { setError(""); try { await fn(); load(); return true; } catch (x) { setError(x.message); return false; } };
+  async function add(e) {
+    e.preventDefault();
+    if (await run(() => api.officialSiteAdd(f.institution, f.domain, f.note))) setF({ institution: "", domain: "", note: "" });
+  }
+  const shown = (rows || []).filter((r) => `${r.institution} ${r.domain}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Official sites</h2>
+        <input type="search" className="search" placeholder="Search sites" aria-label="Search official sites"
+               value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <p className="hint">Web answers prefer these sites, search them first and label them Official. A site that
+        imitates one (one letter off, the name with a hyphen or digits) is dropped from results. Add a domain only after
+        checking it on the institution's own published material, and say how.</p>
+      <form className="inline-form" onSubmit={add}>
+        <div className="form-grid">
+          <label>Institution<input type="text" required maxLength={80} value={f.institution} placeholder="Shriram Finance"
+                                   onChange={(e) => setF({ ...f, institution: e.target.value })} /></label>
+          <label>Domain<input type="text" required maxLength={253} value={f.domain} placeholder="shriramfinance.in"
+                              onChange={(e) => setF({ ...f, domain: e.target.value })} /></label>
+          <label>How it was verified<input type="text" required minLength={5} maxLength={300} value={f.note}
+                                           placeholder="From the company's annual report 2025-26"
+                                           onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        </div>
+        <button className="btn btn-primary btn-sm">Add official site</button>
+      </form>
+      {error && <p className="err" role="alert">{error}</p>}
+      {rows && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Institution</th><th>Domain</th><th>Source</th><th>Verified</th><th /></tr></thead>
+            <tbody>{shown.map((r) => (
+              <tr key={`${r.origin}:${r.institution}:${r.domain}`} className={r.blocked ? "inactive" : ""}>
+                <td>{r.institution}</td>
+                <td><code>{r.domain}</code>{r.blocked && <span className="tag off">Blocked</span>}</td>
+                <td className="small">{ORIGIN[r.origin] || r.origin}</td>
+                <td className="small">{r.verified_by ? <>{r.note}<small className="block muted">{r.verified_by} · {r.verified_on?.slice(0, 10)}</small></> : <span className="muted">–</span>}</td>
+                <td className="nowrap">
+                  {r.blocked
+                    ? <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.officialSiteUnblock(r.domain))}>Unblock</button>
+                    : blocking === r.domain
+                      ? <form className="row-gap" onSubmit={async (e) => { e.preventDefault();
+                          if (await run(() => api.officialSiteBlock(r.domain, why))) { setBlocking(null); setWhy(""); } }}>
+                          <input type="text" required minLength={5} maxLength={300} placeholder="Why it is wrong" value={why}
+                                 aria-label={`Why ${r.domain} is wrong`} onChange={(e) => setWhy(e.target.value)} />
+                          <button className="btn btn-danger btn-sm">{r.origin === "admin" ? "Remove" : "Block"}</button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBlocking(null)}>Cancel</button>
+                        </form>
+                      : <button className="btn btn-ghost btn-sm" onClick={() => { setBlocking(r.domain); setWhy(""); }}>
+                          {r.origin === "admin" ? "Remove" : "Block"}</button>}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function DataQuality() {
   const [section, setSection] = useState("bankers");
   return (
@@ -463,6 +536,7 @@ export default function DataQuality() {
       {section === "aliases" && <Aliases />}
       {section === "facts" && <Facts />}
       {section === "checklist" && <Checklist />}
+      {section === "sites" && <OfficialSites />}
     </>
   );
 }

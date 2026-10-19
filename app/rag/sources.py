@@ -136,18 +136,43 @@ def _domain(url: str) -> str:
     return host(url) if "://" in (url or "") else (url or "").lower().removeprefix("www.")
 
 
+_admin_sites = None                    # (added {institution: [domains]}, blocked {domains}) from the console
+
+
+def reload_admin_sites():
+    """Read the admin's official sites again (app/services/official_sites.py, after a change)."""
+    global _admin_sites
+    try:
+        from app.services import official_sites
+        _admin_sites = official_sites.current()
+    except Exception:                  # no knowledge-base database (a bare test): the built-in list only
+        _admin_sites = ({}, set())
+
+
+def _admin():
+    if _admin_sites is None:
+        reload_admin_sites()
+    return _admin_sites
+
+
 def lender_domains() -> Dict[str, List[str]]:
+    """Built-in lender domains, OFFICIAL_DOMAINS_EXTRA, and the admin's (Admin > Data quality > Official sites),
+    less the domains an admin blocked."""
     out = {k: list(v) for k, v in LENDER_DOMAINS.items()}
     extra = os.environ.get("OFFICIAL_DOMAINS_EXTRA", "")
     for part in extra.split(","):
         name, _, dom = part.partition("=")
         if dom.strip():
             out.setdefault(name.strip(), []).append(dom.strip().lower())
-    return out
+    added, blocked = _admin()
+    for name, doms in added.items():
+        out.setdefault(name, []).extend(d for d in doms if d not in out.get(name, []))
+    return {k: [d for d in v if d not in blocked] for k, v in out.items() if any(d not in blocked for d in v)}
 
 
 def _all_official() -> List[str]:
-    return REGULATOR_DOMAINS + [d for ds in lender_domains().values() for d in ds]
+    blocked = _admin()[1]
+    return [d for d in REGULATOR_DOMAINS if d not in blocked] + [d for ds in lender_domains().values() for d in ds]
 
 
 def _matches(host: str, dom: str) -> bool:

@@ -22,6 +22,7 @@ ACTIONS = {
     "metadata": "Changed metadata", "authority": "Changed source priority",
     "duplicate": "Skipped a duplicate file",
     "alias": "Changed a name alias",
+    "official_site": "Changed an official website",
     "facts": "Changed policy facts",
 }
 

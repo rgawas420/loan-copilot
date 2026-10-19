@@ -183,6 +183,50 @@ def alias_remove(body: AliasIn, user=Depends(admin_user)):
     return {"removed": True}
 
 
+class OfficialSiteIn(BaseModel):
+    institution: str = Field(default="", max_length=80)
+    domain: str = Field(min_length=4, max_length=253)
+    note: str = Field(default="", max_length=300)
+
+
+@router.get("/official-sites")
+def official_sites_list(_=Depends(admin_user)):
+    """Official websites: built-in, from the environment, and added or blocked by admins."""
+    from app.services import official_sites
+    return {"sites": official_sites.listing()}
+
+
+@router.post("/official-sites")
+def official_site_add(body: OfficialSiteIn, user=Depends(admin_user)):
+    from app.services import official_sites
+    try:
+        out = official_sites.add(body.institution, body.domain, body.note, user["email"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    kb_audit.record("official_site", user["email"], detail=f"added {out['domain']} for {out['institution']}")
+    return out
+
+
+@router.post("/official-sites/block")
+def official_site_block(body: OfficialSiteIn, user=Depends(admin_user)):
+    from app.services import official_sites
+    try:
+        out = official_sites.block(body.domain, body.note, user["email"])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    kb_audit.record("official_site", user["email"], detail=f"{'removed' if out.get('removed') else 'blocked'} {out['domain']}")
+    return out
+
+
+@router.post("/official-sites/unblock")
+def official_site_unblock(body: OfficialSiteIn, user=Depends(admin_user)):
+    from app.services import official_sites
+    if not official_sites.unblock(body.domain):
+        raise HTTPException(404, "That domain is not blocked.")
+    kb_audit.record("official_site", user["email"], detail=f"unblocked {body.domain}")
+    return {"unblocked": True}
+
+
 class FactIdsIn(BaseModel):
     ids: List[int] = Field(min_length=1, max_length=5000)
 
