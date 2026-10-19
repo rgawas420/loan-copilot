@@ -14,8 +14,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/srv/.cache/huggingface
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 curl && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-# CPU-only PyTorch first: the server has no GPU, and the default wheel brings ~5 GB of CUDA libraries.
-RUN pip install --no-cache-dir torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Download the embedding model at build time so the container starts without network access to Hugging Face.
