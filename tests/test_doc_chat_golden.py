@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app.rag import doc_calc, doc_policy, formulas, statement
+from app.rag import doc_calc, doc_policy, formulas, gst, statement
 from app.rag.calculators import UNVERIFIED
 from app.rag.doc_calc import Value
 from app.rag.doc_policy import Check, Condition
@@ -56,7 +56,9 @@ def test_statement_facts(monkeypatch):
     assert math.isclose(foir.value, want["foir_from_statement"], abs_tol=1e-4)
 
 
-_HOW = {"stated": "given by you", "inferred": "inferred (narration)", "ocr": "read from a scanned page (OCR): check the original"}
+_HOW = {"stated": "given by you", "inferred": "inferred (narration)", "ocr": "read from a scanned page (OCR): check the original",
+        "gst_year": "computed from the returns",
+        "gst_part_year": "inferred (part-year: 4 of 12 months; months with no return are not counted)"}
 
 
 @pytest.mark.parametrize("case", GOLDEN["policy_checks"], ids=[c["id"] for c in GOLDEN["policy_checks"]])
@@ -78,3 +80,52 @@ def test_policy_status(case):
 @pytest.mark.parametrize("rules_status,doc_status", list(GOLDEN["status_mapping"].items()))
 def test_status_mapping(rules_status, doc_status):
     assert doc_policy.from_rules_engine(rules_status) == doc_status
+
+
+_MONTHS = ["April", "May", "June", "July", "August", "September", "October", "November", "December", "January",
+           "February", "March"]
+
+
+def _gst_reading(fl: dict):
+    rets = list(fl.get("returns") or [])
+    if fl.get("full_year"):
+        y = fl["full_year"]
+        rets += [{"form": "GSTR-3B", "period": f"{m} {y['fy_start'] + (i >= 9)}",
+                  "values": {"taxable_value": y["taxable_value"]}} for i, m in enumerate(_MONTHS)]
+    entries = [{"form": r["form"], "gstin": "27ABCDE1234F1Z5", "period": r["period"], "financial_year": None,
+                "where": f"Page {i}", "values": dict(r["values"])} for i, r in enumerate(rets, 1)]
+    hidden = set(fl.get("not_in_document") or [])
+    text = "".join(f"{e['where']}\nForm {e['form']} GSTIN 27ABCDE1234F1Z5 {e['period']}\n"
+                   + " ".join(x for v in e["values"].values() for x in str(v).split(" + ") if x not in hidden) + "\n"
+                   for e in entries)
+    return gst.read_text(text, fl["name"], set(),
+                         read=lambda t: {"entries": [dict(e, values=dict(e["values"])) for e in entries]})
+
+
+@pytest.mark.parametrize("case", GOLDEN["gst"], ids=[c["id"] for c in GOLDEN["gst"]])
+def test_gst(case):
+    from types import SimpleNamespace
+    returns, notes = gst.combine([_gst_reading(f) for f in case["files"]])
+    fin = (SimpleNamespace(years=[SimpleNamespace(label=k, values={"revenue": float(v)}) for k, v in case["books"].items()])
+           if case.get("books") else None)
+    a = gst.analyse(returns, notes, fin, None)
+    exp = case["expect"]
+    years = {y.fy: y for y in a.years}
+    for fy, want in (exp.get("years") or {}).items():
+        y = years[fy]
+        got = {"total": y.total, "taxable": y.taxable, "months": len(y.months), "missing": len(y.missing),
+               "average": y.average, "complete": y.complete}
+        for k, v in want.items():
+            ok = got[k] == v if isinstance(v, bool) else got[k] == pytest.approx(v)
+            assert ok, f"{case['id']}: {fy} {k} = {got[k]}, expected {v}"
+    assert sorted(r.period.label for r in a.rows if r.excluded) == sorted(exp.get("excluded") or []), case["id"]
+    blocks = dict(a.blocks)
+    for name, key in (("GSTR-1 VS GSTR-3B", "gstr1_vs_3b"), ("ITC: GSTR-3B VS GSTR-2B", "itc_vs_2b"),
+                      ("GST VS PROFIT AND LOSS", "books")):
+        for period, row in (exp.get(key) or {}).items():
+            line = next((ln for ln in blocks.get(name, "").splitlines() if ln.startswith(f"| {period} |")), "")
+            assert row in line, f"{case['id']}: {name} {period}: {line!r}"
+    for ref, state in (exp.get("states") or {}).items():
+        form, period, key = ref.split(" ")
+        r = next(x for x in returns if x.form == form and x.period.key == period)
+        assert r.state(key) == state, f"{case['id']}: {ref} is {r.state(key)}"

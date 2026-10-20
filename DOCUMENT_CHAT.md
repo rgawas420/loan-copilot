@@ -172,7 +172,7 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
 - **Search speed:** about 1 s per question on big files, mostly the reranker on CPU.
 - **Scanned PDFs** are read with OCR page by page, which is much slower than text PDFs (counted in "OCR pages").
 - **One process:** reading runs on one worker thread in the app process (`--workers 1`), so many large uploads at once queue up.
-- **Calculations** use what the statement and financials readers recognise; salary slips, sanction letters and valuation reports are used through quoted passages only (no dedicated reader yet). There is no cash-flow statement analysis, and GST returns are not read into monthly figures: annualised turnover needs the months given or quoted.
+- **Calculations** use what the statement and financials readers recognise; salary slips, sanction letters and valuation reports are used through quoted passages only (no dedicated reader yet). There is no cash-flow statement analysis. GST: see §9 for what is read and its limits.
 - **Policy conditions** are the kinds in §8; anything else a policy states is listed as "Other condition" for a person to check, so such a policy can at best be a Conditional Match.
 
 ## 8. Financial calculations and policy checks
@@ -230,3 +230,60 @@ one-formula calculation stays with it; banking questions — ABB, BTO, bounces �
   documents to ask for. Up to 7,000 answer tokens.
 
 **Cost.** Only questions that look like a calculation, an eligibility check or a question about requirements call the fast model (one call to plan; for a policy, one more per file, once). Arithmetic adds no model cost.
+
+## 9. GST analysis
+
+`app/rag/gst.py`. A file is treated as GST when its text has at least four GST signs (GSTR form names, a GSTIN,
+outward supplies, ITC, the tax heads, tax period, taxable value). A question about GST, turnover, ITC, tax liability,
+returns or reconciliation, or a credit / loan question when there are no financial statements, gets the GST
+analysis; one-formula calculations are not used for it.
+
+**Reading.** A model reads each return or period of each file as printed (GSTR-3B, GSTR-1, GSTR-2B / 2A,
+GSTR-9 / 9C, registration, challans, GST reports by period), 30,000 characters at a time, up to 8 parts per file
+(the rest is reported as not read). A part never splits a return: parts start at a "Form GSTR" page, and a page's text
+and tables stay together (a real 36-page file of twelve GSTR-3Bs lost a month and an ITC figure before this). The app then checks it: every figure must appear on the pages read, or it is
+dropped and reported; figures printed without a total (tax heads, B2B + B2C) are added by the app after checking each;
+every figure keeps its file and page / sheet, and pages that were OCR'd are marked. A value is *reported*, *zero*
+(printed as zero), *unreadable*, *not shown* (the return has the table but not the figure) or *not applicable* (the
+form has no such table); nothing missing is taken as zero. Each file is read once while unchanged.
+
+**Turnover.** Total outward supplies = 3.1(a) taxable + 3.1(b) zero-rated + 3.1(c) nil / exempt + 3.1(e) non-GST,
+of the categories the return shows; from a GSTR-1, net of its credit notes plus debit notes and amendments. Each
+period comes from one return: the GSTR-3B, else the GSTR-1, else a GST report. Quarterly returns count as three
+months. GSTR-9 / 9C are compared with the twelve months, never added. Per financial year: months counted, months due
+with no return (never zero; a month's GSTR-3B is due on the 20th of the next month, later months are "not yet due"), total, taxable, average per month counted, highest and lowest month, and, for a part-year,
+an annualised figure labelled an estimate. Growth: full year on full year, else over the months both years have.
+
+**Duplicates and conflicts.** The same return in two files is counted once when the figures agree; when they
+differ, both are shown and the period is left out of every total. Several GSTINs are reported as a concern, not
+merged silently.
+
+**Reconciliations** (each by matching period, with difference, %, and what the documents show; a difference is
+"to explain", never called fraud or non-compliance):
+- GSTR-1 (taxable + zero-rated − credit notes + debit notes ± amendments) against GSTR-3B 3.1(a) + (b);
+  over 1% and ₹1,000 is "differs".
+- GSTR-3B ITC available (4A) against GSTR-2B / 2A: above it is "claimed more than available: review".
+- GST against the profit and loss (revenue from operations, §8 reader) for full years only; within 5% is "broadly
+  consistent". A part-year is "not comparable".
+- GST invoice value (supplies + tax) against all bank credits and business credits (the statement reader's
+  classification, inferred), month by month; bank credits are never taken as GST turnover.
+
+**Credit view.** Positive indicators (complete years, steady months, growth of 10% or more, agreeing
+reconciliations, every GSTR-3B filed by its due date), concerns (missing months, returns filed late (from the ARN
+date) and interest or late fees paid, variation over 35% of the average, nil months, differences, unreadable
+or conflicting figures, several GSTINs) and information required. GST turnover alone gives no loan eligibility or
+rating. A lender's turnover condition goes through the policy check (§8): each year's GST turnover is a fact
+("computed from the returns" for a full year; a part-year and an annualised estimate are *inferred*, so they can
+only give Conditional Match, never Policy Match or Not Suitable).
+
+**Answer.** Short questions get a few lines; analyses use GST Analysis, Calculation Summary, Month-Wise Breakdown,
+Tax and ITC, Reconciliation, Credit Perspective, Missing Information and Sources. An appraisal question with both
+financial statements and GST returns gets the §8 financial analysis with a "7. GST analysis" section.
+
+**Golden cases.** `evals/doc_chat_golden.yaml` → `gst` (12 cases) and three GST turnover policy checks, worked by
+hand; run by `tests/test_doc_chat_golden.py` (needs approval like every golden run).
+
+**Limits.** Invoice-level sales and purchase registers are not summed (only figures a document prints are used, so
+a register's own totals or a summary sheet are needed). GSTR-1 tables are read as the totals the model is asked for
+(B2B, B2C, exports, credit notes, amendments); unusual layouts may leave items "not shown". Reading costs one model
+call per 30,000 characters of GST text, once per file.

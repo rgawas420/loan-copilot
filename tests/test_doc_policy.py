@@ -188,3 +188,34 @@ def test_two_policies_are_compared_condition_by_condition(monkeypatch, fakes):
     p = llm.prompts[-1]
     assert "POLICY COMPARISON" in p and "| Minimum CIBIL / credit score | 700 | 750 |" in p
     assert "| Minimum age | 21 years | not stated |" in p
+
+
+def _turnover_check(monkeypatch, fakes, entries):
+    from app.rag import gst
+    from tests.test_gst import _text
+    monkeypatch.setattr(gst, "_model_read", lambda text: {"entries": [dict(e) for e in entries]})
+    policy = POLICY + b"\nMinimum annual turnover of Rs. 1,00,00,000 as per GST returns.\n"
+    fakes["reading"] = PolicyRead(lender="ABC Finance", product="Business Loan", conditions=[
+        Cond(parameter="min_turnover", value="1,00,00,000", passage="P1",
+             quote="Minimum annual turnover of Rs. 1,00,00,000 as per GST returns")])
+    c, u, sid, llm = _setup(monkeypatch, files=(("abc-policy.txt", policy), ("gst.txt", _text(entries).encode())))
+    files = [f for f in store.session_files(u["id"], sid) if f["name"] == "gst.txt"]
+    fs, _ = doc_calc.facts(files, use_llm=True)
+    fact = next(x.id for x in fs if x.key.startswith("gst.turnover:"))
+    fakes["profile"] = ProfilePlan(values=[Pick(input="turnover", source="fact", fact=fact)])
+    _ask(c, sid, "Does this business meet the lender's turnover requirement as per this policy?")
+    return store.messages(u["id"], sid)[-1]["meta"]["policy"]
+
+
+def test_a_full_year_of_gst_turnover_meets_the_policy(monkeypatch, fakes):
+    from tests.test_gst import _full_year
+    meta = _turnover_check(monkeypatch, fakes, _full_year(2024, "10,00,000.00"))   # 12 × 10 L = 1.2 Cr
+    assert meta["status"] == doc_policy.POLICY_MATCH
+    assert meta["conditions"][0]["outcome"] == "pass" and "₹1,20,00,000" in meta["conditions"][0]["customer"]
+
+
+def test_a_part_year_of_gst_turnover_never_decides_alone(monkeypatch, fakes):
+    from tests.test_gst import _full_year
+    meta = _turnover_check(monkeypatch, fakes, _full_year(2024, "10,00,000.00")[:4])   # 40 L in 4 months
+    assert meta["status"] == doc_policy.CONDITIONAL                                  # inferred: never Not Suitable
+    assert meta["conditions"][0]["outcome"] == "fail"

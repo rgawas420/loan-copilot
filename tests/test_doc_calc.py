@@ -221,3 +221,18 @@ def test_financial_statements_get_the_whole_analysis_not_one_formula(monkeypatch
     assert "Credit concerns and missing information" in p and "CALCULATION (computed by the app" not in p
     assert _meta(u, sid)["financials"] is True
     assert any(k == "status" and x["text"] == "Analysing the financial statements" for k, x in ev)
+
+
+def test_a_gst_question_gets_the_gst_analysis(monkeypatch):
+    from app.rag import gst
+    from tests.test_gst import ENTRIES, _text
+    monkeypatch.setattr(gst, "_model_read", lambda text: {"entries": [dict(e) for e in ENTRIES]})
+    c, u, sid, llm = _setup(monkeypatch, files=(("gstr3b.txt", _text(ENTRIES).encode()),))
+    calls = _planned(monkeypatch)
+    ev, text, _ = _ask(c, sid, "Calculate the GST turnover month-wise and reconcile GSTR-1 with GSTR-3B")
+    p = llm.prompts[-1]
+    assert calls == []                                                                  # no one-formula plan
+    assert "GST ANALYSIS (built by the app" in p and "#### MONTH-WISE TABLE" in p and "#### GSTR-1 VS GSTR-3B" in p
+    assert "### Month-Wise Breakdown" in p and "FINANCIAL ANALYSIS" not in p
+    assert _meta(u, sid)["gst"] is True
+    assert any(k == "status" and x["text"] == "Reading the GST returns" for k, x in ev)
