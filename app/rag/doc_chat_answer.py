@@ -24,7 +24,7 @@ import re
 import time
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import attachment_search, doc_chat_search, financials, grounding, language, statement
+from app.rag import attachment_search, doc_calc, doc_chat_search, financials, grounding, language, statement
 from app.rag.llm import get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -174,15 +174,27 @@ def row_match(question: str, files: List[dict]) -> Optional[Tuple[str, str]]:
 
 
 def _analysis(question: str, files: List[dict], use_llm: bool):
-    """(section, rules) of the app's own analysis when the question asks for it, else (None, "")."""
-    texts = [(f["name"], doc_chat_search.full_text(f), f["id"], "file") for f in files]
-    a = statement.from_attachments(question, texts, focus=False, use_llm=use_llm)
-    if a:
-        return a.section(question), statement.RULES
-    fin = financials.from_attachments(question, texts, focus=False, use_llm=use_llm)
-    if fin:
-        return fin.section(), financials.RULES
+    """(section, rules) of the app's own analysis when the question asks for it, else (None, ""). Each file is
+    analysed once while it is unchanged (app/rag/doc_calc.py keeps the analyses)."""
+    if statement.wanted(question, False):
+        for f in files:
+            a = doc_calc.statement_of(f, use_llm)
+            if a:
+                return a.section(question), statement.RULES
+    if financials.wanted(question, False) and use_llm:
+        docs = [d for d in (doc_calc.financials_of(f, use_llm) for f in files[:financials.MAX_DOCUMENTS]) if d]
+        if docs:
+            return financials.analyse(financials.merge(docs), question).section(), financials.RULES
     return None, ""
+
+
+def _cite(passages: List[doc_chat_search.Passage], file_id: str, quote: str) -> str:
+    """The [D#] of the passage an input was quoted from ("" when it is not among the passages)."""
+    want = doc_calc._norm(quote)
+    for i, p in enumerate(passages, 1):
+        if p.file_id == file_id and want in doc_calc._norm(p.text):
+            return f"[D{i}]"
+    return ""
 
 
 def _signature(files: List[dict]) -> str:
@@ -270,12 +282,22 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     passages = doc_chat_search.search(q, files, budget, alt)
     t_search = time.perf_counter() - t_search
     sections = []
-    analysis, rules = _analysis(q, files, use_llm)
-    rows = None if analysis else row_match(q, files)       # the analysis has counted already
-    if rows:
-        sections.append(rows)
-    if analysis:
-        sections.append(analysis)
+    calc = None
+    if use_llm and doc_calc.wanted(question, doc_calc.previous_calc(history)):   # the user's own words: their
+        yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}   # figures are checked in them
+        calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
+    if calc:                                              # the formula library computed it: no other analysis
+        passages = passages + calc.extra_passages
+        rules = doc_calc.RULES
+        sections.append(calc.section(lambda fid, quote: _cite(passages, fid, quote)))
+        analysis = rows = None
+    else:
+        analysis, rules = _analysis(q, files, use_llm)
+        rows = None if analysis else row_match(q, files)   # the analysis has counted already
+        if rows:
+            sections.append(rows)
+        if analysis:
+            sections.append(analysis)
     context = _context(passages)
     extra = "\n\n".join(f"{title}:\n{body}" for title, body in sections)
     rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
@@ -328,7 +350,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis), "shrunk": shrunk,
-            "variants": alt,
+            "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
             "context_chars": len(context) + len(extra), "unsupported": figures,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,
