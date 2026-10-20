@@ -2,6 +2,14 @@
 # and by `python -m evals.run_evals` (full agent, real LLM if configured).
 # Expectations are written against the SAMPLE policies in data/policies. When you replace them with real
 # policies, rewrite these cases with your credit team: they are your regression suite.
+# (The sample policies are tests/fixtures/policies, which the tests and `python -m evals.run_evals` use; on the PC
+# data/policies is empty. See evals/README.md for the case format, the coverage report and how to rewrite the
+# cases for real policies.)
+#
+# Optional expectation fields (evals/run_evals.py check()): program, rules_decision, checks {criterion: result},
+# lender_checks {lender: {criterion: result}}, lender_status {lender: status}, reason_contains [phrases],
+# missing_fields [fields], max_loan {value, tolerance}, eligibility_warning. A case may also carry notes (the policy
+# line or calculation it is based on) and pending_review: true (run and shown, never counted, until confirmed).
 
 bases:
   hl_salaried: {loan_type: Home Loan, loan_amount: 40 lakh, age: "32", profile: Salaried, cibil: "760", overdue: "No",
@@ -25,6 +33,8 @@ bases:
   edu: {loan_type: Education Loan, loan_amount: 20 lakh, age: "45", profile: Salaried, cibil: "760", overdue: "No",
         settled: "No", existing_emi: "0", pin: "411001", course: MS, country: USA, course_cost: 40 lakh,
         coapp_income: 18 lakh}
+  car_salaried: {loan_type: New Car, loan_amount: 8 lakh, age: "30", profile: Salaried, cibil: "760", overdue: "No",
+                 settled: "No", existing_emi: "0", pin: "411001", onroad: 10 lakh, income_amt: "80000"}
 
 cases:
   - {id: hl-01-clean,            base: hl_salaried, expect: {status: Strong Match, lender: Sample Lender A}}
@@ -57,3 +67,439 @@ cases:
   - {id: bl-05-settled,          base: bl_business, changes: {settled: "Yes"}, expect: {status: Not Suitable, lender: null}}
   - {id: edu-01-no-policy,       base: edu, expect: {status: More Information Required, lender: null}}
   - {id: pl-05-incomplete,       base: pl_salaried, changes: {salary_mode: ""}, expect: {status: More Information Required, lender: null}}
+
+  # ------------------------------------------------------------------------------------------------------------
+  # Added 2026-10-20. Every expectation below is read from the sample policy line named in its note, or from
+  # the hand calculation shown (annuity PV factors, independent of the app's code: A-HL-SAL 60% FOIR, 8.75%,
+  # 25 yrs -> 121.6332; B-HL-SE 55%, 9.25%, 20 yrs -> 109.1862; B-LAP 65%, 10.5%, 15 yrs -> 90.4651;
+  # C-PL-SAL 55%, 12.5%, 5 yrs -> 44.4485; A-BL-UNSEC 60%, 16%, 4 yrs -> 35.2855). Repayment capacity:
+  # max loan >= request passes, >= 80% of it is a deviation, below 80% fails (app/rag/rules.py).
+  # Home Loan salaried cases also run B-HL-SE, which fails on Profile (self-employed only), and the reverse.
+
+  # Home Loan, Sample Lender A (A-HL-SAL): age 23-60 ------------------------------------------------------------
+  - {id: hl-16-age-at-min, base: hl_salaried, changes: {age: "23"}, notes: "age_min 23",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Age: pass}, rules_decision: matches_loaded_rules}}
+  - {id: hl-17-age-just-inside-min, base: hl_salaried, changes: {age: "24"}, notes: "age_min 23",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: hl-18-age-just-below-min, base: hl_salaried, changes: {age: "22"}, notes: "age_min 23; B is self-employed only",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Age: fail}},
+              rules_decision: does_not_match_loaded_rules}}
+  - {id: hl-19-age-at-max, base: hl_salaried, changes: {age: "60"}, notes: "age_max 60",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Age: pass}}}
+  - {id: hl-20-age-just-inside-max, base: hl_salaried, changes: {age: "59"}, notes: "age_max 60",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: hl-21-age-just-above-max, base: hl_salaried, changes: {age: "61"}, notes: "age_max 60",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Age: fail}}}}
+  - {id: hl-67-age-with-unit, base: hl_salaried, changes: {age: "32 years"}, notes: "same as hl-01 with a unit",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Age: pass}}}
+
+  # A-HL-SAL CIBIL: min 725, deviation down to 700 ---------------------------------------------------------------
+  - {id: hl-22-cibil-at-min, base: hl_salaried, changes: {cibil: "725"}, notes: "min_cibil 725",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {CIBIL: pass}}}
+  - {id: hl-26-cibil-just-above-min, base: hl_salaried, changes: {cibil: "726"}, notes: "min_cibil 725",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {CIBIL: pass}}}
+  - {id: hl-23-cibil-just-below-min, base: hl_salaried, changes: {cibil: "724"}, notes: "724 < 725 but >= floor 700",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {CIBIL: deviation},
+              reason_contains: ["deviation down to 700"]}}
+  - {id: hl-24-cibil-at-floor, base: hl_salaried, changes: {cibil: "700"}, notes: "cibil_deviation_floor 700",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {CIBIL: deviation}}}
+  - {id: hl-25-cibil-below-floor, base: hl_salaried, changes: {cibil: "699"}, notes: "below the floor 700",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {CIBIL: fail}}}}
+
+  # A-HL-SAL income min 40,000 a month (loan 20 lakh so repayment capacity does not decide) ----------------------
+  - {id: hl-27-income-at-min, base: hl_salaried, changes: {net_salary: "40000", loan_amount: 20 lakh},
+     notes: "min_monthly_income 40000; 40,000 x 60% x 121.6332 = 29,19,198 >= 20 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Monthly income: pass, Repayment capacity (FOIR): pass},
+              max_loan: {value: 2919198, tolerance: 5}}}
+  - {id: hl-28-income-just-below-min, base: hl_salaried, changes: {net_salary: "39999", loan_amount: 20 lakh},
+     notes: "min_monthly_income 40000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Monthly income: fail}}}}
+  - {id: hl-29-income-just-above-min, base: hl_salaried, changes: {net_salary: "41000", loan_amount: 20 lakh},
+     notes: "min_monthly_income 40000", expect: {status: Strong Match, lender: Sample Lender A}}
+
+  # A-HL-SAL years in current job min 1 ----------------------------------------------------------------------------
+  - {id: hl-30-job-at-min, base: hl_salaried, changes: {current_job_years: "1"}, notes: "min_job_years 1",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Years in current job: pass}}}
+  - {id: hl-31-job-just-below-min, base: hl_salaried, changes: {current_job_years: "0.9"}, notes: "min_job_years 1",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Years in current job: fail}}}}
+  - {id: hl-32-job-just-above-min, base: hl_salaried, changes: {current_job_years: "1.1"}, notes: "min_job_years 1",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+
+  # A-HL-SAL loan amount 10 lakh to 5 crore ------------------------------------------------------------------------
+  - {id: hl-33-amount-at-min, base: hl_salaried, changes: {loan_amount: 10 lakh}, notes: "amount_min 1,000,000",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Loan amount: pass}}}
+  - {id: hl-34-amount-just-below-min, base: hl_salaried, changes: {loan_amount: 9.9 lakh}, notes: "amount_min 1,000,000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Loan amount: fail}},
+              reason_contains: ["below the program minimum"]}}
+  - {id: hl-35-amount-just-above-min, base: hl_salaried, changes: {loan_amount: 10.5 lakh}, notes: "amount_min 1,000,000",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: hl-36-amount-at-max, base: hl_salaried, changes: {loan_amount: 5 cr, agreement_value: 7 cr, net_salary: "700000"},
+     notes: "amount_max 5 cr; LTV 5/7 = 71.4% <= 75%; 7,00,000 x 60% x 121.6332 = 5,10,85,964 >= 5 cr",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Loan amount: pass, LTV: pass},
+              max_loan: {value: 51085964, tolerance: 50}}}
+  - {id: hl-38-amount-just-below-max, base: hl_salaried, changes: {loan_amount: 4.9 cr, agreement_value: 7 cr, net_salary: "700000"},
+     notes: "amount_max 5 cr", expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: hl-37-amount-just-above-max, base: hl_salaried, changes: {loan_amount: 5.01 cr, agreement_value: 7 cr, net_salary: "700000"},
+     notes: "amount_max 5 cr; LTV 71.6% and capacity 5.11 cr still pass, so only the amount fails",
+     expect: {status: Not Suitable, lender: null,
+              lender_checks: {Sample Lender A: {Loan amount: fail, LTV: pass, Repayment capacity (FOIR): pass}},
+              reason_contains: ["above the program maximum"]}}
+  - {id: hl-57-zero-loan, base: hl_salaried, changes: {loan_amount: "0"}, notes: "0 is below amount_min",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Loan amount: fail}}}}
+
+  # A-HL-SAL LTV slabs: up to 30 lakh 80%, above 75% (agreement value) --------------------------------------------
+  - {id: hl-39-ltv-at-80, base: hl_salaried, changes: {loan_amount: 24 lakh, agreement_value: 30 lakh},
+     notes: "24/30 = 80% = the cap for loans up to 30 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-40-ltv-just-under-80, base: hl_salaried, changes: {loan_amount: 23.7 lakh, agreement_value: 30 lakh},
+     notes: "79%", expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-41-ltv-just-over-80, base: hl_salaried, changes: {loan_amount: 24.3 lakh, agreement_value: 30 lakh},
+     notes: "81% > 80%", expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {LTV: fail}}}}
+  - {id: hl-42-ltv-slab-edge, base: hl_salaried, changes: {loan_amount: 30 lakh, agreement_value: 37.5 lakh},
+     notes: "a 30 lakh loan is in the up-to-30-lakh slab: 30/37.5 = 80% passes",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-43-ltv-above-slab-uses-75, base: hl_salaried, changes: {loan_amount: 30.5 lakh, agreement_value: 40 lakh},
+     notes: "above 30 lakh the cap is 75%: 30.5/40 = 76.25% fails (it would pass at 80%)",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {LTV: fail}},
+              reason_contains: ["above the maximum 75%"]}}
+  - {id: hl-44-ltv-at-75, base: hl_salaried, changes: {loan_amount: 45 lakh}, notes: "45/60 = 75% = the cap",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-45-ltv-just-under-75, base: hl_salaried, changes: {loan_amount: 44.5 lakh}, notes: "74.2%",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: hl-46-ltv-just-over-75, base: hl_salaried, changes: {loan_amount: 45.5 lakh}, notes: "75.8% > 75%",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {LTV: fail}}}}
+  - {id: hl-56-loan-above-property, base: hl_salaried, changes: {loan_amount: 70 lakh}, notes: "70/60 = 117%",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {LTV: fail}}}}
+
+  # A-HL-SAL repayment capacity (FOIR 60%, 8.75%, 25 yrs) ----------------------------------------------------------
+  - {id: hl-47-foir-deviation, base: hl_salaried, changes: {loan_amount: 70 lakh, agreement_value: 1.2 cr},
+     notes: "85,000 x 60% x 121.6332 = 62,03,296: below 70 lakh but above 80% of it (56 lakh); LTV 58%",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A,
+              checks: {Repayment capacity (FOIR): deviation, LTV: pass}, max_loan: {value: 6203296, tolerance: 5}}}
+  - {id: hl-48-foir-fail, base: hl_salaried, changes: {loan_amount: 80 lakh, agreement_value: 1.2 cr},
+     notes: "62.03 lakh < 80% of 80 lakh (64 lakh)",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Repayment capacity (FOIR): fail}}}}
+  - {id: hl-49-existing-emi-deviation, base: hl_salaried, changes: {existing_emi: "20000"},
+     notes: "(85,000 x 60% - 20,000) x 121.6332 = 37,70,631: below 40 lakh, above 32 lakh",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A,
+              checks: {Repayment capacity (FOIR): deviation}, max_loan: {value: 3770631, tolerance: 5}}}
+
+  # A-HL-SAL legal, history, RERA --------------------------------------------------------------------------------
+  - {id: hl-50-legal-unknown, base: hl_salaried, changes: {legal_cat: Do Not Know}, notes: "unknown category",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Legal category: unknown}}}
+  - {id: hl-51-legal-municipal, base: hl_salaried, changes: {legal_cat: Municipal}, notes: "legal_allowed has Municipal",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Legal category: pass}}}
+  - {id: hl-52-legal-gp-alias, base: hl_salaried, changes: {legal_cat: GP}, notes: "GP = Gram Panchayat, not accepted by A",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Legal category: fail}},
+              reason_contains: ["Gram Panchayat not accepted"]}}
+  - {id: hl-53-overdue-unknown, base: hl_salaried, changes: {overdue: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Current overdue / DPD: unknown}}}
+  - {id: hl-54-settled-unknown, base: hl_salaried, changes: {settled: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Settled / written-off: unknown}}}
+  - {id: hl-55-rera-no, base: hl_salaried, changes: {possession: Under Construction, rera: "No"},
+     notes: "rera_required_under_construction",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {RERA: fail}}}}
+
+  # A-HL-SAL how figures are written (each the same case as hl-01) ------------------------------------------------
+  - {id: hl-59-amount-40-L, base: hl_salaried, changes: {loan_amount: 40 L}, notes: "40 L = 40 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, max_loan: {value: 6203296, tolerance: 5}}}
+  - {id: hl-60-amount-plain-rupees, base: hl_salaried, changes: {loan_amount: "4000000"}, notes: "40 lakh in rupees",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-61-amount-intl-commas, base: hl_salaried, changes: {loan_amount: "4,000,000"}, notes: "40 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-62-amount-crore, base: hl_salaried, changes: {loan_amount: 0.4 cr}, notes: "0.4 crore = 40 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-63-amount-rupee-indian, base: hl_salaried, changes: {loan_amount: "₹40,00,000"}, notes: "40 lakh",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {LTV: pass}}}
+  - {id: hl-64-salary-lpa, base: hl_salaried, changes: {net_salary: 10.2 LPA}, notes: "10.2 lakh a year = 85,000 a month",
+     expect: {status: Strong Match, lender: Sample Lender A, max_loan: {value: 6203296, tolerance: 5}}}
+  - {id: hl-65-salary-per-annum-words, base: hl_salaried, changes: {net_salary: 10.2 lakh per annum}, notes: "85,000 a month",
+     expect: {status: Strong Match, lender: Sample Lender A, max_loan: {value: 6203296, tolerance: 5}}}
+  - {id: hl-66-salary-85k, base: hl_salaried, changes: {net_salary: 85k}, notes: "85k = 85,000",
+     expect: {status: Strong Match, lender: Sample Lender A, max_loan: {value: 6203296, tolerance: 5}}}
+  - {id: hl-58-implausible-income, base: hl_salaried, changes: {net_salary: "1,00,00,000"},
+     notes: "1 crore a month is probably a yearly figure: the eligibility calculation warns (app/rag/eligibility.py)",
+     expect: {status: Strong Match, lender: Sample Lender A, eligibility_warning: unusually high}}
+  - {id: hl-68-extra-irrelevant-field, base: hl_salaried, changes: {course: MS, country: USA},
+     notes: "education answers do not apply to a home loan and are dropped",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+
+  # Home Loan, Sample Lender B (B-HL-SE): age 25-65, CIBIL 700, vintage 3, LTV 75% ---------------------------------
+  - {id: hl-69-se-age-at-min, base: hl_self_employed, changes: {age: "25"}, notes: "age_min 25",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {Age: pass}}}
+  - {id: hl-70-se-age-just-below-min, base: hl_self_employed, changes: {age: "24"}, notes: "age_min 25; A is salaried only",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Age: fail}}}}
+  - {id: hl-71-se-age-at-max, base: hl_self_employed, changes: {age: "65"}, notes: "age_max 65",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {Age: pass}}}
+  - {id: hl-72-se-age-just-above-max, base: hl_self_employed, changes: {age: "66"}, notes: "age_max 65",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Age: fail}}}}
+  - {id: hl-73-se-cibil-at-min, base: hl_self_employed, changes: {cibil: "700"}, notes: "min_cibil 700",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {CIBIL: pass}}}
+  - {id: hl-74-se-cibil-just-below-min, base: hl_self_employed, changes: {cibil: "699"}, notes: "no deviation floor for B",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {CIBIL: fail}}}}
+  - {id: hl-75-se-vintage-at-min, base: hl_self_employed, changes: {business_years: "3"}, notes: "min_business_years 3",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {Business vintage: pass}}}
+  - {id: hl-76-se-vintage-just-below, base: hl_self_employed, changes: {business_years: "2.9"}, notes: "min_business_years 3",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Business vintage: fail}}}}
+  - {id: hl-77-se-ltv-at-75, base: hl_self_employed, changes: {loan_amount: 45 lakh}, notes: "max_ltv 0.75: 45/60",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {LTV: pass}}}
+  - {id: hl-78-se-ltv-just-over-75, base: hl_self_employed, changes: {loan_amount: 45.5 lakh}, notes: "75.8%",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {LTV: fail}}}}
+  - {id: hl-79-se-gunthewari, base: hl_self_employed, changes: {legal_cat: Gunthewari}, notes: "legal_case_to_case",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Legal category: deviation}}}
+  - {id: hl-80-se-gaothan, base: hl_self_employed, changes: {legal_cat: Gaothan}, notes: "neither allowed nor case-to-case for B-HL-SE",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Legal category: fail}}}}
+  - {id: hl-81-se-legal-unknown, base: hl_self_employed, changes: {legal_cat: Do Not Know}, notes: "unknown category",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Legal category: unknown}}}
+  - {id: hl-82-se-professional, base: hl_self_employed, changes: {profile: Self-Employed Professional, practice_years: "5"},
+     notes: "B-HL-SE profiles include Self-Employed Professional; vintage from business or practice years",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {Profile: pass, Business vintage: pass}}}
+  - {id: hl-83-se-itr-monthly-words, base: hl_self_employed, changes: {itr_income: 2 lakh per month},
+     notes: "2 lakh a month = 24 lakh a year: 2,00,000 x 55% x 109.1862 = 1,20,10,480",
+     expect: {status: Strong Match, lender: Sample Lender B, max_loan: {value: 12010480, tolerance: 10}}}
+  - {id: hl-85-se-itr-plain-yearly, base: hl_self_employed, changes: {itr_income: "2400000"},
+     notes: "ITR income is yearly when no period is written", expect: {status: Strong Match, lender: Sample Lender B,
+                                                                      max_loan: {value: 12010480, tolerance: 10}}}
+  - {id: hl-84-se-missing-itr, base: hl_self_employed, changes: {itr_income: ""}, notes: "ITR income is critical for a self-employed home loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [itr_income],
+              rules_decision: more_information_required}}
+  - {id: hl-86-missing-agreement-value, base: hl_salaried, changes: {agreement_value: ""}, notes: "critical for a home loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [agreement_value]}}
+  - {id: hl-87-missing-salary, base: hl_salaried, changes: {net_salary: ""}, notes: "critical for a salaried home loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [net_salary]}}
+
+  # LAP, Sample Lender B (B-LAP): age 25-65, CIBIL 700, LTV 65%, FOIR 65% at 10.5% / 15 yrs -------------------------
+  - {id: lap-05-age-at-min, base: lap_salaried, changes: {age: "25"}, notes: "age_min 25",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {Age: pass}}}
+  - {id: lap-06-age-just-below-min, base: lap_salaried, changes: {age: "24"}, notes: "age_min 25",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Age: fail}}}}
+  - {id: lap-07-age-at-max, base: lap_salaried, changes: {age: "65"}, notes: "age_max 65",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-08-age-just-above-max, base: lap_salaried, changes: {age: "66"}, notes: "age_max 65",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Age: fail}}}}
+  - {id: lap-09-cibil-at-min, base: lap_salaried, changes: {cibil: "700"}, notes: "min_cibil 700",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {CIBIL: pass}}}
+  - {id: lap-10-cibil-just-below-min, base: lap_salaried, changes: {cibil: "699"}, notes: "no deviation floor",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {CIBIL: fail}}}}
+  - {id: lap-11-ltv-at-65, base: lap_salaried, changes: {loan_amount: 52 lakh},
+     notes: "52/80 = 65% = max_ltv; 90,000 x 65% x 90.4651 = 52,92,207 >= 52 lakh",
+     expect: {status: Strong Match, lender: Sample Lender B, checks: {LTV: pass, Repayment capacity (FOIR): pass},
+              max_loan: {value: 5292207, tolerance: 5}}}
+  - {id: lap-12-ltv-just-under-65, base: lap_salaried, changes: {loan_amount: 51.5 lakh}, notes: "64.4%",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-13-ltv-just-over-65, base: lap_salaried, changes: {loan_amount: 52.5 lakh}, notes: "65.6% > 65%",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {LTV: fail}}}}
+  - {id: lap-14-foir-deviation, base: lap_salaried, changes: {loan_amount: 60 lakh, market_value: 1.2 cr},
+     notes: "52.92 lakh is below 60 lakh but above 48 lakh; LTV 50%",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Repayment capacity (FOIR): deviation}}}
+  - {id: lap-15-foir-fail, base: lap_salaried, changes: {loan_amount: 70 lakh, market_value: 1.2 cr},
+     notes: "52.92 lakh < 56 lakh (80% of 70)",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Repayment capacity (FOIR): fail}}}}
+  - {id: lap-16-overdue-is-a-deviation, base: lap_salaried, changes: {overdue: "Yes"},
+     notes: "B-LAP has no no_overdue rule: an overdue is lender discretion",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B,
+              checks: {Current overdue / DPD: deviation}, reason_contains: ["lender discretion"]}}
+  - {id: lap-17-settled, base: lap_salaried, changes: {settled: "Yes"}, notes: "no_settled",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender B: {Settled / written-off: fail}}}}
+  - {id: lap-18-legal-unknown, base: lap_salaried, changes: {legal_cat: Do Not Know}, notes: "unknown category",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Legal category: unknown}}}
+  - {id: lap-19-gunthewari, base: lap_salaried, changes: {legal_cat: Gunthewari}, notes: "legal_case_to_case for B-LAP",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Legal category: deviation}}}
+  - {id: lap-20-self-employed, base: lap_salaried, changes: {profile: Self-Employed Business, net_salary: "", itr_income: 12 lakh},
+     notes: "B-LAP has no profile rule; 12 lakh a year = 1 lakh a month x 65% x 90.4651 = 58,80,232 >= 30 lakh",
+     expect: {status: Strong Match, lender: Sample Lender B, max_loan: {value: 5880232, tolerance: 5}}}
+  - {id: lap-21-missing-market-value, base: lap_salaried, changes: {market_value: ""}, notes: "critical for LAP",
+     expect: {status: More Information Required, lender: null, missing_fields: [market_value]}}
+
+  # Personal Loan, Sample Lender C (C-PL-SAL): age 22-58, CIBIL 750, income 25,000, job 0.5, experience 1 -----------
+  - {id: pl-06-age-at-min, base: pl_salaried, changes: {age: "22"}, notes: "age_min 22",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {Age: pass}}}
+  - {id: pl-07-age-just-below-min, base: pl_salaried, changes: {age: "21"}, notes: "age_min 22",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Age: fail}}}}
+  - {id: pl-08-age-at-max, base: pl_salaried, changes: {age: "58"}, notes: "age_max 58",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-09-age-just-above-max, base: pl_salaried, changes: {age: "59"}, notes: "age_max 58",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Age: fail}}}}
+  - {id: pl-10-cibil-at-min, base: pl_salaried, changes: {cibil: "750"}, notes: "min_cibil 750",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {CIBIL: pass}}}
+  - {id: pl-11-cibil-just-below-min, base: pl_salaried, changes: {cibil: "749"}, notes: "no deviation floor",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {CIBIL: fail}}}}
+  - {id: pl-29-cibil-not-checked, base: pl_salaried, changes: {cibil: Not Checked}, notes: "unknown CIBIL",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender C, checks: {CIBIL: unknown}}}
+  - {id: pl-12-income-at-min, base: pl_salaried, changes: {net_salary: "25000"},
+     notes: "min_monthly_income 25000; 25,000 x 55% x 44.4485 = 6,11,167 >= 5 lakh",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {Monthly income: pass},
+              max_loan: {value: 611167, tolerance: 5}}}
+  - {id: pl-13-income-just-below-min, base: pl_salaried, changes: {net_salary: "24999"}, notes: "min_monthly_income 25000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Monthly income: fail}}}}
+  - {id: pl-14-job-at-min, base: pl_salaried, changes: {current_job_years: "0.5"}, notes: "min_job_years 0.5",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {Years in current job: pass}}}
+  - {id: pl-15-job-just-below-min, base: pl_salaried, changes: {current_job_years: "0.4"}, notes: "min_job_years 0.5",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Years in current job: fail}}}}
+  - {id: pl-16-experience-at-min, base: pl_salaried, changes: {current_job_years: "0.5", total_exp_years: "1"},
+     notes: "min_total_exp_years 1", expect: {status: Strong Match, lender: Sample Lender C, checks: {Total experience: pass}}}
+  - {id: pl-17-experience-just-below-min, base: pl_salaried, changes: {current_job_years: "0.5", total_exp_years: "0.9"},
+     notes: "min_total_exp_years 1",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Total experience: fail}}}}
+  - {id: pl-18-amount-at-min, base: pl_salaried, changes: {loan_amount: 1 lakh}, notes: "amount_min 100,000",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {Loan amount: pass}}}
+  - {id: pl-19-amount-just-below-min, base: pl_salaried, changes: {loan_amount: "99,000"}, notes: "amount_min 100,000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Loan amount: fail}}}}
+  - {id: pl-20-amount-at-max, base: pl_salaried, changes: {loan_amount: 40 lakh, net_salary: "170000"},
+     notes: "amount_max 40 lakh; 1,70,000 x 55% x 44.4485 = 41,55,936 >= 40 lakh",
+     expect: {status: Strong Match, lender: Sample Lender C, checks: {Loan amount: pass}, max_loan: {value: 4155936, tolerance: 5}}}
+  - {id: pl-21-amount-just-above-max, base: pl_salaried, changes: {loan_amount: 40.5 lakh, net_salary: "170000"},
+     notes: "amount_max 40 lakh; capacity 41.56 lakh still passes",
+     expect: {status: Not Suitable, lender: null,
+              lender_checks: {Sample Lender C: {Loan amount: fail, Repayment capacity (FOIR): pass}}}}
+  - {id: pl-22-foir-deviation, base: pl_salaried, changes: {loan_amount: 16 lakh},
+     notes: "60,000 x 55% x 44.4485 = 14,66,801: below 16 lakh, above 12.8 lakh",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender C,
+              checks: {Repayment capacity (FOIR): deviation}, max_loan: {value: 1466801, tolerance: 5}}}
+  - {id: pl-23-foir-fail, base: pl_salaried, changes: {loan_amount: 20 lakh}, notes: "14.67 lakh < 16 lakh (80% of 20)",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Repayment capacity (FOIR): fail}}}}
+  - {id: pl-24-existing-emi-pass, base: pl_salaried, changes: {existing_emi: "20000"},
+     notes: "(33,000 - 20,000) x 44.4485 = 5,77,831 >= 5 lakh",
+     expect: {status: Strong Match, lender: Sample Lender C, max_loan: {value: 577831, tolerance: 5}}}
+  - {id: pl-25-existing-emi-deviation, base: pl_salaried, changes: {existing_emi: "22000"},
+     notes: "(33,000 - 22,000) x 44.4485 = 4,88,934: below 5 lakh, above 4 lakh",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender C,
+              checks: {Repayment capacity (FOIR): deviation}, max_loan: {value: 488934, tolerance: 5}}}
+  - {id: pl-26-existing-emi-fail, base: pl_salaried, changes: {existing_emi: "25000"},
+     notes: "(33,000 - 25,000) x 44.4485 = 3,55,588 < 4 lakh",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Repayment capacity (FOIR): fail}}}}
+  - {id: pl-27-overdue-yes, base: pl_salaried, changes: {overdue: "Yes"}, notes: "no_overdue",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Current overdue / DPD: fail}}}}
+  - {id: pl-28-settled-unknown, base: pl_salaried, changes: {settled: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender C, checks: {Settled / written-off: unknown}}}
+  - {id: pl-30-cheque-salary, base: pl_salaried, changes: {salary_mode: Cheque}, notes: "salary_modes [Bank Transfer]",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Salary mode: fail}}}}
+  - {id: pl-31-stale-home-loan-answers, base: pl_salaried, changes: {hl_purpose: Resale, agreement_value: 60 lakh, legal_cat: Gunthewari},
+     notes: "home-loan answers left over from an earlier loan type are dropped",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-32-missing-employer, base: pl_salaried, changes: {employer: ""}, notes: "critical for a personal loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [employer]}}
+  - {id: pl-33-missing-cibil, base: pl_salaried, changes: {cibil: ""}, notes: "critical for every loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [cibil]}}
+
+  # Business Loan, Sample Lender A (A-BL-UNSEC): CIBIL 720, vintage 3, turnover 50 lakh, 5-75 lakh, <= 3 unsecured,
+  # <= 4 enquiries, no bounces / overdue / settled; profit 18 lakh a year -> 31,75,692 at 60%, 16%, 4 yrs ---------
+  - {id: bl-06-cibil-at-min, base: bl_business, changes: {cibil: "720"}, notes: "min_cibil 720",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {CIBIL: pass}}}
+  - {id: bl-07-cibil-just-below-min, base: bl_business, changes: {cibil: "719"}, notes: "no deviation floor",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {CIBIL: fail}}}}
+  - {id: bl-08-vintage-at-min, base: bl_business, changes: {business_years: "3"}, notes: "min_business_years 3",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Business vintage: pass}}}
+  - {id: bl-09-vintage-just-below-min, base: bl_business, changes: {business_years: "2.9"}, notes: "min_business_years 3",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Business vintage: fail}}}}
+  - {id: bl-10-turnover-at-min, base: bl_business, changes: {turnover: 50 lakh}, notes: "min_turnover 5,000,000",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Turnover: pass}}}
+  - {id: bl-11-turnover-just-below-min, base: bl_business, changes: {turnover: 49.9 lakh}, notes: "min_turnover 5,000,000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Turnover: fail}}}}
+  - {id: bl-28-turnover-crore-words, base: bl_business, changes: {turnover: 1.2 crore}, notes: "same as bl-01",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Turnover: pass}}}
+  - {id: bl-12-amount-at-min, base: bl_business, changes: {loan_amount: 5 lakh}, notes: "amount_min 500,000",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Loan amount: pass}}}
+  - {id: bl-13-amount-just-below-min, base: bl_business, changes: {loan_amount: 4.9 lakh}, notes: "amount_min 500,000",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Loan amount: fail}}}}
+  - {id: bl-14-amount-at-max, base: bl_business, changes: {loan_amount: 75 lakh, net_profit: 45 lakh},
+     notes: "amount_max 75 lakh; 45 lakh a year = 3,75,000 a month x 60% x 35.2855 = 79,39,230",
+     expect: {status: Strong Match, lender: Sample Lender A, max_loan: {value: 7939230, tolerance: 5}}}
+  - {id: bl-15-amount-just-above-max, base: bl_business, changes: {loan_amount: 75.5 lakh, net_profit: 45 lakh},
+     notes: "amount_max 75 lakh; capacity 79.39 lakh still passes",
+     expect: {status: Not Suitable, lender: null,
+              lender_checks: {Sample Lender A: {Loan amount: fail, Repayment capacity (FOIR): pass}}}}
+  - {id: bl-16-unsecured-at-max, base: bl_business, changes: {unsecured_running: "3"}, notes: "max_unsecured_loans 3",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Unsecured loans running: pass}}}
+  - {id: bl-17-unsecured-above-max, base: bl_business, changes: {unsecured_running: "4"}, notes: "max_unsecured_loans 3",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Unsecured loans running: fail}}}}
+  - {id: bl-18-enquiries-at-max, base: bl_business, changes: {enquiries_3m: "4"}, notes: "max_enquiries_3m 4",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Enquiries in 3 months: pass}}}
+  - {id: bl-19-enquiries-just-above-max, base: bl_business, changes: {enquiries_3m: "5"}, notes: "max_enquiries_3m 4",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Enquiries in 3 months: fail}}}}
+  - {id: bl-20-bounces, base: bl_business, changes: {bounce_overdue: "Yes"}, notes: "no_bounces",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Bounces: fail}}}}
+  - {id: bl-21-overdue, base: bl_business, changes: {overdue: "Yes"}, notes: "no_overdue",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Current overdue / DPD: fail}}}}
+  - {id: bl-22-overdue-unknown, base: bl_business, changes: {overdue: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Current overdue / DPD: unknown}}}
+  - {id: bl-23-professional, base: bl_business, changes: {profile: Self-Employed Professional},
+     notes: "A-BL-UNSEC profiles include Self-Employed Professional",
+     expect: {status: Strong Match, lender: Sample Lender A, checks: {Profile: pass}}}
+  - {id: bl-24-salaried-not-accepted, base: bl_business, changes: {profile: Salaried},
+     notes: "A-BL-UNSEC is for self-employed only",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Profile: fail}}}}
+  - {id: bl-25-foir-deviation, base: bl_business, changes: {loan_amount: 38 lakh}, notes: "31.76 lakh: below 38, above 30.4",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A,
+              checks: {Repayment capacity (FOIR): deviation}, max_loan: {value: 3175692, tolerance: 5}}}
+  - {id: bl-26-foir-fail, base: bl_business, changes: {loan_amount: 40 lakh}, notes: "31.76 lakh < 32 lakh (80% of 40)",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender A: {Repayment capacity (FOIR): fail}}}}
+  - {id: bl-27-missing-turnover, base: bl_business, changes: {turnover: ""}, notes: "critical for a business loan",
+     expect: {status: More Information Required, lender: null, missing_fields: [turnover]}}
+
+  - {id: bl-29-cibil-just-above-min, base: bl_business, changes: {cibil: "721"}, notes: "min_cibil 720",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-30-vintage-just-above-min, base: bl_business, changes: {business_years: "3.1"}, notes: "min_business_years 3",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-31-turnover-just-above-min, base: bl_business, changes: {turnover: 51 lakh}, notes: "min_turnover 5,000,000",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-32-amount-just-above-min, base: bl_business, changes: {loan_amount: 5.1 lakh}, notes: "amount_min 500,000",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-33-amount-just-below-max, base: bl_business, changes: {loan_amount: 74 lakh, net_profit: 45 lakh},
+     notes: "amount_max 75 lakh; capacity 79.39 lakh", expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-34-unsecured-just-below-max, base: bl_business, changes: {unsecured_running: "2"}, notes: "max_unsecured_loans 3",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-35-enquiries-just-below-max, base: bl_business, changes: {enquiries_3m: "3"}, notes: "max_enquiries_3m 4",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+  - {id: bl-36-cibil-not-checked, base: bl_business, changes: {cibil: Not Checked}, notes: "unknown CIBIL",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {CIBIL: unknown}}}
+  - {id: bl-37-settled-unknown, base: bl_business, changes: {settled: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Settled / written-off: unknown}}}
+  - {id: bl-38-unsecured-not-given, base: bl_business, changes: {unsecured_running: ""}, notes: "max_unsecured_loans 3 needs the count",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Unsecured loans running: unknown}}}
+  - {id: bl-39-enquiries-not-given, base: bl_business, changes: {enquiries_3m: ""}, notes: "max_enquiries_3m 4 needs the count",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender A, checks: {Enquiries in 3 months: unknown}}}
+  - {id: hl-88-se-age-just-above-min, base: hl_self_employed, changes: {age: "26"}, notes: "age_min 25",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: hl-89-se-vintage-just-above-min, base: hl_self_employed, changes: {business_years: "3.1"}, notes: "min_business_years 3",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-22-age-just-above-min, base: lap_salaried, changes: {age: "26"}, notes: "age_min 25",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-23-age-just-below-max, base: lap_salaried, changes: {age: "64"}, notes: "age_max 65",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-24-cibil-just-above-min, base: lap_salaried, changes: {cibil: "701"}, notes: "min_cibil 700",
+     expect: {status: Strong Match, lender: Sample Lender B}}
+  - {id: lap-25-cibil-not-checked, base: lap_salaried, changes: {cibil: Not Checked}, notes: "unknown CIBIL",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {CIBIL: unknown}}}
+  - {id: lap-26-overdue-unknown, base: lap_salaried, changes: {overdue: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Current overdue / DPD: unknown}}}
+  - {id: lap-27-settled-unknown, base: lap_salaried, changes: {settled: Do Not Know}, notes: "unknown history",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender B, checks: {Settled / written-off: unknown}}}
+  - {id: pl-34-age-just-above-min, base: pl_salaried, changes: {age: "23"}, notes: "age_min 22",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-35-age-just-below-max, base: pl_salaried, changes: {age: "57"}, notes: "age_max 58",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-36-income-just-above-min, base: pl_salaried, changes: {net_salary: "26000"}, notes: "min_monthly_income 25000",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-37-job-just-above-min, base: pl_salaried, changes: {current_job_years: "0.6"}, notes: "min_job_years 0.5",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-38-experience-just-above-min, base: pl_salaried, changes: {current_job_years: "0.5", total_exp_years: "1.05"},
+     notes: "min_total_exp_years 1", expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-39-amount-just-above-min, base: pl_salaried, changes: {loan_amount: 1.05 lakh}, notes: "amount_min 100,000",
+     expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-40-amount-just-below-max, base: pl_salaried, changes: {loan_amount: 39 lakh, net_salary: "170000"},
+     notes: "amount_max 40 lakh; capacity 41.56 lakh", expect: {status: Strong Match, lender: Sample Lender C}}
+  - {id: pl-41-settled, base: pl_salaried, changes: {settled: "Yes"}, notes: "no_settled",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Settled / written-off: fail}}}}
+  - {id: pl-42-experience-not-given, base: pl_salaried, changes: {total_exp_years: ""},
+     notes: "min_total_exp_years 1 needs the figure; it is not a critical question",
+     expect: {status: Possible - Credit Check Required, lender: Sample Lender C, checks: {Total experience: unknown}}}
+  - {id: pl-43-self-employed-not-accepted, base: pl_salaried, changes: {profile: Self-Employed Business},
+     notes: "C-PL-SAL is for salaried customers only",
+     expect: {status: Not Suitable, lender: null, lender_checks: {Sample Lender C: {Profile: fail}}}}
+  - {id: hl-90-job-just-above-min-small, base: hl_salaried, changes: {current_job_years: "1.05"}, notes: "min_job_years 1",
+     expect: {status: Strong Match, lender: Sample Lender A}}
+
+  # Loan types with no structured policy ---------------------------------------------------------------------------
+  - {id: car-01-no-policy, base: car_salaried, notes: "no New Car program; without a KB or web answer nothing is decided",
+     expect: {status: More Information Required, lender: null, rules_decision: more_information_required}}

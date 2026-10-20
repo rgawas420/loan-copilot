@@ -1,0 +1,129 @@
+# Document Chat golden cases: the financial engine's deterministic parts. Run by tests/test_doc_chat_golden.py, with
+# no AI model (no planning or reading step is involved: inputs are given directly).
+#
+# Every expected value is worked out by hand (see each note) or is a figure published in standard EMI tables; none
+# is copied from the app's output. expected: null means the formula must refuse to compute ("Unverified").
+
+formulas:
+  - {id: emi-10l-10pct-20y, formula: loan.emi, values: {principal: 1000000, roi: 10, years: 20}, expected: 9650.22,
+     tolerance: 0.01, note: "standard EMI table: ₹10 lakh, 10%, 20 years"}
+  - {id: emi-50l-8.5pct-20y, formula: loan.emi, values: {principal: 5000000, roi: 8.5, years: 20}, expected: 43391.16,
+     tolerance: 0.5, note: "standard EMI table: ₹50 lakh, 8.5%, 20 years"}
+  - {id: emi-zero-rate, formula: loan.emi, values: {principal: 120000, roi: 0, years: 1}, expected: 10000,
+     tolerance: 0.01, note: "0% over 12 months: 1,20,000 / 12"}
+  - {id: emi-zero-tenure, formula: loan.emi, values: {principal: 100000, roi: 10, years: 0}, expected: null,
+     note: "no tenure: nothing to compute"}
+  - {id: emi-negative-rate, formula: loan.emi, values: {principal: 100000, roi: -1, years: 5}, expected: null,
+     note: "a negative rate is refused"}
+  - {id: total-interest-1l, formula: loan.total_interest, values: {principal: 100000, roi: 10, years: 1}, expected: 5499.06,
+     tolerance: 0.05, note: "8,791.5887 x 12 - 1,00,000"}
+  - {id: foir-several-emis, formula: loan.foir, values: {monthly_income: 50000, existing_emis: {Car: 5000, Personal: 7000, Card: 3000}},
+     expected: 0.30, tolerance: 0.0001, note: "15,000 / 50,000"}
+  - {id: foir-with-proposed, formula: loan.foir, values: {monthly_income: 60000, existing_emis: {Car: 10000}, proposed_emi: 15000},
+     expected: 0.4167, tolerance: 0.0001, note: "25,000 / 60,000"}
+  - {id: foir-zero-income, formula: loan.foir, values: {monthly_income: 0, existing_emis: {Car: 1000}}, expected: null,
+     note: "zero income: no ratio"}
+  - {id: dbr-gross, formula: loan.dbr, values: {monthly_income: 80000, existing_emis: {Home: 20000}}, expected: 0.25,
+     tolerance: 0.0001, note: "20,000 / 80,000 gross"}
+  - {id: ltv-market, formula: loan.ltv.market_value, values: {loan_amount: 4000000, market_value: 5000000}, expected: 0.80,
+     tolerance: 0.0001, note: "40 / 50"}
+  - {id: ltv-lower-of, formula: loan.ltv.lower_of, values: {loan_amount: 4000000, market_value: 5000000, agreement_value: 4500000},
+     expected: 0.8889, tolerance: 0.0001, note: "40 / min(50, 45)"}
+  - {id: ltv-lower-of-needs-both, formula: loan.ltv.lower_of, values: {loan_amount: 4000000, market_value: 5000000},
+     expected: null, note: "the agreement value is missing"}
+  - {id: margin-from-cap, formula: loan.margin_money, values: {property_cost: 6000000, ltv_cap: 0.8}, expected: 1200000,
+     tolerance: 1, note: "60 lakh x 20%"}
+  - {id: margin-no-cap-no-loan, formula: loan.margin_money, values: {property_cost: 6000000}, expected: null,
+     note: "neither the loan nor the lender's cap: never assumed"}
+  - {id: max-by-foir-zero-rate, formula: loan.max_by_foir, values: {monthly_income: 100000, foir: 0.5, existing_emi: 20000, roi: 0, years: 10},
+     expected: 3600000, tolerance: 1, note: "30,000 a month x 120 months"}
+  - {id: abb-sample-days, formula: banking.abb.sample_days,
+     values: {balances: {"2026-04": [10000, 20000, 30000, 40000, 50000, 60000], "2026-05": [0, 0, 0, 0, 0, 60000]}},
+     expected: 22500, tolerance: 0.5, note: "(35,000 + 10,000) / 2"}
+  - {id: abb-daily, formula: banking.abb.daily, values: {balances: {"2026-02": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200]}},
+     expected: 150, tolerance: 0.5, note: "14 days at 100 and 14 at 200"}
+  - {id: bto-adjusted-with-transfers, formula: banking.bto.adjusted,
+     values: {credits: {"2026-04": 1000000, "2026-05": 1200000}, excluded: {"2026-04": 200000}}, expected: 12000000,
+     tolerance: 1, note: "(10 - 2 + 12) lakh over 2 months x 12; the 2 lakh are transfers / reversals"}
+  - {id: bto-gross, formula: banking.bto.gross, values: {credits: {"2026-04": 1000000, "2026-05": 1200000}},
+     expected: 13200000, tolerance: 1, note: "22 lakh over 2 months x 12"}
+  - {id: reconciliation-gap, formula: banking.reconciliation, values: {opening: 1000, credits: 500, debits: 300, closing: 1150},
+     expected: -50, tolerance: 0.001, note: "1,150 - (1,000 + 500 - 300)"}
+  - {id: dscr, formula: ratio.dscr, values: {pat: 1200000, depreciation: 300000, interest: 400000, annual_debt_service: 1000000},
+     expected: 1.9, tolerance: 0.001, note: "(12 + 3 + 4) / 10"}
+  - {id: dscr-zero-debt-service, formula: ratio.dscr, values: {pat: 1200000, depreciation: 300000, interest: 400000, annual_debt_service: 0},
+     expected: null, note: "zero denominator"}
+  - {id: current-ratio, formula: ratio.current, values: {current_assets: 1500000, current_liabilities: 1000000}, expected: 1.5,
+     tolerance: 0.001, note: "15 / 10"}
+  - {id: current-ratio-zero, formula: ratio.current, values: {current_assets: 1500000, current_liabilities: 0}, expected: null,
+     note: "zero denominator"}
+  - {id: quick-ratio, formula: ratio.quick, values: {current_assets: 1500000, inventories: 500000, current_liabilities: 1000000},
+     expected: 1.0, tolerance: 0.001, note: "(15 - 5) / 10"}
+  - {id: debt-equity, formula: ratio.debt_equity, values: {total_debt: 3000000, net_worth: 2000000}, expected: 1.5,
+     tolerance: 0.001, note: "30 / 20"}
+  - {id: debt-equity-eroded, formula: ratio.debt_equity, values: {total_debt: 3000000, net_worth: -100}, expected: null,
+     note: "negative net worth: no ratio"}
+  - {id: working-capital, formula: ratio.working_capital, values: {current_assets: 1500000, current_liabilities: 1000000},
+     expected: 500000, tolerance: 1, note: "15 - 10 lakh"}
+  - {id: interest-coverage, formula: ratio.interest_coverage, values: {ebitda: 2000000, interest: 400000}, expected: 5.0,
+     tolerance: 0.001, note: "20 / 4"}
+  - {id: net-margin, formula: ratio.net_margin, values: {profit: 1000000, revenue: 10000000}, expected: 0.10,
+     tolerance: 0.0001, note: "10 / 100"}
+  - {id: mpbf-tandon-2, formula: business.mpbf.tandon_2, values: {current_assets: 10000000, other_current_liabilities: 4000000},
+     expected: 3500000, tolerance: 1, note: "0.75 x 100 - 40 lakh"}
+  - {id: annualised-turnover, formula: business.annualised_turnover, values: {monthly: {"2026-04": 500000, "2026-05": 700000}},
+     expected: 7200000, tolerance: 1, note: "12 lakh / 2 x 12"}
+
+# The synthetic statement of tests/test_doc_calc.py: each of Apr-Jun 2026 has a 60,000 salary credit, a 10,000 HDFC
+# EMI and a 5,000 Bajaj EMI by NACH, 2,000 groceries and 3,000 cash; opening 20,000; a last 100 debit on 29 Jun.
+statement:
+  opening_balance: 20000                    # before the first entry
+  closing_balance: 139900                   # 20,000 + 3 x 40,000 - 100
+  credits_by_month: {"2026-04": 60000, "2026-05": 60000, "2026-06": 60000}
+  debits_by_month: {"2026-04": 20000, "2026-05": 20000, "2026-06": 20100}
+  salary_latest: 60000
+  emis: [5000, 10000]                       # latest instalment of each, both inferred
+  returns: 0
+  foir_from_statement: 0.25                 # (10,000 + 5,000) / 60,000
+
+# Policy checks (app/rag/doc_policy.overall): each condition with the customer's figure and how it was obtained.
+policy_checks:
+  - id: all-met-on-stated-figures
+    checks: [{param: min_cibil, threshold: 700, customer: 760, how: stated}, {param: max_foir, threshold: 0.5, customer: 0.4, how: stated}]
+    expect: Policy Match
+  - id: one-not-given
+    checks: [{param: min_cibil, threshold: 700, customer: 760, how: stated}, {param: max_foir, threshold: 0.5, customer: null}]
+    expect: Conditional Match
+  - id: stated-figure-fails
+    checks: [{param: min_cibil, threshold: 700, customer: 680, how: stated}, {param: max_foir, threshold: 0.5, customer: 0.4, how: stated}]
+    expect: Not Suitable
+  - id: fails-only-on-an-inferred-figure
+    checks: [{param: min_income, threshold: 25000, customer: 20000, how: inferred}]
+    expect: Conditional Match
+  - id: met-only-on-an-inferred-figure
+    checks: [{param: min_income, threshold: 25000, customer: 60000, how: inferred}]
+    expect: Conditional Match
+  - id: met-on-a-scanned-figure
+    checks: [{param: min_income, threshold: 25000, customer: 60000, how: ocr}]
+    expect: Conditional Match
+  - id: condition-for-another-customer-type-fails
+    checks: [{param: min_income, threshold: 50000, customer: 40000, how: stated, applies_to: Self-employed}]
+    expect: Conditional Match
+  - id: nothing-given
+    checks: [{param: min_cibil, threshold: 700, customer: null}]
+    expect: Unverified
+  - id: no-conditions
+    checks: []
+    expect: Unverified
+  - id: at-the-threshold-is-met
+    checks: [{param: min_cibil, threshold: 700, customer: 700, how: stated}, {param: max_foir, threshold: 0.5, customer: 0.5, how: stated}]
+    expect: Policy Match
+
+# The main Loan Assistant's statuses as Document Chat shows them (app/rag/doc_policy.FROM_RULES_ENGINE).
+status_mapping:
+  Strong Match: Policy Match
+  Possible - Credit Check Required: Conditional Match
+  Possible – Credit Check Required: Conditional Match      # the en dash some screens use
+  Not Suitable: Not Suitable
+  More Information Required: Unverified
+  anything else: Unverified
