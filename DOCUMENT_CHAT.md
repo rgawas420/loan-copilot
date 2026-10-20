@@ -153,6 +153,13 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
   is not there. Tasks with a document (explain a clause, draft a customer email, translate, check a case against
   its conditions) are done, with general explanation allowed but marked ("In general, ..."), and every figure
   still checked against the documents.
+- **Files too long to send whole.** A fast model writes 3 search phrases worded the way a loan document would
+  ("foreclosure charges" for "close my loan early"); their matches join the candidates, and the reranker judges
+  them against the question as asked (shown as `variants` in the answer's meta). After the best passages, budget
+  still left goes to the rest of their page or table (up to 3 chunks either side), then to further search matches,
+  so a large budget is used on a large file instead of the ~15 reranked passages alone.
+  Benchmark at the 12,000-character fallback (2026-10-20, no model, so without the search phrases): 20 questions
+  100% in every setup (300 pages was 90%); paraphrased questions keyword 67% (was 33%), hybrid 33% (was 0%).
 - **Conversation.** The last 12 messages go with each question: the last two exchanges nearly whole (1,500
   characters each), older ones shortened to 300. Answers can be up to 4,000 tokens long.
 

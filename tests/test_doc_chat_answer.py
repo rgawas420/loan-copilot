@@ -18,8 +18,8 @@ from tests.test_doc_chat_process import FILLER, _pdf, _policy
 
 class FakeLLM:
     def __init__(self, answer="The processing fee is **1% of the loan amount plus GST** (HDFC LAP policy, page 30) [D1].",
-                 fixed=None, rewrite="What does page 5 of the policy say?"):
-        self.answer, self.fixed, self.rewrite = answer, fixed, rewrite
+                 fixed=None, rewrite="What does page 5 of the policy say?", variants=""):
+        self.answer, self.fixed, self.rewrite, self.variants = answer, fixed, rewrite, variants
         self.prompts, self.invokes, self.msgs = [], [], []
 
     def stream(self, msgs):
@@ -31,7 +31,8 @@ class FakeLLM:
     def invoke(self, msgs):
         text = msgs if isinstance(msgs, str) else "\n".join(m.content for m in msgs)
         self.invokes.append(text)
-        out = self.rewrite if "standalone question" in text else (self.fixed or self.answer)
+        out = (self.rewrite if "standalone question" in text else self.variants if "search phrases" in text
+               else (self.fixed or self.answer))
         return type("Msg", (), {"content": out})()
 
 
@@ -228,6 +229,62 @@ def test_a_citation_opens_its_whole_page_and_pages_through_the_file(monkeypatch)
     assert nxt["label"] != page["label"] and nxt["prev"] is not None
     assert c.get(f"/api/doc-chat/sessions/{sid}/files/{s['file_id']}/page", params={"order": 99999}).status_code == 404
     assert c.get(f"/api/doc-chat/sessions/{sid}/files/{'0' * 24}/page", params={"order": 0}).status_code == 404
+
+
+def _chunks(monkeypatch, chunks, embedded=False):
+    """search() over these chunks; embedded: with an embedding index, as every file over 40 chunks has."""
+    import numpy as np
+    from app.rag import doc_chat_search
+    vecs = np.asarray(FakeEmbeddings().embed_documents([c["label"] + "\n" + c["text"] for c in chunks]),
+                      dtype="float32") if embedded else None
+    monkeypatch.setattr(doc_chat_search, "_load", lambda f: (chunks, vecs))
+    return doc_chat_search, {"id": "f1", "name": "policy.pdf"}
+
+
+def test_a_large_budget_is_used_on_a_large_file_with_the_passage_s_page_whole(monkeypatch):
+    """The best passages alone are ~15 chunks; the rest of the budget brings their page (a condition that runs on
+    into the next chunk) and further matches, so a 300-page file gets about the budget, not 15k characters."""
+    chunks = [{"label": f"Page {n // 2 + 1}", "text": f"Clause {n}. " + FILLER * 5} for n in range(600)]
+    chunks[300] = {"label": "Page 151", "text": "Processing fee: 1% of the loan amount. " + FILLER * 4}
+    chunks[301] = {"label": "Page 151", "text": "Plus GST at 18%, collected upfront. " + FILLER * 4}
+    search, f = _chunks(monkeypatch, chunks, embedded=True)
+    got = search.search("What is the processing fee?", [f], budget=60000)
+    orders = {p.order for p in got}
+    assert {300, 301} <= orders                                                    # the fee and its continuation
+    assert sum(len(p.text) for p in got) > 45000                                   # the budget is used
+    small = search.search("What is the processing fee?", [f], budget=12000)
+    assert 300 in {p.order for p in small} and sum(len(p.text) for p in small) <= 12000
+
+
+def test_a_table_split_over_chunks_comes_whole(monkeypatch):
+    rows = [{"label": f"Sheet: ROI · rows {k * 20 + 1}–{k * 20 + 20}", "text": "\n".join(
+        f"Lender: Bank {k * 20 + r} | Product: LAP | ROI: {9 + r / 10:.1f}%" for r in range(20))} for k in range(3)]
+    rows[1]["text"] = "Lender: Velora Finance | Product: LAP | ROI: 11.5%\n" + rows[1]["text"]
+    chunks = [{"label": f"Page {n}", "text": FILLER * 5} for n in range(60)] + rows
+    search, f = _chunks(monkeypatch, chunks)
+    got = {p.order for p in search.search("Velora Finance rate", [f], budget=6000)}
+    assert {60, 61, 62} <= got                                                     # the whole table, not one block
+
+
+def test_other_wordings_find_a_passage_the_question_shares_no_words_with(monkeypatch):
+    chunks = [{"label": f"Page {n}", "text": f"Clause {n}. " + FILLER * 3} for n in range(80)]
+    chunks[70] = {"label": "Page 70", "text": "Co-applicant: the spouse is a mandatory co-borrower. " + FILLER * 2}
+    search, f = _chunks(monkeypatch, chunks)
+    q = "Does his wife have to sign too?"
+    assert 70 not in {p.order for p in search.search(q, [f], budget=4000)}
+    assert 70 in {p.order for p in search.search(q, [f], budget=4000, variants=["co-applicant spouse mandatory"])}
+
+
+def test_wordings_are_written_only_for_files_too_long_to_send_whole(monkeypatch):
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))
+    llm = FakeLLM(variants="1. processing charges\n- PF\n\n• part-payment charges\nPF\na fourth one")
+    c, u, sid, _ = _setup(monkeypatch, llm)
+    _ask(c, sid, "What is the processing fee?")
+    assert not any("search phrases" in x for x in llm.invokes)                     # 40 pages fit: sent whole
+    store.update_conf({"context_chars": 4000})
+    _ask(c, sid, "Which charges apply on part payment?")
+    assert any("search phrases" in x for x in llm.invokes)
+    assert store.messages(u["id"], sid)[-1]["meta"]["variants"] == ["processing charges", "PF", "part-payment charges"]
 
 
 def test_full_width_citations_still_cite(monkeypatch):

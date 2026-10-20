@@ -7,8 +7,11 @@ app/services/doc_chat_store.session_files). The knowledge base is never searched
     so summaries, "list every condition" and questions worded unlike the text all see the whole document. The
     budget is the admin's "document text per question" (DOC_CHAT_CONTEXT_CHARS); BUDGET_CHARS is the small one
     used when the AI provider refuses a request that large, or the user's plan allowance cannot cover it.
-  - Otherwise each document is ranked on its own: keyword (BM25), plus embeddings when it has an index; the best
-    candidates of every document are reranked together and the best ones that fit the budget are kept.
+  - Otherwise each document is ranked on its own: keyword (BM25), plus embeddings when it has an index, for the
+    question and for other wordings of it (written by a fast model, app/rag/doc_chat_answer.py); the best
+    candidates of every document are reranked together and the best ones that fit the budget are kept. Budget
+    still left goes to the rest of those passages' pages and tables, then to further search matches, so a large
+    budget is used on a large file.
   - A comparison ("compare", "difference", "both", "each document" ...) keeps at least the two best passages of
     every document, so none is left out of the answer.
   - A summary takes passages spread over each document.
@@ -18,15 +21,18 @@ Duplicate passages (the same text in two files) are sent once. Each passage carr
 sheet label for the citation."""
 import re
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Sequence, Tuple
 
 from app.rag import attachment_search as base
 from app.services import doc_chat_store as store
 from app.services.doc_chat_process import INDEX
 
 BUDGET_CHARS = 12000             # the fallback when the provider or the plan refuses the full text (and the benchmark's)
-PER_FILE_CANDIDATES = 15
+PER_FILE_CANDIDATES = 15        # reranked per file (the reranker is the slow part on CPU)
+VARIANT_CANDIDATES = 5           # reranked per file for each other wording of the question
+NEIGHBOUR_RADIUS = 3             # chunks either side of a chosen passage, on its page / in its table, while budget is left
 COMPARE_MIN_PER_FILE = 2
+_ROWS = re.compile(r" · rows \d+[–-]\d+$")
 EXACT_MAX_CHUNKS = 3             # a code found in more chunks than this is not distinctive enough to pin
 _COMPARE = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?|both|each (document|file|one)|"
                       r"all (the )?(documents|files)|between)\b", re.I)
@@ -71,8 +77,15 @@ def text_chars(files: List[dict]) -> int:
     return sum(_size(_load(f)[0] or []) for f in files)
 
 
-def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List[Passage]:
-    """Passages for the question from these files, grouped by file in file order, in document order."""
+def _table(label: str) -> str:
+    """A chunk's page / sheet without its row span: the chunks of one table share it."""
+    return _ROWS.sub("", label or "")
+
+
+def search(question: str, files: List[dict], budget: int = BUDGET_CHARS, variants: Sequence[str] = ()) -> List[Passage]:
+    """Passages for the question from these files, grouped by file in file order, in document order.
+    variants: other wordings of the question (the words a loan document would use); their keyword and embedding
+    matches join the candidates, and the reranker still judges every candidate against the question as asked."""
     docs = []
     for f in files:
         chunks, vecs = _load(f)
@@ -83,6 +96,7 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
     total = sum(_size(chunks) for _, chunks, _ in docs)
     if total <= budget:                                   # small documents: send everything
         return [Passage(f["id"], f["name"], c["label"], c["text"], i) for f, chunks, _ in docs for i, c in enumerate(chunks)]
+    queries = [question, *[v for v in variants if v and v != question]]
     cands = []                                            # (doc index, chunk index)
     if base.is_summary(question):
         share = budget // len(docs)
@@ -91,20 +105,22 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
         ranked = [(1.0, d, i) for d, i in cands]
     else:
         for d, (f, chunks, vecs) in enumerate(docs):
-            cands += [(d, i) for i in base.candidates(question, chunks, vecs, PER_FILE_CANDIDATES)]
+            lists = [base.candidates(q, chunks, vecs, PER_FILE_CANDIDATES) for q in queries]
+            cands += [(d, i) for i in base._rrf(*lists)[:PER_FILE_CANDIDATES + VARIANT_CANDIDATES * (len(queries) - 1)]]
         texts = [docs[d][1][i]["label"] + "\n" + docs[d][1][i]["text"] for d, i in cands]
         scores = base.rerank_scores(question, texts) or [1.0 / (1 + n) for n in range(len(cands))]
         ranked = sorted(((sc, d, i) for sc, (d, i) in zip(scores, cands)), key=lambda x: -x[0])
-    picked, used, seen = [], 0, set()
+    picked, used, seen, chosen = [], 0, set(), set()
 
     def take(sc, d, i) -> bool:
         nonlocal used
         c = docs[d][1][i]
         key = re.sub(r"\s+", " ", c["text"]).strip().lower()
         size = len(c["text"]) + len(c["label"]) + 8
-        if (d, i) in {(p[1], p[2]) for p in picked} or key in seen or used + size > budget:
+        if (d, i) in chosen or key in seen or used + size > budget:
             return False
         picked.append((sc, d, i))
+        chosen.add((d, i))
         seen.add(key)
         used += size
         return True
@@ -118,6 +134,21 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
                 take(sc, dd, i)
     for sc, d, i in ranked:
         take(sc, d, i)
+    if not base.is_summary(question):
+        # Budget left: the rest of each chosen passage's page or table first (a condition or a table that runs on
+        # into the next chunk arrives whole), nearest first, best passages first; then further search matches.
+        seeds = list(picked)
+        for r in range(1, NEIGHBOUR_RADIUS + 1):
+            for sc, d, i in seeds:
+                for j in (i - r, i + r):
+                    if 0 <= j < len(docs[d][1]) and _table(docs[d][1][j]["label"]) == _table(docs[d][1][i]["label"]):
+                        take(sc * 0.5, d, j)
+        more = [[(d, i) for i in base.candidates(question, chunks, vecs, budget // 500)]
+                for d, (_, chunks, vecs) in enumerate(docs)]
+        for n in range(max(len(m) for m in more)):        # file by file in turn, so no file is crowded out
+            for m in more:
+                if n < len(m):
+                    take(0.0, *m[n])
     picked.sort(key=lambda x: (x[1], x[2]))
     return [Passage(docs[d][0]["id"], docs[d][0]["name"], docs[d][1][i]["label"], docs[d][1][i]["text"], i, sc)
             for sc, d, i in picked]

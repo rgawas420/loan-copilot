@@ -96,6 +96,30 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n].rstrip() + " …"
 
 
+VARIANTS = """A loan DSA asked this about a long document (a lender's policy, sanction letter, bank statement or
+financials). Write {n} short search phrases for the passage that answers it, each worded the way such a document
+would word it (e.g. "foreclosure charges" for "close my loan early", "rate of interest" for "ROI"). Keep names,
+numbers and codes exactly. One per line, no numbering, nothing else.
+
+QUESTION: {question}"""
+VARIANT_COUNT = 3
+
+
+def variants(question: str, use_llm: bool = True) -> List[str]:
+    """Other wordings of the question for searching a document too long to send whole (fast model); [] when off."""
+    llm = get_llm("fast") if use_llm else None
+    if llm is None:
+        return []
+    try:
+        with purpose("query_rewrite"):
+            out = llm.invoke(VARIANTS.format(n=VARIANT_COUNT, question=question)).content
+    except Exception as e:
+        log.warning("Search wordings failed: %s", type(e).__name__)
+        return []
+    lines = [re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", ln).strip().strip('"') for ln in (out or "").splitlines()]
+    return [ln for ln in dict.fromkeys(lines) if ln and len(ln) <= 200 and _norm(ln) != _norm(question)][:VARIANT_COUNT]
+
+
 def _history_text(history: List[dict]) -> str:
     """The last HISTORY_TURNS messages: the most recent RECENT_TURNS nearly whole, older ones shortened."""
     recent = history[-HISTORY_TURNS:]
@@ -241,7 +265,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     q = standalone(question, history, use_llm)
     yield "status", {"stage": "search", "text": f"Searching {len(files)} document{'s' if len(files) != 1 else ''}"}
     t_search = time.perf_counter()
-    passages = doc_chat_search.search(q, files, budget)
+    big = doc_chat_search.text_chars(files) > budget       # searched, not sent whole: search in several wordings
+    alt = variants(q, use_llm) if big and not attachment_search.is_summary(q) else []
+    passages = doc_chat_search.search(q, files, budget, alt)
     t_search = time.perf_counter() - t_search
     sections = []
     analysis, rules = _analysis(q, files, use_llm)
@@ -273,7 +299,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                         len(context), doc_chat_search.BUDGET_CHARS)
             shrunk = True
             yield "status", {"stage": "search", "text": "The documents are too long for the AI model; using the most relevant parts"}
-            passages = doc_chat_search.search(q, files, doc_chat_search.BUDGET_CHARS)
+            passages = doc_chat_search.search(q, files, doc_chat_search.BUDGET_CHARS, alt)
             context = _context(passages)
             msgs = _messages(context, extra, rules, history, question, q)
             for chunk in llm.stream(msgs):
@@ -302,6 +328,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis), "shrunk": shrunk,
+            "variants": alt,
             "context_chars": len(context) + len(extra), "unsupported": figures,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,
