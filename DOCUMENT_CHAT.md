@@ -208,4 +208,25 @@ Nothing is Verified after a deploy until an admin approves it. An RBI or committ
 
 Missing information is "could not be verified", never a pass or a fail. The main Loan Assistant keeps its own statuses; `doc_policy.FROM_RULES_ENGINE` maps them (Strong Match → Policy Match, Possible – Credit Check Required → Conditional Match, Not Suitable → Not Suitable, anything else → Unverified). Two uploaded policies can be compared condition by condition. "Which documents are missing?" lists what each file is and, when the question names the loan type and profile, the admin's standard checklist.
 
+**Financial statements asked about** ("calculate EMI eligibility, loan eligibility and all financial ratios",
+"analyse these financials"): the whole analysis replaces the one-formula plan (a follow-up of an earlier
+one-formula calculation stays with it; banking questions — ABB, BTO, bounces — go to the statement analysis).
+- *Reading.* A long upload (an ITR bundle puts the statements after many pages of forms) sends the model the pages
+  that look most like the statements, notes and tax computation, in their order, up to 40,000 characters. Lines
+  printed with no total (interest as "bank interest" + "interest paid"; TDS, TCS, GST credit) are given as
+  "9,910 + 31,753": the app checks each part is in the document and adds them. A figure read for two items is
+  dropped when the balance sheet adds up only without it. The tax computation and the tax audit report's ratios
+  are read too, in rupees whatever unit the statements print; a gross profit whose printed % does not match is
+  not used.
+- *Checks.* The profit and loss against the tax computation (and turnover against the tax audit report): a
+  difference is a flag, and the **lower** profit is used for the ratios that use profit and for the repayment
+  capacity until the CA reconciles it. Opening stock against the previous closing stock.
+- *Answer.* An opening paragraph built from the app's strengths and concerns, then: 1 company and accounting
+  checks (with the auditor's qualifications quoted from the document), 2 financial summary (every line item, each
+  year, with an observation), 3 ratios with a reading (lender norms only as a named "common guide"), 4 repayment
+  capacity (DSCR method on the average cash accrual, at DSCR 1.25 and 1.5), 5 illustrative loan amounts (14% /
+  5 y unsecured, 12% / 7 y secured, 11% / 10 and 15 y LAP: placeholders, not quotes; the user's rate, tenure, DSCR,
+  loan amount and existing principal repayments replace them) and the verdict, 6 credit concerns and the
+  documents to ask for. Up to 7,000 answer tokens.
+
 **Cost.** Only questions that look like a calculation, an eligibility check or a question about requirements call the fast model (one call to plan; for a policy, one more per file, once). Arithmetic adds no model cost.

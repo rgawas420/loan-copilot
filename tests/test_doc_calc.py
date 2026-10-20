@@ -206,3 +206,18 @@ def test_another_users_chat_cannot_supply_facts(monkeypatch):
     _ask(c, sid, "Calculate the ABB")
     assert all("other.txt" not in p.file for p in calls[0]["passages"])
     assert all("other.txt" not in f.source for f in calls[0]["facts"])
+
+
+def test_financial_statements_get_the_whole_analysis_not_one_formula(monkeypatch):
+    from app.rag import financials
+    from tests.test_financials import READING, TEXT
+    monkeypatch.setattr(financials, "_model_read", lambda text: READING)
+    c, u, sid, llm = _setup(monkeypatch, files=(("financials.txt", TEXT.encode()),))
+    calls = _planned(monkeypatch)
+    ev, text, _ = _ask(c, sid, "Read attached documents and calculate emi eligibility and loan eligibility, all financial ratios")
+    p = llm.prompts[-1]
+    assert calls == []                                                                  # no one-formula plan
+    assert "FINANCIAL ANALYSIS" in p and "#### DSCR TABLE" in p and "#### LOAN TABLE" in p and "#### SIGNALS" in p
+    assert "Credit concerns and missing information" in p and "CALCULATION (computed by the app" not in p
+    assert _meta(u, sid)["financials"] is True
+    assert any(k == "status" and x["text"] == "Analysing the financial statements" for k, x in ev)

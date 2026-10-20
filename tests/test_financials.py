@@ -95,11 +95,13 @@ def test_ratios():
     body = _analysis().section()[1]
     assert "| Current ratio | 1.95 | Current assets ₹2.50 Cr ÷ current liabilities ₹1.28 Cr |" in body
     assert "| Quick ratio | 1.25 |" in body and "| Debt to equity | 0.45 |" in body and "| TOL / TNW | 0.90 |" in body
-    assert "| Interest coverage | 7.25 | EBITDA ₹87.00 lakh ÷ interest ₹12.00 lakh |" in body
+    assert "| Interest coverage (EBITDA) | 7.25 | EBITDA ₹87.00 lakh ÷ interest ₹12.00 lakh |" in body
+    assert "| Interest coverage (EBIT) | 6.00 |" in body and "| Net worth / total assets | 52.63% |" in body
     assert "| PBT margin | 7.50% |" in body and "| Revenue growth | 25.00% |" in body
     assert "| Return on equity | 25.35% | Profit after tax ÷ average net worth ₹1.77 Cr | on closing net worth 22.50% |" in body
-    assert "| Net worth (share capital + reserves) | ₹2.00 Cr | ₹2,00,00,000 |" in body
-    assert "| Reserves and surplus / other equity | 1,90.00 | ₹1.90 Cr | ₹1.45 Cr |" in body
+    assert "| **Net worth (share capital + reserves)** | – | ₹2.00 Cr | ₹1.55 Cr | 52.63% of total assets |" in body
+    assert "| Reserves and surplus / other equity | 1,90.00 | ₹1.90 Cr | ₹1.45 Cr |  |" in body
+    assert "| Revenue from operations / sales | 800.00 | ₹8.00 Cr | ₹6.40 Cr | growth 25.00% on FY 2023-24 |" in body
 
 
 def test_loan_eligibility_dscr_method_on_the_average_of_the_years():
@@ -109,19 +111,25 @@ def test_loan_eligibility_dscr_method_on_the_average_of_the_years():
     assert "| Cash available for debt service, FY 2024-25 (PAT + depreciation + interest) | ₹72.00 lakh |" in body
     assert "| Cash available for debt service, FY 2023-24 (PAT + depreciation + interest) | ₹55.00 lakh |" in body
     assert "| Average of the 2 years | ₹63.50 lakh |" in body
-    assert "| Yearly room for new EMIs | ₹38.80 lakh |" in body and "| Maximum monthly EMI | ₹3.23 lakh |" in body
-    loan = emi_to_principal(38.8e5 / 12, 14, 5)
-    assert f"| Indicative loan at 14% p.a. over 5 years | **₹{loan / 1e7:,.2f} Cr** |" in body
-    assert "Rate: 14% p.a. — a placeholder; use the lender's rate" in body
+    assert "| 1.25 | ₹50.80 lakh | ₹12.00 lakh | not known | ₹38.80 lakh | **₹3.23 lakh** |" in body
+    # at DSCR 1.5: 63.5 / 1.5 = 42.33 lakh, less 12 = 30.33 lakh a year
+    assert "| 1.5 | ₹42.33 lakh | ₹12.00 lakh | not known | ₹30.33 lakh | **₹2.53 lakh** |" in body
+    loan, loan15 = emi_to_principal(38.8e5 / 12, 14, 5), emi_to_principal((63.5e5 / 1.5 - 12e5) / 12, 14, 5)
+    assert f"| Unsecured business loan | 14% p.a. | 5 years | {fx._short(loan)} | {fx._short(loan15)} |" in body
+    assert "| Loan against property | 11% p.a. | 15 years |" in body
+    assert "Rates and tenures are illustrative placeholders, not lender quotations" in body
     assert "average cash accrual of 2 years (FY 2023-24, FY 2024-25)" in body
-    assert "| Figure | FY 2023-24 | FY 2024-25 |" in body                            # the trend table
-    assert "| Profit after tax | ₹30.00 lakh | ₹45.00 lakh |" in body and "| Current ratio | 1.92 | 1.95 |" in body    # FY24: 205.5 / 107
+    assert "| Particular | As printed (in lakh, FY 2024-25) | FY 2024-25 | FY 2023-24 | Observation |" in body
+    assert "| Profit after tax | 45.00 | ₹45.00 lakh | ₹30.00 lakh | 5.62% of revenue |" in body
+    assert "existing principal repayments could reduce or remove the room" in body      # the verdict
 
 
 def test_the_question_sets_rate_tenure_dscr_and_amount():
     body = _analysis("loan eligibility at 11% for 7 years, DSCR 1.5, loan of 1.2 crore").section()[1]
-    assert "Debt service allowed at DSCR 1.5" in body and "Indicative loan at 11% p.a. over 7 years" in body
-    assert "Rate (as asked): 11% p.a." in body and "a placeholder" not in body.split("#### ASSUMPTIONS")[1].split("\n")[1]
+    dscr = body.split("#### DSCR TABLE")[1].split("####")[0]
+    assert "| 1.5 | ₹42.33 lakh |" in dscr and "| 1.25 |" not in dscr                # only the DSCR asked
+    assert "| As asked | 11% p.a. | 7 years |" in body and "Unsecured business loan" not in body
+    assert "Rates and tenures as asked" in body and "placeholder" not in body.split("#### ASSUMPTIONS")[1].split("####")[0]
     assert "| EMI on the ₹1.20 Cr asked (11% p.a., 7 years) |" in body and "| DSCR with the ₹1.20 Cr loan |" in body
 
 
@@ -153,11 +161,12 @@ def test_a_partnership_firm():
     f = fx.analyse(fx.read(FIRM, FIRM_READING), Q)
     body = f.section()[1]
     assert f.entity == "partnership firm" and "SHREE RAM TRADERS · partnership firm · FY 2023-24 to FY 2024-25" in body
-    assert "| Net worth (capital account + reserves) | ₹1.20 Cr | ₹1,20,00,000 |" in body
+    assert "| **Net worth (capital account + reserves)** | – | ₹1.20 Cr |" in body
     assert "| Debt to equity | 0.67 | Borrowings ₹80.00 lakh ÷ net worth ₹1.20 Cr |" in body
     assert "FY 2024-25: Equity and liabilities add up to the printed total (₹2.40 Cr)" in body
     # cash accrual: FY25 50 + 4 + 6 = 60 lakh, FY24 40 + 4 + 5 = 49 lakh; average 54.5 lakh; / 1.25 - 6 = 37.6 lakh
-    assert "| Average of the 2 years | ₹54.50 lakh |" in body and "| Yearly room for new EMIs | ₹37.60 lakh |" in body
+    assert "| Average of the 2 years | ₹54.50 lakh |" in body
+    assert "| 1.25 | ₹43.60 lakh | ₹6.00 lakh | not known | ₹37.60 lakh |" in body
     assert "Partners' remuneration and interest on capital (₹12.00 lakh in FY 2024-25) are not added back" in body
 
 
@@ -179,9 +188,10 @@ def test_three_years_from_two_documents(monkeypatch):
     f = fx.from_attachments(Q, [("fy25.pdf", TEXT), ("fy24.pdf", TEXT_FY24)], focus=True)
     assert [y.label for y in f.years] == ["FY 2024-25", "FY 2023-24", "FY 2022-23"] and f.sources == ["fy25.pdf", "fy24.pdf"]
     body = f.section()[1]
-    assert "| Figure | FY 2022-23 | FY 2023-24 | FY 2024-25 |" in body and "2 documents" in body
+    assert "| FY 2024-25 | FY 2023-24 | FY 2022-23 | Observation |" in body and "2 documents" in body
     # FY24 is the second file's own year: its revenue (641, restated) wins over the first file's comparative (640)
-    assert "| Revenue from operations | ₹5.00 Cr | ₹6.41 Cr | ₹8.00 Cr |" in body
+    assert ("| Revenue from operations / sales | 800.00 | ₹8.00 Cr | ₹6.41 Cr | ₹5.00 Cr | growth 24.80% on FY 2023-24 |"
+            in body)
     # cash accrual 72 (FY25), 30 + 14 + 11 = 55 (FY24), 20 + 13 + 10 = 43 (FY23): average 56.67 lakh
     assert "| Average of the 3 years | ₹56.67 lakh |" in body
 
@@ -218,3 +228,98 @@ def test_a_question_about_any_upload_never_gets_the_kb_not_found_sentence(monkey
     assert prep.financials is None and prep.focus
     assert "knowledge-base \"not found\" sentence" in prep.messages[0].content
     assert "Loan eligibility & financial ratio analysis" not in prep.messages[0].content
+
+
+# An income-tax return bundle (statements in hundreds; the tax computation in rupees), as an OCR'd scan prints it.
+ITR = """FORM NO.3CD  Accounting Ratios  Total turnover of the assessee  8,00,00,000  6,40,00,000
+Gross profit/turnover  40,00,000  5.0  Net profit/turnover
+Statement of Income  Net Profit Before Tax as per P&L a/c  4,00,000  Depreciation as per IT Act  1,40,000
+Total income  5,00,000  Tax with surcharge and cess  1,30,000
+Balance Sheet as at 31 March 2025  (Rs. in hundreds)   2024-25
+Share capital  1,000  Reserves & Surplus  9,000  Bank OD A/c  20,000  Trade payables  10,000   Total  40,000
+Property, Plant and Equipment  14,900  Stock in Trade  10,000  Sundry Debtors  10,000
+Cash and cash equivalents  5,000  TDS  60  TCS  40   Total  40,000
+Profit and Loss   Sales  8,00,000   Purchases  7,70,000   Bank Interest Loan  1,000   INTEREST PAID  2,000
+Depreciation A/c  1,500   Net Profit for the period  5,000
+"""
+ITR_READING = {"company": "XYZ AGRO PRIVATE LIMITED", "period_end": "31 March 2025", "unit": "Rs. in hundreds", "items": {
+    "share_capital": ("1,000",), "reserves": ("9,000",), "short_term_borrowings": ("20,000",),
+    "trade_payables": ("10,000",), "total_liabilities": ("40,000",), "fixed_assets": ("14,900",),
+    "inventories": ("10,000",), "trade_receivables": ("10,000",), "cash": ("5,000",),
+    "other_current_assets": ("60 + 40",), "total_assets": ("40,000",), "revenue": ("8,00,000",),
+    "purchases": ("7,70,000",), "finance_costs": ("1,000 + 2,000",), "depreciation": ("1,500",),
+    "profit_after_tax": ("5,000",), "tax_profit": ("4,00,000",), "tax_depreciation": ("1,40,000",),
+    "taxable_income": ("5,00,000",), "tax_on_income": ("1,30,000",), "audit_turnover": ("8,00,00,000",),
+    "audit_gross_profit": ("40,00,000",), "audit_gross_margin": ("5.0",)}}
+
+
+def test_relevant_pages_of_a_long_itr_bundle():
+    forms = "".join(f"Page {i}\nFORM 3CD clause {i}: " + "particulars not applicable " * 140 + "\n" for i in range(1, 12))
+    statements = ("Page 12\nBalance Sheet as at 31 March 2025 share capital reserves and surplus current liabilities "
+                  "current assets\nPage 13\nProfit and loss: sales, depreciation, profit before tax\n")
+    got = fx.relevant(forms + statements, limit=len(statements) + 9000)
+    assert "Balance Sheet as at 31 March 2025" in got and "Profit and loss: sales" in got   # the end, not the start
+    assert len(got) <= len(statements) + 9000 and got.index("Page 12") > got.index("Page 1\n")   # pages in order
+    assert fx.relevant("short text") == "short text"
+
+
+def test_printed_lines_are_added_by_the_app_and_each_must_be_in_the_document():
+    f = fx.read(ITR, ITR_READING)
+    assert f.cur["finance_costs"] == 3000 * 100 and f.cur["other_current_assets"] == 100 * 100
+    bad = {**ITR_READING, "items": {**ITR_READING["items"], "finance_costs": ("1,000 + 2,500",)}}
+    f = fx.read(ITR, bad)
+    assert "finance_costs" not in f.cur and any("2,500 was not found" in u for u in f.unverified)
+
+
+def test_tax_figures_stay_in_rupees_and_the_lower_profit_is_used():
+    f = fx.analyse(fx.read(ITR, ITR_READING), Q)
+    body = f.section()[1]
+    assert f.cur["tax_profit"] == 400000 and f.cur["profit_after_tax"] == 500000      # rupees vs hundreds × 100
+    assert "The tax computation and tax audit report print rupees" in body
+    assert "| Net profit in the profit and loss | ₹5.00 lakh | ₹4.00 lakh | ₹1.00 lakh |" in body
+    assert "Profit mismatch: ₹5.00 lakh in the profit and loss against ₹4.00 lakh in the tax computation" in body
+    # capacity: 4.00 − tax 1.30 + depreciation 1.50 + interest 3.00 = 7.20 lakh
+    assert "| Profit before tax used, FY 2024-25 (the lower of the two) | ₹4.00 lakh |" in body
+    assert ("| Cash available for debt service, FY 2024-25 (profit before tax used − tax + depreciation + interest) "
+            "| ₹7.20 lakh |") in body
+    assert "| Interest coverage (EBIT) | 2.33 |" in body                                # (4 + 3) / 3
+    assert "| Gross profit margin | 5.00% |" in body
+    assert "The CA's reconciliation of the profit" in body and "Concern: the profit in the statements" in body
+    assert "Assets add up to the printed total (₹40.00 lakh)" in body
+
+
+def test_a_misread_gross_profit_is_not_used():
+    bad = {**ITR_READING, "items": {**ITR_READING["items"], "audit_gross_margin": ("10.06",)}}
+    body = fx.analyse(fx.read(ITR + " 10.06", bad), Q).section()[1]
+    assert "the report prints 10.06%: the columns may have been misread" in body and "Gross profit margin" not in body
+
+
+def test_a_figure_read_for_two_items_is_dropped_when_the_totals_say_so():
+    twice = {**ITR_READING, "items": {**ITR_READING["items"], "short_term_loans_advances": ("5,000",)}}
+    f = fx.read(ITR, twice)
+    assert "short_term_loans_advances" not in f.cur and f.cur["cash"] == 5000 * 100
+    assert any("is the figure read for cash" in u for u in f.unverified)
+    assert any("Assets add up to the printed total" in c for c in f.checks)
+
+
+def test_missing_interest_does_not_pass_as_no_interest():
+    no_interest = {**ITR_READING, "items": {k: v for k, v in ITR_READING["items"].items() if k != "finance_costs"}}
+    body = fx.analyse(fx.read(ITR, no_interest), Q).section()[1]
+    assert "Interest on the existing borrowings was not read" in body and "room above is overstated" in body
+    assert "Concern: the interest on existing borrowings could not be read" in body
+
+
+def test_existing_principal_repayments_from_the_question():
+    body = _analysis(Q + " with existing principal repayments of 1 lakh per month").section()[1]
+    # 63.5 / 1.25 − 12 − 12 = 26.8 lakh a year
+    assert "| 1.25 | ₹50.80 lakh | ₹12.00 lakh | ₹12.00 lakh | ₹26.80 lakh | **₹2.23 lakh** |" in body
+    assert "ceiling before them" not in body
+
+
+def test_ratios_use_the_lower_profit_until_it_is_reconciled():
+    both = {**ITR_READING, "items": {**ITR_READING["items"], "profit_before_tax": ("5,000",)}}   # "net profit" as PBT too
+    body = fx.analyse(fx.read(ITR, both), Q).section()[1]
+    assert "| Interest coverage (EBIT) | 2.33 | (Profit used ₹4.00 lakh + interest)" in body   # (4 + 3) / 3, not (5 + 3) / 3
+    assert "Ratios that use profit take the lower ₹4.00 lakh" in body
+    assert "| Profit before tax | 5,000 | ₹5.00 lakh |" in body and "0.62% of revenue" in body    # the P&L line as printed
+    assert "Total tax expense" not in body                                             # one profit line: no tax printed

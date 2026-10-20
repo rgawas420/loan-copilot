@@ -35,6 +35,7 @@ NOT_FOUND = "I couldn't find this in the attached documents."
 HISTORY_TURNS = 12                    # messages of the conversation sent (six questions and answers)
 RECENT_TURNS, RECENT_CHARS, OLDER_CHARS = 4, 1500, 300    # the last two exchanges nearly whole, older ones in short
 ANSWER_TOKENS = 4000                  # room for a summary of a whole document or a drafted email
+ANALYSIS_TOKENS = 7000                # a full financial analysis: summary, ratio, capacity and loan tables
 ROW_MATCH_MAX = 150
 _FOLLOWUP = re.compile(r"\b(it|its|this|that|these|those|they|them|same|also|above|previous|earlier|second|first|"
                        r"other|another|what about|how about|and the|instead)\b|^\s*(and|or|but|also)\b", re.I)
@@ -45,6 +46,7 @@ statement statements account accounts entry entries monthly month months credit 
 cheque cheques check emi emis turnover bto abb row rows file files document documents attached read give show
 list count number all every which value values figure figures details detail data sheet sheets banking""".split())
 
+_BANKING = re.compile(r"(bank statements?|abb|average bank balance|bto|banking|bounces?|cheque returns?|nach)", re.I)
 _EXPLICIT_CALC = re.compile(r"\b(calculat\w*|compute\w*|work out|recalculat\w*)\b", re.I)
 _COMPARE_POLICIES = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?)\b", re.I)
 
@@ -176,18 +178,24 @@ def row_match(question: str, files: List[dict]) -> Optional[Tuple[str, str]]:
         "\n\n".join(blocks)
 
 
-def _analysis(question: str, files: List[dict], use_llm: bool):
-    """(section, rules) of the app's own analysis when the question asks for it, else (None, ""). Each file is
-    analysed once while it is unchanged (app/rag/doc_calc.py keeps the analyses)."""
+def financial_docs(question: str, files: List[dict], use_llm: bool) -> list:
+    """The chat's financial statements read by the app (each file once while it is unchanged) when the question is
+    about them and not about a bank statement's banking, else []."""
+    if not use_llm or not financials.wanted(question, False) or _BANKING.search(question or ""):
+        return []
+    return [d for d in (doc_calc.financials_of(f, use_llm) for f in files[:financials.MAX_DOCUMENTS]) if d]
+
+
+def _analysis(question: str, files: List[dict], use_llm: bool, fin: Optional[list] = None):
+    """(section, rules) of the app's own analysis when the question asks for it, else (None, ""): the financial
+    statements' analysis when fin holds them, else a bank statement's (app/rag/doc_calc.py keeps the analyses)."""
+    if fin:
+        return financials.analyse(financials.merge(fin), question).section(), financials.RULES
     if statement.wanted(question, False):
         for f in files:
             a = doc_calc.statement_of(f, use_llm)
             if a:
                 return a.section(question), statement.RULES
-    if financials.wanted(question, False) and use_llm:
-        docs = [d for d in (doc_calc.financials_of(f, use_llm) for f in files[:financials.MAX_DOCUMENTS]) if d]
-        if docs:
-            return financials.analyse(financials.merge(docs), question).section(), financials.RULES
     return None, ""
 
 
@@ -292,7 +300,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         if policy and policy.profile_checked:
             yield "status", {"stage": "calculate", "text": "Checking the customer against the policy"}
     checked = bool(policy and policy.profile_checked)
-    if use_llm and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
+    # Financial statements asked about (ratios, eligibility, "calculate ..."): the app's whole analysis, not one
+    # formula; a follow-up of an earlier one-formula calculation stays with it.
+    fin = [] if checked or doc_calc.previous_calc(history) else financial_docs(q, files, use_llm)
+    if fin:
+        yield "status", {"stage": "calculate", "text": "Analysing the financial statements"}
+    if use_llm and not fin and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
             not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
@@ -311,7 +324,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         rules = "\n\n".join(r for r in (doc_calc.RULES if calc else "", doc_policy.RULES if checked else "") if r)
         analysis = rows = None
     else:
-        analysis, rules = _analysis(q, files, use_llm)
+        analysis, rules = _analysis(q, files, use_llm, fin)
         rows = None if analysis else row_match(q, files)   # the analysis has counted already
         if rows:
             sections.append(rows)
@@ -321,7 +334,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     extra = "\n\n".join(f"{title}:\n{body}" for title, body in sections)
     rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
     msgs = _messages(context, extra, rules, history, question, q)
-    llm = get_llm("rag", max_tokens=ANSWER_TOKENS)
+    llm = get_llm("rag", max_tokens=ANALYSIS_TOKENS if fin else ANSWER_TOKENS)
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -368,7 +381,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             log.warning("Answer correction failed: %s", type(e).__name__)
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
-            "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis), "shrunk": shrunk,
+            "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
+            "financials": bool(fin), "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
             **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
                 {"condition": c.condition.label, "threshold": c.condition.shown, "outcome": c.outcome,
