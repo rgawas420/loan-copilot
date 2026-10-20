@@ -73,6 +73,43 @@ def test_hand_written_files_and_other_products_win():
     assert progs == [] and "not a questionnaire loan type" in report[0]
 
 
+def test_one_lender_written_several_ways_is_one_program():
+    facts = [F("min_cibil", "700+", lender="DBS Bank India"), F("foir", "60%", lender="DBS Bank India Ltd"),
+             F("ltv", "75%", lender="DBS Bank India Ltd.")]
+    progs, report = fp.build(facts, set())
+    [p] = progs                                                               # one program, all three criteria
+    assert (p["min_cibil"], p["foir"], p["max_ltv"]) == (700, 0.6, 0.75) and p["source"] == "Approved policy facts (3)"
+    assert any("read as one lender" in r for r in report)
+    split = fp.build([F("min_cibil", "700+", lender="DBS Bank India"), F("foir", "70%", lender="DBS Bank India Ltd"),
+                      F("foir", "60%", lender="DBS Bank India")], set())[1]
+    assert any("foir has different values" in r for r in split)               # a conflict across spellings is seen
+
+
+def test_a_known_bank_is_named_canonically_and_different_lenders_stay_apart():
+    progs, _ = fp.build([dict(f, lender="HDFC Bank Ltd") for f in GOOD], set())
+    assert progs[0]["lender"] == "HDFC Bank"
+    assert fp.lender_group("Testco Housing Finance") != fp.lender_group("Testco Finance")    # the words that matter stay
+    from app.services.banker_directory import canonical_lender                              # a known bank: the app's list
+    assert (fp.lender_group("Bajaj Housing Finance") == fp.lender_group("Bajaj Finance")) == \
+        (canonical_lender("Bajaj Housing Finance")[0] == canonical_lender("Bajaj Finance")[0])
+    assert fp.lender_group("Cholamandalam Investment & Finance Co. Ltd.") == \
+        fp.lender_group("CHOLAMANDALAM INVESTMENT AND FINANCE CO Ltd")
+    assert fp.lender_group("MAHINDRA_HOME_FINANCE") == fp.lender_group("Mahindra Home Finance")
+
+
+def test_a_hand_written_file_wins_under_another_spelling():
+    assert fp.build([dict(f, lender="Testco Finance Ltd") for f in GOOD], {(fp.lender_group("Testco Finance"), "Home Loan")})[0] == []
+
+
+def test_everyone_and_sal_are_read_as_the_customers_they_mean():
+    assert fp.profile_of("Everyone") == "" and fp.profile_of("All customers") == "" and fp.profile_of("Salaried & Self-employed") == ""
+    assert fp.profile_of("SAL") == fp.SALARIED and fp.profile_of("Bank Salaried") == fp.SALARIED
+    assert fp.profile_of("NA") is None                                        # a legal category, not a profile
+    assert fp.profile_of("Residential") is None and fp.profile_of("Salary account holders") == fp.SALARIED
+    progs, report = fp.build([F("min_cibil", "700+", "Everyone"), F("foir", "60%"), F("ltv", "75%", "everyone")], set())
+    assert progs and "profiles" not in progs[0] and not any("applies only to" in r for r in report)
+
+
 @pytest.fixture
 def approved_facts():
     rows = [("Testco Finance", "testcofinance", "Home Loan", f["fact"], f["value"]) for f in GOOD]

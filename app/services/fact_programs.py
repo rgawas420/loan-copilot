@@ -16,7 +16,11 @@ as "Not Suitable"):
   - when values differ by profile, a program is written only if every profile is covered (a salaried-only
     program would fail every self-employed customer);
   - a lender and loan type with a hand-written policy file keeps it: nothing is generated for it.
+One lender written several ways ("DBS Bank India" / "DBS Bank India Ltd", a known bank's aliases) is one lender:
+its facts are read together, so its rules are neither split over two programs nor checked against each other only
+in part. A category that means every customer ("Everyone", "All") or salaried customers ("SAL") is read as such.
 """
+from collections import Counter
 import logging
 import re
 from datetime import date
@@ -94,16 +98,44 @@ def parse(fact: str, value: str) -> Dict[str, float]:
     return {}
 
 
+_EVERYONE = re.compile(r"^(everyone|everybody|all|all customers|all profiles|all applicants|any|any profile|general|"
+                       r"both|salaried\s*(?:&|and|/)\s*self[- ]employed|self[- ]employed\s*(?:&|and|/)\s*salaried)$")
+
+
 def profile_of(condition: str) -> Optional[str]:
-    """Salaried / Self-Employed for a profile condition, "" for none, None for another kind of condition."""
-    c = (condition or "").strip().lower()
-    if not c:
+    """Salaried / Self-Employed for a profile condition, "" for none (or every customer), None for another kind of
+    condition."""
+    c = " ".join((condition or "").strip().lower().split())
+    if not c or _EVERYONE.match(c):
         return ""
     if re.search(r"self|business|professional|\bsenp\b|\bsep\b|non[- ]salar", c):
         return SELF
-    if re.search(r"salar", c):
+    if re.search(r"salar|\bsal\b", c):
         return SALARIED
     return None
+
+
+_FILLER = re.compile(r"^(the|ltd|limited|pvt|private|co|company|india|and)$")
+
+
+def lender_group(name: str) -> str:
+    """One key for one lender however it is written: a known bank by its canonical name (banker_directory), any
+    other by its words without corporate filler ("DBS Bank India Ltd" -> "dbs bank"). For other names the words
+    that tell lenders apart (Housing, Finance, Capital) are kept; a known bank follows the app's lender list
+    (app/rag/entities.py), as the banker directory and questions do."""
+    from app.services.banker_directory import canonical_lender, key
+    canon, known = canonical_lender(name or "")
+    if known:
+        return "bank:" + key(canon)
+    words = re.findall(r"[a-z0-9]+", (name or "").lower().replace("&", " and "))
+    return "name:" + (" ".join(w for w in words if not _FILLER.match(w)) or key(name))
+
+
+def _display(spellings: Counter) -> str:
+    from app.services.banker_directory import canonical_lender
+    name = sorted(spellings.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    canon, known = canonical_lender(name)
+    return canon if known else name
 
 
 # ------------------------------------------------------------------ building programs
@@ -158,6 +190,7 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
     from app.services import policy_facts
     from app.services.banker_directory import key
     groups: Dict[Tuple[str, str], List[dict]] = {}
+    spellings: Dict[Tuple[str, str], Counter] = {}
     report = []
     for f in facts:
         if f["fact"] in ("payout", "documents", "processing_fee"):
@@ -172,14 +205,21 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
         if f.get("amount_min") is not None or f.get("amount_max") is not None:
             report.append(f"{label} applies to one loan-amount slab; add it as a hand-written rule")
             continue
-        groups.setdefault((f["lender"], f["product"]), []).append(f)
+        g = (lender_group(f["lender"]), f["product"])
+        groups.setdefault(g, []).append(f)
+        spellings.setdefault(g[0], Counter())[f["lender"]] += 1   # per lender: one name for all its loan types
     programs = []
-    for (lender, product), rows in sorted(groups.items()):
+    named = sorted(((_display(spellings[g[0]]), g[1]), g) for g in groups)
+    for (lender, product), g in named:
+        rows = groups[g]
         label = f"{lender} / {product or 'no product'}"
+        here = sorted({r["lender"] for r in rows})
+        if len(here) > 1 or here != [lender]:
+            report.append(f"{label}: written as {', '.join(here)}; read as one lender")
         if product not in LOAN_TYPES:
             report.append(f"{label}: not a questionnaire loan type; not built")
             continue
-        if (key(lender), product) in hand_written:
+        if any(x in hand_written for x in [(key(n), product) for n in [lender, *here]] + [(g[0], product)]):
             report.append(f"{label}: has a hand-written policy file; not built")
             continue
         issues: List[str] = []
@@ -222,6 +262,7 @@ def _hand_written(policy_dir) -> set:
         try:
             for p in parse_policy(f.read_text(encoding="utf-8")).programs:
                 out.add((key(p.lender), p.loan_type))
+                out.add((lender_group(p.lender), p.loan_type))   # however the facts write the lender
         except ValueError:
             continue
     return out

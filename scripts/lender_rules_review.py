@@ -91,11 +91,14 @@ def assess(rows: list, hand_written: set):
     """{(lender, product): {...}}: what approving these rows as they are would build, and what stops it."""
     from app.rag.questionnaire import LOAN_TYPES
     from app.services import fact_programs
-    groups = defaultdict(list)
-    for f in rows:
-        groups[(f["lender"], f["product"] or "")].append(f)
+    groups, spellings = defaultdict(list), defaultdict(Counter)
+    for f in rows:                                        # one lender however it is written, as the builder reads it
+        g = (fact_programs.lender_group(f["lender"]), f["product"] or "")
+        groups[g].append(f)
+        spellings[g[0]][f["lender"]] += 1
     out = {}
-    for (lender, product), fs in groups.items():
+    for g, fs in groups.items():
+        lender, product = fact_programs._display(spellings[g[0]]), g[1]
         programs, report = fact_programs.build([{**f, "status": "approved"} for f in fs], hand_written)
         usable = [f for f in fs if fact_programs.profile_of(f.get("customer_category") or "") is not None
                   and f.get("amount_min") is None and f.get("amount_max") is None]
@@ -125,7 +128,8 @@ def assess(rows: list, hand_written: set):
         else:
             tier, why = 4, f"only {criteria} usable criterion/criteria" + ("" if has_cibil else " and no minimum CIBIL")
         out[(lender, product)] = {"tier": tier, "why": why, "facts": fs, "programs": programs, "fields": fields,
-                                  "values": values, "conflicts": conflicts, "report": report}
+                                  "values": values, "conflicts": conflicts, "report": report,
+                                  "spellings": sorted({f["lender"] for f in fs} | set(spellings[g[0]]))}
     return out
 
 
@@ -207,7 +211,7 @@ def write(path: Path, assessed: dict, all_rows: list):
                    cell("min_monthly_income"), amount, age, cell("roi"), cell("tenure_years"),
                    ", ".join(sorted(a["conflicts"])), len(a["facts"]), sum(origin(f["by"]) != CHAT for f in a["facts"]),
                    sum(origin(f["by"]) == CHAT for f in a["facts"]),
-                   ", ".join(sorted(names[same_lender(lender)] - {lender}))])
+                   ", ".join(sorted((set(a["spellings"]) | names[same_lender(lender)]) - {lender}))])
         for c in ws[ws.max_row]:
             c.fill = PatternFill("solid", fgColor=tier_fill[a["tier"]])
             c.alignment = Alignment(wrap_text=True, vertical="top")
@@ -263,14 +267,17 @@ def main(argv=None) -> int:
     names = defaultdict(set)
     for lender, _ in assessed:
         names[same_lender(lender)].add(lender)
-    dupes = {k: v for k, v in names.items() if len(v) > 1}
+    dupes = {k: v for k, v in names.items() if len(v) > 1}           # still apart after the builder's merging
+    merged = sorted({" / ".join(x["spellings"]) for x in assessed.values() if len(x["spellings"]) > 1})
     from app.services.fact_programs import profile_of
     unread = Counter(f.get("customer_category") for f in rows if profile_of(f.get("customer_category") or "") is None
                      and (UNRECOGNISED_GENERAL.match(f.get("customer_category") or "")
                           or UNRECOGNISED_SALARIED.match(f.get("customer_category") or "")))
     print(f"{len(rows)} pending eligibility facts, {len(assessed)} lender / loan type groups")
     print(f"  {sum(origin(f['by']) != CHAT for f in rows)} from the policy folder, {sum(origin(f['by']) == CHAT for f in rows)} from chat history")
-    print(f"  {len(dupes)} lender(s) written more than one way: " + "; ".join(" / ".join(sorted(v)) for v in dupes.values()))
+    print(f"  {len(merged)} lender(s) written several ways, now read as one: " + "; ".join(merged))
+    print(f"  {len(dupes)} lender(s) that may still be one lender under two names: "
+          + "; ".join(" / ".join(sorted(v)) for v in dupes.values()))
     print(f"  {sum(unread.values())} fact(s) whose category means everyone / salaried but is not read so: {dict(unread)}")
     for t, label in TIER.items():
         print(f"  {label}: {by_tier.get(t, 0)}")
