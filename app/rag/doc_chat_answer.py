@@ -174,7 +174,7 @@ def _sources(answer: str, passages: List[doc_chat_search.Passage]) -> List[dict]
     out = []
     for i, p in enumerate(passages, 1):
         if i in cited:
-            out.append({"ref": f"D{i}", "file": p.file, "file_id": p.file_id, "label": p.label,
+            out.append({"ref": f"D{i}", "file": p.file, "file_id": p.file_id, "label": p.label, "order": p.order,
                         "excerpt": p.text[:700] + ("…" if len(p.text) > 700 else "")})
     return out
 
@@ -204,12 +204,17 @@ def _messages(context: str, extra: str, rules: str, history: List[dict], questio
                                  + f"QUESTION:\n{question}" + (f"\n(Interpreted as: {q})" if q != question else ""))]
 
 
-def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True,
-                  budget: Optional[int] = None) -> Iterator[Tuple[str, object]]:
-    """('status', ...), ('token', text), ('replace', text), ('sources', [...]), ('verification', ...) events.
-    budget: characters of document text (default: the admin's setting; the API caps it by the plan)."""
+def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, budget: Optional[int] = None,
+                  replace_last: bool = False) -> Iterator[Tuple[str, object]]:
+    """('status', ...), ('token', text), ('replace', text), ('sources', [...]), ('verification', ...) and
+    ('message', {"id"}) (the saved answer, for 👍 / 👎) events.
+    budget: characters of document text (default: the admin's setting; the API caps it by the plan).
+    replace_last: regenerate or edit the last question - it and its answer are deleted first, and an earlier
+    answer to the same question is never reused (the user asked for a new one)."""
     t0 = time.perf_counter()
     budget = budget or store.conf()["context_chars"]
+    if replace_last and store.drop_last_exchange(owner, sid):
+        store.record("answer_regenerated", owner, sid)
     history = [m for m in store.messages(owner, sid, limit=HISTORY_TURNS * 2) if m["role"] in ("user", "assistant")]
     store.add_message(owner, sid, "user", question)
     files = store.session_files(owner, sid, only_ready=True)
@@ -217,17 +222,20 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True,
     if not files:
         text = ("Your documents are still being read; ask again in a moment." if waiting
                 else "Attach a document to this chat first, then ask your question.")
-        store.add_message(owner, sid, "assistant", text, meta={"direct": True})
+        mid = store.add_message(owner, sid, "assistant", text, meta={"direct": True})
         yield "token", text
         yield "sources", []
+        yield "message", {"id": mid}
         return
     sig = _signature(files)
-    for m in reversed(history):                           # the same question about the same files: reuse
+    for m in [] if replace_last else reversed(history):   # the same question about the same files: reuse
         if m["role"] == "assistant" and m["meta"].get("q") == _norm(question) and m["meta"].get("files") == sig:
-            store.add_message(owner, sid, "assistant", m["text"], m["sources"], {**m["meta"], "cached": True})
+            meta = {k: v for k, v in m["meta"].items() if k != "feedback"}
+            mid = store.add_message(owner, sid, "assistant", m["text"], m["sources"], {**meta, "cached": True})
             store.record("answer_cached", owner, sid)
             yield "token", m["text"]
             yield "sources", m["sources"]
+            yield "message", {"id": mid}
             return
     yield "status", {"stage": "understand", "text": "Reading the question"}
     q = standalone(question, history, use_llm)
@@ -298,10 +306,11 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,
             "not_found": NOT_FOUND.lower()[:30] in answer.lower()}
-    store.add_message(owner, sid, "assistant", answer, sources, meta)
+    mid = store.add_message(owner, sid, "assistant", answer, sources, meta)
     store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
                                                                                  "search_s", "first_token_s", "not_found")},
                                                           "unsupported": len(figures)}))
     yield "sources", sources
     if figures:
         yield "verification", {"unsupported": figures}
+    yield "message", {"id": mid}

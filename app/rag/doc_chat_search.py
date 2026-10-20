@@ -123,6 +123,32 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
             for sc, d, i in picked]
 
 
+PAGE_MAX_CHARS = 30000
+
+
+def page(row: dict, order: int) -> dict:
+    """The whole page (or section, or block of sheet rows) holding a cited passage: the run of chunks around
+    chunk `order` that share its label, and the chunks just before and after it, to page through the file."""
+    chunks, _ = _load(row)
+    if not chunks or not 0 <= order < len(chunks):
+        raise IndexError(order)
+    label = chunks[order]["label"]
+    lo = hi = order
+    while lo > 0 and chunks[lo - 1]["label"] == label and order - lo < 40:
+        lo -= 1
+    while hi + 1 < len(chunks) and chunks[hi + 1]["label"] == label and hi - order < 40:
+        hi += 1
+    parts, used = [], 0
+    for i in range(lo, hi + 1):
+        if used > PAGE_MAX_CHARS and i > order:
+            hi = i - 1
+            break
+        parts.append({"order": i, "text": chunks[i]["text"]})
+        used += len(chunks[i]["text"])
+    return {"file_id": row["id"], "file": row["name"], "label": label, "parts": parts,
+            "prev": lo - 1 if lo > 0 else None, "next": hi + 1 if hi + 1 < len(chunks) else None}
+
+
 def full_text(row: dict) -> str:
     """A file's whole extracted text (for the app's own statement / financials analysis)."""
     p = store.file_dir(row) / "text.txt"

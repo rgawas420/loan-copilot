@@ -27,9 +27,20 @@ function timeLeft(ts) {
   return s >= 3600 ? `${Math.floor(s / 3600)} h` : `${Math.max(1, Math.round(s / 60))} min`;
 }
 
-function PassageDialog({ src, onClose }) {
+// The cited passage; "Show the whole page" opens the page (or section) around it, with the passage marked, and
+// pages through the file from there (from the chat's extracted text: temporary originals are not kept).
+function PassageDialog({ src, sid, onClose }) {
   const ref = useRef(null);
+  const [page, setPage] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
   useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  const canOpen = sid && src.file_id && Number.isInteger(src.order);
+  async function load(order) {
+    setLoading(true); setErr("");
+    try { setPage(await api.docPage(sid, src.file_id, order)); } catch (e) { setErr(e.message); }
+    finally { setLoading(false); }
+  }
   return (
     <dialog ref={ref} className="dialog wide" onClose={onClose} onCancel={onClose} aria-labelledby="dsrc-title">
       <div className="dialog-body">
@@ -37,12 +48,43 @@ function PassageDialog({ src, onClose }) {
           <h2 id="dsrc-title"><Icon name="file" size={18} /> {src.file}</h2>
           <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
         </div>
-        <p className="hint">{[src.ref, src.label].filter(Boolean).join(" · ")}</p>
-        <p className="hint">The passage the answer used:</p>
-        <blockquote className="excerpt">{src.excerpt || "No excerpt available."}</blockquote>
+        {!page ? (
+          <>
+            <p className="hint">{[src.ref, src.label].filter(Boolean).join(" · ")}</p>
+            <p className="hint">The passage the answer used:</p>
+            <blockquote className="excerpt">{src.excerpt || "No excerpt available."}</blockquote>
+            {canOpen && (
+              <button className="btn btn-ghost btn-sm" disabled={loading} onClick={() => load(src.order)}>
+                <Icon name="book" size={14} />{loading ? "Opening…" : "Show the whole page"}</button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="page-nav">
+              <button className="btn btn-ghost btn-sm" disabled={loading || page.prev == null} onClick={() => load(page.prev)}>‹ Previous</button>
+              <b>{page.label || "Text"}</b>
+              <button className="btn btn-ghost btn-sm" disabled={loading || page.next == null} onClick={() => load(page.next)}>Next ›</button>
+            </div>
+            <div className="excerpt page-text">
+              {page.parts.map((p) => (
+                <p key={p.order} className={p.order === src.order ? "cited" : undefined}>{p.text}</p>
+              ))}
+            </div>
+            {page.parts.some((p) => p.order === src.order) && <p className="hint">The highlighted part is the passage the answer used ({src.ref}).</p>}
+          </>
+        )}
+        {err && <p className="msg-error">{err}</p>}
       </div>
     </dialog>
   );
+}
+
+const plain = (text) => (text || "").replace(/\s*\[D\d+\]/g, "");    // copied text: without the [D#] markers
+
+function useCopy() {
+  const [done, setDone] = useState(false);
+  const copy = (text) => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
+  return [done, copy];
 }
 
 function Sources({ sources, onOpen }) {
@@ -62,8 +104,9 @@ function Sources({ sources, onOpen }) {
   );
 }
 
-function Answer({ m }) {
+function Answer({ m, sid, isLast, busy, onRegenerate, onRate }) {
   const [src, setSrc] = useState(null);
+  const [copied, copy] = useCopy();
   const openCite = useCallback((ref) => setSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
   return (
     <div className="msg assistant kind-answer">
@@ -80,7 +123,27 @@ function Answer({ m }) {
           <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.error}</p></div></div>
         )}
         {!m.streaming && <Sources sources={m.sources} onOpen={setSrc} />}
-        {src && <PassageDialog src={src} onClose={() => setSrc(null)} />}
+        {!m.streaming && (m.text || m.error) && (
+          <div className={`msg-actions${isLast ? " show" : ""}`}>
+            {m.id && !m.error && (
+              <>
+                <button className={`icon-btn subtle${m.feedback === "up" ? " on" : ""}`} aria-pressed={m.feedback === "up"}
+                        aria-label="Good response" title="Good response" onClick={() => onRate(m, "up")}><Icon name="up" size={16} /></button>
+                <button className={`icon-btn subtle${m.feedback === "down" ? " on" : ""}`} aria-pressed={m.feedback === "down"}
+                        aria-label="Bad response" title="Bad response" onClick={() => onRate(m, "down")}><Icon name="down" size={16} /></button>
+              </>
+            )}
+            {isLast && (
+              <button className="icon-btn subtle" aria-label={m.error ? "Try again" : "Regenerate"} title={m.error ? "Try again" : "Regenerate"}
+                      disabled={busy} onClick={onRegenerate}><Icon name="refresh" size={16} /></button>
+            )}
+            {m.text && (
+              <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy (without the [D#] markers)"}
+                      onClick={() => copy(plain(m.text))}><Icon name={copied ? "check" : "copy"} size={16} /></button>
+            )}
+          </div>
+        )}
+        {src && <PassageDialog src={src} sid={sid} onClose={() => setSrc(null)} />}
       </div>
     </div>
   );
@@ -169,6 +232,7 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState("");
   const [savedOpen, setSavedOpen] = useState(false);
+  const [editing, setEditing] = useState(null);         // the last question's text while it is being edited
   const fileRef = useRef(null);
   const abortRef = useRef(null);
   const scroller = useRef(null);
@@ -243,16 +307,22 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
     refresh();
   }
 
-  async function send(q) {
+  // replaceLast: regenerate or edit - the chat's last question and its answer are replaced (here and on the server).
+  async function send(q, { replaceLast = false } = {}) {
     const question = (q ?? text).trim();
     if (!question || streaming) return;
-    setText("");
+    if (q == null) setText("");
     setError("");
+    setEditing(null);
     let id;
     try { id = await ensureSession(); } catch (e) { setError(e.message); return; }
     const key = Math.random().toString(36).slice(2);
-    setMessages((m) => [...m, { key: `u${key}`, role: "user", text: question },
-                        { key, role: "assistant", text: "", streaming: true, stage: "Thinking" }]);
+    setMessages((m) => {
+      let cut = m.length;
+      if (replaceLast) for (let i = m.length - 1; i >= 0; i -= 1) if (m[i].role === "user") { cut = i; break; }
+      return [...m.slice(0, cut), { key: `u${key}`, role: "user", text: question },
+              { key, role: "assistant", text: "", streaming: true, stage: "Thinking" }];
+    });
     const patch = (fn) => setMessages((m) => m.map((x) => (x.key === key ? { ...x, ...fn(x) } : x)));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -260,6 +330,8 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
     try {
       await streamDocChat(id, question, {
         signal: ctrl.signal,
+        replaceLast,
+        onMessage: (d) => patch(() => ({ id: d.id })),
         onStatus: (s) => patch(() => ({ stage: s.text })),
         onToken: (t) => patch((x) => ({ text: x.text + t })),
         onReplace: (t) => patch(() => ({ text: t })),
@@ -277,6 +349,16 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
       refresh(id);
     }
   }
+
+  async function rate(m, rating) {
+    const next = m.feedback === rating ? null : rating;      // a second click takes it back
+    const set = (v) => setMessages((all) => all.map((x) => (x.key === m.key ? { ...x, feedback: v } : x)));
+    set(next);
+    try { await api.docFeedback(sid, m.id, next); } catch (e) { set(m.feedback); setError(e.message); }
+  }
+
+  const lastUser = [...messages].reverse().find((x) => x.role === "user");
+  const regenerate = () => lastUser && send(lastUser.text, { replaceLast: true });
 
   async function deleteChat() {
     if (!sid || !window.confirm("Delete this chat? Its temporary files and answers are deleted now; saved documents stay in your library.")) return;
@@ -356,14 +438,14 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
             <span className="logo xl" aria-hidden="true">₹</span>
             <h2>Chat with your documents</h2>
             <p className="doc-intro">
-              Upload a sanction letter, policy, bank statement or financials and ask anything. Answers come only from
-              your files, with the file and page for every fact.
+              Upload a sanction letter, policy, bank statement or financials and ask anything, or have it explained,
+              summarized or drafted into a customer email. Every fact comes from your files, with its file and page.
             </p>
             <div className="hero-composer">{composer}</div>
             <p className="doc-privacy">
               <Icon name="shield" size={14} /> Files are read on our server and are <b>temporary</b>: this chat and its files are
-              deleted {hours} hours after its last use, unless you save a file (pin). Only the passages needed for an answer are
-              sent to the AI model.
+              deleted {hours} hours after its last use, unless you save a file (pin). To answer, the AI model is sent the
+              document text (the whole document, or the relevant parts of a long one).
             </p>
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (
@@ -376,9 +458,44 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
         )}
         {!empty && status === "ready" && (
           <div className="thread">
-            {messages.map((m) => (m.role === "user"
-              ? <div key={m.key} className="msg user"><div className="user-col"><div className="bubble">{m.text}</div></div></div>
-              : <Answer key={m.key} m={m} />))}
+            {messages.map((m, i) => {
+              const isLast = i === messages.length - 1;
+              if (m.role !== "user") {
+                return <Answer key={m.key} m={m} sid={sid} isLast={isLast} busy={streaming} onRegenerate={regenerate} onRate={rate} />;
+              }
+              const editable = m === lastUser && !streaming;
+              return (
+                <div key={m.key} className="msg user">
+                  <div className="user-col">
+                    {editable && editing != null ? (
+                      <form className="doc-edit" onSubmit={(e) => { e.preventDefault(); if (editing.trim()) send(editing, { replaceLast: true }); }}>
+                        <label htmlFor="doc-edit-input" className="sr-only">Edit your question</label>
+                        <textarea id="doc-edit-input" value={editing} maxLength={4000} rows={3} autoFocus
+                                  onChange={(e) => setEditing(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") setEditing(null);
+                                    else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (editing.trim()) send(editing, { replaceLast: true }); }
+                                  }} />
+                        <div className="doc-edit-bar">
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+                          <button type="submit" className="btn btn-sm" disabled={!editing.trim()}>Send</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="bubble">{m.text}</div>
+                        {editable && (
+                          <div className="msg-actions">
+                            <button className="icon-btn subtle" aria-label="Edit question" title="Edit question"
+                                    onClick={() => setEditing(m.text)}><Icon name="edit" size={15} /></button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -387,7 +504,7 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
         <div className="composer-wrap">
           {error && <p className="msg-error">{error}</p>}
           {composer}
-          <p className="fineprint">Answers come only from your documents and can still be wrong: check the cited page.</p>
+          <p className="fineprint">Facts come from your documents (general explanations are marked) and can still be wrong: check the cited page.</p>
         </div>
       )}
       {savedOpen && (

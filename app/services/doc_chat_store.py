@@ -547,6 +547,41 @@ def messages(owner: int, sid: str, limit: int = 200) -> List[dict]:
              "meta": json.loads(r["meta"]), "created": r["created"]} for r in reversed(rows)]
 
 
+def drop_last_exchange(owner: int, sid: str) -> int:
+    """Regenerate or edit the last question: that question and everything after it are deleted, so the new answer
+    takes their place (in the chat and in the history later questions see). Returns how many messages went."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        last = c.execute("SELECT MAX(id) FROM doc_messages WHERE session_id=? AND owner=? AND role='user'",
+                         (sid, owner)).fetchone()[0]
+        if last is None:
+            return 0
+        n = c.execute("DELETE FROM doc_messages WHERE session_id=? AND owner=? AND id>=?", (sid, owner, last)).rowcount
+        c.commit()
+    return n
+
+
+def rate_message(owner: int, sid: str, mid: int, rating: Optional[str]) -> dict:
+    """A user's 👍 / 👎 on an answer (None takes it back): kept in the answer's meta, and counted in doc_events
+    (the message id and rating only) for the admin metrics."""
+    import json
+    if rating not in ("up", "down", None):
+        raise DocChatError("The rating must be up, down or empty.")
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        row = c.execute("SELECT meta FROM doc_messages WHERE id=? AND session_id=? AND owner=? AND role='assistant'",
+                        (mid, sid, owner)).fetchone()
+        if row is None:
+            raise DocChatError("Answer not found.", 404)
+        meta = {k: v for k, v in json.loads(row["meta"]).items() if k != "feedback"}
+        if rating:
+            meta["feedback"] = rating
+        c.execute("UPDATE doc_messages SET meta=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), mid))
+        _event(c, "answer_feedback", owner, sid, ok=rating != "down", detail=f"{mid}:{rating or ''}")
+        c.commit()
+    return {"id": mid, "feedback": rating}
+
+
 def record(kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):
     with closing(_conn()) as c:
         _event(c, kind, owner, session_id, file_id, ok, nbytes, detail)
@@ -703,13 +738,17 @@ def metrics(hours: int = 24) -> dict:
     import json
     since = _now() - hours * 3600
     with closing(_conn()) as c:
-        rows = c.execute("SELECT kind, ok, bytes, detail FROM doc_events WHERE at >= ?", (since,)).fetchall()
+        rows = c.execute("SELECT kind, ok, bytes, detail FROM doc_events WHERE at >= ? ORDER BY id", (since,)).fetchall()
     n = {}
     nbytes = {}
     details = {}
+    ratings = {}                                          # answer id -> its latest rating
     for r in rows:
         n[r["kind"]] = n.get(r["kind"], 0) + 1
         nbytes[r["kind"]] = nbytes.get(r["kind"], 0) + r["bytes"]
+        if r["kind"] == "answer_feedback":
+            mid, _, rating = r["detail"].partition(":")
+            ratings[mid] = rating
         if r["kind"] in ("file_processed", "answer") and r["detail"].startswith("{"):
             try:
                 details.setdefault(r["kind"], []).append(json.loads(r["detail"]))
@@ -739,6 +778,9 @@ def metrics(hours: int = 24) -> dict:
                     "cache_hit_rate": round(cached / (answered + cached), 3) if answered + cached else None,
                     "not_found": sum(1 for d in ans if d.get("not_found")),
                     "with_unsupported_figures": sum(1 for d in ans if d.get("unsupported")),
+                    "rated_up": sum(1 for v in ratings.values() if v == "up"),
+                    "rated_down": sum(1 for v in ratings.values() if v == "down"),
+                    "regenerated": n.get("answer_regenerated", 0),
                     "seconds_p50": _pct(seconds(ans, "seconds"), 50), "seconds_p95": _pct(seconds(ans, "seconds"), 95),
                     "first_token_s_p50": _pct(seconds(ans, "first_token_s"), 50),
                     "search_s_p50": _pct(seconds(ans, "search_s"), 50), "search_s_p95": _pct(seconds(ans, "search_s"), 95)},

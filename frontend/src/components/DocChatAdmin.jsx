@@ -119,6 +119,8 @@ function Metrics() {
             <Stat label="Reuse rate" value={pct(a.cache_hit_rate)} />
             <Stat label="Not found in documents" value={a.not_found} />
             <Stat label="Unsupported figures" value={a.with_unsupported_figures} />
+            <Stat label="Rated 👍 / 👎" value={`${a.rated_up ?? 0} / ${a.rated_down ?? 0}`} hint="Each answer's latest rating by its user" />
+            <Stat label="Regenerated or edited" value={a.regenerated ?? 0} />
             <Stat label="Answer time (median / 95%)" value={`${sec(a.seconds_p50)} / ${sec(a.seconds_p95)}`} />
             <Stat label="First words (median)" value={sec(a.first_token_s_p50)} />
             <Stat label="Search time (median / 95%)" value={`${sec(a.search_s_p50)} / ${sec(a.search_s_p95)}`} />

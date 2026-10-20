@@ -3,6 +3,8 @@
 Every route needs a signed-in user and acts only on that user's chats and files (the store filters by owner);
 an unknown or someone else's id is "not found". The whole user API answers 404 when Document Chat is switched off
 (DOC_CHAT_ENABLED, or the admin console's switch); the admin routes keep working, so cleanup and metrics do too."""
+from typing import Literal
+
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
@@ -106,12 +108,35 @@ def attach_saved(sid: str, fid: str, user=Depends(current_user)):
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     use_plan: bool = False
+    replace_last: bool = False                            # regenerate / edit: replaces the chat's last question
+
+
+class RateIn(BaseModel):
+    rating: Literal["up", "down"] | None = None
 
 
 @router.get("/sessions/{sid}/messages", dependencies=[Depends(enabled)])
 def messages(sid: str, user=Depends(current_user)):
-    return {"messages": [{k: m[k] for k in ("id", "role", "text", "sources", "created")}
+    return {"messages": [{**{k: m[k] for k in ("id", "role", "text", "sources", "created")},
+                          "feedback": m["meta"].get("feedback"), "unsupported": m["meta"].get("unsupported") or []}
                          for m in _call(store.messages, user["id"], sid)]}
+
+
+@router.post("/sessions/{sid}/messages/{mid}/feedback", dependencies=[Depends(enabled)])
+def rate(sid: str, mid: int, body: RateIn, user=Depends(current_user)):
+    return _call(store.rate_message, user["id"], sid, mid, body.rating)
+
+
+@router.get("/sessions/{sid}/files/{fid}/page", dependencies=[Depends(enabled)])
+def page(sid: str, fid: str, order: int = Query(ge=0), user=Depends(current_user)):
+    """The whole page around a cited passage, from a file still in this chat (the user's own)."""
+    row = next((f for f in _call(store.session_files, user["id"], sid) if f["id"] == fid), None)
+    if row is None:
+        raise HTTPException(404, "This file is no longer in the chat.")
+    try:
+        return doc_chat_search.page(row, order)
+    except IndexError:
+        raise HTTPException(404, "That part of the file was not found; it may have been read again since.")
 
 
 @router.post("/sessions/{sid}/ask", dependencies=[Depends(enabled), Depends(rate_limited)])
@@ -137,7 +162,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
 
     def events():
         status, wrote = "stopped", False
-        gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget))
+        gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget,
+                                                                   replace_last=body.replace_last))
         try:
             for kind, payload in gen:
                 wrote = wrote or kind == "token"

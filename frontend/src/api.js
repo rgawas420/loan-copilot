@@ -60,6 +60,10 @@ export const api = {
   docRename: (sid, title) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}`, { method: "PATCH", body: { title } }),
   docDelete: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" }),
   docMessages: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages`),
+  docFeedback: (sid, mid, rating) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages/${encodeURIComponent(mid)}/feedback`, { body: { rating } }),
+  docPage: (sid, fid, order) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -369,15 +373,18 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
   }
 }
 
-/** A Document Chat answer, streamed like the main chat's (status, token, replace, sources, verification, usage). */
-export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onUsage, signal }) {
+/** A Document Chat answer, streamed like the main chat's (status, token, replace, sources, verification, usage),
+ *  then 'message' with the saved answer's id. replaceLast: regenerate / edit the chat's last question. */
+export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onMessage, onUsage, signal,
+                                                      replaceLast = false }) {
   let done = false;
-  await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question }, (kind, data) => {
+  await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question, replace_last: replaceLast }, (kind, data) => {
     if (kind === "status") onStatus?.(data);
     else if (kind === "token") onToken?.(data);
     else if (kind === "replace") onReplace?.(data);
     else if (kind === "sources") onSources?.(data);
     else if (kind === "verification") onVerification?.(data);
+    else if (kind === "message") onMessage?.(data);
     else if (kind === "usage") onUsage?.(data);
     else if (kind === "done") { done = true; return false; }
     else if (kind === "error") {

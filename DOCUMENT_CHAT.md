@@ -28,7 +28,7 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | Chat history | `doc_messages` in `var/doc_chat.db` | With the chat (answers quote the documents). |
 | Events | `doc_events` | After 90 days. Ids, sizes and timings only, never file names or text. |
 
-Every query filters by owner, so another user's chat or file is "not found". Folder names come only from generated ids, and every deletion checks that the path lies in its owner's folder. Only the passages a question needs go to the AI model. With a user's own API key, that key answers and nothing is charged to the plan.
+Every query filters by owner, so another user's chat or file is "not found". Folder names come only from generated ids, and every deletion checks that the path lies in its owner's folder. The AI model is sent the chat's document text: whole when it fits "Document text sent per question", otherwise the passages a question needs. With a user's own API key, that key answers and nothing is charged to the plan.
 
 ## 2. Settings
 

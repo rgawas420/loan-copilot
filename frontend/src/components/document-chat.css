@@ -19,4 +19,12 @@
 .saved-list li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .saved-list li small{color:var(--muted)}
 .side-doc-meta{display:block;font-size:.7rem;color:var(--muted)}
+.page-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 0}
+.page-nav b{flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88rem}
+.excerpt.page-text p{margin:0 0 .6em;padding:2px 4px;border-radius:6px}
+.excerpt.page-text p.cited{background:var(--accent-soft);outline:1px solid var(--accent)}
+.doc-chat .msg.user .msg-actions{margin:0 -6px 0 0}
+.doc-edit{width:min(560px,100%);display:flex;flex-direction:column;gap:6px}
+.doc-edit textarea{width:100%;resize:vertical;padding:10px 14px;border:1px solid var(--accent);border-radius:16px;background:var(--surface);color:var(--text);font:inherit}
+.doc-edit-bar{display:flex;justify-content:flex-end;gap:6px}
 @media (max-width:600px){.doc-expiry span{display:none}.doc-file{max-width:100%}}

@@ -176,6 +176,60 @@ def test_the_conversation_keeps_recent_turns_nearly_whole_and_older_ones_short()
     assert len(lines[0]) < 320 and 1500 < len(lines[-1]) < 1530
 
 
+def test_regenerate_replaces_the_last_answer_and_never_reuses_it(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    ev, _, _ = _ask(c, sid, "What is the processing fee?")
+    first_id = next(p for k, p in ev if k == "message")["id"]
+    r = c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": "What is the processing fee?", "replace_last": True})
+    new_id = next(p for k, p in _events(r.text) if k == "message")["id"]
+    assert len(llm.prompts) == 2 and new_id != first_id                              # answered again, not reused
+    msgs = c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["id"] == new_id
+
+
+def test_an_edited_question_replaces_the_last_exchange_only(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the processing fee?")
+    _ask(c, sid, "What is the tenure?")
+    c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": "What is the maximum tenure?", "replace_last": True})
+    msgs = c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"]
+    assert [m["text"] for m in msgs if m["role"] == "user"] == ["What is the processing fee?", "What is the maximum tenure?"]
+    assert "What is the tenure?" not in llm.prompts[-1]                              # gone from the history too
+
+
+def test_an_answer_is_rated_and_counted_and_only_by_its_owner(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    ev, _, _ = _ask(c, sid, "What is the processing fee?")
+    mid = next(p for k, p in ev if k == "message")["id"]
+    assert c.post(f"/api/doc-chat/sessions/{sid}/messages/{mid}/feedback", json={"rating": "up"}).json()["feedback"] == "up"
+    c.post(f"/api/doc-chat/sessions/{sid}/messages/{mid}/feedback", json={"rating": "down"})
+    assert c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"][1]["feedback"] == "down"
+    m = store.metrics(1)["answers"]
+    assert m["rated_down"] >= 1                                                      # the latest rating counts once
+    _, again, _ = _ask(c, sid, "What is the processing fee?")                        # a reused answer starts unrated
+    assert c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"][-1]["feedback"] is None
+    assert c.post(f"/api/doc-chat/sessions/{sid}/messages/{mid}/feedback", json={"rating": "meh"}).status_code == 422
+    other = TestClient(app)
+    other.post("/api/auth/register", json={"email": f"dc-{uuid.uuid4().hex[:8]}@example.com", "name": "C",
+                                           "password": "correct-horse"})
+    assert other.post(f"/api/doc-chat/sessions/{sid}/messages/{mid}/feedback", json={"rating": "up"}).status_code == 404
+
+
+def test_a_citation_opens_its_whole_page_and_pages_through_the_file(monkeypatch):
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))
+    llm = FakeLLM(answer="The processing fee is 1% of the loan amount plus GST [D31].")
+    c, u, sid, _ = _setup(monkeypatch, llm)
+    _, _, sources = _ask(c, sid, "What is the processing fee?")
+    s = sources[0]
+    page = c.get(f"/api/doc-chat/sessions/{sid}/files/{s['file_id']}/page", params={"order": s["order"]}).json()
+    assert page["label"] == s["label"] and page["file"] == "hdfc-lap.pdf"
+    assert any(p["order"] == s["order"] and p["text"].startswith(s["excerpt"][:100]) for p in page["parts"])
+    nxt = c.get(f"/api/doc-chat/sessions/{sid}/files/{s['file_id']}/page", params={"order": page["next"]}).json()
+    assert nxt["label"] != page["label"] and nxt["prev"] is not None
+    assert c.get(f"/api/doc-chat/sessions/{sid}/files/{s['file_id']}/page", params={"order": 99999}).status_code == 404
+    assert c.get(f"/api/doc-chat/sessions/{sid}/files/{'0' * 24}/page", params={"order": 0}).status_code == 404
+
+
 def test_full_width_citations_still_cite(monkeypatch):
     c, u, sid, _ = _setup(monkeypatch, FakeLLM(answer="**Processing fee:** 1% of the loan amount【D1】 (page 30)."))
     _, _, sources = _ask(c, sid, "What is the processing fee?")
