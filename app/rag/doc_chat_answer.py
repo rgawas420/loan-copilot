@@ -4,14 +4,19 @@ For each question:
   1. a follow-up ("and on page 5?", "what about the second file?") is rewritten with the chat's recent turns into
      a standalone question (fast model, only when it looks like a follow-up); earlier answers are never evidence;
   2. the chat's ready files are searched for that question (app/rag/doc_chat_search.py) - never the knowledge
-     base, never another chat's files;
+     base, never another chat's files; files that fit the budget (the admin's "document text per question") are
+     sent whole, and a provider that refuses a request that large gets the best passages of a small budget instead;
   3. what code does better is done by code: a list / count question over a spreadsheet gets the matching rows
      filtered and counted by the app (ROW MATCH); a bank statement or company financials asked about get the
      app's own analysis (app/rag/statement.py, app/rag/financials.py);
   4. the model answers from the numbered passages [D1].. (each labelled with its file and page / sheet), with
-     the app's formatting rules; figures not found in the evidence get one correction;
+     the app's formatting rules: strictly from the documents for what they say, and as a helper for tasks with
+     them (explain, draft, translate, check a case), outside knowledge marked as such; figures not found in the
+     evidence get one correction;
   5. an identical question about the same files in the same chat reuses its earlier answer (no model call).
-Answers are saved in the chat and deleted with it."""
+The system prompt and the documents come first and stay the same from question to question, so providers that
+cache a repeated prompt start (OpenAI, Groq) charge less for follow-ups on the same files. Answers are saved in the
+chat and deleted with it."""
 import hashlib
 import json
 import logging
@@ -27,7 +32,9 @@ from app.services import doc_chat_store as store
 log = logging.getLogger(__name__)
 
 NOT_FOUND = "I couldn't find this in the attached documents."
-HISTORY_TURNS = 6
+HISTORY_TURNS = 12                    # messages of the conversation sent (six questions and answers)
+RECENT_TURNS, RECENT_CHARS, OLDER_CHARS = 4, 1500, 300    # the last two exchanges nearly whole, older ones in short
+ANSWER_TOKENS = 4000                  # room for a summary of a whole document or a drafted email
 ROW_MATCH_MAX = 150
 _FOLLOWUP = re.compile(r"\b(it|its|this|that|these|those|they|them|same|also|above|previous|earlier|second|first|"
                        r"other|another|what about|how about|and the|instead)\b|^\s*(and|or|but|also)\b", re.I)
@@ -40,20 +47,29 @@ list count number all every which value values figure figures details detail dat
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
 
-SYSTEM = f"""You are a document assistant for Urban Money channel partners (loan DSAs). Answer the user's question
-using only the DOCUMENT PASSAGES (from the files the user attached to this chat) and any APP ANALYSIS or ROW MATCH
-given.
+SYSTEM = f"""You are a document assistant for Urban Money channel partners (loan DSAs), working with the files the
+user attached to this chat: the DOCUMENT PASSAGES (often the whole document) and any APP ANALYSIS or ROW MATCH given.
 
-Rules:
-1. Use only the passages and the app's sections: no outside knowledge, no assumptions. Never invent figures, names,
-   codes, dates or policy terms, and never fill a missing value.
+Two kinds of request:
+A. What the documents say (a figure, a rate, a condition, a list, a summary, a comparison): answer only from the
+   passages and the app's sections, with no outside knowledge and no assumptions.
+B. A task with the documents (explain a clause in simple words, draft a message or email for a customer,
+   translate, rewrite, make a checklist, check a case the user describes against the document's conditions): do
+   the task, using the documents for every fact. General explanation that is not in the documents is allowed when
+   it helps the user understand them; mark it ("In general, ...") and never present it as what a document says.
+
+Rules for both:
+1. Never invent figures, names, codes, dates or policy terms, never fill a missing value, and add no figure that is
+   not in the documents, the app's sections or the user's own message.
 2. Copy names, numbers, percentages, dates and conditions exactly as written. Do not convert units, round or
    calculate unless the user asks, and then show the figures you used.
-3. Cite every fact with its passage number in plain square brackets, e.g. [D3] or [D1][D4]. Each passage header
-   names its file and page / sheet; name the file and page in the sentence when it helps the user check it
-   (e.g. "the HDFC policy, page 30, says ... [D3]").
-4. If the passages do not answer the question, reply exactly: "{NOT_FOUND}" and, in one more line, say what the
-   user could check or attach. If only part is answered, answer that part and say which part was not found.
+3. Cite every fact taken from the documents with its passage number in plain square brackets, e.g. [D3] or
+   [D1][D4]. Each passage header names its file and page / sheet; name the file and page in the sentence when it
+   helps the user check it (e.g. "the HDFC policy, page 30, says ... [D3]").
+4. If the documents do not answer a request of kind A, reply exactly: "{NOT_FOUND}" and, in one more line, say what
+   the user could check or attach. If only part is answered, answer that part and say which part was not found.
+   A task of kind B that needs a fact the documents lack: do the rest and mark the gap (e.g. "[rate: not in the
+   document]").
 5. Earlier answers in the conversation are not evidence: use the conversation only to understand what the
    question refers to.
 6. When documents give different values for the same thing, show each with its file and page; do not choose.
@@ -76,8 +92,15 @@ CONVERSATION:
 LATEST MESSAGE: {question}"""
 
 
+def _clip(text: str, n: int) -> str:
+    return text if len(text) <= n else text[:n].rstrip() + " …"
+
+
 def _history_text(history: List[dict]) -> str:
-    return "\n".join(f"{m['role'].upper()}: {m['text'][:600]}" for m in history[-HISTORY_TURNS:])
+    """The last HISTORY_TURNS messages: the most recent RECENT_TURNS nearly whole, older ones shortened."""
+    recent = history[-HISTORY_TURNS:]
+    return "\n".join(f"{m['role'].upper()}: {_clip(m['text'], RECENT_CHARS if i >= len(recent) - RECENT_TURNS else OLDER_CHARS)}"
+                     for i, m in enumerate(recent))
 
 
 def standalone(question: str, history: List[dict], use_llm: bool = True) -> str:
@@ -156,9 +179,37 @@ def _sources(answer: str, passages: List[doc_chat_search.Passage]) -> List[dict]
     return out
 
 
-def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> Iterator[Tuple[str, object]]:
-    """('status', ...), ('token', text), ('replace', text), ('sources', [...]), ('verification', ...) events."""
+def _too_large(e: BaseException) -> bool:
+    """The provider refused the request for its size (tokens per minute, or more than the model's context)."""
+    from app.rag import failover
+    text = str(e).lower()
+    return failover.reason(e) == failover.TOO_LARGE or getattr(e, "status_code", None) == 413 or any(
+        w in text for w in ("context_length", "context length", "maximum context", "too many tokens", "request too large"))
+
+
+def _context(passages: List[doc_chat_search.Passage]) -> str:
+    return "\n\n".join(f"[D{i}] File: {p.file}" + (f" · {p.label}" if p.label else "") + f"\n{p.text}"
+                       for i, p in enumerate(passages, 1))
+
+
+def _messages(context: str, extra: str, rules: str, history: List[dict], question: str, q: str) -> list:
+    """The fixed instructions and the documents first (the same for every question on the same files, so a
+    provider's prompt cache can reuse them), then what changes: this question's rules, the conversation, the question."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    return [SystemMessage(content=SYSTEM),
+            HumanMessage(content=f"DOCUMENT PASSAGES:\n\n{context or '(none found)'}\n\n"
+                                 + (f"{extra}\n\n" if extra else "")
+                                 + (f"RULES FOR THIS QUESTION:\n{rules}\n\n" if rules else "")
+                                 + f"CONVERSATION SO FAR (for context only; not evidence):\n{_history_text(history) or '(none)'}\n\n"
+                                 + f"QUESTION:\n{question}" + (f"\n(Interpreted as: {q})" if q != question else ""))]
+
+
+def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True,
+                  budget: Optional[int] = None) -> Iterator[Tuple[str, object]]:
+    """('status', ...), ('token', text), ('replace', text), ('sources', [...]), ('verification', ...) events.
+    budget: characters of document text (default: the admin's setting; the API caps it by the plan)."""
     t0 = time.perf_counter()
+    budget = budget or store.conf()["context_chars"]
     history = [m for m in store.messages(owner, sid, limit=HISTORY_TURNS * 2) if m["role"] in ("user", "assistant")]
     store.add_message(owner, sid, "user", question)
     files = store.session_files(owner, sid, only_ready=True)
@@ -182,7 +233,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
     q = standalone(question, history, use_llm)
     yield "status", {"stage": "search", "text": f"Searching {len(files)} document{'s' if len(files) != 1 else ''}"}
     t_search = time.perf_counter()
-    passages = doc_chat_search.search(q, files)
+    passages = doc_chat_search.search(q, files, budget)
     t_search = time.perf_counter() - t_search
     sections = []
     analysis, rules = _analysis(q, files, use_llm)
@@ -191,33 +242,43 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
         sections.append(rows)
     if analysis:
         sections.append(analysis)
-    context = "\n\n".join(f"[D{i}] File: {p.file}" + (f" · {p.label}" if p.label else "") + f"\n{p.text}"
-                          for i, p in enumerate(passages, 1))
+    context = _context(passages)
     extra = "\n\n".join(f"{title}:\n{body}" for title, body in sections)
-    lang_rules = language.rules(language.detect(question))
-    from langchain_core.messages import HumanMessage, SystemMessage
-    msgs = [SystemMessage(content="\n\n".join(x for x in (SYSTEM, rules, lang_rules) if x)),
-            HumanMessage(content=f"DOCUMENT PASSAGES:\n\n{context or '(none found)'}\n\n"
-                                 + (f"{extra}\n\n" if extra else "")
-                                 + f"CONVERSATION SO FAR (for context only; not evidence):\n{_history_text(history) or '(none)'}\n\n"
-                                 + f"QUESTION:\n{question}" + (f"\n(Interpreted as: {q})" if q != question else ""))]
-    llm = get_llm("rag")
+    rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
+    msgs = _messages(context, extra, rules, history, question, q)
+    llm = get_llm("rag", max_tokens=ANSWER_TOKENS)
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
-    parts, t_first = [], None
+    parts, t_first, shrunk = [], None, False
     with purpose("doc_chat_answer"):
-        for chunk in llm.stream(msgs):
-            if chunk.content:
-                t_first = t_first or time.perf_counter() - t0
-                parts.append(chunk.content)
-                yield "token", chunk.content
+        try:
+            for chunk in llm.stream(msgs):
+                if chunk.content:
+                    t_first = t_first or time.perf_counter() - t0
+                    parts.append(chunk.content)
+                    yield "token", chunk.content
+        except Exception as e:                            # too much text for this provider: the best passages instead
+            if parts or len(context) <= doc_chat_search.BUDGET_CHARS or not _too_large(e):
+                raise
+            log.warning("Document Chat: %s chars refused as too large; answering from %s chars",
+                        len(context), doc_chat_search.BUDGET_CHARS)
+            shrunk = True
+            yield "status", {"stage": "search", "text": "The documents are too long for the AI model; using the most relevant parts"}
+            passages = doc_chat_search.search(q, files, doc_chat_search.BUDGET_CHARS)
+            context = _context(passages)
+            msgs = _messages(context, extra, rules, history, question, q)
+            for chunk in llm.stream(msgs):
+                if chunk.content:
+                    t_first = t_first or time.perf_counter() - t0
+                    parts.append(chunk.content)
+                    yield "token", chunk.content
     answer = re.sub(r"\[S(\d+)\]", r"[D\1]", grounding.normalize_citations("".join(parts)))   # a habit of [S#]
     evidence = context + "\n" + extra
     figures = [] if NOT_FOUND.lower()[:30] in answer.lower() else grounding.verify_figures(answer, evidence, question)
     if figures:                                           # one correction, kept only if it is better
         try:
-            from langchain_core.messages import AIMessage
+            from langchain_core.messages import AIMessage, HumanMessage
             with purpose("answer_check"):
                 fixed = llm.invoke(msgs + [AIMessage(content=answer), HumanMessage(content=(
                     "These figures in your answer are not in the DOCUMENT PASSAGES or the app's sections: "
@@ -232,7 +293,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True) -> 
             log.warning("Answer correction failed: %s", type(e).__name__)
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
-            "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
+            "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis), "shrunk": shrunk,
             "context_chars": len(context) + len(extra), "unsupported": figures,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,

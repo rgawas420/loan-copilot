@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
+from app.rag import doc_chat_search
 from app.services import doc_chat_process as process, doc_chat_store as store
 
 router = APIRouter(prefix="/api/doc-chat")
@@ -123,12 +124,20 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
     from app.rag.doc_chat_answer import answer_stream
     from app.services import usage
     _call(store.get_session, user["id"], sid)             # the user's own live chat, before anything is reserved
-    res = _reserve(user, "doc_chat", len(body.question) + doc_chat_search_budget(), session=um_session,
-                   use_plan=body.use_plan)
+    budget = store.conf()["context_chars"]
+    sent = min(budget, doc_chat_search.text_chars(store.session_files(user["id"], sid, only_ready=True)))
+    try:
+        res = _reserve(user, "doc_chat", len(body.question) + sent, session=um_session, use_plan=body.use_plan)
+    except HTTPException as e:                            # the plan cannot take the whole documents: the best passages
+        code = e.detail.get("code") if isinstance(e.detail, dict) else None
+        if code not in ("insufficient_quota", "request_too_large") or sent <= doc_chat_search.BUDGET_CHARS:
+            raise
+        budget = doc_chat_search.BUDGET_CHARS
+        res = _reserve(user, "doc_chat", len(body.question) + budget, session=um_session, use_plan=body.use_plan)
 
     def events():
         status, wrote = "stopped", False
-        gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip()))
+        gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget))
         try:
             for kind, payload in gen:
                 wrote = wrote or kind == "token"
@@ -159,11 +168,6 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-def doc_chat_search_budget() -> int:
-    from app.rag.doc_chat_search import BUDGET_CHARS
-    return BUDGET_CHARS
-
-
 @router.get("/library", dependencies=[Depends(enabled)])
 def library(user=Depends(current_user)):
     return store.library(user["id"])
@@ -185,6 +189,7 @@ class SettingsIn(BaseModel):
     max_files: int | None = None
     retained_quota_mb: int | None = None
     small_chunks: int | None = None
+    context_chars: int | None = None
 
 
 @router.get("/admin/settings")

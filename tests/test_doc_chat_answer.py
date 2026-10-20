@@ -20,9 +20,10 @@ class FakeLLM:
     def __init__(self, answer="The processing fee is **1% of the loan amount plus GST** (HDFC LAP policy, page 30) [D1].",
                  fixed=None, rewrite="What does page 5 of the policy say?"):
         self.answer, self.fixed, self.rewrite = answer, fixed, rewrite
-        self.prompts, self.invokes = [], []
+        self.prompts, self.invokes, self.msgs = [], [], []
 
     def stream(self, msgs):
+        self.msgs.append(msgs)
         self.prompts.append("\n".join(m.content for m in msgs))
         for i in range(0, len(self.answer), 20):
             yield type("Chunk", (), {"content": self.answer[i:i + 20]})()
@@ -52,7 +53,7 @@ def isolated(tmp_path, monkeypatch):
 
 def _setup(monkeypatch, llm=None, files=(("hdfc-lap.pdf", None),)):
     llm = llm or FakeLLM()
-    monkeypatch.setattr(doc_chat_answer, "get_llm", lambda kind="fast": llm)
+    monkeypatch.setattr(doc_chat_answer, "get_llm", lambda kind="fast", max_tokens=None: llm)
     c = TestClient(app)
     u = c.post("/api/auth/register", json={"email": f"da-{uuid.uuid4().hex[:8]}@example.com", "name": "A",
                                            "password": "correct-horse"}).json()["user"]
@@ -118,6 +119,61 @@ def test_provider_failures_say_why(monkeypatch):
         r = c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": "What is the processing fee?"})
         err = next(p for k, p in _events(r.text) if k == "error")
         assert words in err["message"], err
+
+
+def test_a_document_that_fits_is_sent_whole_with_the_documents_first(monkeypatch):
+    """Like ChatGPT or Claude: a 40-page policy reaches the model whole (every page, for summaries and questions
+    worded unlike the text), and the instructions and documents open every prompt unchanged, for prompt caching."""
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))   # as in production now
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the processing fee?")
+    _ask(c, sid, "Résume les conditions de remboursement anticipé")
+    p = llm.prompts[0]
+    assert "hdfc-lap.pdf · Page 1\n" in p and "hdfc-lap.pdf · Page 40\n" in p and "Processing fee: 1%" in p
+    first, second = llm.msgs[0], llm.msgs[1]
+    assert first[0].content == second[0].content == doc_chat_answer.SYSTEM            # no per-question rules in it
+    docs = first[1].content.split("CONVERSATION SO FAR")[0].split("RULES FOR THIS QUESTION")[0]
+    assert second[1].content.startswith(docs)                                         # the same documents prefix
+
+
+class TooLargeOnceLLM(FakeLLM):
+    """Refuses any prompt over 20,000 characters, as Groq does over its tokens-per-minute limit."""
+    def stream(self, msgs):
+        from tests.test_llm_failover import _status_error
+        import groq
+        if sum(len(m.content) for m in msgs) > 20000:
+            self.msgs.append(None)
+            raise _status_error(groq.APIStatusError, 413, "Request too large on tokens per minute (TPM)", "rate_limit_exceeded")
+        yield from super().stream(msgs)
+
+
+def test_too_much_text_for_the_provider_falls_back_to_the_best_passages(monkeypatch):
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))
+    c, u, sid, llm = _setup(monkeypatch, TooLargeOnceLLM())
+    ev, text, sources = _ask(c, sid, "What is the processing fee?")
+    assert llm.msgs[0] is None and text.startswith("The processing fee is")
+    assert any(k == "status" and "most relevant parts" in p["text"] for k, p in ev)
+    assert "Processing fee: 1%" in llm.prompts[0] and len(llm.prompts[0]) < 20000
+    meta = store.messages(u["id"], sid)[-1]["meta"]
+    assert meta["shrunk"] is True
+
+
+def test_a_plan_allowance_too_small_for_the_whole_document_gets_the_best_passages(monkeypatch):
+    """The Free plan's 10,000 tokens cannot take a 40-page policy whole: the question is answered from the best
+    passages (the earlier 12,000-character budget) instead of being refused."""
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: True))
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the processing fee?")
+    p = llm.prompts[0]
+    assert "Processing fee: 1%" in p and "hdfc-lap.pdf · Page 1\n" not in p and len(p) < 20000
+
+
+def test_the_conversation_keeps_recent_turns_nearly_whole_and_older_ones_short():
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "text": f"turn{i} " + "x" * 2000} for i in range(14)]
+    text = doc_chat_answer._history_text(history)
+    lines = text.splitlines()
+    assert len(lines) == doc_chat_answer.HISTORY_TURNS and "turn2 " in lines[0]      # the oldest two dropped
+    assert len(lines[0]) < 320 and 1500 < len(lines[-1]) < 1530
 
 
 def test_full_width_citations_still_cite(monkeypatch):

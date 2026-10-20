@@ -5,7 +5,7 @@ Users chat with their own documents (PDF, Word, Excel, CSV, text, JSON, images),
 ```text
 upload ──> checked (type by content, size) ──> var/doc_chat/tmp/<user>/<chat>/<file>/
        ──> read on this server (text; OCR only for pages without text) ──> chunks (+ embeddings for big files)
-question ──> fresh search of this chat's files ──> passages ──> model ──> answer with [D#] citations
+question ──> this chat's files: sent whole when they fit, else searched ──> passages ──> model ──> answer with [D#] citations
 cleanup (every 15 min) ──> expired chats and removed files deleted from disk and recorded in doc_events
 ```
 
@@ -44,6 +44,7 @@ The `.env` values are the defaults. **Admin console → Document Chat → Settin
 | Most files per chat | `DOC_CHAT_MAX_FILES` | 10 | |
 | Saved documents per user (MB) | `DOC_CHAT_RETAINED_QUOTA_MB` | 200 | |
 | Keyword search only up to (chunks) | `DOC_CHAT_SMALL_CHUNKS` | 40 | Files above this get an embedding index. A chunk is about 1,000 characters, so a page is 1–3 chunks and 40 chunks is about 15–40 pages. See §5. |
+| Document text sent per question (characters) | `DOC_CHAT_CONTEXT_CHARS` | 100000 | About 25k tokens, roughly 40–100 pages. A chat whose files fit is sent **whole** (no search), the way ChatGPT or Claude read a file; larger files are searched for the best passages up to this size. See §6. |
 | (none) | `DOC_CHAT_SWEEP_MINUTES` | 15 | How often cleanup runs. |
 | (none) | `DOC_CHAT_DIR`, `DOC_CHAT_DB` | `var/doc_chat`, `var/doc_chat.db` | In Docker `var/` is `/srv/var`, which is the `./storage` volume. |
 
@@ -136,9 +137,28 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
   `qs.json` is `[{"q": "...", "expect": "exact figure"}]`, ideally including questions worded differently from the document. If hybrid doesn't beat keyword there, raise "Keyword search only up to (chunks)" in the console, for example to 1000 (keyword only up to the 300-page limit). No deploy is needed.
 - **Reusing a saved file is instant** (6 ms instead of re-reading). Saving is worth it for documents a user comes back to.
 
-## 6. Known limits
+## 6. How answers are written
 
-- **Wording:** keyword-only search can't find a passage that shares no words with the question ("close the loan early" vs "foreclosure"); the reranker only reorders what the search found. Embeddings are meant to cover this.
+- **Whole documents.** Up to "Document text sent per question" the model reads every page, so summaries, "list
+  every condition" and questions worded unlike the text ("close my loan early" for "foreclosure") work without
+  search. The §5 benchmark measured the older 12,000-character budget, which is now used only as a fallback.
+- **Fallbacks to the best passages (12,000 characters):** when the AI provider refuses a request that large (Groq's
+  tokens-per-minute limit, a model's context size; the answer is marked `shrunk` in its message meta), or when plan
+  limits are on and the user's remaining allowance cannot cover the whole documents. A user's own key has no plan
+  allowance, so it always gets the full size.
+- **Cost.** At 100,000 characters a question is about 25–30k input tokens: on gpt-5-mini about $0.007, on gpt-5
+  about $0.035. The instructions and documents open every prompt unchanged, so OpenAI's and Groq's automatic
+  prompt caching bills follow-up questions on the same files at a discount. Lower the setting to cut cost.
+- **Two kinds of request.** What a document says is answered strictly from it, with "I couldn't find this" when it
+  is not there. Tasks with a document (explain a clause, draft a customer email, translate, check a case against
+  its conditions) are done, with general explanation allowed but marked ("In general, ..."), and every figure
+  still checked against the documents.
+- **Conversation.** The last 12 messages go with each question: the last two exchanges nearly whole (1,500
+  characters each), older ones shortened to 300. Answers can be up to 4,000 tokens long.
+
+## 7. Known limits
+
+- **Wording (files larger than the per-question size only):** keyword-only search can't find a passage that shares no words with the question ("close the loan early" vs "foreclosure"); the reranker only reorders what the search found. Embeddings are meant to cover this.
 - **Search speed:** about 1 s per question on big files, mostly the reranker on CPU.
 - **Scanned PDFs** are read with OCR page by page, which is much slower than text PDFs (counted in "OCR pages").
 - **One process:** reading runs on one worker thread in the app process (`--workers 1`), so many large uploads at once queue up.

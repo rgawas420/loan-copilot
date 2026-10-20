@@ -3,7 +3,10 @@
 Only the files linked to the chat, owned by its user and ready are searched (the caller passes them from
 app/services/doc_chat_store.session_files). The knowledge base is never searched here.
 
-  - When everything the chat holds fits the budget, it is all sent (no search needed for small documents).
+  - When everything the chat holds fits the budget, it is all sent, as ChatGPT or Claude would read it: no search,
+    so summaries, "list every condition" and questions worded unlike the text all see the whole document. The
+    budget is the admin's "document text per question" (DOC_CHAT_CONTEXT_CHARS); BUDGET_CHARS is the small one
+    used when the AI provider refuses a request that large, or the user's plan allowance cannot cover it.
   - Otherwise each document is ranked on its own: keyword (BM25), plus embeddings when it has an index; the best
     candidates of every document are reranked together and the best ones that fit the budget are kept.
   - A comparison ("compare", "difference", "both", "each document" ...) keeps at least the two best passages of
@@ -21,7 +24,7 @@ from app.rag import attachment_search as base
 from app.services import doc_chat_store as store
 from app.services.doc_chat_process import INDEX
 
-BUDGET_CHARS = 12000
+BUDGET_CHARS = 12000             # the fallback when the provider or the plan refuses the full text (and the benchmark's)
 PER_FILE_CANDIDATES = 15
 COMPARE_MIN_PER_FILE = 2
 EXACT_MAX_CHUNKS = 3             # a code found in more chunks than this is not distinctive enough to pin
@@ -59,6 +62,15 @@ def _exact(question: str, docs) -> List[Tuple[int, int]]:
     return list(dict.fromkeys(x for hits in found.values() if len(hits) <= EXACT_MAX_CHUNKS for x in hits))
 
 
+def _size(chunks) -> int:
+    return sum(len(c["text"]) + len(c["label"]) + 8 for c in chunks)
+
+
+def text_chars(files: List[dict]) -> int:
+    """Characters these files send when sent whole (what search() compares with its budget)."""
+    return sum(_size(_load(f)[0] or []) for f in files)
+
+
 def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List[Passage]:
     """Passages for the question from these files, grouped by file in file order, in document order."""
     docs = []
@@ -68,7 +80,7 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS) -> List
             docs.append((f, chunks, vecs))
     if not docs:
         return []
-    total = sum(len(c["text"]) + len(c["label"]) + 8 for _, chunks, _ in docs for c in chunks)
+    total = sum(_size(chunks) for _, chunks, _ in docs)
     if total <= budget:                                   # small documents: send everything
         return [Passage(f["id"], f["name"], c["label"], c["text"], i) for f, chunks, _ in docs for i, c in enumerate(chunks)]
     cands = []                                            # (doc index, chunk index)

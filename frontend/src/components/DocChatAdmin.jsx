@@ -10,6 +10,7 @@ const FIELDS = [
   ["max_files", "Most files per chat"],
   ["retained_quota_mb", "Saved documents per user (MB)"],
   ["small_chunks", "Keyword search only up to (chunks)"],
+  ["context_chars", "Document text sent per question (characters)"],
 ];
 
 const KINDS = {
