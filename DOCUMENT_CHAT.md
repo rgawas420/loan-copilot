@@ -15,6 +15,9 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | `app/services/doc_chat_process.py` | Reading a file: extract, chunk, index; memory/CPU measurement |
 | `app/rag/doc_chat_search.py` | Finding the passages for one question |
 | `app/rag/doc_chat_answer.py` | Answering: follow-ups, spreadsheet counts, citations, figure check, reuse |
+| `app/rag/formulas.py` | The formula library: every calculation's method, inputs, source, test cases and verification status (§8) |
+| `app/rag/doc_calc.py` | Calculations: facts read from the documents, checked inputs, results with sources, follow-ups (§8) |
+| `app/rag/doc_policy.py` | Checking a customer against an uploaded policy; comparing policies; which documents are here (§8) |
 | `app/api/doc_chat.py` | `/api/doc-chat/*` (users) and `/api/doc-chat/admin/*` (admins) |
 | `frontend/src/components/DocumentChat.jsx`, `DocChatAdmin.jsx` | The screen and the admin section |
 | `scripts/benchmark_document_chat.py` | The benchmark below |
@@ -73,7 +76,7 @@ Things to watch:
 **Deploy**
 
 1. The image needs a rebuild: `psutil` was added to `requirements.txt`. Deploy the usual way (`DEPLOY.md`), which rebuilds the image.
-2. Nothing to migrate. Document Chat has its own database (`storage/doc_chat.db`) and folder (`storage/doc_chat/`), both created on first use. No existing table changes.
+2. Nothing to migrate. Document Chat has its own database (`storage/doc_chat.db`) and folder (`storage/doc_chat/`), both created on first use. No existing table changes. The `formula_approvals` table (§8) is added to `doc_chat.db` automatically on start; it starts empty, so no formula is Verified until an admin approves it.
 3. Check it:
    - `GET /api/health` is OK.
    - Sign in, open **Document Chat** in the sidebar, upload a PDF and ask a question; the answer should cite `[D1]` with a page.
@@ -83,7 +86,7 @@ Things to watch:
 **Roll back**
 
 1. **Switch it off:** Admin console → Document Chat → untick "Document Chat is on" (immediate), or set `DOC_CHAT_ENABLED=false` and restart. Users stop seeing it. Nothing else changes.
-2. **Remove its data** (optional, after step 1): stop the app, then delete `storage/doc_chat/` and `storage/doc_chat.db`. This deletes users' saved documents too, so tell them first. Usage ledger rows for "Document Chat" stay, because that ledger is append-only.
+2. **Remove its data** (optional, after step 1): stop the app, then delete `storage/doc_chat/` and `storage/doc_chat.db`. This deletes users' saved documents and the formula approvals too, so tell them first (approvals must then be given again). Usage ledger rows for "Document Chat" stay, because that ledger is append-only.
 3. **Previous code:** redeploy the previous bundle. The two paths above are simply never read.
 
 ## 5. Measurements (benchmark)
@@ -169,3 +172,40 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
 - **Search speed:** about 1 s per question on big files, mostly the reranker on CPU.
 - **Scanned PDFs** are read with OCR page by page, which is much slower than text PDFs (counted in "OCR pages").
 - **One process:** reading runs on one worker thread in the app process (`--workers 1`), so many large uploads at once queue up.
+- **Calculations** use what the statement and financials readers recognise; salary slips, sanction letters and valuation reports are used through quoted passages only (no dedicated reader yet). There is no cash-flow statement analysis, and GST returns are not read into monthly figures: annualised turnover needs the months given or quoted.
+- **Policy conditions** are the kinds in §8; anything else a policy states is listed as "Other condition" for a person to check, so such a policy can at best be a Conditional Match.
+
+## 8. Financial calculations and policy checks
+
+The rule: documents provide the evidence, the formula library defines the calculation, code computes it, and the model only explains it. Nothing written in a document is executed.
+
+**Formula library** (`app/rag/formulas.py`, Admin console → Document Chat → Formulas). Loan: EMI, total interest, FOIR, DBR, LTV (market value / lower of market and agreement value), margin money, loan amount by FOIR. Banking: ABB on sample dates and on every day, adjusted and gross BTO, monthly obligations, balance reconciliation. Ratios: current, quick, debt to equity, working capital, interest coverage, DSCR, net and EBITDA margin. Business: MPBF (Tandon second method, Nayak), annualised turnover. Each formula names its source, method, inputs and units, assumptions and limitations, and has test cases worked out by hand (shown in the console).
+
+| Status | Meaning |
+|---|---|
+| Verified | Source, method and passing test cases, **and** an admin approved this exact version. A new version needs a new approval. |
+| Pending approval | Source, method and passing cases in place; nobody has approved it yet. |
+| Lender-configurable (unverified) | Lenders define it differently (FOIR, LTV basis, ABB dates, BTO exclusions, DSCR add-backs). The method used is always named; approving it approves that method, never a lender's policy. |
+| Failing | A test case does not pass: it cannot be approved. |
+
+Nothing is Verified after a deploy until an admin approves it. An RBI or committee source (Tandon, Nayak) establishes the regulator's method, not what a lender requires.
+
+**A calculation question** ("calculate FOIR from these documents", "ABB on every day's balance"):
+1. The app's facts from the chat's files: from a bank statement, credits / debits / non-business credits by month, sample-date and daily balances, opening and closing balance, ABB, adjusted BTO, each EMI and salary credits (both marked *inferred*), returns, and possible duplicate entries; from financial statements, line items checked to appear in the document. Each file is analysed once while it is unchanged.
+2. A fast model picks the formula and, for each input, a fact, a quoted passage, a figure the user typed, or the previous calculation's value. It never calculates.
+3. The app checks each pick (the quote is in the passage and the figure in the quote; the user's figure is in the message), drops what fails and says so, and shows two different values for one input as a **conflict** instead of choosing.
+4. The app computes and the answer gives Result, Inputs (value, source, how sure, [D#]), Calculation (formula id, expression, method), Interpretation, Validation (reconciliation, inferred / OCR figures, rejected inputs, the formula's status) and Sources.
+5. Follow-ups ("if the salary increases to ₹80,000", "exclude the personal loan EMI") recalculate from the saved inputs: changed values are labelled **hypothetical** beside the document's value, and the first result stays as it was. A new topic starts fresh.
+
+**A policy uploaded to the chat**: its conditions (minimum income, CIBIL, maximum FOIR / LTV, age, experience, vintage, turnover, ABB, returns, loan amount, tenure; anything else as text) are read once per file and kept only when the policy's own words and threshold are quoted. Asked "what are the requirements", the answer shows them quoted; asked "is the customer eligible", the customer's figures (documents, the user's message, an earlier FOIR / LTV calculation) are compared by code:
+
+| Status (Document Chat only) | When |
+|---|---|
+| Policy Match | Every condition is met by a stated figure |
+| Conditional Match | Nothing fails, but something could not be verified, rests on an inferred or scanned figure, or applies to a customer type to confirm |
+| Not Suitable | A condition fails on a stated figure |
+| Unverified | No condition could be read, or none could be checked |
+
+Missing information is "could not be verified", never a pass or a fail. The main Loan Assistant keeps its own statuses; `doc_policy.FROM_RULES_ENGINE` maps them (Strong Match → Policy Match, Possible – Credit Check Required → Conditional Match, Not Suitable → Not Suitable, anything else → Unverified). Two uploaded policies can be compared condition by condition. "Which documents are missing?" lists what each file is and, when the question names the loan type and profile, the admin's standard checklist.
+
+**Cost.** Only questions that look like a calculation, an eligibility check or a question about requirements call the fast model (one call to plan; for a policy, one more per file, once). Arithmetic adds no model cost.

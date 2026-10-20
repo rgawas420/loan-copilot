@@ -333,7 +333,8 @@ def read(text: str, reading: dict, source: str = "") -> Financials:
 
 def merge(docs: List[Financials]) -> Financials:
     """Several uploads as one set of years (latest first). The same year from two documents: the one that
-    prints it as its current year is kept."""
+    prints it as its current year is kept, and every figure the two print differently is reported (a restated
+    or a misread figure: someone must check which is right)."""
     if len(docs) == 1:
         return docs[0]
     out = Financials(company=next((d.company for d in docs if d.company), ""),
@@ -348,6 +349,14 @@ def merge(docs: List[Financials]) -> Financials:
                 out.unverified.append(f"{y.label} of {y.source or 'a document'}: no balance sheet date was read, so "
                                       "it is not combined with the other documents")
                 continue
+            if y.key in by_year:
+                other = by_year[y.key]
+                for k in sorted(set(y.values) & set(other.values)):
+                    a, b = y.values[k], other.values[k]
+                    if abs(a - b) > max(1.0, abs(a) * 0.001):
+                        out.unverified.append(f"{_LABEL.get(k, k)}, {y.label}: {_short(other.values[k])} in "
+                                              f"{other.source or 'one document'} but {_short(y.values[k])} in "
+                                              f"{y.source or 'another'}; the figures differ (restated or misread): check which is right")
             if y.key not in by_year or y.rank < by_year[y.key].rank:
                 by_year[y.key] = y
     out.years = sorted(by_year.values(), key=lambda y: -y.key)

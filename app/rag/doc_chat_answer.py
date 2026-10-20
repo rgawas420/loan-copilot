@@ -24,7 +24,7 @@ import re
 import time
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import attachment_search, doc_calc, doc_chat_search, financials, grounding, language, statement
+from app.rag import attachment_search, doc_calc, doc_chat_search, doc_policy, financials, grounding, language, statement
 from app.rag.llm import get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -44,6 +44,9 @@ _GENERIC = set("""bank banks balance balances average avg calculate calculation 
 statement statements account accounts entry entries monthly month months credit credits debit debits inward outward
 cheque cheques check emi emis turnover bto abb row rows file files document documents attached read give show
 list count number all every which value values figure figures details detail data sheet sheets banking""".split())
+
+_EXPLICIT_CALC = re.compile(r"\b(calculat\w*|compute\w*|work out|recalculat\w*)\b", re.I)
+_COMPARE_POLICIES = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?)\b", re.I)
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
 
@@ -282,14 +285,30 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     passages = doc_chat_search.search(q, files, budget, alt)
     t_search = time.perf_counter() - t_search
     sections = []
-    calc = None
-    if use_llm and doc_calc.wanted(question, doc_calc.previous_calc(history)):   # the user's own words: their
-        yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}   # figures are checked in them
+    calc = policy = None
+    cite = lambda fid, quote: _cite(passages, fid, quote)
+    if use_llm and doc_policy.wanted(question):         # an uploaded policy's conditions, and a customer checked
+        policy = doc_policy.run(question, files, passages, history, _history_text(history), use_llm)
+        if policy and policy.profile_checked:
+            yield "status", {"stage": "calculate", "text": "Checking the customer against the policy"}
+    checked = bool(policy and policy.profile_checked)
+    if use_llm and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
+            not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
+        yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
-    if calc:                                              # the formula library computed it: no other analysis
-        passages = passages + calc.extra_passages
-        rules = doc_calc.RULES
-        sections.append(calc.section(lambda fid, quote: _cite(passages, fid, quote)))
+    if doc_policy.wants_documents(question):            # which documents are here, against the standard checklist
+        sections.append(doc_policy.inventory(question, files, use_llm))
+    if policy:
+        sections.append(policy.section(cite))
+        if _COMPARE_POLICIES.search(question):
+            table = doc_policy.comparison(policy.policies)
+            if table:
+                sections.append(table)
+    if calc or checked:                                   # computed by the app: no other analysis
+        if calc:
+            passages = passages + calc.extra_passages
+            sections.insert(0, calc.section(cite))
+        rules = "\n\n".join(r for r in (doc_calc.RULES if calc else "", doc_policy.RULES if checked else "") if r)
         analysis = rows = None
     else:
         analysis, rules = _analysis(q, files, use_llm)
@@ -351,6 +370,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis), "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
+            **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
+                {"condition": c.condition.label, "threshold": c.condition.shown, "outcome": c.outcome,
+                 "customer": c.customer.shown if c.customer else None} for c in policy.checks]}} if checked else {}),
             "context_chars": len(context) + len(extra), "unsupported": figures,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,

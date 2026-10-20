@@ -395,7 +395,8 @@ def session_files(owner: int, sid: str, only_ready: bool = True) -> List[dict]:
     with closing(_conn()) as c:
         _session_row(c, owner, sid)
         rows = c.execute("SELECT f.* FROM doc_files f JOIN doc_session_files l ON l.file_id = f.id "
-                         "WHERE l.session_id=? AND l.removed IS NULL AND f.owner=? AND f.status IN (%s)"
+                         "WHERE l.session_id=? AND l.removed IS NULL AND f.owner=? AND f.status IN (%s) "
+                         "ORDER BY l.added, f.id"           # upload order: passages and [D#] stay put between questions
                          % ",".join("?" * len(LIVE)), (sid, owner, *LIVE)).fetchall()
         return [dict(r) for r in rows if not only_ready or r["status"] == "ready"]
 

@@ -69,6 +69,9 @@ class Fact:
 
 
 def _fmt(v, unit: str) -> str:
+    if isinstance(v, list):                               # a month's balances: summarised for the planning prompt
+        nums = [x for x in v if isinstance(x, (int, float))]
+        return f"{len(nums)} balances, average {rupees(sum(nums) / len(nums))}" if nums else "none"
     if isinstance(v, (int, float)):
         return rupees(v) if unit.startswith("₹") else (f"{v:g}" if unit != "count" else str(int(v)))
     return str(v)
@@ -172,6 +175,11 @@ def _statement_facts(f: dict, a, add) -> List[str]:
         add("statement.salary_latest", f"Salary credit, latest month ({_month_label(last)})", by[last], "₹ per month",
             _month_label(last), src, "inferred (narration)", f)
     add("statement.returns", "Cheque / NACH / ECS return entries", len(a.bounces), "count", span, src, "computed", f)
+    for r in a.results:                                   # the analysis' own ABB (sample dates) and adjusted BTO
+        if r.value is not None and r.name.startswith(("ABB", "BTO")):
+            key = "statement.abb" if r.name.startswith("ABB") else "statement.bto_adjusted_annual"
+            add(key, f"{r.name} ({r.formula})", r.value, "₹" if key == "statement.abb" else "₹ per year", months, src,
+                "computed" if key == "statement.abb" else "computed; credits classified (inferred)", f)
     notes = [w for w in a.warnings if re.search(r"do not match|could not be classed|prints|pages", w)]
     seen, dupes = set(), 0
     for t in txns:
@@ -428,13 +436,29 @@ def _resolve(item: Item, fs: Dict[str, Fact], passages, question_text: str, prev
              uses_previous: bool, exclude: List[str]) -> Calc:
     f = formulas.get(item.formula)
     units = {i.name: i.unit for i in f.inputs}
+    inputs, rejected, conflicts = resolve(item.inputs, units, fs, passages, question_text, previous, uses_previous,
+                                          exclude, f.id)
+    result = None
+    if not conflicts:
+        try:
+            result = f.compute({k: v.value for k, v in inputs.items()})
+        except (TypeError, ValueError) as e:              # a wrong kind of value: reported, never guessed
+            rejected.append(f"the inputs could not be used ({type(e).__name__}: {str(e)[:120]})")
+    return Calc(f, result, inputs, rejected, conflicts)
+
+
+def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passages, question_text: str,
+            previous: Dict[str, dict], uses_previous: bool, exclude: List[str], what: str
+            ) -> Tuple[Dict[str, Value], List[str], List[str]]:
+    """(values by input name, rejected picks, conflicts): each pick checked against its fact, passage, the user's
+    message or the previous calculation (also used for a customer profile, app/rag/doc_policy.py)."""
     got: Dict[str, List[Value]] = defaultdict(list)
     named: Dict[str, Dict[str, Value]] = defaultdict(dict)
     rejected = []
     asked = _norm(question_text)
-    for p in item.inputs:
+    for p in picks:
         if p.input not in units:
-            rejected.append(f"{p.input}: not an input of {f.id}")
+            rejected.append(f"{p.input}: not an input of {what}")
             continue
         unit = units[p.input]
         v: Optional[Value] = None
@@ -543,13 +567,7 @@ def _resolve(item: Item, fs: Dict[str, Fact], passages, question_text: str, prev
                         inputs[name] = Value(kept, ", ".join(f"{k} {rupees(x)}" for k, x in kept.items()) or "none",
                                              "previous calculation, without " + ", ".join(sorted(set(prev["value"]) - set(kept))),
                                              "hypothetical (entries excluded)", original=prev["shown"], file=prev.get("file", ""))
-    result = None
-    if not conflicts:
-        try:
-            result = f.compute({k: v.value for k, v in inputs.items()})
-        except (TypeError, ValueError) as e:              # a wrong kind of value: reported, never guessed
-            rejected.append(f"the inputs could not be used ({type(e).__name__}: {str(e)[:120]})")
-    return Calc(f, result, inputs, rejected, conflicts)
+    return inputs, rejected, conflicts
 
 
 # ------------------------------------------------------------------ the whole step
