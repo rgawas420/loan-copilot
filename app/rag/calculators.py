@@ -25,6 +25,7 @@ class Result:
     assumptions: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     status: str = "Computed"               # Computed / Unverified
+    formula_id: str = ""                   # the formula's id in app/rag/formulas.py, when it has one
 
     def table(self) -> str:
         lines = ["| Metric | Value |", "|---|---:|"] + [f"| {k} | {v} |" for k, v in self.rows]
@@ -35,8 +36,8 @@ class Result:
 
     def as_dict(self) -> dict:
         return {"name": self.name, "value": self.value, "status": self.status, "formula": self.formula,
-                "inputs": self.inputs, "assumptions": self.assumptions, "warnings": self.warnings,
-                "table": self.table()}
+                "formula_id": self.formula_id, "inputs": self.inputs, "assumptions": self.assumptions,
+                "warnings": self.warnings, "rows": [list(r) for r in self.rows], "table": self.table()}
 
 
 def _pct(x: float, places: int = 2) -> str:
@@ -352,6 +353,223 @@ def lrd(monthly_rent: float, roi: float, years: float, lease_years_left: Optiona
         v = min(v, property_value * ltv_cap)
     r.value = round(v)
     r.rows.append(("LRD eligibility", rupees(v)))
+    return r
+
+
+# ------------------------------------------------------------------ loan formulas (formula library, app/rag/formulas.py)
+def _positive(name: str, formula: str, inputs: dict, **values) -> Optional[Result]:
+    """A missing-input result when a value is missing, or zero / negative where only a positive value has meaning."""
+    if miss := _need(**values):
+        return _missing(name, formula, miss, inputs)
+    bad = [k for k, v in values.items() if v <= 0]
+    if bad:
+        return _missing(name, formula, [f"{k} must be above zero" for k in bad], inputs)
+    return None
+
+
+def loan_emi(principal: float, roi: float, years: float) -> Result:
+    """Reducing-balance EMI with total repayment and total interest. roi: % p.a. (0 allowed: an interest-free loan);
+    years: tenure (months = round(years × 12))."""
+    f = "EMI = P × r × (1 + r)^n ÷ ((1 + r)^n − 1), r = annual rate ÷ 12 ÷ 100, n = months"
+    inputs = dict(principal=principal, roi=roi, years=years)
+    if bad := _positive("EMI", f, inputs, principal=principal, years=years):
+        return bad
+    if roi is None or roi < 0:
+        return _missing("EMI", f, ["roi (0 or more, % p.a.)"], inputs)
+    n = round(years * 12)
+    if n < 1:
+        return _missing("EMI", f, ["tenure of at least one month"], inputs)
+    e = emi(principal, roi, n / 12)
+    total = e * n
+    r = Result("EMI", round(e, 2), f, inputs, rows=[
+        ("EMI", rupees(e)), ("Months", str(n)), ("Total repayment", rupees(total)),
+        ("Total interest", rupees(total - principal))])
+    r.rows.insert(0, ("Loan amount", rupees(principal)))
+    if roi == 0:
+        r.assumptions.append("0% interest: the EMI is the loan amount divided by the months")
+    return r
+
+
+INCOME_BASES = ("net", "gross")
+
+
+def foir(monthly_income: float, existing_emis: Optional[Dict[str, float]] = None, proposed_emi: Optional[float] = None,
+         income_basis: str = "net") -> Result:
+    """Fixed obligations to income: monthly EMIs (existing, by name, plus the proposed loan's) ÷ monthly income.
+    income_basis: "net" (FOIR, take-home) or "gross" (DBR, before deductions); lenders differ on which they use
+    and on which obligations count, so the caller says what was included."""
+    if income_basis not in INCOME_BASES:
+        raise ValueError(f"income_basis must be one of {INCOME_BASES}")
+    name = "FOIR" if income_basis == "net" else "DBR"
+    f = f"(Existing EMIs + Proposed EMI) ÷ {'Net' if income_basis == 'net' else 'Gross'} monthly income"
+    existing = {k: v for k, v in (existing_emis or {}).items() if v is not None}
+    inputs = dict(monthly_income=monthly_income, existing_emis=existing, proposed_emi=proposed_emi, income_basis=income_basis)
+    if bad := _positive(name, f, inputs, monthly_income=monthly_income):
+        return bad
+    if any(v < 0 for v in existing.values()) or (proposed_emi or 0) < 0:
+        return _missing(name, f, ["EMIs cannot be negative"], inputs)
+    total = sum(existing.values()) + (proposed_emi or 0)
+    v = total / monthly_income
+    r = Result(name, round(v, 4), f, inputs, rows=[(f"EMI: {k}", rupees(x)) for k, x in existing.items()])
+    if proposed_emi is not None:
+        r.rows.append(("Proposed EMI", rupees(proposed_emi)))
+    r.rows += [("Total monthly obligations", rupees(total)),
+               (f"{'Net' if income_basis == 'net' else 'Gross'} monthly income", rupees(monthly_income)),
+               (name, _pct(v))]
+    if not existing and proposed_emi is None:
+        r.warnings.append("no EMIs given: the ratio is 0%")
+    if proposed_emi is None:
+        r.assumptions.append("no proposed loan included: this is the existing obligations only")
+    return r
+
+
+LTV_BASES = ("market_value", "agreement_value", "lower_of")
+
+
+def ltv(loan_amount: float, market_value: Optional[float] = None, agreement_value: Optional[float] = None,
+        basis: str = "market_value") -> Result:
+    """Loan to value. basis: the valuation the lender uses: the valuer's market value, the agreement / sale value,
+    or the lower of the two (common for home loans). The ceiling itself is the lender's, within the regulator's."""
+    if basis not in LTV_BASES:
+        raise ValueError(f"basis must be one of {LTV_BASES}")
+    f = {"market_value": "Loan amount ÷ Market value", "agreement_value": "Loan amount ÷ Agreement value",
+         "lower_of": "Loan amount ÷ lower of (Market value, Agreement value)"}[basis]
+    inputs = dict(loan_amount=loan_amount, market_value=market_value, agreement_value=agreement_value, basis=basis)
+    need = {"market_value": dict(market_value=market_value), "agreement_value": dict(agreement_value=agreement_value),
+            "lower_of": dict(market_value=market_value, agreement_value=agreement_value)}[basis]
+    if bad := _positive("LTV", f, inputs, loan_amount=loan_amount, **need):
+        return bad
+    value = min(need.values())
+    v = loan_amount / value
+    r = Result("LTV", round(v, 4), f, inputs, rows=[("Loan amount", rupees(loan_amount))]
+               + [(k.replace("_", " ").capitalize(), rupees(x)) for k, x in need.items()]
+               + [("Value used", rupees(value)), ("LTV", _pct(v))])
+    if v > 1:
+        r.warnings.append("the loan is more than the property value")
+    return r
+
+
+def margin_money(property_cost: float, loan_amount: Optional[float] = None, ltv_cap: Optional[float] = None) -> Result:
+    """Own contribution (down payment) on a purchase: cost less the loan. With no loan amount, the loan is the cost
+    × ltv_cap (a fraction, the lender's cap: never assumed)."""
+    f = "Margin money = Property cost − Loan amount (Loan amount = Property cost × LTV cap when not given)"
+    inputs = dict(property_cost=property_cost, loan_amount=loan_amount, ltv_cap=ltv_cap)
+    if bad := _positive("Margin money", f, inputs, property_cost=property_cost):
+        return bad
+    if loan_amount is None:
+        if ltv_cap is None or not 0 < ltv_cap <= 1:
+            return _missing("Margin money", f, ["loan_amount, or the lender's LTV cap (0-100%)"], inputs)
+        loan_amount = property_cost * ltv_cap
+    m = property_cost - loan_amount
+    r = Result("Margin money", round(m), f, inputs, rows=[
+        ("Property cost", rupees(property_cost)), ("Loan amount", rupees(loan_amount)),
+        ("Margin money (own contribution)", rupees(m)), ("Own contribution", _pct(m / property_cost))])
+    if m < 0:
+        r.warnings.append("the loan is more than the property cost")
+    return r
+
+
+# ------------------------------------------------------------------ ratios (formula library)
+def quick_ratio(current_assets: float, inventories: float, current_liabilities: float) -> Result:
+    f = "(Current assets − Inventories) ÷ Current liabilities"
+    inputs = dict(current_assets=current_assets, inventories=inventories, current_liabilities=current_liabilities)
+    if miss := _need(**inputs):
+        return _missing("Quick ratio", f, miss, inputs)
+    if current_liabilities <= 0:
+        return _missing("Quick ratio", f, ["current_liabilities must be above zero"], inputs)
+    v = (current_assets - inventories) / current_liabilities
+    return Result("Quick ratio", round(v, 2), f, inputs, rows=[
+        ("Liquid assets (current assets − inventories)", rupees(current_assets - inventories)), ("Quick ratio", _ratio(v))])
+
+
+def working_capital(current_assets: float, current_liabilities: float) -> Result:
+    f = "Current assets − Current liabilities"
+    inputs = dict(current_assets=current_assets, current_liabilities=current_liabilities)
+    if miss := _need(**inputs):
+        return _missing("Net working capital", f, miss, inputs)
+    v = current_assets - current_liabilities
+    r = Result("Net working capital", round(v), f, inputs, rows=[("Net working capital", rupees(v))])
+    if v < 0:
+        r.warnings.append("negative: current liabilities exceed current assets")
+    return r
+
+
+def interest_coverage(ebitda_value: float, interest: float) -> Result:
+    f = "EBITDA ÷ Interest (finance costs)"
+    inputs = dict(ebitda=ebitda_value, interest=interest)
+    if miss := _need(**inputs):
+        return _missing("Interest coverage", f, miss, inputs)
+    if interest <= 0:
+        return _missing("Interest coverage", f, ["interest must be above zero (no interest: nothing to cover)"], inputs)
+    v = ebitda_value / interest
+    return Result("Interest coverage", round(v, 2), f, inputs, rows=[("Interest coverage", f"{v:.2f} times")])
+
+
+def margin(profit: float, revenue: float, kind: str = "Net profit") -> Result:
+    """A profit margin: kind names the profit used ("Net profit" = PAT, "PBT", "EBITDA", "Gross profit")."""
+    f = f"{kind} ÷ Revenue"
+    inputs = dict(profit=profit, revenue=revenue)
+    if miss := _need(**inputs):
+        return _missing(f"{kind} margin", f, miss, inputs)
+    if revenue <= 0:
+        return _missing(f"{kind} margin", f, ["revenue must be above zero"], inputs)
+    v = profit / revenue
+    return Result(f"{kind} margin", round(v, 4), f, inputs, rows=[(f"{kind} margin", _pct(v))])
+
+
+def annualised_turnover(monthly: Dict[str, float]) -> Result:
+    """Turnover per month (GST returns, sales register, bank credits) as a yearly figure: the months' total ÷ the
+    number of months × 12."""
+    f = "Σ monthly turnover ÷ months × 12"
+    months = {m: v for m, v in (monthly or {}).items() if v is not None}
+    inputs = {"months": len(months)}
+    if not months:
+        return _missing("Annualised turnover", f, ["monthly turnover"], inputs)
+    total = sum(months.values())
+    v = total / len(months) * 12
+    r = Result("Annualised turnover", round(v), f, inputs, rows=[
+        ("Months", str(len(months))), ("Total", rupees(total)), ("Monthly average", rupees(total / len(months))),
+        ("Annualised", rupees(v))])
+    if len(months) < 12:
+        r.assumptions.append(f"{len(months)} month(s) scaled to a year; seasonality is not taken into account")
+    return r
+
+
+def monthly_obligations(emis: Dict[str, float]) -> Result:
+    """The monthly total of the EMIs named (each lender's latest instalment)."""
+    f = "Σ monthly EMIs"
+    items = {k: v for k, v in (emis or {}).items() if v is not None}
+    inputs = {"emis": items}
+    if not items:
+        return _missing("Monthly obligations", f, ["EMIs"], inputs)
+    total = sum(items.values())
+    return Result("Monthly obligations", round(total, 2), f, inputs,
+                  rows=[(k, rupees(v)) for k, v in items.items()] + [("Total monthly obligations", rupees(total))])
+
+
+def abb_daily(eod: Dict[str, Sequence[float]]) -> Result:
+    """Average bank balance over every day: eod {"2026-04": [the end-of-day balance of each calendar day]}; each
+    month averaged, then the months."""
+    r = abb(eod)
+    r.formula = "Average of each month's average end-of-day balance over every calendar day"
+    return r
+
+
+def balance_reconciliation(opening: float, credits: float, debits: float, closing: float) -> Result:
+    """Opening + credits − debits should equal closing: a gap means transactions were missed or misread."""
+    f = "Opening balance + Total credits − Total debits = Closing balance"
+    inputs = dict(opening=opening, credits=credits, debits=debits, closing=closing)
+    if miss := _need(**inputs):
+        return _missing("Balance reconciliation", f, miss, inputs)
+    expected = opening + credits - debits
+    gap = closing - expected
+    ok = abs(gap) <= max(1.0, abs(closing) * 0.0005)
+    r = Result("Balance reconciliation", round(gap, 2), f, inputs, rows=[
+        ("Opening balance", rupees(opening)), ("Total credits", rupees(credits)), ("Total debits", rupees(debits)),
+        ("Expected closing balance", rupees(expected)), ("Closing balance", rupees(closing)),
+        ("Difference", rupees(gap)), ("Reconciles", "yes" if ok else "no")])
+    if not ok:
+        r.warnings.append(f"the balances do not reconcile by {rupees(abs(gap))}: pages or entries may be missing")
     return r
 
 

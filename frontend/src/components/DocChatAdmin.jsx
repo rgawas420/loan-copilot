@@ -188,6 +188,74 @@ function CleanupLog() {
   );
 }
 
+const STATUS_TAG = { verified: "on", failing: "off" };
+
+// The formula library (app/rag/formulas.py): a formula is Verified only after an admin approves its exact version,
+// having checked its source, method and hand-worked test cases. Lender-configurable formulas name their method.
+function Formulas() {
+  const [rows, setRows] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => api.docAdminFormulas().then((d) => setRows(d.formulas)).catch((e) => setMsg(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  async function approve(f) {
+    const note = window.prompt(`Approve ${f.name} (version ${f.version})? You confirm its source, method and test cases. Note (optional):`, "");
+    if (note === null) return;
+    setMsg("");
+    try { await api.docAdminApproveFormula(f.id, f.version, note); load(); } catch (e) { setMsg(e.message); }
+  }
+  async function revoke(f) {
+    if (!window.confirm(`Withdraw the approval of ${f.name}? Its results are labelled unverified again.`)) return;
+    try { await api.docAdminRevokeFormula(f.id); load(); } catch (e) { setMsg(e.message); }
+  }
+  return (
+    <section className="panel">
+      <div className="panel-head"><h2>Formulas</h2></div>
+      <p className="hint">Document Chat computes with these formulas only. Approving one confirms its source, method and test
+        cases for that version; it never confirms a lender's own policy. Every answer shows the formula's status.</p>
+      {msg && <p className="err" role="alert">{msg}</p>}
+      {rows && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Formula</th><th>Method</th><th>Source</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {rows.map((f) => (
+                <tr key={f.id}>
+                  <td><b>{f.name}</b><br /><code className="muted">{f.id} v{f.version}</code></td>
+                  <td>
+                    <span>{f.expression}</span>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setOpen(open === f.id ? null : f.id)}>
+                      {open === f.id ? "Hide tests" : `${f.cases.length} test case${f.cases.length === 1 ? "" : "s"}`}</button>
+                    {open === f.id && (
+                      <ul className="hint">
+                        <li>Method: {f.method}</li>
+                        {f.assumptions.map((a) => <li key={a}>Assumption: {a}</li>)}
+                        {f.limitations.map((a) => <li key={a}>Limitation: {a}</li>)}
+                        {f.cases.map((c, i) => <li key={i}>Test: {c.note} → expected {c.expected}</li>)}
+                        {f.failures.map((x) => <li key={x} className="err">Failing: {x}</li>)}
+                      </ul>
+                    )}
+                  </td>
+                  <td className="muted">{f.source}</td>
+                  <td>
+                    <span className={`tag ${STATUS_TAG[f.status] || ""}`}>{f.status_label}</span>
+                    {f.approval && <small className="muted"><br />by {f.approval.approved_by}, {when(f.approval.approved_at)}</small>}
+                  </td>
+                  <td className="nowrap">
+                    {f.status === "verified"
+                      ? <button className="btn btn-ghost btn-sm" onClick={() => revoke(f)}>Withdraw</button>
+                      : f.status !== "failing" && <button className="btn btn-ghost btn-sm" onClick={() => approve(f)}>Approve</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function DocChatAdmin() {
-  return (<><Settings /><Metrics /><CleanupLog /></>);
+  return (<><Settings /><Metrics /><Formulas /><CleanupLog /></>);
 }

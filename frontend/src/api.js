@@ -85,6 +85,10 @@ export const api = {
   docAdminSaveSettings: (values) => request("/api/doc-chat/admin/settings", { method: "PUT", body: values }),
   docAdminMetrics: (hours = 24) => request(`/api/doc-chat/admin/metrics?hours=${hours}`),
   docAdminCleanupLog: () => request("/api/doc-chat/admin/cleanup-log"),
+  docAdminFormulas: () => request("/api/doc-chat/admin/formulas"),
+  docAdminApproveFormula: (fid, version, note = "") =>
+    request(`/api/doc-chat/admin/formulas/${encodeURIComponent(fid)}/approve`, { body: { version, note } }),
+  docAdminRevokeFormula: (fid) => request(`/api/doc-chat/admin/formulas/${encodeURIComponent(fid)}/approve`, { method: "DELETE" }),
 
   // conversations (the server only ever returns the logged-in user's own)
   conversations: (q = "", archived = false) =>

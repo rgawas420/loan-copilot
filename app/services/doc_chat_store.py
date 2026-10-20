@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS doc_events (
     file_id TEXT, ok INTEGER NOT NULL DEFAULT 1, bytes INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS doc_events_at ON doc_events(at);
 CREATE TABLE IF NOT EXISTS doc_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS formula_approvals (
+    formula_id TEXT PRIMARY KEY, version TEXT NOT NULL, approved_by TEXT NOT NULL, approved_at REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '');
 """
 
 
@@ -580,6 +583,29 @@ def rate_message(owner: int, sid: str, mid: int, rating: Optional[str]) -> dict:
         _event(c, "answer_feedback", owner, sid, ok=rating != "down", detail=f"{mid}:{rating or ''}")
         c.commit()
     return {"id": mid, "feedback": rating}
+
+
+def formula_approvals() -> Dict[str, dict]:
+    """{formula id: {"version", "approved_by", "approved_at", "note"}}: which formula versions an admin approved
+    (app/rag/formulas.py decides what that makes them)."""
+    with closing(_conn()) as c:
+        return {r["formula_id"]: {k: r[k] for k in ("version", "approved_by", "approved_at", "note")}
+                for r in c.execute("SELECT * FROM formula_approvals")}
+
+
+def approve_formula(fid: str, version: str, by: str, note: str = ""):
+    with closing(_conn()) as c:
+        c.execute("INSERT OR REPLACE INTO formula_approvals(formula_id, version, approved_by, approved_at, note) "
+                  "VALUES (?,?,?,?,?)", (fid, version, by, _now(), note[:500]))
+        _event(c, "formula_approved", detail=f"{fid} v{version}")
+        c.commit()
+
+
+def revoke_formula(fid: str):
+    with closing(_conn()) as c:
+        c.execute("DELETE FROM formula_approvals WHERE formula_id=?", (fid,))
+        _event(c, "formula_revoked", detail=fid)
+        c.commit()
 
 
 def record(kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):

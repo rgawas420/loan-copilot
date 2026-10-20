@@ -235,6 +235,46 @@ def admin_settings_update(body: SettingsIn, admin=Depends(admin_user)):
     return {"settings": out}
 
 
+@router.get("/admin/formulas")
+def admin_formulas(_=Depends(admin_user)):
+    """The formula library with each formula's source, method, test cases and verification status."""
+    from app.rag import formulas
+    return {"formulas": formulas.catalogue()}
+
+
+class ApproveIn(BaseModel):
+    version: str = Field(min_length=1, max_length=20)     # the version the admin reviewed: a newer one is refused
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/admin/formulas/{fid}/approve")
+def admin_formula_approve(fid: str, body: ApproveIn, admin=Depends(admin_user)):
+    """An admin's approval of one formula version: the formula must name its source and pass every test case."""
+    from app.rag import formulas
+    from app.services import accounts
+    f = formulas.get(fid)
+    if f is None:
+        raise HTTPException(404, "No such formula.")
+    if body.version != f.version:
+        raise HTTPException(409, f"The formula is now version {f.version}; review it again before approving.")
+    if formulas.failures(f) or not f.source:
+        raise HTTPException(400, "This formula fails a test case or names no source, so it cannot be approved.")
+    store.approve_formula(fid, f.version, admin.get("email") or str(admin["id"]), body.note)
+    accounts.log(admin["id"], "admin_formula_approved", f"{fid} v{f.version}")
+    return {"formula": next(x for x in formulas.catalogue() if x["id"] == fid)}
+
+
+@router.delete("/admin/formulas/{fid}/approve")
+def admin_formula_revoke(fid: str, admin=Depends(admin_user)):
+    from app.rag import formulas
+    from app.services import accounts
+    if formulas.get(fid) is None:
+        raise HTTPException(404, "No such formula.")
+    store.revoke_formula(fid)
+    accounts.log(admin["id"], "admin_formula_revoked", fid)
+    return {"ok": True}
+
+
 @router.get("/admin/storage")
 def admin_storage(_=Depends(admin_user)):
     return store.storage_report()

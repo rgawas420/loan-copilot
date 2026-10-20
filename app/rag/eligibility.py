@@ -100,11 +100,15 @@ NOT_COMPUTED = {"Construction Finance"}   # project-appraisal based; no income f
 
 def emi_to_principal(emi, roi_pct, years):
     r = roi_pct / 1200; n = years * 12
+    if r == 0:                                  # an interest-free loan: the EMIs simply add up
+        return emi * n
     return emi * (1 - (1 + r) ** -n) / r
 
 
 def emi(principal, roi_pct, years):
     r, n = roi_pct / 1200, round(years * 12)
+    if r == 0:
+        return principal / n
     return principal * r / (1 - (1 + r) ** -n)
 
 
