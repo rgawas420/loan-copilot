@@ -81,7 +81,9 @@ def add(kind: str, alias: str, canonical: str, by: str = "") -> dict:
         raise ValueError("An alias needs at least 2 characters.")
     if kind in ("bank", "product"):
         builtin = entities.BANKS if kind == "bank" else entities.PRODUCTS
-        owner = next((c for c, al in builtin.items() if entities._norm(alias) in al), None)
+        # "l & t" is taken when "l&t" is: the matchers read both the same way
+        owner = next((c for c, al in builtin.items()
+                      if any(entities._alias_re(a).fullmatch(entities._norm(alias)) for a in al)), None)
         if owner and owner != canonical:
             raise ValueError(f"'{alias}' already means {owner}.")
     with closing(_db()) as db:

@@ -33,6 +33,8 @@ BANKS: Dict[str, List[str]] = {
     "Utkarsh Small Finance Bank": ["utkarsh"],
     "Tata Capital": ["tata capital"],
     "L&T Finance": ["l&t finance", "l & t finance", "ltfs", "l&t"],
+    # its own name until the credit team confirms it is the same lender (its facts are filed separately)
+    "L&T Housing Finance": ["l&t housing finance", "l&t housing", "l&t hfl"],
     "PNB Housing Finance": ["pnb housing", "pnbhfl"],
     "Punjab National Bank": ["punjab national bank", "pnb"],
     "LIC Housing Finance": ["lic housing", "lic hfl", "lichfl"],
@@ -215,13 +217,20 @@ FOLLOWUP_START = re.compile(r"^\s*(and|what about|how about|same|also|what if|th
 PRONOUNS = re.compile(r"\b(it|its|that|this|they|them|those|these|same|there|above|previous|earlier)\b", re.I)
 
 
+_DOTTED = re.compile(r"(?<![a-z0-9.])(?:[a-z]\.){2,}[a-z]?(?![a-z0-9])")   # "h.d.f.c" -> "hdfc"
+_AMP = r"(?:\s*&\s*|\s+and\s+)"                                             # "l&t" = "l & t" = "l and t"
+
+
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").lower().replace("_", " ").replace("-", " ")).strip()
+    t = (text or "").lower().replace("_", " ").replace("-", " ")
+    return re.sub(r"\s+", " ", _DOTTED.sub(lambda m: m.group(0).replace(".", ""), t)).strip()
 
 
 @lru_cache(maxsize=4096)
 def _alias_re(alias: str) -> re.Pattern:
-    return re.compile(r"(?<![a-z0-9&])" + re.escape(alias).replace(r"\ ", r"\s+") + r"(?![a-z0-9&])")
+    """An alias as a whole-word pattern; "&" and the word "and" in it match each other, with or without spaces."""
+    body = _AMP.join(re.escape(p).replace(r"\ ", r"\s+") for p in re.split(r"\s*&\s*|\s+and\s+", alias))
+    return re.compile(r"(?<![a-z0-9&])" + body + r"(?![a-z0-9&])")
 
 
 def _find(text: str, table: Dict[str, List[str]]) -> List[str]:
