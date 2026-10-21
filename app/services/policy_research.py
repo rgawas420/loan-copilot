@@ -53,7 +53,7 @@ MAX_RESULTS = 5
 MAX_PAGES = 3                   # pages read per lender and loan type
 MAX_PAGE_CHARS = 12000          # relevant text kept per page (bounds the model's tokens)
 MIN_PAGE_CHARS = 120            # less relevant text than this: not a policy page
-_SAFE_QUERY = re.compile(r"[A-Za-z&.()'/ -]{3,200}")
+_SAFE_QUERY = re.compile(r"[A-Za-z&.()'/ -]{3,300}")   # every criterion of the longest lender and product: ~210
 
 
 class UnsafeQuery(ValueError):
@@ -153,7 +153,8 @@ def _search(lender: str, loan_type: str, criteria: List[str], domains: List[str]
             continue                                         # another product's page
         text = relevant(_clean(it.get("raw_content") or it.get("content") or ""))
         if len(text) >= MIN_PAGE_CHARS:
-            pages.append({"url": url, "title": (it.get("title") or url)[:200], "text": text})
+            pages.append({"url": url, "title": (it.get("title") or url)[:200], "text": text,
+                          "extraction": "page" if it.get("raw_content") else "snippet"})
     return pages[:MAX_PAGES]
 
 

@@ -14,14 +14,15 @@ salary, CIBIL, ROI or fee is written unless a fact row holds it. Facts tagged wi
 
 Contact, code, payout and pincode questions are not handled here (the directory and the table lookup answer them),
 nor are questions naming several lenders or products. With the lender's-website fallback switched on
-(OFFICIAL_WEB_FALLBACK), it answers those gaps instead, as before.
+(OFFICIAL_WEB_FALLBACK), the lender's site is read too, and the reply has three sections (with_website): what the
+knowledge base holds, what the website states, and what neither source has.
 """
 import logging
 import re
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 log = logging.getLogger(__name__)
 NOT_POLICY = {"Contacts", "Payout", "Codes", "Pincode list", "Company list"}   # document types that hold no policy
@@ -49,6 +50,24 @@ class PolicyGap:
         return f"{self.lender} {self.product}"
 
     def text(self) -> str:
+        return (f"**{self.what}**\n\nA complete {self.what} eligibility policy was not found in the knowledge base, "
+                "so its eligibility terms (minimum income, CIBIL, FOIR, rate, fees) can't be confirmed from our "
+                "sources.\n\n**What the knowledge base does have**\n" + "\n".join(self._held()) +
+                f"\n\nAsk the {self.lender} RM for the current {self.product} policy, or ask an admin to add it to "
+                "the knowledge base.")
+
+    def with_website(self) -> Tuple[str, str]:
+        """(the text before, the text after) the answer from the lender's website: the knowledge-base section first,
+        the website's answer in between, then what neither source has."""
+        head = (f"**{self.what}**\n\n**From our knowledge base**\nNo complete {self.what} policy is in the "
+                "knowledge base. It does have:\n" + "\n".join(self._held()) +
+                f"\n\n**From {self.lender}'s official website**\n")
+        tail = (f"\n\n**Not available**\nAnything asked that neither section above states is not in our sources. "
+                f"Ask the {self.lender} RM for the current {self.product} policy, or ask an admin to add it to the "
+                "knowledge base.")
+        return head, tail
+
+    def _held(self) -> List[str]:
         from app.services.policy_facts import FACTS
         have = []
         for r in self.approved[:FACTS_SHOWN]:
@@ -71,11 +90,7 @@ class PolicyGap:
         if groups:
             have.append(f"- **Other {self.lender} documents:** {'; '.join(groups)}. None of them is a "
                         f"{self.product} policy, so nothing from them is used here.")
-        return (f"**{self.what}**\n\nA complete {self.what} eligibility policy was not found in the knowledge base, "
-                "so its eligibility terms (minimum income, CIBIL, FOIR, rate, fees) can't be confirmed from our "
-                "sources.\n\n**What the knowledge base does have**\n" + "\n".join(have) +
-                f"\n\nAsk the {self.lender} RM for the current {self.product} policy, or ask an admin to add it to "
-                "the knowledge base.")
+        return have
 
     def chips(self) -> List[dict]:
         from app.rag import states
@@ -100,10 +115,7 @@ def _where(r: dict) -> str:
 
 def find(question: str, plan, selected) -> Optional[PolicyGap]:
     """The gap reply for this question, or None when the normal answer should run (see the module docstring)."""
-    from app.rag import official_answer
     if len(plan.banks) != 1 or len(plan.products) != 1 or NOT_HERE & set(plan.metrics):
-        return None
-    if official_answer.enabled():
         return None
     try:
         if any(c.bank_match and c.product_match and _is_policy(c) for c in selected):

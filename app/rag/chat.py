@@ -692,14 +692,20 @@ def _official_target(prep, llm) -> Optional["official_answer.Target"]:
 
 def _official_trace(prep, t, results, msgs, answer, post, llm, seconds) -> dict:
     return _web_trace(prep.mode, prep.question, results, msgs, answer, post, llm, seconds, route="official-web",
-                      prompt=("official-v2", official_answer.SYSTEM),
-                      detail=f"the knowledge base had no evidence; answered from {len(results)} page(s) of "
-                             f"{t.lender}'s own website ({', '.join(t.criteria)})")
+                      prompt=("official-v3", official_answer.SYSTEM),
+                      detail=f"the knowledge base had {'no ' + prep.gap.what + ' policy' if prep.gap else 'no evidence'}; "
+                             f"answered from {len(results)} page(s) of {t.lender}'s own website ({', '.join(t.criteria)})")
+
+
+def _official_state(prep, answer: str) -> dict:
+    info = official_answer.state(answer)
+    return {**info, "actions": prep.gap.chips()} if prep.gap else info
 
 
 def _stream_official(prep, t, llm, user_id, lang) -> Iterator[Tuple[str, object]]:
-    """Answer from the lender's own pages. Returns None when answered; else the search status (having sent only
-    status events): the caller then answers "not found", with official_answer.note for that status."""
+    """Answer from the lender's own pages (between the knowledge-base sections of a policy gap, when there is one).
+    Returns None when answered; else the search status (having sent only status events): the caller then answers
+    "not found" or the gap reply, with official_answer.note for that status."""
     from app.services import rag_debug
     yield "status", {"stage": "search", "text": f"Not in the knowledge base: checking {t.lender}'s website"}
     t0 = time.perf_counter()
@@ -710,21 +716,26 @@ def _stream_official(prep, t, llm, user_id, lang) -> Iterator[Tuple[str, object]
                                               f"from {t.lender}'s website"}
     yield "status", {"stage": "write", "text": "Preparing answer"}
     msgs, parts, done = official_answer.messages(prep.question, results, t.lender, lang), [], False
+    head, tail = prep.gap.with_website() if prep.gap else ("", "")
     try:
+        if head:
+            yield "token", head
         with purpose("answer_web"):
             for chunk in llm.stream(msgs):
                 if chunk.content:
                     parts.append(chunk.content)
                     yield "token", chunk.content
+        if tail:
+            yield "token", tail
         done = True
     finally:
-        answer = "".join(parts)
+        answer = "".join(parts)                       # the website's answer alone is checked against the pages
         post = _web_post(answer, prep.question, results)
-        rag_debug.record(_official_trace(prep, t, results, msgs, answer, post, llm,
+        rag_debug.record(_official_trace(prep, t, results, msgs, head + answer + (tail if done else ""), post, llm,
                                          {"total_s": round(time.perf_counter() - t0, 3),
                                           **({} if done else {"stopped": True})}), user_id, "chat")
     yield "sources", post["sources"] if official_answer.found(answer) else []
-    yield "state", official_answer.state(answer)
+    yield "state", _official_state(prep, answer)
     if post["unsupported"]:
         yield "verification", {"unsupported": post["unsupported"]}
     return None
@@ -924,7 +935,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             return
         web_note = official_answer.note(official, status)
     if prep.not_found or prep.direct:
-        text = prep.direct or _with_note(language.not_found(prep.language, NOTHING_FOUND), web_note)
+        text = _with_note(prep.direct or language.not_found(prep.language, NOTHING_FOUND), web_note)
         post = prep.finish(text)
         prep.state_info = states.decide(prep, post, None)
         _record(prep, text, post, None, {}, user_id, "chat")
@@ -1058,15 +1069,17 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         with purpose("answer_web"):
             answer = llm.invoke(msgs).content.strip()
         post = _web_post(answer, question, results)
-        data = _official_trace(prep, official, results, msgs, answer, post, llm,
+        head, tail = prep.gap.with_website() if prep.gap else ("", "")
+        data = _official_trace(prep, official, results, msgs, head + answer + tail, post, llm,
                                {"total_s": round(time.perf_counter() - t0, 3)})
         found = official_answer.found(answer)
-        return {"answer": answer, "sources": post["sources"] if found else [], "unsupported_figures": post["unsupported"],
-                "not_found": not found, "llm_skipped": False, "state": official_answer.state(answer),
+        return {"answer": head + answer + tail, "sources": post["sources"] if found else [],
+                "unsupported_figures": post["unsupported"], "not_found": not found and not prep.gap,
+                "llm_skipped": False, "state": _official_state(prep, answer),
                 "trace_id": rag_debug.record(data, user_id, origin), "trace": data}
     generation, t0 = None, time.perf_counter()
     if prep.direct:
-        answer = prep.direct
+        answer = _with_note(prep.direct, web_note)
     elif prep.not_found:
         answer = _with_note(language.not_found(prep.language, NOTHING_FOUND), web_note)
     elif llm is None:

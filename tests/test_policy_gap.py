@@ -89,7 +89,70 @@ def test_an_untagged_document_naming_the_product_is_not_a_gap(kb_with_lt):
     assert _gap("L&T personal loan eligibility") is None
 
 
-def test_nothing_held_or_the_website_fallback_on_means_the_normal_answer(kb_with_lt, monkeypatch):
+def test_nothing_held_means_the_normal_answer(kb_with_lt):
     assert _gap("Axis Bank gold loan eligibility") is None                           # nothing at all for Axis
-    monkeypatch.setattr(official_answer, "enabled", lambda: True)
-    assert _gap("L&T personal loan eligibility") is None
+
+
+LT_PAGE = """L&T Finance Personal Loan
+Interest rate starting from 11% p.a.*
+Loan amount up to Rs. 30 lakh for salaried customers.
+Processing fee up to 2% of the loan amount plus GST.
+Eligibility: salaried individuals aged 21 to 58 years."""
+LT_Q = "personal loan of L&T Finance for salary person"
+
+
+@pytest.fixture
+def lt_site(kb_with_lt, monkeypatch):
+    """The fallback on: the L&T site search and the model are fakes; the knowledge-base search finds nothing."""
+    import langchain_tavily
+    import app.rag.chat as chat
+    import app.rag.retrieval as retrieval
+    from tests.test_official_answer import FakeLLM
+    from tests.test_policy_research import FakeSearch
+    monkeypatch.setattr(retrieval, "vector_hits", lambda *a, **k: [])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda *a, **k: [])
+    monkeypatch.setattr(langchain_tavily, "TavilySearch", FakeSearch)
+    s = official_answer.get_settings()
+    monkeypatch.setattr(s, "tavily_api_key", "test-key")
+    monkeypatch.setattr(s, "official_web_fallback", True)
+    FakeSearch.sent = []
+    FakeSearch.results = [{"url": "https://www.ltfinance.com/personal-loan", "title": "L&T Personal Loan",
+                           "raw_content": LT_PAGE}]
+    llm = FakeLLM("From L&T Finance's website (not confirmed by Urban Money): interest rate starting from 11% p.a.* "
+                  "[W1]. The page does not state the minimum CIBIL or FOIR.")
+    monkeypatch.setattr(chat, "get_llm", lambda kind="fast", **k: llm)
+    return FakeSearch
+
+
+def test_with_the_website_fallback_the_gap_reply_and_the_website_answer_come_together(lt_site):
+    from tests.test_official_answer import _stream
+    ev = _stream(LT_Q)
+    text = "".join(p for k, p in ev if k == "token")
+    kb_part, rest = text.split("**From L&T Finance's official website**")
+    web_part, missing = rest.split("**Not available**")
+    assert "**From our knowledge base**" in kb_part and "3% up to 5 Cr" in kb_part and "pending review" in kb_part
+    assert "starting from 11% p.a.*" in web_part and "3% up to 5 Cr" not in web_part
+    assert "Ask the L&T Finance RM for the current Personal Loan policy" in missing
+    st = dict(ev)["state"]
+    assert st["state"] == states.ANSWER_PARTIALLY_VERIFIED and "not yet confirmed by Urban Money" in st["notice"]
+    assert st["actions"] == [states.action("Personal Loan RMs", "L&T Finance Personal Loan RM")]
+    assert [x["url"] for x in dict(ev)["sources"]] == ["https://www.ltfinance.com/personal-loan"]
+    assert "verification" not in dict(ev), dict(ev)["verification"]   # knowledge-base figures: not checked as web ones
+    assert lt_site.sent and "salary person" not in lt_site.sent[0]
+    assert "credit score CIBIL" in lt_site.sent[0]           # the policy in general: every criterion
+
+
+def test_a_site_with_no_page_leaves_the_gap_reply_saying_the_site_was_checked(lt_site):
+    import app.rag.chat as chat
+    lt_site.results = []
+    r = chat.run("kb", LT_Q, require_llm=True)
+    assert r["answer"].startswith("**L&T Finance Personal Loan**\n\nA complete")
+    assert r["answer"].endswith(official_answer.SEARCHED.format(lender="L&T Finance"))
+    assert r["state"]["state"] == states.KNOWLEDGE_BASE_GAP
+
+
+def test_the_non_streaming_answer_has_the_same_sections(lt_site):
+    import app.rag.chat as chat
+    r = chat.run("kb", LT_Q, require_llm=True)
+    assert "**From our knowledge base**" in r["answer"] and "starting from 11% p.a.*" in r["answer"]
+    assert r["state"]["state"] == states.ANSWER_PARTIALLY_VERIFIED and not r["not_found"]
