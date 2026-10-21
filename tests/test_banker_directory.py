@@ -228,3 +228,65 @@ def test_close_city_reads_misspelt_cities_only():
     assert bd._close_city("rm in banglore".split(), names) == "Bangalore"
     assert bd._close_city("give rm list of home loan branch manager".split(), names) == ""
     assert bd._close_city("puna".split(), names) == ""            # too short to guess
+
+
+# ------------------------------------------------------------------ a contact question naming no city
+LT = [["L & T", "Personal Loan", "Pune", "Amol Patil", "9800000101"],
+      ["L&T Finance", "PL", "Pune", "Sana Shaikh", "9800000102"],
+      ["L and T", "Personal Loan", "Mumbai", "Ravi Iyer", "9800000103"],
+      ["L&T", "Business Loan", "Pune", "Kiran Rao", "9800000104"],
+      ["L&T", "", "Nagpur", "Meena Das", "9800000105"],
+      ["L&T Housing Finance", "Home Loan", "Pune", "Asha Kulkarni", "9800000106"],
+      ["HDFC Bank", "Personal Loan", "Delhi", "Vikas Jain", "9800000107"]]
+
+
+def _rm_cities(question):
+    from app.rag import chat
+    from app.rag.retrieval import understand
+    return chat._rm_cities(question, understand(question, None, None, use_llm=False))
+
+
+def test_a_contact_question_without_a_city_gets_the_cities_not_names(folder):
+    _xlsx(folder / "03 - Banker & RM Lists" / "Pan India RM list Aug 2026.xlsx", LT)
+    kb.sync()
+    with closing(kb._db()) as db:
+        c = bd.city_counts(db, "L&T Finance", "Personal Loan")
+    assert c["cities"] == [("Pune", 2), ("Mumbai", 1)] and c["bankers"] == 3      # "L & T", "L&T Finance", "L and T"
+    assert c["general"] == (1, 1) and c["lists"] == 1                             # Meena: list names no loan type
+
+    for q in ("L & T personal loan RM", "L and T PL contact number", "Who is the RM for L&T personal loan?"):
+        s = _rm_cities(q)
+        assert s is not None and s.cities == ["Pune", "Mumbai"], q
+        text = s.text()
+        assert "| Pune | 2 |" in text and "Which city" in text and "Pan India RM list Aug 2026" in text
+        assert not any(x in text for x in ("Amol", "Sana", "Ravi", "98000001"))      # no names before the city
+        assert "Business Loan" not in text and "Asha" not in text                 # other product / other lender
+        assert [a["text"] for a in s.chips()][:2] == [f"{q.rstrip(' ?.')} in Pune", f"{q.rstrip(' ?.')} in Mumbai"]
+        assert s.chips()[-1]["send"] is False
+
+    from types import SimpleNamespace
+    from app.rag import states
+    prep = SimpleNamespace(profile=None, route_obj=None, state=states.MORE_INFORMATION_REQUIRED, refs=[],
+                           bankers=None, rm_cities=_rm_cities("L&T PL RM"))
+    assert [a["label"] for a in states.decide(prep, {}, None)["actions"]] == ["Pune", "Mumbai", "Other city"]
+
+
+def test_the_city_summary_is_only_for_one_lender_without_a_city(folder):
+    _xlsx(folder / "03 - Banker & RM Lists" / "Pan India RM list Aug 2026.xlsx", LT)
+    kb.sync()
+    assert _rm_cities("L & T personal loan RM in Pune") is None                   # the banker match answers
+    assert _rm_cities("L&T personal loan payout") is None                         # not a contact question
+    assert _rm_cities("L&T PL code contact") is None
+    assert _rm_cities("personal loan RM") is None                                 # no lender
+    assert _rm_cities("L&T and HDFC personal loan RM") is None                    # two lenders
+    assert _rm_cities("L&T personal loan and business loan RM") is None           # two loan types
+    assert _rm_cities("Axis Bank personal loan RM") is None                       # no banker for it: normal search
+
+    s = _rm_cities("L&T home loan RM")                                            # L&T Housing Finance is another lender
+    assert s.cities == [] and s.chips() == []
+    assert s.text().startswith("The RM lists have no L&T Finance Home Loan RM. They list L&T Finance RMs for: "
+                               "Personal Loan (3), Business Loan (1).")
+    with closing(kb._db()) as db:
+        db.execute("UPDATE dir_meta SET value='stale' WHERE key='fingerprint'")
+        db.commit()
+    assert _rm_cities("L&T personal loan RM") is None                             # out-of-date directory: not used

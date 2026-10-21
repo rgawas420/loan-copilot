@@ -476,6 +476,35 @@ def records(db, city: str, loan_type: str = "", lenders: Optional[List[str]] = N
     return [dict(r) for r in db.execute(sql + " ORDER BY c.last_seen DESC", args)]
 
 
+def city_counts(db, lender: str, loan_type: str = "") -> dict:
+    """A lender's bankers per city, for a contact question naming no city: {cities: [(city, bankers)], bankers,
+    general: (bankers, cities) in lists naming no loan type, other_products: {product: bankers} when none is listed
+    for the loan type, lists, newest}. Active lists only (the directory is built from them)."""
+    product = canonical_product(loan_type) if loan_type else ""
+    base = ("FROM dir_coverage c JOIN dir_bankers b USING(banker_id) JOIN dir_lenders l USING(lender_id) "
+            "WHERE l.name_key = ?")
+    args: list = [key(lender)]
+    scope = base + (" AND c.product = ?" if product else "")
+    sargs = args + ([product] if product else [])
+    cities = [(r[0], r[1]) for r in db.execute(
+        f"SELECT MIN(c.city), COUNT(DISTINCT c.banker_id) AS n {scope} GROUP BY c.city_key ORDER BY n DESC, MIN(c.city)",
+        sargs)]
+    total = db.execute(f"SELECT COUNT(DISTINCT c.banker_id) {scope}", sargs).fetchone()[0]
+    lists = db.execute(f"SELECT COUNT(DISTINCT c.source_path) {scope}", sargs).fetchone()[0]
+    newest = db.execute(f"SELECT c.source_title {scope} ORDER BY c.last_seen DESC, c.priority DESC LIMIT 1",
+                        sargs).fetchone()
+    general, other = (0, 0), {}
+    if product:
+        general = tuple(db.execute(f"SELECT COUNT(DISTINCT c.banker_id), COUNT(DISTINCT c.city_key) {base} "
+                                   "AND c.product = ''", args).fetchone())
+        if not cities:
+            other = {r[0]: r[1] for r in db.execute(
+                f"SELECT c.product, COUNT(DISTINCT c.banker_id) AS n {base} AND c.product NOT IN ('', ?) "
+                "GROUP BY c.product ORDER BY n DESC", args + [product])}
+    return {"lender": lender, "product": product, "cities": cities, "bankers": total, "general": general,
+            "other_products": other, "lists": lists, "newest": newest[0] if newest else ""}
+
+
 _city_names: Dict[str, List[str]] = {}
 
 

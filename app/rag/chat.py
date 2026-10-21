@@ -151,6 +151,7 @@ class Prepared:
         self.calculation = None             # a calculation the app computed (app/rag/calc_question.py)
         self.survey = None                  # "which lenders accept R-Zone ...": a passage per lender (app/rag/survey.py)
         self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
+        self.rm_cities = None               # a lender's RMs per city, for a contact question naming no city
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
@@ -210,11 +211,23 @@ class Prepared:
             # "R zone lenders in Pune (with RMs)": which lenders accept it, before the city's bankers of any lender
             self.survey = None if self.calculation or self.draft else _survey(question, plan)
             self.bankers = None if self.calculation or self.survey else _banker_question(question, plan)
-            self.lookup = None if self.bankers or self.survey else _table_lookup(question, plan)
-            self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
-            self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
-                                                supporting=bool(self.bankers or self.lookup or self.facts or self.survey
-                                                                or self.calculation))
+            # "L&T personal loan RM" without a city: the cities the lender has RMs in, and which one (no names)
+            self.rm_cities = (None if self.calculation or self.draft or self.survey or self.bankers
+                              else _rm_cities(question, plan))
+            if self.rm_cities:
+                self.direct, self.state = self.rm_cities.text(), states.MORE_INFORMATION_REQUIRED
+                self.retrieval = retrieval.Retrieval(
+                    plan=plan, candidates=[], selected=[], passes=[], timings={},
+                    validation={"sufficient": True, "reason": "", "checks": [
+                        {"check": "RM lists by city", "ok": True, "info": True,
+                         "detail": f"{self.rm_cities.counts['bankers']} bankers in "
+                                   f"{len(self.rm_cities.cities)} cities; asked for the city (not searched)"}]})
+            else:
+                self.lookup = None if self.bankers or self.survey else _table_lookup(question, plan)
+                self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
+                self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
+                                                    supporting=bool(self.bankers or self.lookup or self.facts
+                                                                    or self.survey or self.calculation))
         if self.focus or profile or self.direct:
             self.lookup = None
         docs = self.retrieval.docs
@@ -353,6 +366,7 @@ class Prepared:
                 "context_refs": [{k: r.get(k) for k in ("ref", "source", "title", "page")} for r in self.refs],
                 "lookup": self.lookup.trace() if self.lookup else None,
                 "survey": self.survey.trace() if self.survey else None,
+                "rm_cities": self.rm_cities.trace() if self.rm_cities else None,
                 "evidence": evidence.records(answer, self.refs, {f"S{i}": d.page_content for i, d in enumerate(self.docs, 1)}),
                 "prompt": {"version": grounding.PROMPT_VERSION, "system": self.messages[0].content,
                            "context": self.context, "full": grounding.prompt_text(self.messages)},
@@ -396,6 +410,22 @@ def _banker_question(question: str, plan) -> Optional["bankers.Match"]:
         log.exception("Banker directory lookup failed")
         return None
     return bankers.combine(found) if found else None
+
+
+def _rm_cities(question: str, plan) -> Optional["bankers.CitySummary"]:
+    """A contact question naming one lender, at most one loan type and no city: the lender's RMs per city."""
+    from app.services import banker_directory
+    text = plan.standalone if plan.rewrite == "llm" else question
+    if not (_ASKS_BANKER.search(text) and len(plan.banks) == 1 and len(plan.products) <= 1) \
+            or {"code", "payout", "pincode"} & set(plan.metrics):
+        return None
+    try:
+        if banker_directory.known_city(text):
+            return None
+        return bankers.city_summary(question, plan.banks[0], plan.products[0] if plan.products else "")
+    except Exception:
+        log.exception("RM city summary failed")
+        return None
 
 
 def _is_contacts(doc) -> bool:
@@ -494,6 +524,8 @@ def _record(prep: Prepared, answer: str, post: dict, generation, timings, user_i
 
 def _status_after_search(prep: Prepared) -> dict:
     r = prep.retrieval
+    if prep.rm_cities:
+        return {"stage": "read", "text": f"Counted RMs in {len(prep.rm_cities.cities)} cities"}
     if prep.direct:
         return {"stage": "read", "text": "Some customer details are missing"}
     if prep.focus:

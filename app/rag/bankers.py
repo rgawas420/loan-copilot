@@ -366,3 +366,71 @@ def number(match: Match, refs: List[dict]) -> None:
     by_source = {r.get("source"): r.get("ref") for r in refs if r.get("ref")}
     for b in match.top:
         b.ref = f"[{by_source[b.path]}]" if by_source.get(b.path) else ""
+
+
+# ------------------------------------------------------------------ no city: where the lender has bankers
+CITIES_SHOWN = 12                 # cities in the summary table
+CITY_CHIPS = 4                    # cities offered as one-tap replies
+MORE_CITIES_NAMED = 30            # further cities named in one line; beyond this only counted
+
+
+@dataclass
+class CitySummary:
+    """"L&T personal loan RM" without a city: how many bankers the RM lists hold per city, and the question which
+    city. Names and numbers are only shown once the city is known (the lists hold hundreds per lender)."""
+    question: str
+    counts: dict
+
+    @property
+    def cities(self) -> List[str]:
+        return [c for c, _ in self.counts["cities"]]
+
+    def text(self) -> str:
+        c = self.counts
+        what = f"{c['lender']} {c['product']}".strip()
+        if not c["cities"]:
+            other = ", ".join(f"{p} ({n})" for p, n in c["other_products"].items())
+            return (f"The RM lists have no {what} RM. They list {c['lender']} RMs for: {other}.\n\n"
+                    "Ask for one of these loan types with the city to see the RMs.")
+        n_cities = len(c["cities"])
+        rows = "\n".join(f"| {city} | {n} |" for city, n in c["cities"][:CITIES_SHOWN])
+        rest = [city for city, _ in c["cities"][CITIES_SHOWN:]]
+        more = ""
+        if rest:
+            more = (f"\n\nAlso listed: {', '.join(sorted(rest))}." if len(rest) <= MORE_CITIES_NAMED
+                    else f"\n\nAnd {len(rest)} more cities.")
+        general = ""
+        if c["general"][0]:
+            general = (f"\n\nAnother {c['general'][0]} {c['lender']} RM(s) in {c['general'][1]} cities are in lists "
+                       "that name no loan type.")
+        lists = f"{c['lists']} RM list{'' if c['lists'] == 1 else 's'}"
+        return (f"The RM lists have **{c['bankers']} {what} RM{'' if c['bankers'] == 1 else 's'}** for "
+                f"**{n_cities} cit{'y' if n_cities == 1 else 'ies'}** (one RM can cover several cities). "
+                f"**Which city do you need?** I'll list the RMs there.\n\n"
+                f"| City | RMs |\n|---|---:|\n{rows}{more}{general}\n\n"
+                f"From {lists} in the knowledge base (newest: {c['newest']}).")
+
+    def chips(self) -> List[dict]:
+        from app.rag import states
+        asked = self.question.rstrip(" ?.")
+        if not self.cities:
+            return []
+        return ([states.action(city, f"{asked} in {city}") for city in self.cities[:CITY_CHIPS]]
+                + [states.action("Other city", f"{asked} in ", send=False)])
+
+    def trace(self) -> dict:
+        return {**self.counts, "cities": self.counts["cities"][:CITIES_SHOWN], "city_count": len(self.counts["cities"])}
+
+
+def city_summary(question: str, lender: str, loan_type: str = "") -> Optional[CitySummary]:
+    """The summary for one lender (and loan type), or None when the directory is not built or the lender has no
+    banker in it (the normal search then answers)."""
+    from app.services import banker_directory
+    from app.services.knowledge_base import _db
+    with closing(_db()) as db:
+        if not banker_directory.ready(db):
+            return None
+        counts = banker_directory.city_counts(db, lender, loan_type)
+    if not counts["cities"] and not counts["other_products"]:
+        return None
+    return CitySummary(question=question, counts=counts)
