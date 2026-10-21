@@ -31,7 +31,7 @@ from app.rag import entities, rerank
 from app.rag.entities import METRICS, VALUE_PATTERNS
 
 log = logging.getLogger(__name__)
-RETRIEVAL_VERSION = "hybrid-rerank-v3"      # v3: one longer retry when the vector search failed
+RETRIEVAL_VERSION = "hybrid-rerank-v4"      # v4: reserved slots for the asked lender + product (v3: vector retry)
 RRF_K = 60
 WEIGHTS = {"vector": 1.0, "lexical": 1.0, "exact": 2.0, "raw": 0.5}
 RAW_K = 3                       # raw staging rows / Drive originals added per question (app/services/raw_evidence.py)
@@ -45,6 +45,11 @@ TYPE_FOR_METRIC = {"payout": {"Payout"}, "code": {"Codes"}, "contact": {"Contact
 MAX_HISTORY_TURNS = 4
 RECOVERY_TIMEOUT_SCALE = 3           # the recovery search waits this many times VECTOR_TIMEOUT_S
 SUPPORTING_CANDIDATES = 10           # candidates reranked when passages only support a directory / lookup answer
+# A passage naming the asked lender AND product is reranked even when the hybrid search ranked it below the pool
+# (a sheet whose row says "L & T" among 60 other lenders), and may fill an empty slot below the threshold.
+ENTITY_RESERVED = 4                  # such passages added to the reranking pool beyond its size
+ENTITY_BELOW_THRESHOLD = 2           # of them selected below the relevance threshold, into free slots only
+ENTITY_FLOOR = 0.05                  # the reranker score they still need (0 = unrelated text)
 
 
 # ------------------------------------------------------------------ query understanding
@@ -223,6 +228,8 @@ class Candidate:
     dropped: str = ""
     selected: bool = False
     newer_edition: str = ""                     # label of a newer edition of this document in the pool
+    reserved: bool = False                      # reranked for naming the lender and product, not for its rank
+    below_threshold: bool = False               # selected for naming the lender and product, below the threshold
 
     def view(self, text_chars: int = 700) -> dict:
         m = self.doc.metadata
@@ -235,6 +242,7 @@ class Candidate:
                 "fused": _r(self.fused, 5), "rerank": _r(self.rerank), "priority": self.priority, "score": _r(self.score),
                 "bank_match": self.bank_match, "product_match": self.product_match,
                 "dropped": self.dropped, "selected": self.selected, "newer_edition": self.newer_edition,
+                "reserved": self.reserved, "below_threshold": self.below_threshold,
                 "text": self.doc.page_content[:text_chars]}
 
 
@@ -421,7 +429,13 @@ def apply_filters(plan: Plan, cands: Dict[str, Candidate], bank_filter: bool = T
 # ------------------------------------------------------------------ reranking + selection
 def rerank_and_select(plan: Plan, cands: Dict[str, Candidate], pool_size: Optional[int] = None) -> dict:
     s = get_settings()
-    pool = sorted((c for c in cands.values() if not c.dropped), key=lambda c: -c.fused)[:pool_size or s.rag_candidates]
+    ranked = sorted((c for c in cands.values() if not c.dropped), key=lambda c: -c.fused)
+    pool = ranked[:pool_size or s.rag_candidates]
+    if plan.banks and plan.products:
+        extra = [c for c in ranked[len(pool):] if c.bank_match and c.product_match][:ENTITY_RESERVED]
+        for c in extra:
+            c.reserved = True
+        pool += extra
     weights = {}
     for b in plan.banks:
         for a in entities.bank_aliases(b):
@@ -461,7 +475,24 @@ def rerank_and_select(plan: Plan, cands: Dict[str, Candidate], pool_size: Option
         per_doc[src] = per_doc.get(src, 0) + 1
         c.selected = True
         picked.append(c)
+    below = []
+    if threshold and plan.banks and plan.products:
+        # free slots: the asked lender's passages for the asked product, however the question was worded
+        for c in pool:
+            if len(picked) >= s.rag_top_k or len(below) >= ENTITY_BELOW_THRESHOLD:
+                break
+            if c.selected or not (c.bank_match and c.product_match) or c.rerank is None or c.rerank < ENTITY_FLOOR:
+                continue
+            src, body = c.doc.metadata.get("source"), _body_key(c.doc.page_content)
+            if per_doc.get(src, 0) >= PER_DOCUMENT_CAP or body in seen:
+                continue
+            seen.add(body)
+            per_doc[src] = per_doc.get(src, 0) + 1
+            c.selected = c.below_threshold = True
+            picked.append(c)
+            below.append(c.key)
     return {"reranker": used, "pool": len(pool), "threshold": threshold, "duplicates_skipped": duplicates,
+            "reserved": [c.key for c in pool if c.reserved], "below_threshold": below,
             "selected": [c.key for c in picked]}
 
 
@@ -508,7 +539,9 @@ def _has_value(text: str, metric: str) -> bool:
 
 
 def validate(plan: Plan, selected: List[Candidate]) -> dict:
-    """Is there reliable evidence for this question in the selected passages?"""
+    """Is there reliable evidence for this question in the selected passages? Passages taken below the threshold for
+    naming the lender and product are sent along, but are not evidence here: they must not stop the wider pass."""
+    selected = [c for c in selected if not c.below_threshold]
     checks = []
     top = max(((c.rerank if c.rerank is not None else c.score) for c in selected), default=None)
     checks.append({"check": "relevant passages", "ok": bool(selected),

@@ -2,9 +2,10 @@
 L&T Finance for salary person"): the app says so and shows what it does hold, instead of "not found".
 
 It answers only when both are true:
-1. no ACTIVE document is tagged with this lender and product as a policy (eligibility, policy, rate sheet,
-   brochure, general); contact lists, payout grids, code books and pincode lists do not count;
-2. no passage the search selected names both the lender and the product.
+1. no ACTIVE document is tagged with this lender and product, other than contact lists, payout grids, code books,
+   pincode and company lists (they hold no policy);
+2. no passage the search selected names both the lender and the product, other than from such lists (a row
+   "L & T | Personal Loan | Amol" names both, but is not the policy).
 Then the reply lists, each with its source: approved policy facts for exactly this product, facts still pending
 review (marked so), the RM lists' coverage (counts only, no names), and the lender's other documents by product
 (named, never used: a business-loan program is not a personal-loan policy). Nothing is inferred: no minimum
@@ -23,7 +24,7 @@ from datetime import date
 from typing import Dict, List, Optional
 
 log = logging.getLogger(__name__)
-POLICY_TYPES = {"Eligibility", "Policy", "Rate sheet", "Product brochure", "General", "Reference", "FAQ"}
+NOT_POLICY = {"Contacts", "Payout", "Codes", "Pincode list", "Company list"}   # document types that hold no policy
 NOT_HERE = {"code", "payout", "pincode", "contact"}
 TITLES_SHOWN = 2                  # other documents named per loan type
 FACTS_SHOWN = 8
@@ -104,13 +105,21 @@ def find(question: str, plan, selected) -> Optional[PolicyGap]:
         return None
     if official_answer.enabled():
         return None
-    if any(c.bank_match and c.product_match for c in selected):
-        return None
     try:
+        if any(c.bank_match and c.product_match and _is_policy(c) for c in selected):
+            return None
         return _build(question, plan.banks[0], plan.products[0])
     except Exception:
         log.exception("Policy gap check failed")
         return None
+
+
+def _is_policy(c) -> bool:
+    """A selected passage that can hold a policy: not from a contact list, payout grid, code book or pincode list
+    (a row "L & T | Personal Loan | Amol" names both, but is not the policy). Unknown documents count."""
+    from app.services import kb_versions
+    a = kb_versions.authority_map().get(c.doc.metadata.get("source") or "") or {}
+    return a.get("doc_type") not in NOT_POLICY
 
 
 def _build(question: str, lender: str, product: str) -> Optional[PolicyGap]:
@@ -125,7 +134,7 @@ def _build(question: str, lender: str, product: str) -> Optional[PolicyGap]:
     with closing(_db()) as db:
         docs = [dict(r) for r in db.execute("SELECT path, title, product, doc_type FROM kb_docs WHERE bank=?", (lender,))]
         docs = [d for d in docs if d["path"] in active]
-        if any(d["product"] == product and (d["doc_type"] or "General") in POLICY_TYPES for d in docs):
+        if any(d["product"] == product and d["doc_type"] not in NOT_POLICY for d in docs):
             return None                     # a policy document exists: the search answers (or misses) it
         for d in docs:
             if d["product"] == product:     # this product's contact list / payout grid: not a policy
@@ -144,7 +153,7 @@ def _build(question: str, lender: str, product: str) -> Optional[PolicyGap]:
             "ORDER BY status, fact, effective_from DESC", (key(lender), product, APPROVED, PENDING, today, today))]
     # an untagged policy document of the lender's that names the product may be its policy: not a gap
     for d in docs:
-        if not d["product"] and (d["doc_type"] or "General") in POLICY_TYPES and any(
+        if not d["product"] and d["doc_type"] not in NOT_POLICY and any(
                 entities.mentions(c.page_content, [product], entities.table("product"))
                 for c in document_chunks(d["path"], CHUNKS_READ)):
             return None
