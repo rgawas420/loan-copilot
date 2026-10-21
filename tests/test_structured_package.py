@@ -256,3 +256,22 @@ def test_identical_batch_dataset_reuses_main_search_entries(monkeypatch, tmp_pat
     assert len(hits) == 1
     kb.sync()
     assert len(kb.lexical_search('Zephyr Solar', 5)) == 1
+
+
+def test_policy_chunks_of_compilations_are_left_out(monkeypatch, tmp_path):
+    import json
+    main = _setup(monkeypatch, tmp_path)
+    _write(main / "sources.csv", "source_id,source_version_id,title,source_url,category\n"
+                                 "m1,v1,Pan India RM List Aug 2026.xlsx,u,contacts\n"
+                                 "merged,v2,Merged_All_Files_Single_Sheet-1.xlsx,u,derived_compilation\n"
+                                 "jul,v3,JULY 26 PAYOUT SHEET.xls,u,payouts\n")
+    _write(main / "policy_chunks.jsonl", "".join(json.dumps(r) + "\n" for r in [
+        {"chunk_id": "a", "text": "Quokka Finance personal loan payout 2.5%", "source_id": "jul"},
+        {"chunk_id": "b", "text": "Quokka Finance personal loan payout 2.5% (merged copy)", "source_id": "merged"}]))
+    kb.sync()
+    hits = kb.lexical_search("Quokka payout", 5)
+    assert hits and all("merged copy" not in d.page_content for d in hits)
+    assert any("SOURCE TITLE: JULY 26 PAYOUT SHEET.xls" in d.page_content for d in hits)   # only copy: kept
+    with closing(kb._db()) as db:
+        rows = [r[0] for r in db.execute("SELECT text FROM kb_rows WHERE path='Structured Package/policy_chunks.csv'")]
+    assert len(rows) == 1 and "JULY 26" in rows[0]

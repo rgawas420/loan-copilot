@@ -42,9 +42,14 @@ BY = "system (structured package)"
 PREFIX = "Structured Package/"
 META_ROWS_KEY = "structured_package:rows"
 META_FACTS_KEY = "structured_package:facts"
-PACKAGE_VERSION = "4"             # bump when the rows built from the package change: the next sync re-imports
+PACKAGE_VERSION = "5"             # bump when the rows built from the package change: the next sync re-imports
                                   # 2: contacts split back into their RM lists (contact_evidence.csv)
                                   # 3: batches, both column layouts, code holders / asset and area conditions
+                                  # 5: policy chunks of derived compilations left out
+# Sources the package marks as compilations of other files ("Merged_All_Files_Single_Sheet", "Loan Reference
+# Master"): their policy chunks repeat every lender's rows, so a question about one lender matched hundreds of them
+# and they outranked the original documents. The originals' own chunks (or files) are kept.
+COMPILATION = "derived_compilation"
 
 
 @dataclass
@@ -280,6 +285,8 @@ def _business_rows(path: Path, sources: Dict[str, dict]) -> List[Part]:
     """Keep business records searchable with their original labels and review status."""
     rows = []
     for record in _records(path.parent, path.stem):
+        if path.stem == "policy_chunks" and sources.get(record.get("source_id", ""), {}).get("category") == COMPILATION:
+            continue
         bits = ["Imported business data; verify pending records before applying lending rules"]
         for key, value in record.items():
             if value is None or value == "" or key in {"embedding", "vector"}:
