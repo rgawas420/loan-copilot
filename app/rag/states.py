@@ -157,6 +157,8 @@ def decide(prep, post: dict, conf: Optional[dict]) -> dict:
         acts = missing_actions(prof.missing_for_bankers())
     elif state == MORE_INFORMATION_REQUIRED and getattr(prep, "rm_cities", None):
         acts = prep.rm_cities.chips()
+    elif state == KNOWLEDGE_BASE_GAP and getattr(prep, "gap", None):
+        acts = prep.gap.chips()
     elif state == CLARIFICATION_REQUIRED and route is not None:
         acts = [action(o[:40], o) for o in route.options]
     elif prof is not None and prep.bankers is not None and state not in RETRY:

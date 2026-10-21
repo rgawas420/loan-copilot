@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
-                     official_answer, retrieval, smalltalk, states, websearch)
+                     official_answer, policy_gap, retrieval, smalltalk, states, websearch)
 from langchain_core.documents import Document
 
 from app.rag.llm import answer_params, get_llm, model_name, provider
@@ -152,6 +152,7 @@ class Prepared:
         self.survey = None                  # "which lenders accept R-Zone ...": a passage per lender (app/rag/survey.py)
         self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
         self.rm_cities = None               # a lender's RMs per city, for a contact question naming no city
+        self.gap = None                     # no policy for the lender's product: what is held instead (policy_gap.py)
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
@@ -243,6 +244,13 @@ class Prepared:
         if self.facts:      # approved values come before everything else
             docs = [self.facts] + docs
         self.docs, self.shortened = docs, False
+        # "L&T personal loan for salaried" with no L&T personal-loan policy: what the knowledge base does hold
+        if (mode == "kb" and not (self.attachments or partial or profile or self.focus or self.direct
+                                  or self.calculation or self.draft or self.survey or self.bankers or self.lookup
+                                  or self.facts or self.statement or self.financials)):
+            self.gap = policy_gap.find(question, self.retrieval.plan, self.retrieval.selected)
+            if self.gap:
+                self.direct, self.state = self.gap.text(), states.KNOWLEDGE_BASE_GAP
         # A knowledge-base question with no reliable evidence is answered "not found" without the LLM.
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
@@ -367,6 +375,7 @@ class Prepared:
                 "lookup": self.lookup.trace() if self.lookup else None,
                 "survey": self.survey.trace() if self.survey else None,
                 "rm_cities": self.rm_cities.trace() if self.rm_cities else None,
+                "policy_gap": self.gap.trace() if self.gap else None,
                 "evidence": evidence.records(answer, self.refs, {f"S{i}": d.page_content for i, d in enumerate(self.docs, 1)}),
                 "prompt": {"version": grounding.PROMPT_VERSION, "system": self.messages[0].content,
                            "context": self.context, "full": grounding.prompt_text(self.messages)},
@@ -526,6 +535,8 @@ def _status_after_search(prep: Prepared) -> dict:
     r = prep.retrieval
     if prep.rm_cities:
         return {"stage": "read", "text": f"Counted RMs in {len(prep.rm_cities.cities)} cities"}
+    if prep.gap:
+        return {"stage": "read", "text": f"No {prep.gap.what} policy in the knowledge base"}
     if prep.direct:
         return {"stage": "read", "text": "Some customer details are missing"}
     if prep.focus:
