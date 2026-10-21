@@ -33,8 +33,12 @@ import pytest  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _fresh_web_cache():
-    """Each test starts with an empty web-search cache (app/rag/websearch.py): a stand-in search must be called."""
+    """Each test starts with empty web-search caches (app/rag/websearch.py, app/services/policy_research.py): a
+    stand-in search must be called."""
     from app.rag import websearch
+    from app.services import policy_research
     websearch._cache.clear()
+    policy_research._cache.clear()
     yield
     websearch._cache.clear()
+    policy_research._cache.clear()

@@ -86,8 +86,49 @@ def test_it_is_off_by_default_and_never_for_internal_data_unknown_lenders_or_fai
     monkeypatch.setattr(official_answer.get_settings(), "official_web_fallback", True)
     assert not_found("What is the AU Small Finance Bank home loan payout?") and FakeSearch.sent == []
     assert not_found("Minimum CIBIL for Some Unknown Finance Co home loan?") and FakeSearch.sent == []
-    FakeSearch.results = []                                             # the site had no policy page
-    assert not_found(Q) == states.KNOWLEDGE_BASE_GAP and gap.prompts == []
+    assert gap.prompts == []
+
+
+def _text(ev):
+    return "".join(p for k, p in ev if k == "token")
+
+
+def test_a_site_with_no_page_on_it_is_said_to_have_been_checked(gap):
+    FakeSearch.results = []                                             # the search ran: no policy page
+    ev = _stream(Q)
+    assert _text(ev) == chat.NOTHING_FOUND + "\n\n" + official_answer.SEARCHED.format(lender="AU Small Finance Bank")
+    assert dict(ev)["state"]["state"] == states.KNOWLEDGE_BASE_GAP and gap.prompts == []
+
+
+def test_a_failed_site_search_is_never_reported_as_the_site_lacking_it(gap, monkeypatch):
+    import langchain_tavily
+
+    class Down(FakeSearch):
+        def invoke(self, args):
+            FakeSearch.sent.append(args["query"])
+            raise RuntimeError("connection reset")
+    monkeypatch.setattr(langchain_tavily, "TavilySearch", Down)
+    text = _text(_stream(Q))
+    assert "could not be checked just now" in text and "has no page" not in text
+    assert text.startswith(chat.NOTHING_FOUND)                          # still a refusal for the judge
+    monkeypatch.setattr(langchain_tavily, "TavilySearch", FakeSearch)    # a failure is not cached: searched again
+    assert "minimum CIBIL score of 700" in _text(_stream(Q)) and len(FakeSearch.sent) == 2
+
+
+def test_the_same_site_search_within_a_day_is_not_sent_again(gap):
+    _stream(Q)
+    _stream(Q)
+    assert len(FakeSearch.sent) == 1
+
+
+@pytest.mark.parametrize("question, words", [
+    ("What is the processing fee for AU Small Finance Bank home loan?", "processing fee"),
+    ("Which documents are required for AU Small Finance Bank home loan?", "documents required"),
+])
+def test_fees_and_required_documents_are_looked_up_on_the_site(gap, question, words):
+    ev = _stream(question)
+    assert FakeSearch.sent and words in FakeSearch.sent[0]
+    assert dict(ev)["state"]["state"] == states.ANSWER_PARTIALLY_VERIFIED
 
 
 def test_a_failed_knowledge_base_search_is_not_answered_from_the_web(gap, monkeypatch):
@@ -114,3 +155,6 @@ def test_the_non_streaming_answer_carries_the_same_state(gap):
     r = chat.run("kb", Q, require_llm=True)
     assert "700" in r["answer"] and r["state"]["state"] == states.ANSWER_PARTIALLY_VERIFIED
     assert r["sources"][0]["label"] == "Official" and r["trace"]["route"] == "official-web"
+    FakeSearch.results = []
+    r = chat.run("kb", "Minimum CIBIL for AU Small Finance Bank personal loan?", require_llm=True)
+    assert r["answer"].endswith(official_answer.SEARCHED.format(lender="AU Small Finance Bank")) and r["not_found"]

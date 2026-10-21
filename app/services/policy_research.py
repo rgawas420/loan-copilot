@@ -19,7 +19,7 @@ import logging
 import re
 import time
 from contextlib import closing
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from app.core.config import get_settings
 from app.services import fact_extraction, policy_facts
@@ -29,14 +29,14 @@ BY = "system (official web research)"
 CRITERIA = ["min_cibil", "foir", "ltv", "min_income", "roi", "max_amount", "tenure", "age"]
 TERMS = {"min_cibil": "credit score CIBIL", "foir": "FOIR obligations", "ltv": "loan to value LTV",
          "min_income": "minimum income", "roi": "interest rate", "max_amount": "loan amount", "tenure": "tenure",
-         "age": "age"}
+         "age": "age", "processing_fee": "processing fee charges", "documents": "documents required"}
 PRODUCT_TERMS = {"LAP": "loan against property", "LRD": "lease rental discounting", "New Car": "new car loan",
                  "Used Car": "used car loan", "Commercial Vehicle": "commercial vehicle loan",
                  "Construction Equipment": "construction equipment loan"}
 # Keywords that mark a paragraph worth reading for these criteria
 KEYWORDS = re.compile(r"(?i)cibil|credit score|bureau|foir|obligation|ltv|loan[- ]to[- ]value|income|salary|turnover|"
                       r"interest|rate|roi|% ?p\.?a|loan amount|up ?to ₹|lakh|crore|tenure|tenor|years?|months?|age|"
-                      r"eligib|minimum|maximum")
+                      r"eligib|minimum|maximum|fees?\b|charges?|document|kyc|proof|statement")
 NOT_POLICY = re.compile(r"(?i)/(?:blogs?|news|articles?|media|press|stories|insights|knowledge|learn|faqs?|"
                         r"investors?|careers?)(?:/|$|-)|annual|report|presentation|investor|results|disclosure|"
                         r"calculator|-ar-\d")
@@ -113,8 +113,28 @@ def relevant(text: str, limit: int = MAX_PAGE_CHARS) -> str:
     return "\n".join(out)
 
 
+# The same lender, loan type and criteria within a day get the same pages, as for any web search (websearch.CACHE_S):
+# consistent answers, and no repeated provider calls. A search that raised is not kept (it is retried next time).
+# For chat (app/rag/official_answer.py); research() reads the site afresh.
+_cache: Dict[tuple, Tuple[float, List[dict]]] = {}
+
+
 def search(lender: str, loan_type: str, criteria: List[str], domains: List[str]) -> List[dict]:
-    """[{url, title, text}] of the lender's own policy pages (full text, not snippets); [] when the search fails."""
+    """[{url, title, text}] of the lender's own policy pages (full text, not snippets); [] when it has none. Raises
+    when the search did not run."""
+    from app.rag import websearch
+    key = (lender.lower(), loan_type, tuple(criteria), tuple(domains))
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < websearch.CACHE_S:
+        return [dict(p) for p in hit[1]]
+    pages = _search(lender, loan_type, criteria, domains)
+    if len(_cache) >= websearch.CACHE_MAX:
+        _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
+    _cache[key] = (time.time(), [dict(p) for p in pages])
+    return pages
+
+
+def _search(lender: str, loan_type: str, criteria: List[str], domains: List[str]) -> List[dict]:
     from langchain_tavily import TavilySearch
     from app.rag import sources
     tool = TavilySearch(max_results=MAX_RESULTS, topic="general", search_depth="advanced", include_answer=False,
@@ -203,7 +223,7 @@ def research(lender: str, loan_type: str, criteria: Optional[List[str]] = None, 
     if not get_settings().tavily_api_key:
         return {**out, "status": "source_unavailable", "error": "TAVILY_API_KEY is not set"}
     try:
-        pages = search(lender, loan_type, criteria, domains)
+        pages = _search(lender, loan_type, criteria, domains)
     except UnsafeQuery:
         raise
     except Exception as e:

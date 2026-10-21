@@ -692,20 +692,20 @@ def _official_target(prep, llm) -> Optional["official_answer.Target"]:
 
 def _official_trace(prep, t, results, msgs, answer, post, llm, seconds) -> dict:
     return _web_trace(prep.mode, prep.question, results, msgs, answer, post, llm, seconds, route="official-web",
-                      prompt=("official-v1", official_answer.SYSTEM),
+                      prompt=("official-v2", official_answer.SYSTEM),
                       detail=f"the knowledge base had no evidence; answered from {len(results)} page(s) of "
                              f"{t.lender}'s own website ({', '.join(t.criteria)})")
 
 
 def _stream_official(prep, t, llm, user_id, lang) -> Iterator[Tuple[str, object]]:
-    """Answer from the lender's own pages. Returns False (having sent only status events) when none was found:
-    the caller then answers "not found" as before."""
+    """Answer from the lender's own pages. Returns None when answered; else the search status (having sent only
+    status events): the caller then answers "not found", with official_answer.note for that status."""
     from app.services import rag_debug
     yield "status", {"stage": "search", "text": f"Not in the knowledge base: checking {t.lender}'s website"}
     t0 = time.perf_counter()
-    results = official_answer.pages(t)
+    results, status = official_answer.pages(t)
     if not results:
-        return False
+        return status
     yield "status", {"stage": "read", "text": f"Reading {len(results)} page{'' if len(results) == 1 else 's'} "
                                               f"from {t.lender}'s website"}
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -727,7 +727,11 @@ def _stream_official(prep, t, llm, user_id, lang) -> Iterator[Tuple[str, object]
     yield "state", official_answer.state(answer)
     if post["unsupported"]:
         yield "verification", {"unsupported": post["unsupported"]}
-    return True
+    return None
+
+
+def _with_note(text: str, note: str) -> str:
+    return f"{text}\n\n{note}" if note else text
 
 
 def _is_profile(mode: str, question: str, attachments, partial: str) -> bool:
@@ -913,11 +917,14 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                     lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
-    official = _official_target(prep, llm)
-    if official is not None and (yield from _stream_official(prep, official, llm, user_id, lang)):
-        return
+    official, web_note = _official_target(prep, llm), ""
+    if official is not None:
+        status = yield from _stream_official(prep, official, llm, user_id, lang)
+        if status is None:
+            return
+        web_note = official_answer.note(official, status)
     if prep.not_found or prep.direct:
-        text = prep.direct or language.not_found(prep.language, NOTHING_FOUND)
+        text = prep.direct or _with_note(language.not_found(prep.language, NOTHING_FOUND), web_note)
         post = prep.finish(text)
         prep.state_info = states.decide(prep, post, None)
         _record(prep, text, post, None, {}, user_id, "chat")
@@ -1042,7 +1049,8 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
                     lang=lang, asked=asked)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     official = _official_target(prep, llm)
-    results = official_answer.pages(official) if official is not None else []
+    results, status = official_answer.pages(official) if official is not None else ([], "")
+    web_note = official_answer.note(official, status)
     if results:
         from app.services import rag_debug
         t0 = time.perf_counter()
@@ -1060,7 +1068,7 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     if prep.direct:
         answer = prep.direct
     elif prep.not_found:
-        answer = language.not_found(prep.language, NOTHING_FOUND)
+        answer = _with_note(language.not_found(prep.language, NOTHING_FOUND), web_note)
     elif llm is None:
         answer = ""
     else:
