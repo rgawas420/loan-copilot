@@ -120,12 +120,13 @@ def test_profile_uses_the_app_bankers_and_a_focused_policy_query(monkeypatch):
     prep = chat.Prepared("kb", PROFILE_Q, {}, {}, None, [], [], "", use_llm=False, profile=_profile())
     assert queries and all("Pune" in q and "Home Loan" in q and "1,45,000" not in q for q in queries)   # never the paragraph
     prompt = "\n".join(m.content for m in prep.messages)
-    assert "| 1 | Axis Bank | Ajit [S1] | 8983240885 | Strong |" in prompt                    # the bankers' list is S1
-    assert "### Eligibility Snapshot" in prompt and "| EMI Capacity | ₹79,750 |" in prompt
+    assert "| 1 | Axis Bank | Ajit [S1] | 8983240885 |" in prompt                    # the bankers' list is S1
+    assert "| Contact | UM code |" not in prompt                                      # codes only when asked
+    assert "### Eligibility calculation" in prompt and "| Maximum total monthly EMIs | ₹72,500 | ₹87,000 |" in prompt
     assert "| Monthly Income | ₹1,45,000 |" in prompt and PROFILE_Q in prompt
     assert prep.refs[0]["source"] == AUG
     # the app's figures and the bankers' numbers pass the source check
-    assert prep.finish("EMI capacity ₹79,750; Ajit 8983240885 [S1]")["unsupported_figures"] == []
+    assert prep.finish("EMI limit ₹72,500; Ajit 8983240885 [S1]")["unsupported_figures"] == []
 
 
 def test_profile_without_bankers_is_still_answered(monkeypatch):
@@ -144,7 +145,7 @@ def test_profile_without_a_city_asks_for_it_and_searches_nothing(monkeypatch):
     p.calc = profile.compute(p.fields)
     prep = chat.Prepared("kb", PROFILE_Q, {}, {}, None, [], [], "", use_llm=False, profile=p)
     assert prep.direct.startswith("I can list the bankers") and "the city where the property is" in prep.direct
-    assert "| EMI Capacity | ₹79,750 |" in prep.direct and "the loan type" not in prep.direct
+    assert "| Maximum total monthly EMIs | ₹72,500 | ₹87,000 |" in prep.direct and "the loan type" not in prep.direct
     assert prep.finish(prep.direct) == {"sources": [], "unsupported_figures": [], "contact_mismatches": [],
                                         "invalid_citations": [], "not_found": False}
 
@@ -160,3 +161,54 @@ def test_bankers_table_states_how_it_was_ranked(monkeypatch):
 def test_implausible_income_is_flagged_not_used_silently():
     c = profile.compute({"loan_type": "Home Loan", "monthly_income": "₹90,00,000", "loan_amount": "1 crore"})
     assert c["warnings"] and "unusually high" in c["verdict"]
+
+
+def test_eligibility_is_shown_as_scenarios_with_the_funding_the_property_allows():
+    c = profile.compute({"loan_type": "Home Loan", "monthly_income": "1 lakh", "existing_emi": "20k",
+                         "property_value": "50 lakh"})
+    assert c["headline"] == "₹34–51 lakh"
+    assert "8.75% interest (app default), existing EMI ₹20,000, total EMIs limited to 50%-60%" in c["assumptions"]
+    assert "| Available for the new loan's EMI | ₹30,000 | ₹40,000 |" in c["scenario_table"]
+    assert "| Eligibility: 20 years | ₹33.95 lakh | ₹45.26 lakh |" in c["scenario_table"]
+    assert "up to 80% of a ₹50.00 lakh property: a loan of up to ₹40.00 lakh" in c["funding"]
+    assert "| 25 years | ₹32,886 | ₹52,886 | 52.9% |" in c["funding"]
+    assert profile.home_ltv_limit(20e5) == 18e5 and profile.home_ltv_limit(35e5) == 30e5     # RBI: 90% up to 30 lakh
+    assert profile.home_ltv_limit(200e5) == 150e5
+    own = profile.compute({"loan_type": "Home Loan", "monthly_income": "1 lakh", "tenure": "15 years"})
+    assert "Eligibility: 15 years" in own["scenario_table"] and "20 years" not in own["scenario_table"]
+    assert "funding" not in own and "not provided (none deducted)" in own["assumptions"]
+    assert profile.Profile(question="q", fields={"loan_type": "Home Loan"}).trace()["fields"] == {"loan_type": "Home Loan"}
+
+
+def test_codes_come_from_the_newest_code_book(monkeypatch):
+    from types import SimpleNamespace
+    from app.rag import lookup
+    rows = {"HDFC Bank": ["Sheet: codes: BANK NAME: HDFC Bank | PRODUCT: HL | CODE: 111 | SOURCE TITLE: Code Book-4.xlsx",
+                          "Sheet: codes: BANK NAME: HDFC Bank | PRODUCT: HL | CODE: 616973 | SOURCE TITLE: Code Book-6.xlsx",
+                          "Sheet: codes: BANK NAME: HDFC Consulting | PRODUCT: HL | CODE: 478626 | SOURCE TITLE: Code Book-6.xlsx"],
+            "Kotak Mahindra Bank": ["Sheet: codes: BANK NAME: Kotak Bank (Bharat Mortgages) | PRODUCT: HL | CODE: 17 | SOURCE TITLE: Code Book-6.xlsx",
+                                    "Sheet: codes: BANK NAME: Kotak Bank | PRODUCT: HL | CODE: 17 | SOURCE TITLE: Code Book-6.xlsx"]}
+
+    def find(q, banks, products):
+        if banks[0] == "Axis Bank":
+            return SimpleNamespace(files=[{"rows": ["BANK NAME: Axis Bank | PRODUCT: PL | CODE: 9"]}], filters={"product": []})
+        return SimpleNamespace(files=[{"rows": rows.get(banks[0], [])}], filters={"product": products})
+    monkeypatch.setattr(lookup, "find", find)
+    got = profile.um_codes(["HDFC Bank", "Kotak Mahindra Bank", "Axis Bank", "Bandhan Bank"], "Home Loan")
+    assert got == {"HDFC Bank": "616973 (HDFC Bank); 478626 (HDFC Consulting)", "Kotak Mahindra Bank": "17",
+                   "Axis Bank": "Not in code book", "Bandhan Bank": "Not in code book"}   # Axis: another product only
+
+
+def test_the_table_shows_the_first_bankers_and_the_rest_go_to_also_check():
+    from app.rag import followup
+    top = [bankers.Banker(lender=f"Lender {i}", name=f"RM {i}", phone=f"98000000{i:02d}", match="Strong", path=AUG,
+                          title="t", recency=1, priority=1) for i in range(7)]
+    m = bankers.Match(loan_type="Home Loan", city="Pune", top=top, also=["Aavas Financiers"])
+    table = profile.bankers_table(m, {"Lender 0": "616973"})
+    assert table.count("\n| ") == profile.TOP_SHOWN and "| 1 | Lender 0 | RM 0 | 9800000000 | 616973 |" in table
+    assert "| 2 | Lender 1 | RM 1 | 9800000001 | Not in code book |" in table
+    assert profile.also_check(m) == ["Lender 5", "Lender 6", "Aavas Financiers"]
+    answer = (f"### Pune bankers and Urban Money codes\n{table}\n\n**Also check:** Lender 5, Lender 6, Aavas Financiers"
+              f"\n\n### Customer Profile\n| Field | Details |\n|---|---|\n| Loan Type | Home Loan |")
+    assert followup.read_lenders(answer) == ([f"Lender {i}" for i in range(5)], ["Lender 5", "Lender 6", "Aavas Financiers"])
+    assert followup.read_table(answer)[0]["loan_type"] == "Home Loan"     # follow-ups still find the customer

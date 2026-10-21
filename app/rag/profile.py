@@ -8,10 +8,13 @@ Extract -> Retrieve -> Calculate -> Match -> Present; never guess:
    is searched with a focused query for that product's policy, never with the whole paragraph.
 3. Calculate: the eligibility (EMI capacity, EMI on the requested loan, indicative maximum, LTV) is computed
    here. The customer's own rate / tenure are used when given, otherwise the app's configured defaults, and
-   every assumption is labelled as one. An existing EMI that was not given is not assumed to be zero.
-4. Match: bankers are filtered, de-duplicated and ranked by the app (bankers.py), at most 10.
-5. Present: the app builds the profile, eligibility and banker tables; the model copies them and writes only
-   the one-line summary and the important eligibility point (PROFILE_RULES).
+   every assumption is labelled as one. An existing EMI that was not given is not assumed to be zero. The
+   answer shows it as scenarios: two EMI limits (the app's FOIR -/+ 5 points) by tenure, and for a home loan
+   with a property value, the funding RBI's LTV limits allow and its EMI.
+4. Match: bankers are filtered, de-duplicated and ranked by the app (bankers.py), at most 10; the answer's
+   table shows the first TOP_SHOWN, with the Urban Money code of each lender when the question asks for codes.
+5. Present: the app builds every table; the model copies them and writes only the opening, the case condition
+   to clear and the closing request (PROFILE_RULES).
 """
 import logging
 import re
@@ -26,6 +29,14 @@ from app.rag.rules import rupees
 log = logging.getLogger(__name__)
 MAX_TOKENS = 2500     # room for the tables and the model's reasoning; the answer itself stays short (PROFILE_RULES)
 NOT_PROVIDED = "Not provided"
+TOP_SHOWN = 5                                    # bankers in the answer's table; the rest of the top go to "Also check"
+FOIR_SPREAD = 0.05                               # scenarios: the app's FOIR minus / plus this
+SCENARIO_TENURES = {"Home Loan": (20, 25, 30), "LAP": (10, 15, 20), "LRD": (8, 10, 12)}   # else the default tenure
+# Home loans: RBI's LTV limit by loan size (up to ₹30 lakh 90%, up to ₹75 lakh 80%, above 75%)
+HOME_LTV = ((0.90, 30e5), (0.80, 75e5), (0.75, None))
+_ASKS_CODE = re.compile(r"\bcodes?\b", re.I)
+_CODE_ROW = re.compile(r"BANK NAME:\s*([^|]+?)\s*\|.*?\bCODE:\s*([^|]+?)\s*(?:\||$)", re.I)
+_BOOK = re.compile(r"SOURCE TITLE:[^|]*?(\d+)\s*\.\w+\s*(?:\||$)", re.I)
 
 # Asks which lenders / bankers to go to.
 _ASK_WHO = re.compile(r"\b(bankers?|rms?|relationship managers?|lenders?|banks?|nbfcs?|hfcs?|financiers?|financers?)\b", re.I)
@@ -183,8 +194,10 @@ class Profile:
     def ask_answer(self) -> str:
         """The app's own reply when the bankers cannot be matched yet: what was understood, the eligibility it
         could calculate, and the missing details. Nothing is guessed and no model is asked."""
-        calc = self.calc.get("table") or f"Eligibility was not calculated: {self.calc.get('reason', '')}."
-        verdict = f"\n\nIndicative result: {self.calc['verdict']}." if self.calc.get("verdict") else ""
+        calc = (f"{self.calc['assumptions']}\n\n{self.calc['scenario_table']}" if self.calc.get("scenario_table")
+                else f"Eligibility was not calculated: {self.calc.get('reason', '')}.")
+        verdict = (f"\n\nRequested loan: {self.calc['verdict']}." if self.calc.get("verdict") and
+                   self.fields.get("loan_amount") else "")
         missing = "\n".join(f"- {m}" for m in self.missing_for_bankers())
         also = "\n".join(f"- {m}" for m in self.missing_for_eligibility())
         also = f"\n\n### Also needed for an accurate eligibility check\n{also}" if also else ""
@@ -226,13 +239,24 @@ class Profile:
         return "\n\n".join(out)
 
     def sections(self, match=None) -> List[Tuple[str, str]]:
-        out = [("CUSTOMER PROFILE TABLE (built by the app; copy exactly)", self.profile_table()),
-               ("ELIGIBILITY SNAPSHOT TABLE (calculated by the app; copy exactly, do not recalculate)",
-                str(self.calc.get("table") or "Eligibility was not calculated: " + str(self.calc.get("reason", "")))),
-               ("ELIGIBILITY RESULT (calculated by the app)", str(self.calc.get("verdict") or ""))]
+        c, out = self.calc, []
+        if c.get("scenario_table"):
+            out += [("HEADLINE (indicative eligibility range, calculated by the app)", str(c["headline"])),
+                    ("ASSUMPTIONS (copy exactly)", str(c["assumptions"])),
+                    ("ELIGIBILITY CALCULATION TABLE (calculated by the app; copy exactly, do not recalculate)",
+                     str(c["scenario_table"]))]
+        else:
+            out.append(("ELIGIBILITY", f"Eligibility was not calculated: {c.get('reason', '')}"))
+        if c.get("funding"):
+            out.append(("FUNDING ON THE PROPERTY (calculated by the app; copy exactly)", str(c["funding"])))
+        if c.get("verdict") and self.fields.get("loan_amount"):
+            out.append(("REQUESTED LOAN RESULT (calculated by the app)", str(c["verdict"])))
+        elif c.get("warnings"):
+            out.append(("CHECK (found by the app)", "; ".join(c["warnings"])))
+        if self.other:
+            out.append(("CASE NOTES (the customer's other details, as the user wrote them)", "; ".join(self.other)))
         if self.missing_for_eligibility():
-            out.append(("NOT PROVIDED (ask for these in the Important Eligibility Point)",
-                        "; ".join(self.missing_for_eligibility())))
+            out.append(("NOT PROVIDED (ask for these in the closing line)", "; ".join(self.missing_for_eligibility())))
         if self.hypothetical:
             out.insert(0, ("HYPOTHETICAL SCENARIO (start the answer with exactly: \"**Hypothetical scenario:** "
                            f"{self.scenario or 'changed details'}. The customer's recorded details are unchanged.\")",
@@ -242,10 +266,14 @@ class Profile:
                         "additional lenders beyond these)", ", ".join(self.exclude)))
         if match is not None:
             where = " ".join(x for x in [self.city] if x) + (f" at {', '.join(self.lenders)}" if self.lenders else "")
+            codes = (um_codes(list(dict.fromkeys(b.lender for b in match.top[:TOP_SHOWN])), self.loan_type)
+                     if match.top and _ASKS_CODE.search(self.question) else None)
             out.append((f"BANKERS TABLE for {where or 'the location'} (chosen and ranked by the app from the knowledge "
-                        "base; copy exactly)", match.table()))
+                        "base" + ("; UM codes from the newest code book" if codes is not None else "") +
+                        "; copy exactly)", bankers_table(match, codes)))
             out.append(("RANKING BASIS (state it in one short line under the bankers table)", self.ranking_basis()))
-            out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(match.also) or "(none)"))
+            out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(also_check(match)) or "(none)"))
+        out.append(("CUSTOMER PROFILE TABLE (built by the app; copy exactly)", self.profile_table()))
         from app.rag import lender_eligibility
         elig = lender_eligibility.table(self.eligibility)
         if elig:
@@ -260,6 +288,129 @@ class Profile:
                 "hypothetical": self.hypothetical, "scenario": self.scenario, "explain": self.explain,
                 "base_id": self.base_id, "eligibility": self.eligibility,
                 "eligibility": {k: v for k, v in self.calc.items() if k not in ("table", "verdict")}}
+
+
+def bankers_table(match, codes: Optional[Dict[str, str]] = None) -> str:
+    """The first TOP_SHOWN bankers of the app's match; with an Urban Money code column when codes are given. The
+    leading # column is what followup.read_lenders reads back."""
+    if not match.top:
+        return match.table()
+    head = "| # | Lender | Banker / RM | Contact |" + (" UM code |" if codes is not None else "")
+    out = [head, "|---" * head.count(" |") + "|"]
+    for i, b in enumerate(match.top[:TOP_SHOWN], 1):
+        note = f" ({', '.join(b.notes)})" if b.notes else ""
+        row = f"| {i} | {b.lender} | {b.name} {b.ref}".rstrip() + f" | {b.phone}{note} |"
+        out.append(row + (f" {codes.get(b.lender, 'Not in code book')} |" if codes is not None else ""))
+    return "\n".join(out)
+
+
+def also_check(match) -> List[str]:
+    """Lenders of the top beyond the table, then the match's other lenders."""
+    shown = {b.lender for b in match.top[:TOP_SHOWN]}
+    return list(dict.fromkeys([b.lender for b in match.top[TOP_SHOWN:] if b.lender not in shown] + list(match.also)))
+
+
+def um_codes(lenders: List[str], loan_type: str) -> Dict[str, str]:
+    """Each lender's Urban Money code for this loan type from the newest code book that lists it ("Not in code
+    book" when none does). Read from the code-book rows, never written by the model."""
+    from app.rag import lookup
+    out = {}
+    for lender in lenders:
+        try:
+            found = lookup.find(f"{lender} {loan_type} code", [lender], [loan_type] if loan_type else [])
+        except Exception:
+            log.exception("Code lookup failed for %s", lender)
+            found = None
+        rows = ([r for f in found.files for r in f["rows"]]
+                if found and (found.filters.get("product") or not loan_type) else [])
+        codes = []
+        for r in rows:
+            m = _CODE_ROW.search(r)
+            if m:
+                book = _BOOK.search(r)
+                codes.append((int(book.group(1)) if book else 0, m.group(1).strip(), m.group(2).strip()))
+        if not codes:
+            out[lender] = "Not in code book"
+            continue
+        newest = max(e for e, _, _ in codes)
+        names: Dict[str, str] = {}                  # code -> the shortest bank name the book gives it
+        for _, n, c in (x for x in codes if x[0] == newest):
+            names[c] = min(names.get(c, n), n, key=len)
+        names = {c: n for c, n in names.items() if not any(c != o and c in o for o in names)}   # "284594" in "284594/284594UM0160"
+        out[lender] = (next(iter(names)) if len(names) == 1 else
+                       "; ".join(f"{c} ({n})" for c, n in list(names.items())[:3]))
+    return out
+
+
+def lakh(v: float) -> str:
+    """₹33.34 lakh / ₹1.25 crore (below a lakh: rupees)."""
+    if v >= 1e7:
+        return f"₹{v / 1e7:.2f} crore"
+    return f"₹{v / 1e5:.2f} lakh" if v >= 1e5 else rupees(v)
+
+
+def _span(lo: float, hi: float) -> str:
+    if hi >= 1e7:
+        return f"{lakh(lo)} to {lakh(hi)}"
+    a, b = round(lo / 1e5), round(hi / 1e5)
+    return f"₹{a} lakh" if a == b else f"₹{a}–{b} lakh"
+
+
+def home_ltv_limit(value: float) -> float:
+    """The largest home loan RBI's LTV limits allow on this property value."""
+    best = 0.0
+    for ltv, cap in HOME_LTV:
+        best = max(best, min(value * ltv, cap) if cap else value * ltv)
+    return best
+
+
+def _scenarios(inc: float, existing: Optional[float], foir: float, roi: float, roi_src: str, years: float,
+               yrs_src: str, loan_type: str) -> Dict[str, object]:
+    """Eligibility at two EMI limits (the app's FOIR -/+ FOIR_SPREAD) by tenure: the table, its assumptions and the
+    range it spans."""
+    limits = (round(foir - FOIR_SPREAD, 2), round(foir + FOIR_SPREAD, 2))
+    tenures = (years,) if yrs_src == "customer" else SCENARIO_TENURES.get(loan_type, (years,))
+    known = existing is not None
+    head = "| Calculation | " + " | ".join(f"{_pct(f)} EMI limit" for f in limits) + " |"
+    rows = [head, "|---|" + "---:|" * len(limits),
+            "| Maximum total monthly EMIs | " + " | ".join(rupees(inc * f) for f in limits) + " |",
+            "| Less existing EMI | " + " | ".join(rupees(existing) if known else f"{NOT_PROVIDED} (not deducted)"
+                                                for _ in limits) + " |",
+            "| Available for the new loan's EMI | " + " | ".join(rupees(max(inc * f - (existing or 0), 0))
+                                                              for f in limits) + " |"]
+    values = []
+    for t in tenures:
+        cells = [eligibility.emi_to_principal(max(inc * f - (existing or 0), 0), roi, t) for f in limits]
+        values += cells
+        rows.append(f"| Eligibility: {t:g} years | " + " | ".join(lakh(v) for v in cells) + " |")
+    emi_text = rupees(existing) if known else "not provided (none deducted)"
+    assumptions = (f"Assumptions: {roi:g}% interest ({roi_src}), existing EMI {emi_text}, total EMIs limited to "
+                   f"{_pct(limits[0])}-{_pct(limits[1])} of net monthly income"
+                   + (f", tenure {years:g} years (customer)" if yrs_src == "customer" else "") +
+                   ". These are scenarios, not a lender's offer.")
+    positive = [v for v in values if v > 0]
+    headline = (_span(min(positive), max(positive)) if positive else
+                "nil: the existing EMIs already use the whole EMI limit")
+    return {"scenario_table": "\n".join(rows), "assumptions": assumptions, "headline": headline,
+            "tenures": tenures}
+
+
+def _funding(inc: float, existing: Optional[float], roi: float, tenures, value: float, req: Optional[float]) -> str:
+    """A home loan's funding on the property (RBI's LTV limits) and the EMI on that loan by tenure."""
+    cap = home_ltv_limit(value)
+    loan = min(cap, req) if req else cap
+    text = (f"RBI's LTV limits allow up to {_pct(cap / value)} of a {lakh(value)} property: a loan of up to "
+            f"{lakh(cap)}. Own contribution about {lakh(value - loan)}, plus stamp duty, registration and other "
+            "charges.")
+    if req and req > cap:
+        text += f" The requested {lakh(req)} is above this limit."
+    rows = [f"| Tenure | EMI on {lakh(loan)} | Total EMIs incl. existing | Share of income |", "|---|---:|---:|---:|"]
+    for t in tenures:
+        e = eligibility.emi(loan, roi, t)
+        total = e + (existing or 0)
+        rows.append(f"| {t:g} years | {rupees(e)} | {rupees(total) if existing is not None else NOT_PROVIDED} | "
+                    f"{_pct(total / inc) if existing is not None else NOT_PROVIDED} |")
+    return text + "\n\n" + "\n".join(rows)
 
 
 # A property's area type / authority, which a location field sometimes gets instead of a city
@@ -383,6 +534,10 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
             ("EMI Capacity" + ("" if emi_known else " (before existing EMIs)"), rupees(capacity))]
     out.update(computed=True, income=c["income"], existing_emi=c["existing_emi"], emi_capacity=capacity,
                max_loan=max_loan, warnings=c["warnings"])
+    sc = _scenarios(inc, existing, foir, roi, roi_src, years, yrs_src, fields.get("loan_type") or "")
+    out.update(sc)
+    if value and fields.get("loan_type") == "Home Loan":
+        out["funding"] = _funding(inc, existing, roi, sc["tenures"], value, req)
     if req:
         rows += [("Requested Loan", rupees(req)), ("Requested Loan EMI", rupees(c["emi_requested"]))]
         out.update({k: c[k] for k in ("requested", "emi_requested", "covers", "foir_needed")})
@@ -410,36 +565,44 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
     return out
 
 
-PROFILE_RULES = """Additional rules: the user described a customer and asks which lenders / bankers to approach.
-These rules take precedence over rule 5. The app has already extracted the profile, calculated the eligibility
-and chosen the bankers; you present them. Answer in exactly this structure (Markdown), and nothing else:
+PROFILE_RULES = """Additional rules: the user described a customer and asks for eligibility and the lenders /
+bankers to approach. These rules take precedence over rule 5. The app has already extracted the profile,
+calculated the eligibility and chosen the bankers; you present them the way a senior loan advisor writes to a
+colleague: the answer first, then the working. Markdown, in this order:
 
-1. One-line summary (no heading): the customer in a few words (employment, income, CIBIL, loan and location, only
-   as given) and that the following lenders / RMs are the best matches in the knowledge base. If the BANKERS
-   TABLE says no banker was found, say that instead.
-2. "### Customer Profile" then the CUSTOMER PROFILE TABLE exactly as given.
-3. "### Eligibility Snapshot" then the ELIGIBILITY SNAPSHOT TABLE exactly as given, then one sentence: "Based on
-   the application's indicative calculation, the requested loan amount is <the ELIGIBILITY RESULT>. Final approval
-   depends on the lender's underwriting and policy."
-4. "### Bankers / Lenders to Approach — <location>" then the BANKERS TABLE exactly as given: same rows, order,
-   names, numbers, notes and [S#]. Never add, drop, reorder or change a row, and never add a banker. Under it,
-   one short italic line with the RANKING BASIS.
-5. "### Also Check" then the ALSO CHECK lenders as a short bullet list (names only). Leave this section out when
-   it says (none).
-6. "### Important Eligibility Point" then 1-2 sentences, starting with "**Important:**": the single most useful
-   observation from the ELIGIBILITY RESULT and the profile (e.g. EMI vs capacity, a missing detail, a strong or
-   weak CIBIL). Never claim approval is guaranteed. If NOT PROVIDED is given, end with one line asking for those
-   details.
+1. Opening (no heading, 1-2 sentences): start with "**Indicative eligibility: about <HEADLINE>**" (in bold, exactly
+   so), then what it
+   assumes (e.g. "assuming ₹1 lakh is the net monthly salary"). When FUNDING ON THE PROPERTY is given, add the
+   loan it allows. Then the one thing to clear first: a condition in CASE NOTES lenders check before funding, a
+   requested loan above eligibility (REQUESTED LOAN RESULT), or the most important NOT PROVIDED detail.
+2. "### Eligibility calculation" then the ASSUMPTIONS line exactly, then the ELIGIBILITY CALCULATION TABLE
+   exactly. When REQUESTED LOAN RESULT is given, one sentence after it: "The requested loan is <the result>."
+   When CHECK is given, one sentence with it.
+3. When FUNDING ON THE PROPERTY is given: "### Funding on the property" then its text and table exactly.
+4. When CASE NOTES name a condition lenders check before funding (for example red zone, gaothan, unapproved
+   layout, no OC, agricultural land, a dispute, bounced EMIs): "### <the condition> needs clarification" and 1-3
+   sentences: lenders must confirm they accept it, no lender's acceptance has been verified here, and what to
+   collect to check it (for example the exact locality, survey / CTS number, approved plan). State nothing about
+   the place or its rules that you were not given. Leave this section out when there is no such condition.
+5. "### <location> bankers" (add " and Urban Money codes" when the table has a UM code column) then the BANKERS
+   TABLE exactly: same rows, order, names, numbers, codes, notes and [S#]. Never add, drop, reorder or change a
+   row, and never add a banker or a code. Under it, one short italic line with the RANKING BASIS. Then a line
+   "**Also check:** " with the ALSO CHECK names, comma-separated; leave it out when it says (none).
+6. "### Customer Profile" then the CUSTOMER PROFILE TABLE exactly.
+7. Closing (no heading, one sentence) starting "Please share": the NOT PROVIDED details and what item 4 needs.
+   Leave it out when nothing is needed.
 
 When these sections are given, also:
 - HYPOTHETICAL SCENARIO: start with the exact line it gives, before item 1.
 - ALREADY SHOWN: in item 1 say these are additional lenders beyond those already listed; never list an
   already-shown lender again.
-- LENDER ELIGIBILITY TABLE: after item 4, "### Lender Eligibility" and the table exactly as given.
+- LENDER ELIGIBILITY TABLE: after item 5, "### Lender Eligibility" and the table exactly as given.
 - WHY <LENDER>: right after item 1, "### Why <lender>" and the text exactly as given. Never add another reason.
 
-Use only figures from the tables and the profile; do not calculate anything. Do not repeat the profile in prose,
-explain loans in general or add advice. Keep the whole answer short (about 400-800 tokens). No sources section."""
+Use only figures from the tables and the profile; do not calculate anything. Never say approval is guaranteed.
+The calculations, tables and profile are the app's own: put no [S#] on them, and never after a table row (it
+breaks the table); [S#] appear only where the BANKERS TABLE already has them.
+Do not explain loans in general. Keep the whole answer short (about 400-800 tokens). No sources section."""
 
 
 def _lender_key(name: str) -> str:

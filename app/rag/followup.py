@@ -67,6 +67,7 @@ _LABELS = {label.lower(): key for key, label in profiles.CORE + profiles.EXTRA}
 _LABELS["property location"] = "property_location"
 _ROW = re.compile(r"^\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|$")
 _BANKER_ROW = re.compile(r"^\|\s*\d+\s*\|\s*([^|]+?)\s*\|")
+_ALSO_LINE = re.compile(r"^\**also check:?\**:?\s*(.+)$", re.I)
 
 
 @dataclass
@@ -152,6 +153,8 @@ def read_lenders(answer: str) -> tuple:
             shown.append(m.group(1).strip())
         elif "also check" in section and s.startswith(("-", "*", "•")):
             also.append(s.lstrip("-*• ").strip())
+        elif m := _ALSO_LINE.match(s):                  # "**Also check:** Tata Capital, Aavas Financiers"
+            also += [n.strip(" .") for n in m.group(1).split(",") if n.strip(" .")]
     return list(dict.fromkeys(shown)), list(dict.fromkeys(also))
 
 
