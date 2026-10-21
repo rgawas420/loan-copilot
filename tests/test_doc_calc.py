@@ -233,6 +233,6 @@ def test_a_gst_question_gets_the_gst_analysis(monkeypatch):
     p = llm.prompts[-1]
     assert calls == []                                                                  # no one-formula plan
     assert "GST ANALYSIS (built by the app" in p and "#### MONTH-WISE TABLE" in p and "#### GSTR-1 VS GSTR-3B" in p
-    assert "### Month-Wise Breakdown" in p and "FINANCIAL ANALYSIS" not in p
+    assert "### Month-wise GST turnover" in p and "#### MONTH-WISE TURNOVER" in p and "FINANCIAL ANALYSIS" not in p
     assert _meta(u, sid)["gst"] is True
     assert any(k == "status" and x["text"] == "Reading the GST returns" for k, x in ev)

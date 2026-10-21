@@ -213,7 +213,7 @@ def test_credit_view_never_derives_eligibility():
     a = _analysis()
     view = _block(a, "CREDIT VIEW")
     assert "no loan eligibility or rating is derived from it" in view
-    assert "Concern: FY 2024-25: no return in the documents for Jul 2024" in view
+    assert "| Concern | FY 2024-25: no return in the documents for Jul 2024 |" in view
     needed = _block(a, "INFORMATION REQUIRED")
     assert "GST returns for the missing months" in needed and "the lender's policy" in needed
 
@@ -281,3 +281,47 @@ def test_late_filing_and_late_fees_are_concerns():
     assert any("late fee paid in GSTR-3B May 2024 (₹250" in c for c in a.concerns)
     on_time = _analysis([dict(e, filing_date="18/06/2024") for e in (MAY, JUN)] + [dict(APR, filing_date="20/05/2024")])
     assert any("all 3 GSTR-3B returns with a filing date were filed by the due date" in p for p in on_time.positives)
+
+
+def test_a_credit_analyst_answer_from_twelve_months():
+    lakh = [4, 8, 22, 12, 19, 19, 5, 25, 20, 9, 48, 26]                              # Aug 2025 .. Jul 2026
+    names = ["August 2025", "September 2025", "October 2025", "November 2025", "December 2025", "January 2026",
+             "February 2026", "March 2026", "April 2026", "May 2026", "June 2026", "July 2026"]
+    fig = lambda v: gst.rupees(v)[1:] + ".00"
+    entries = [_3b(m, f"Page {i + 1}", fig(v * 100000), "0.00", "0.00", "0.00", fig(v * 9000), fig(v * 9000),
+                   "0.00", "0.00") for i, (m, v) in enumerate(zip(names, lakh))]
+    returns, notes = gst.combine([_reading(entries)])
+    a = gst.analyse(returns, notes, today=date(2026, 10, 21))
+    # 217 lakh in 12 months, 18.08 lakh a month; zero-rated, nil and non-GST are 0 throughout
+    assert _block(a, "HEADLINE").startswith("GST turnover (total outward supplies, excluding GST) of ₹2,17,00,000 "
+                                            "(₹2.17 Cr) for Aug 2025 to Jul 2026, 12 months; average ₹18.08 lakh a month")
+    month = _block(a, "MONTH-WISE TURNOVER")
+    assert "| Jun 2026 | ₹48,00,000 | ₹8,64,000 | 18.00% |" in month and "| **Total: 12 months** | **₹2,17,00,000** |" in month
+    assert "so turnover here equals the taxable value" in month
+    periods = _block(a, "TURNOVER BY PERIOD")
+    # FY 2025-26 Aug-Mar 114 L; FY 2026-27 Apr-Jul 103 L, annualised 103 / 4 × 12 = 309 L; latest 6 months 133 L
+    assert "| Aug 2025 to Mar 2026 | ₹1,14,00,000 | 8 months of FY 2025-26: part-year, not the full year |" in periods
+    assert "| FY 2026-27 annualised | ₹3,09,00,000 | Estimate" in periods
+    assert "| Latest 12 months (Aug 2025 to Jul 2026) | ₹2,17,00,000 |" in periods
+    assert "| Latest 6 months (Feb 2026 to Jul 2026) | ₹1,33,00,000 |" in periods
+    view = _block(a, "CREDIT VIEW")
+    # 133 L against 84 L the six months before: +58.33%; June 48 L against a median of 19 L, 46.6% of 103 L
+    assert "| Positive | Recent sales improved: Feb 2026 to Jul 2026 turnover is 58.33% higher than Aug 2025 to Jan 2026 |" in view
+    assert "Jun 2026 is the highest month, 2.5 times the median month, and 46.6% of FY 2026-27 sales" in view
+    assert "Jul 2026 fell 45.83% from it" in view
+    assert "Aug 2026, Sep 2026 are already due and not in the documents" in view
+    assert view.index("| Positive |") < view.index("| Concern |") < view.index("| Note |")
+    assert "no return in the documents for Apr 2025" not in view                     # before the first return: a part-year
+    verdict = _block(a, "VERDICT")
+    assert verdict.startswith("On the GST returns, the case can be taken forward for a full appraisal, with sales "
+                              "volatility, dependence on one month and reconciliation with GSTR-1")
+    assert "use the actual turnover of ₹2,17,00,000 (₹2.17 Cr) for the latest 12 months" in verdict
+    assert "no loan amount or eligibility follows from it" in verdict
+    needed = _block(a, "INFORMATION REQUIRED")
+    assert "GST returns for the missing months: Aug 2026, Sep 2026" in needed and "CIBIL / CMR" in needed
+
+
+def test_the_proprietor_is_read_from_the_pan_in_the_gstin():
+    e = dict(APR, gstin="27CDQPP8935A1Z4", legal_name="RAMESH KUMAR", trade_name="SAI PLASTICS")
+    business = _block(_analysis([e]), "BUSINESS")
+    assert "- Trade name: SAI PLASTICS" in business and "an individual (a proprietorship)" in business

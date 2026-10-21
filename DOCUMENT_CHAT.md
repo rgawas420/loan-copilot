@@ -268,17 +268,29 @@ merged silently.
 - GST invoice value (supplies + tax) against all bank credits and business credits (the statement reader's
   classification, inferred), month by month; bank credits are never taken as GST turnover.
 
-**Credit view.** Positive indicators (complete years, steady months, growth of 10% or more, agreeing
-reconciliations, every GSTR-3B filed by its due date), concerns (missing months, returns filed late (from the ARN
-date) and interest or late fees paid, variation over 35% of the average, nil months, differences, unreadable
-or conflicting figures, several GSTINs) and information required. GST turnover alone gives no loan eligibility or
+**Credit view.** A table of observations, each with its credit implication or the check to make (CREDIT VIEW):
+positives (complete years, steady months, recent six months 15% or more above the six before, growth of 10% or
+more, agreeing reconciliations, every GSTR-3B filed by its due date, returns current), concerns ranked by weight
+(gaps between returns, unreadable or conflicting figures, several GSTINs, falling sales, variation over 35% of the
+average, one month at twice the median or more, reconciliation differences, nil months, returns due after the latest
+one, output tax ÷ taxable varying by 5 points or more, returns filed late (from the ARN date) and late fees) and
+notes (no GSTR-1 to reconcile; GST shows neither collections nor profit). Months before the first return only make
+the year a part-year, they are not a concern. A verdict (VERDICT) says whether the returns are enough to take the case
+to a full appraisal, the main points to check, and which figure to use (the actual trailing 12 months; an annualised
+figure only as provisional), and a lender's list of what to obtain before a loan amount. The PAN in the GSTIN tells
+an individual (proprietorship) from a company or firm. GST turnover alone gives no loan eligibility, amount or
 rating. A lender's turnover condition goes through the policy check (§8): each year's GST turnover is a fact
 ("computed from the returns" for a full year; a part-year and an annualised estimate are *inferred*, so they can
 only give Conditional Match, never Policy Match or Not Suitable).
 
-**Answer.** Short questions get a few lines; analyses use GST Analysis, Calculation Summary, Month-Wise Breakdown,
-Tax and ITC, Reconciliation, Credit Perspective, Missing Information and Sources. An appraisal question with both
-financial statements and GST returns gets the §8 financial analysis with a "7. GST analysis" section.
+**Answer.** Short questions get a few lines. An analysis reads like a credit analyst's note: the result in one bold
+line (HEADLINE: figure to the paisa, crore / lakh form, period, monthly average) and a one-line summary; business,
+proprietor / legal name, GSTIN, source; Month-wise GST turnover (Month | Turnover | Output tax | Tax ÷ taxable |
+Filed, with a Total row; the every-category MONTH-WISE TABLE only when categories, ITC or cash are asked); Turnover
+by period (each financial year's part, the annualised estimate, latest 12 and 6 months); Tax and ITC when asked;
+Reconciliation; Credit assessment (Observation | Credit implication / required check); "My credit view"; "Before
+recommending a loan amount, obtain". An appraisal question with both financial statements and GST returns gets the
+§8 financial analysis with a "7. GST analysis" section.
 
 **Golden cases.** `evals/doc_chat_golden.yaml` → `gst` (12 cases) and three GST turnover policy checks, worked by
 hand; run by `tests/test_doc_chat_golden.py` (needs approval like every golden run).

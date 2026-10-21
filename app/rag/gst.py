@@ -94,7 +94,7 @@ _SIGNALS = [r"\bgstr[- ]?(1|3b|2a|2b|9c?)\b", r"\bgstin\b|\b\d{2}[a-z]{5}\d{4}[a
 MIN_SIGNALS = 4
 _ASK = re.compile(r"\bgst\w*|\bgstr|\bitc\b|input tax|outward suppl|\b3b\b|\b2b\b|\b2a\b|tax liabilit|nil[- ]rated|"
                   r"exempt|zero[- ]rated|reverse charge|turnover|sales|return(s)? (filed|period)|missing (month|return)", re.I)
-_APPRAISAL = re.compile(r"apprais|credit|eligib|assess|loan|analy[sz]|ratio|dscr|\bemi\b|lender|bank(ing|able)?\b", re.I)
+_APPRAISAL = re.compile(r"apprais|credit|eligib|assess|insight|loan|analy[sz]|ratio|dscr|\bemi\b|lender|bank(ing|able)?\b", re.I)
 _BOOKS = re.compile(r"p\s*&\s*l|profit|books|financ|\bitr\b|revenue|balance sheet|apprais|credit|eligib|reconcil", re.I)
 _BANK = re.compile(r"bank|credits?|receipts?|apprais|credit|eligib|reconcil", re.I)
 
@@ -650,27 +650,82 @@ class Analysis:
     positives: List[str] = field(default_factory=list)
     concerns: List[str] = field(default_factory=list)
     needed: List[str] = field(default_factory=list)
+    assessment: List[Tuple[str, str, str, str]] = field(default_factory=list)   # (Positive / Concern / Note, observation, check, tag)
+    tags: List[str] = field(default_factory=list)                           # the concerns in a few words, for the verdict
 
     def section(self) -> Tuple[str, str]:
         body = "\n\n".join(f"#### {name}\n{text}" for name, text in self.blocks if text)
         return ("GST ANALYSIS (built by the app from the uploaded GST documents; copy figures exactly)", body)
 
 
+def _note(a: Analysis, kind: str, text: str, check: str, tag: str = "") -> None:
+    """One credit observation: a positive, a concern or a note, with what it means for the lender or what to check."""
+    if kind == "positive":
+        a.positives.append(text)
+    elif kind == "concern":
+        a.concerns.append(text)
+    a.assessment.append(({"positive": "Positive", "concern": "Concern"}.get(kind, "Note"), text, check, tag))
+    if tag and kind != "positive" and tag not in a.tags:
+        a.tags.append(tag)
+
+
+def _exact(v: Optional[float]) -> str:
+    """₹2,15,89,102.74: the figure as the returns give it, paise included."""
+    if v is None:
+        return "–"
+    whole, paise = divmod(round(abs(v) * 100), 100)
+    return ("-" if v < 0 else "") + rupees(whole) + (f".{paise:02d}" if paise else "")
+
+
+_PAN_HOLDER = {"P": "an individual (a proprietorship)", "C": "a company", "F": "a firm or LLP", "H": "a HUF",
+               "A": "an association of persons", "T": "a trust", "B": "a body of individuals", "G": "a government body",
+               "L": "a local authority", "J": "an artificial juridical person"}
+
+
+def _after(ym: Tuple[int, int], n: int = 1) -> Tuple[int, int]:
+    y, m = ym
+    for _ in range(n):
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return y, m
+
+
+def _consecutive(rs: List[Row]) -> bool:
+    return all(_after(a.period.start) == b.period.start for a, b in zip(rs, rs[1:]))
+
+
+def _span(rs: List[Row]) -> str:
+    return rs[0].period.label if len(rs) == 1 else f"{rs[0].period.label} to {rs[-1].period.label}"
+
+
 def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, today: Optional[date] = None) -> Analysis:
     """The GST analysis of one business's returns. fin: app/rag/financials.Financials (the books) or None;
     statements: [(file name, app/rag/statement.Analysis)] for the bank comparison."""
+    today = today or date.today()
     gstins = sorted({r.gstin for r in returns if r.gstin})
     rows = turnover_rows(returns)
     ys = years(rows, today)
     a = Analysis(gstins, returns, rows, ys, list(notes))
     blocks = a.blocks
-    names = sorted({x for r in returns for x in (r.legal_name, r.trade_name) if x})
+    counted = [r for r in rows if not r.excluded]
+    monthly = [r for r in counted if r.period.months == 1]
+    first = counted[0].period.start if counted else None
+    last = counted[-1].period.covered()[-1] if counted else None
+
+    # who the returns belong to
+    trade = sorted({r.trade_name for r in returns if r.trade_name})
+    legal = sorted({r.legal_name for r in returns if r.legal_name})
+    holder = _PAN_HOLDER.get(gstins[0][5]) if len(gstins) == 1 else None
+    lines = [f"- Trade name: {', '.join(trade[:2])}" if trade else "",
+             f"- Legal name: {', '.join(legal[:2])}" if legal else "",
+             f"- GSTIN: {', '.join(gstins)}" if gstins else "- GSTIN not read",
+             f"- The PAN in the GSTIN belongs to {holder}" if holder else "",
+             "- Files: " + ", ".join(sorted({r.file for r in returns if r.file}))]
+    blocks.append(("BUSINESS", "\n".join(x for x in lines if x)))
     reg = [r for r in returns if r.form == "registration"]
-    blocks.append(("BUSINESS", " · ".join(x for x in (", ".join(names[:2]), "GSTIN " + ", ".join(gstins) if gstins else
-                                                      "GSTIN not read") if x)))
     if len(gstins) > 1:
-        a.concerns.append(f"the documents belong to {len(gstins)} GSTINs ({', '.join(gstins)}); their figures are "
-                          "shown together only when a lender treats them as one business")
+        _note(a, "concern", f"the documents belong to {len(gstins)} GSTINs ({', '.join(gstins)}); their figures are "
+              "shown together only when a lender treats them as one business",
+              "Confirm whether the lender treats the registrations as one business.", "several GSTINs")
     listed = sorted((r for r in returns if r.form != "registration"), key=lambda r: (r.form, r.period.start if r.period else (0, 0)))
     blocks.append(("RETURNS READ", _table(["Return", "Period", "GSTIN", "Filed", "Status", "Where"], [
         [r.form, r.period.label if r.period else r.period_printed, r.gstin or "–",
@@ -678,21 +733,46 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
          f"{r.file} · {r.where}".strip(" ·") + (f" (also {', '.join(r.copies)})" if r.copies else "")] for r in listed])
         + (f"\n\nRegistration certificate: {', '.join(f'{r.file} · {r.where}'.strip(' ·') for r in reg)}" if reg else "")))
 
-    # filing on time: monthly GSTR-3Bs against the 20th of the next month
-    timed = [r for r in returns if r.form == "GSTR-3B" and r.period and r.period.months == 1 and _filed(r)]
-    late = [r for r in timed if _filed(r) > due(r.period.start)]
-    if late:
-        a.concerns.append(f"{len(late)} of {len(timed)} GSTR-3B returns filed after the due date: "
-                          + ", ".join(f"{r.period.label} on {r.filing_date} ({(_filed(r) - due(r.period.start)).days} days late)"
-                                      for r in late))
-    elif len(timed) >= 3:
-        a.positives.append(f"all {len(timed)} GSTR-3B returns with a filing date were filed by the due date")
-    fees = [r for r in returns if (r.get("interest_late_fee") or 0) > 0]
-    if fees:
-        a.concerns.append("interest or late fee paid in " + ", ".join(
-            f"{r.name} ({rupees(r.get('interest_late_fee'))}, for an earlier period)" for r in fees))
+    # the result in one line
+    if counted:
+        n = sum(r.period.months for r in counted)
+        span = (last[0] - first[0]) * 12 + last[1] - first[1] + 1
+        total = sum(r.total for r in counted)
+        blocks.append(("HEADLINE", f"GST turnover (total outward supplies, excluding GST) of {_exact(total)} "
+                       f"({_short(total)}) for {_mlabel(first)} to {_mlabel(last)}"
+                       + (f", {n} months" if n == span else f": {n} of the {span} months have a return in the documents "
+                          "(the others are not counted, never taken as zero)")
+                       + f"; average {_short(total / n)} a month."))
 
-    # month-wise turnover
+    # month-wise turnover, the simple table
+    if rows:
+        def filed(r: Row) -> str:
+            return (r.source.filing_date + _timeliness(r.source)) if r.source.filing_date else "–"
+        cols = [("Month", lambda r: r.period.label + (" (quarter)" if r.period.months == 3 else "")),
+                ("Turnover", lambda r: _exact(r.total) if not r.excluded else f"left out: {r.excluded}")]
+        if any(r.tax is not None for r in rows):
+            cols += [("Output tax", lambda r: _exact(r.tax) if r.tax is not None else "not shown"),
+                     ("Tax ÷ taxable", lambda r: f"{r.tax / r.taxable:.2%}" if r.tax is not None and r.taxable else "–")]
+        if any(r.source.filing_date for r in rows):
+            cols.append(("Filed", filed))
+        if len({r.source.form for r in rows}) > 1:
+            cols.insert(1, ("Return", lambda r: r.source.form))
+        trows = [[f(r) for _, f in cols] for r in rows]
+        if counted:
+            tot = [f"**Total: {sum(r.period.months for r in counted)} months**", f"**{_exact(sum(r.total for r in counted))}**"]
+            trows.append(tot + [""] * (len(cols) - 2) if cols[1][0] != "Return" else
+                         [tot[0], "", tot[1]] + [""] * (len(cols) - 3))
+        zero = [SHORT[k] for k in _OUTWARD[1:] if counted and all(r.parts[k] == 0 for r in counted)]
+        absent = [SHORT[k] for k in _OUTWARD[1:] if counted and all(r.parts[k] is None for r in counted)]
+        note = ("Turnover = total outward supplies excluding GST: taxable (3.1a) + zero-rated (3.1b) + nil / exempt "
+                "(3.1c) + non-GST (3.1e); inward reverse-charge supplies (3.1d) are not turnover."
+                + (f" {', '.join(zero)} {'is' if len(zero) == 1 else 'are'} ₹0 in every return" if zero else "")
+                + (f"{';' if zero else ''} {', '.join(absent)} not shown in any return" if absent else "")
+                + (", so turnover here equals the taxable value." if len(zero) + len(absent) == 3 else "." if zero or absent else "")
+                + (" Output tax = IGST + CGST + SGST + cess on outward supplies." if any(r.tax is not None for r in rows) else ""))
+        blocks.append(("MONTH-WISE TURNOVER", _table([c for c, _ in cols], trows) + "\n\n" + note))
+
+    # month-wise detail, every category (for questions about categories, tax, ITC or cash)
     if rows:
         blocks.append(("DEFINITIONS", "\n".join([
             "- Total outward supplies = taxable (3.1a) + zero-rated (3.1b) + nil / exempt (3.1c) + non-GST (3.1e), "
@@ -724,9 +804,9 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
     # each financial year
     yrows, growth = [], []
     for y in ys:
-        monthly = [r for r in y.rows if not r.excluded and r.period.months == 1]
-        hi = max(monthly, key=lambda r: r.total, default=None)
-        lo = min(monthly, key=lambda r: r.total, default=None)
+        ym = [r for r in y.rows if not r.excluded and r.period.months == 1]
+        hi = max(ym, key=lambda r: r.total, default=None)
+        lo = min(ym, key=lambda r: r.total, default=None)
         est = (f"{rupees(round(y.average * 12))} (estimate: average of {len(y.months)} months × 12)"
                if y.months and not y.complete else "–")
         yrows.append([y.fy, f"{len(y.months)} of 12" + (" (complete)" if y.complete else " (part-year)"),
@@ -735,24 +815,23 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
                       _short(y.taxable) if y.months else "–", _short(y.average) if y.months else "–",
                       f"{hi.period.label} {_short(hi.total)}" if hi else "–",
                       f"{lo.period.label} {_short(lo.total)}" if lo else "–", est])
-        if y.missing:
-            a.concerns.append(f"{y.fy}: no return in the documents for {_months(y.missing)}")
+        # months with no return: a gap between returns is a concern; months before the first return only make the
+        # year a part-year; months after the latest return are taken up below
+        gaps = [m for m in y.missing if first and first <= m <= last]
+        if gaps:
+            _note(a, "concern", f"{y.fy}: no return in the documents for {_months(gaps)}",
+                  "Obtain these returns or their filing status on the portal; a missing month is not counted as zero.",
+                  "missing returns")
         for r in y.excluded:
-            a.concerns.append(f"{r.period.label} left out of the totals: {r.excluded}")
-        if len(monthly) >= 4:
-            vals = [r.total for r in monthly]
-            mean = statistics.mean(vals)
-            cv = statistics.pstdev(vals) / mean if mean else 0
-            zero = [r.period.label for r in monthly if r.total == 0]
-            if zero:
-                a.concerns.append(f"{y.fy}: nil outward supplies in {', '.join(zero)}")
-            if cv > VOLATILE_CV:
-                a.concerns.append(f"{y.fy}: monthly turnover varies widely (from {_short(lo.total)} to {_short(hi.total)}; "
-                                  f"variation {cv:.0%} of the average)")
-            elif cv < 0.2 and not zero:
-                a.positives.append(f"{y.fy}: steady monthly turnover (variation {cv:.0%} of the average)")
+            _note(a, "concern", f"{r.period.label} left out of the totals: {r.excluded}",
+                  "Check the original return for this period.", "figures to check")
+        zero = [r.period.label for r in ym if r.total == 0]
+        if zero:
+            _note(a, "concern", f"{y.fy}: nil outward supplies in {', '.join(zero)}",
+                  "Ask why there were no sales (seasonality, a break in business).", "nil months")
         if y.complete and not y.excluded:
-            a.positives.append(f"{y.fy}: returns for all 12 months are in the documents")
+            _note(a, "positive", f"{y.fy}: returns for all 12 months are in the documents",
+                  "A full financial year of GST sales is available for the appraisal.")
     blocks.append(("YEAR TABLE", _table(
         ["Financial year", "Months counted", "Months due with no return in the documents", "Total outward supplies",
          "Of which taxable (3.1a)", "Average per month counted", "Highest month", "Lowest month",
@@ -762,8 +841,11 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
             g = cur.total / prev.total - 1 if prev.total else None
             if g is not None:
                 growth.append(f"{cur.fy} on {prev.fy}, full years: {_short(prev.total)} to {_short(cur.total)}, {g:+.2%}")
-                (a.positives if g >= 0.10 else a.concerns if g <= -0.10 else []).append(
-                    f"turnover {'grew' if g >= 0 else 'fell'} {abs(g):.2%} in {cur.fy}")
+                if abs(g) >= 0.10:
+                    _note(a, "positive" if g > 0 else "concern", f"turnover {'grew' if g >= 0 else 'fell'} {abs(g):.2%} in {cur.fy}",
+                          "Year-on-year growth; verify through the books and bank collections." if g > 0 else
+                          "Ask the reason for the fall; use the recent level, not the older year, for repayment capacity.",
+                          "falling turnover")
             continue
         common = sorted({m[1] for r in prev.rows if not r.excluded and r.period.months == 1 for m in r.period.covered()}
                         & {m[1] for r in cur.rows if not r.excluded and r.period.months == 1 for m in r.period.covered()})
@@ -774,25 +856,134 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
                 g = cv_ / pv - 1
                 growth.append(f"{cur.fy} on {prev.fy}, the same {len(common)} month(s) "
                               f"({', '.join(calendar.month_abbr[m] for m in common)}): {_short(pv)} to {_short(cv_)}, {g:+.2%}")
-                (a.positives if g >= 0.10 else a.concerns if g <= -0.10 else []).append(
-                    f"turnover {'grew' if g >= 0 else 'fell'} {abs(g):.2%} over the same {len(common)} month(s) of {cur.fy}")
+                if abs(g) >= 0.10:
+                    _note(a, "positive" if g > 0 else "concern",
+                          f"turnover {'grew' if g >= 0 else 'fell'} {abs(g):.2%} over the same {len(common)} month(s) of {cur.fy}",
+                          "Year-on-year on the same months; verify through invoices and bank collections." if g > 0 else
+                          "Ask the reason for the fall; use the recent level for repayment capacity.", "falling turnover")
         else:
             growth.append(f"{cur.fy} on {prev.fy}: no months in common and not both full years, so no growth is computed")
     blocks.append(("GROWTH", "\n".join(f"- {g}" for g in growth)))
 
+    # turnover by assessment period: the financial-year parts, the annualised estimate, the latest months
+    prows = []
+    for y in ys:
+        if not y.months:
+            continue
+        yr = [r for r in y.rows if not r.excluded]
+        prows.append([_span(yr), _exact(y.total), f"Full {y.fy}, 12 months" if y.complete else
+                      f"{len(y.months)} months of {y.fy}: part-year, not the full year"])
+    if ys and ys[-1].months and not ys[-1].complete:
+        y = ys[-1]
+        prows.append([f"{y.fy} annualised", _exact(y.average * 12),
+                      f"Estimate: average of {len(y.months)} months × 12; an indicative run-rate, not actual annual turnover"])
+    if len(monthly) >= 12 and _consecutive(monthly[-12:]) and len([y for y in ys if y.months]) > 1:
+        prows.append([f"Latest 12 months ({_span(monthly[-12:])})", _exact(sum(r.total for r in monthly[-12:])),
+                      "Actual trailing turnover"])
+    if len(monthly) >= 9 and _consecutive(monthly[-6:]):
+        prows.append([f"Latest 6 months ({_span(monthly[-6:])})", _exact(sum(r.total for r in monthly[-6:])),
+                      "The most recent six months in the documents"])
+    blocks.append(("TURNOVER BY PERIOD", _table(["Period", "Turnover", "What it is"], prows)))
+
+    # filing on time: monthly GSTR-3Bs against the 20th of the next month
+    timed = [r for r in returns if r.form == "GSTR-3B" and r.period and r.period.months == 1 and _filed(r)]
+    late = [r for r in timed if _filed(r) > due(r.period.start)]
+    if late:
+        _note(a, "concern", f"{len(late)} of {len(timed)} GSTR-3B returns filed after the due date: "
+              + ", ".join(f"{r.period.label} on {r.filing_date} ({(_filed(r) - due(r.period.start)).days} days late)" for r in late),
+              "Verify the filing history on the GST portal and any due-date extension before concluding on delays.",
+              "filing delays")
+    elif len(timed) >= 3:
+        _note(a, "positive", f"all {len(timed)} GSTR-3B returns with a filing date were filed by the due date",
+              "Regular GST compliance; the portal's filing history confirms it.")
+    fees = [r for r in returns if (r.get("interest_late_fee") or 0) > 0]
+    if fees:
+        _note(a, "concern", "interest or late fee paid in " + ", ".join(
+            f"{r.name} ({rupees(r.get('interest_late_fee'))}, for an earlier period)" for r in fees),
+            "Small amounts point to a delayed return; ask which period it was for.", "filing delays")
+
+    # the pattern of monthly sales
+    if len(monthly) >= 6:
+        k = min(6, len(monthly) // 2)
+        new, old = monthly[-k:], monthly[-2 * k:-k]
+        if _consecutive(old + new) and sum(r.total for r in old):
+            g = sum(r.total for r in new) / sum(r.total for r in old) - 1
+            text = f"{_span(new)} turnover is {abs(g):.2%} {'higher' if g >= 0 else 'lower'} than {_span(old)}"
+            if g >= 0.15:
+                _note(a, "positive", "recent sales improved: " + text,
+                      "Positive momentum, though a comparison of consecutive months, not year-on-year growth: "
+                      "verify through invoices and bank collections.")
+            elif g <= -0.15:
+                _note(a, "concern", "recent sales fell: " + text,
+                      "Ask the reason (season, lost customers); use the recent level, not the older months, for "
+                      "repayment capacity.", "falling recent sales")
+            else:
+                _note(a, "note", "recent sales are broadly level: " + text, "")
+    if len(monthly) >= 4:
+        vals = [r.total for r in monthly]
+        mean = statistics.mean(vals)
+        cv = statistics.pstdev(vals) / mean if mean else 0
+        lo = min(monthly, key=lambda r: r.total)
+        hi = max(monthly, key=lambda r: r.total)
+        if cv > VOLATILE_CV:
+            _note(a, "concern", f"sales fluctuate considerably: monthly turnover ranges from {_short(lo.total)} "
+                  f"({lo.period.label}) to {_short(hi.total)} ({hi.period.label}); variation {cv:.0%} of the average",
+                  "Assess seasonality, order-based billing and customer concentration; do not base repayment "
+                  "capacity on peak months alone.", "sales volatility")
+        elif cv < 0.2 and not any(v == 0 for v in vals):
+            _note(a, "positive", f"steady monthly turnover (variation {cv:.0%} of the average)",
+                  "A stable sales base; confirm with bank credits.")
+        med = statistics.median(vals)
+        if med and hi.total >= 2 * med:
+            y = next(y for y in ys if y.fy == hi.period.fy)
+            share = hi.total / y.total if y.total and len(y.months) >= 3 else None
+            nxt = next((r for r in monthly if r.period.start == _after(hi.period.start)), None)
+            _note(a, "concern", f"{hi.period.label} is the highest month, {hi.total / med:.1f} times the median month"
+                  + (f", and {share:.1%} of {y.fy} sales in the documents ({len(y.months)} months)" if share else "")
+                  + (f"; {nxt.period.label} {'fell' if nxt.total < hi.total else 'rose'} "
+                     f"{abs(nxt.total / hi.total - 1):.2%} from it" if nxt else ""),
+                  f"Obtain {hi.period.label}'s major invoices, customer ledger, dispatch evidence and later collections "
+                  "to see whether the spike recurs.", "dependence on one month")
+    rated = [(r, r.tax / r.taxable) for r in monthly if r.tax is not None and r.taxable]
+    if len(rated) >= 3:
+        lo_r, hi_r = min(rated, key=lambda x: x[1]), max(rated, key=lambda x: x[1])
+        if hi_r[1] - lo_r[1] >= 0.05:
+            _note(a, "concern", f"output tax relative to taxable sales varies: from {lo_r[1]:.2%} ({lo_r[0].period.label}) "
+                  f"to {hi_r[1]:.2%} ({hi_r[0].period.label}); {rated[-1][1]:.2%} in {rated[-1][0].period.label}",
+                  "Reconcile the HSN / rate mix, credit notes and adjustments with GSTR-1 and the sales register; "
+                  "the variation alone does not show an error.", "tax-rate variation")
+
+    # how current the returns are
+    after = []
+    if last:
+        m = _after(last)
+        while due(m) < today:
+            after.append(m)
+            m = _after(m)
+    if after:
+        _note(a, "concern", f"the latest return in the documents is for {_mlabel(last)}; {_months(after)} "
+              f"{'is' if len(after) == 1 else 'are'} already due and not in the documents",
+              "Obtain these returns, or confirm their filing status, for a current assessment.", "returns not current")
+    elif last:
+        _note(a, "positive", f"the returns are current: the latest is for {_mlabel(last)}", "")
+    if "GSTR-1" not in {r.form for r in returns} and "GSTR-3B" in {r.form for r in returns}:
+        _note(a, "note", "only GSTR-3B returns are in the documents, so outward supplies are not reconciled with GSTR-1",
+              "Obtain GSTR-1 (or the portal's GSTR-3B vs GSTR-1 comparison) and reconcile it with the sales register.",
+              "reconciliation with GSTR-1")
+
     # tax and ITC by year
     trows = []
     for y in ys:
-        counted = [r for r in y.rows if not r.excluded]
-        tax = [r.tax for r in counted if r.tax is not None]
-        itc = [r.itc_net for r in counted if r.itc_net is not None]
-        cash = [r.cash for r in counted if r.cash is not None]
-        heads = {k: sum(r.source.get(k) or 0 for r in counted) for k in _TAX}
-        taxable = sum(r.taxable or 0 for r in counted if r.tax is not None)
-        trows.append([y.fy, f"{len(tax)} of {len(counted)}", _short(heads["igst"]), _short(heads["cgst"]), _short(heads["sgst"]),
+        cy = [r for r in y.rows if not r.excluded]
+        tax = [r.tax for r in cy if r.tax is not None]
+        itc = [r.itc_net for r in cy if r.itc_net is not None]
+        cash = [r.cash for r in cy if r.cash is not None]
+        heads = {k: sum(r.source.get(k) or 0 for r in cy) for k in _TAX}
+        taxable = sum(r.taxable or 0 for r in cy if r.tax is not None)
+        trows.append([y.fy, f"{len(tax)} of {len(cy)}", _short(heads["igst"]), _short(heads["cgst"]), _short(heads["sgst"]),
                       _short(heads["cess"]), _short(sum(tax)) if tax else "–",
                       f"{sum(tax) / taxable:.2%}" if tax and taxable else "–",
-                      _part(itc, counted), _part(cash, counted),
+                      _part(itc, cy), _part(cash, cy),
                       f"{sum(itc) / sum(tax):.0%}" if itc and tax and sum(tax) and len(itc) == len(tax) else "–"])
     blocks.append(("TAX TABLE", _table(["Financial year", "Periods with tax shown", "IGST", "CGST", "SGST / UTGST", "Cess",
                                         "Tax on outward supplies", "Tax ÷ taxable value", "Net ITC", "Tax paid in cash",
@@ -820,30 +1011,91 @@ def analyse(returns: List[Return], notes: List[str], fin=None, statements=None, 
     if shown_not:
         states.append("Categories a return does not show (not counted, not taken as zero): " + "; ".join(shown_not))
     blocks.append(("VALUE NOTES", "\n".join(f"- {x}" for x in states + a.notes)))
-    if any("not found in the document" in n or "not a figure" in n for n in a.notes) or any(
-            v.state == "unreadable" for r in returns for v in r.values.values()) or any(r.conflicts for r in returns):
-        a.concerns.append("some figures are unreadable, differ between documents or could not be checked (see the notes)")
+    unsure = any("not found in the document" in n or "not a figure" in n for n in a.notes) or any(
+        v.state == "unreadable" for r in returns for v in r.values.values()) or any(r.conflicts for r in returns)
+    if unsure:
+        _note(a, "concern", "some figures are unreadable, differ between documents or could not be checked (see the notes)",
+              "Check those figures against the original returns.", "figures to check")
+    _note(a, "note", "GST sales do not show cash collection or profit",
+          "Bank turnover, receivables ageing, margins and existing debt remain essential.")
+
     forms = {r.form for r in returns}
-    if ys and any(y.missing for y in ys):
-        a.needed.append("GST returns for the missing months: " + "; ".join(f"{y.fy}: {_months(y.missing)}" for y in ys if y.missing))
+    gaps = [(y.fy, [m for m in y.missing if first and first <= m <= last]) for y in ys]
+    want = [f"{fy}: {_months(ms)}" for fy, ms in gaps if ms] + ([_months(after)] if after else [])
+    if want:
+        a.needed.append("GST returns for the missing months: " + "; ".join(want))
+    early = [m for m in (ys[0].missing if ys else []) if first and m < first]
+    if early:
+        a.needed.append(f"Returns for {_months(early)} if the lender needs the complete {ys[0].fy}")
     if "GSTR-3B" not in forms:
         a.needed.append("GSTR-3B returns (the tax actually declared and paid)")
-    if "GSTR-1" not in forms:
-        a.needed.append("GSTR-1 returns, to reconcile outward supplies with the GSTR-3B")
-    if "GSTR-2B" not in forms and "GSTR-3B" in forms:
-        a.needed.append("GSTR-2B statements, to check the ITC claimed")
-    if not statements:
-        a.needed.append("12 months' bank statements for the same months, to compare receipts with GST turnover")
+    rec = [f for f in ("GSTR-1", "GSTR-2B") if f not in forms and (f == "GSTR-1" or "GSTR-3B" in forms)]
+    if rec:
+        a.needed.append(" and ".join(rec) + " for the same months, with a sales reconciliation against the GSTR-3B")
+    a.needed.append("12 months' statements of all business bank accounts, including CC / OD" if not statements else
+                    "Statements of any other business bank accounts, including CC / OD")
     if fin is None:
-        a.needed.append("Financial statements or ITR for the same financial year, to compare GST turnover with the books")
-    a.needed.append("For a loan eligibility check: the lender's policy (turnover definition and threshold), and the "
-                    "financial statements: GST turnover alone shows neither profit nor repayment capacity")
-    blocks.append(("CREDIT VIEW", "\n".join([f"- Positive: {x}" for x in a.positives] + [f"- Concern: {x}" for x in a.concerns]
-                                            + ["- Limit: GST turnover shows sales declared to the tax department; it "
-                                               "does not show profit, cash flow or repayment capacity, so no loan "
-                                               "eligibility or rating is derived from it."])))
+        a.needed.append("Two years' ITR and financial statements, plus current provisional financials")
+    a.needed.append("Debtor and creditor ageing, stock statement and major customer details")
+    a.needed.append("Existing loan statements, EMI schedule and CIBIL / CMR, with the loan amount and purpose required")
+    a.needed.append("For a loan eligibility check: the lender's policy (turnover definition and threshold); GST "
+                    "turnover alone shows neither profit nor repayment capacity")
+
+    blocks.append(("CREDIT VIEW", _table(["Type", "Observation", "Credit implication / required check"],
+                                         [[k, t[0].upper() + t[1:], c or "–"] for k, t, c, _ in sorted(
+                                             a.assessment, key=lambda x: (["Positive", "Concern", "Note"].index(x[0]),
+                                                                          _rank(x[3])))])
+                   + "\n\nLimit: GST turnover shows sales declared to the tax department; it does not show profit, cash "
+                     "flow or repayment capacity, so no loan eligibility or rating is derived from it."))
+    blocks.append(("VERDICT", _verdict(a, counted, monthly, ys)))
     blocks.append(("INFORMATION REQUIRED", "\n".join(f"- {x}" for x in a.needed)))
     return a
+
+
+_TAG_ORDER = ["missing returns", "figures to check", "several GSTINs", "falling turnover", "falling recent sales",
+              "sales volatility", "dependence on one month", "GSTR-1 vs GSTR-3B differences", "reconciliation with GSTR-1",
+              "GST vs books difference", "bank credits vs GST sales", "ITC above GSTR-2B", "annual return difference",
+              "nil months", "returns not current", "tax-rate variation", "filing delays"]       # most important first
+
+
+def _rank(tag: str) -> int:
+    return _TAG_ORDER.index(tag) if tag in _TAG_ORDER else len(_TAG_ORDER)
+
+
+def _verdict(a: Analysis, counted: List[Row], monthly: List[Row], ys: List[Year]) -> str:
+    """The app's preliminary credit view of the GST returns: whether they are enough to take the case to a full
+    appraisal, the main points to check, and which turnover figure to use. Never an eligibility or an amount."""
+    n = sum(r.period.months for r in counted)
+    if not counted:
+        return "No turnover could be computed from the returns, so no credit view is given."
+    blocking = []
+    if n < 6:
+        blocking.append(f"only {n} month(s) of returns are in the documents")
+    if any(r.conflicts for r in a.returns):
+        blocking.append("some returns give different figures in different documents")
+    if len(a.gstins) > 1:
+        blocking.append("the returns belong to more than one GSTIN")
+    tags = sorted(a.tags, key=_rank)
+    if blocking:
+        out = ("The GST returns are not yet enough to take the case forward: " + "; ".join(blocking)
+               + ". Obtain the information below first.")
+    else:
+        out = ("On the GST returns, the case can be taken forward for a full appraisal"
+               + (f", with {', '.join(tags[:2])}{' and ' + tags[2] if len(tags) > 2 else ''} as the main points "
+                  "to check." if tags else
+                  "; the returns themselves raise no concern."))
+    if len(monthly) >= 12 and _consecutive(monthly[-12:]):
+        base, label = sum(r.total for r in monthly[-12:]), f"the latest 12 months ({_span(monthly[-12:])})"
+    else:
+        base = sum(r.total for r in counted)
+        label = f"{n} month(s), {_mlabel(counted[0].period.start)} to {_mlabel(counted[-1].period.covered()[-1])}"
+    out += f" For an initial assessment, use the actual turnover of {_exact(base)} ({_short(base)}) for {label}"
+    y = ys[-1] if ys else None
+    if y and y.months and not y.complete:
+        out += (f"; treat the {y.fy} annualised figure of {_short(y.average * 12)} as provisional until recent sales "
+                "and collections support it")
+    return out + (". GST turnover shows declared sales only, not profit or repayment capacity, so no loan amount or "
+                  "eligibility follows from it.")
 
 
 def _gstr1_vs_3b(returns: List[Return], a: Analysis) -> List[Tuple[str, str]]:
@@ -869,9 +1121,12 @@ def _gstr1_vs_3b(returns: List[Return], a: Analysis) -> List[Tuple[str, str]]:
         return []
     off = [r for r in rows if r[5] == "differs: explain"]
     if off:
-        a.concerns.append(f"GSTR-1 and GSTR-3B outward supplies differ in {len(off)} of {len(rows)} period(s) compared")
+        _note(a, "concern", f"GSTR-1 and GSTR-3B outward supplies differ in {len(off)} of {len(rows)} period(s) compared",
+              "Reconcile with the sales register; ask for the credit notes, amendments or timing that explain each "
+              "difference.", "GSTR-1 vs GSTR-3B differences")
     elif len(rows) >= 3:
-        a.positives.append(f"GSTR-1 and GSTR-3B outward supplies agree in all {len(rows)} periods compared")
+        _note(a, "positive", f"GSTR-1 and GSTR-3B outward supplies agree in all {len(rows)} periods compared",
+              "Outward supplies are reported consistently in both returns.")
     body = _table(["Period", "GSTR-1 (taxable + zero-rated − credit notes + debit notes ± amendments)",
                    "GSTR-3B (3.1a + 3.1b)", "Difference", "%", "Result", "What the documents show"], rows)
     if total3:
@@ -898,8 +1153,9 @@ def _itc_vs_2b(returns: List[Return], a: Analysis) -> List[Tuple[str, str]]:
         return []
     over = [r for r in rows if r[5].startswith("claimed more")]
     if over:
-        a.concerns.append(f"ITC claimed in the GSTR-3B is above the {'/'.join(sorted({r.form for r in g2.values()}))} "
-                          f"figure in {len(over)} period(s): {', '.join(r[0] for r in over)}")
+        _note(a, "concern", f"ITC claimed in the GSTR-3B is above the {'/'.join(sorted({r.form for r in g2.values()}))} "
+              f"figure in {len(over)} period(s): {', '.join(r[0] for r in over)}",
+              "Review the ITC claimed against GSTR-2B and the purchase register.", "ITC above GSTR-2B")
     return [("ITC: GSTR-3B VS GSTR-2B", _table(["Period", "GSTR-3B ITC available (4A)", "Auto-drafted ITC available",
                                                  "Difference", "%", "Result"], rows))]
 
@@ -921,7 +1177,9 @@ def _annual(returns: List[Return], ys: List[Year], a: Analysis) -> List[Tuple[st
                      (rupees(mine) + ("" if y.complete else f" ({len(y.months)} of 12 months)")) if mine is not None else "no months",
                      rupees(outward - mine) if outward is not None and mine is not None and y.complete else "–"])
         if outward is not None and mine is not None and y.complete and _differs(outward, mine):
-            a.concerns.append(f"{r.form} {r.period.label} outward supplies differ from the 12 monthly returns by {_short(outward - mine)}")
+            _note(a, "concern", f"{r.form} {r.period.label} outward supplies differ from the 12 monthly returns by "
+                  f"{_short(outward - mine)}", "Ask for the reconciliation between the annual and the monthly returns.",
+                  "annual return difference")
     return [("ANNUAL RETURN VS MONTHS", _table(["Annual return", "Turnover it states", "Its outward supplies",
                                                 "Monthly returns, same year", "Difference"], rows))] if rows else []
 
@@ -944,8 +1202,10 @@ def _books(ys: List[Year], fin, a: Analysis) -> List[Tuple[str, str]]:
             continue
         res = "broadly consistent" if abs(y.total - rev) <= abs(rev) * P_AND_L_PCT else "differs: explain"
         rows.append([fy.label, _short(rev), _short(y.total), _short(y.total - rev), _pct(y.total - rev, rev), res])
-        (a.positives if res == "broadly consistent" else a.concerns).append(
-            f"{fy.label}: GST turnover {_short(y.total)} against revenue in the books {_short(rev)} ({_pct(y.total - rev, rev)})")
+        _note(a, "positive" if res == "broadly consistent" else "concern",
+              f"{fy.label}: GST turnover {_short(y.total)} against revenue in the books {_short(rev)} ({_pct(y.total - rev, rev)})",
+              "Sales in the books are supported by the GST returns." if res == "broadly consistent" else
+              "Ask for the reconciliation (other income, stock transfers, timing, credit notes).", "GST vs books difference")
     if not rows:
         return []
     return [("GST VS PROFIT AND LOSS", _table(["Financial year", "Revenue from operations (books)", "GST total outward supplies",
@@ -989,8 +1249,9 @@ def _bank(rows: List[Row], statements, a: Analysis) -> List[Tuple[str, str]]:
                  "statement's classification, which is inferred), customers pay with a delay, and sales may be paid "
                  "into other accounts.")
         if tot[0] and not 0.5 <= tot[2] / tot[0] <= 1.5:
-            a.concerns.append(f"business credits in {name} are {tot[2] / tot[0]:.0%} of GST invoice value over the "
-                              f"{len(trs)} month(s) in both: check other accounts and the timing of receipts")
+            _note(a, "concern", f"business credits in {name} are {tot[2] / tot[0]:.0%} of GST invoice value over the "
+                  f"{len(trs)} month(s) in both", "Check other accounts and the timing of receipts.",
+                  "bank credits vs GST sales")
         out.append((f"GST VS BANK ({name})", body))
     return out
 
@@ -1072,32 +1333,42 @@ def facts(an: Analysis) -> List[tuple]:
 
 RULES = """Additional rules: the user asked about GST documents. The app has read the returns, checked every figure
 against the documents and computed the turnover, tax, reconciliations and credit view (GST ANALYSIS); you present
-them. These rules take precedence over the formatting rules.
+them like a senior credit analyst writing to a colleague: the answer first, then the evidence, then what it means.
+These rules take precedence over the formatting rules.
 
 For a short question (one figure, one month, one return), answer in a few lines: the figure exactly as in the GST
 ANALYSIS, its period and definition (which categories), where it is (file and page), and any note that affects it.
 
-For an analysis, a reconciliation or a credit view, use these headings, leaving out those with nothing to show:
-### GST Analysis — the result asked for, the business and GSTIN, and the periods covered (BUSINESS, RETURNS READ).
-### Calculation Summary — the YEAR TABLE and GROWTH, with the DEFINITIONS in plain words (which categories each
-total includes); a part-year is never called annual turnover, and an annualised figure is always "an estimate".
-### Month-Wise Breakdown — the MONTH-WISE TABLE as a Markdown table with its column headings, exactly as given
-(never as bullet lists; you may leave out columns that are "–" or ₹0 in every row and say so under the table).
-### Tax and ITC — the TAX TABLE (when asked about tax or ITC, or for a full analysis).
-### Reconciliation — each reconciliation table given (GSTR-1 vs GSTR-3B, ITC, annual return, profit and loss,
-bank), with its notes. A difference is something to explain; never call it fraud, evasion or non-compliance.
-### Credit Perspective — when a credit view, loan or appraisal is asked: the CREDIT VIEW lines only (positives,
-then concerns, then the limit) in plain words. Add no indicator of your own; when there is no "Positive" line, say
-"No positive indicator could be confirmed from these documents alone."
-### Missing Information — months with no return, the VALUE NOTES and the INFORMATION REQUIRED.
-### Sources — the files and pages the figures came from (the tables' "Where"); cite [D#] for anything taken
-from the document passages.
+For a turnover calculation, an analysis or a credit view, write in this order, leaving out what has nothing to show:
+1. No heading. One bold sentence with the HEADLINE (figure, crore / lakh form, period, average a month). Then one
+   plain sentence summing up the CREDIT VIEW (what is strong, what needs checking), using only its observations.
+2. Short lines: **Business:** the trade name; **Legal name:** (when the PAN belongs to an individual, write
+   **Proprietor:** with the legal name instead); **GSTIN:**; **Source:** the file names [D#].
+3. ### Month-wise GST turnover — the one-line note under the MONTH-WISE TURNOVER table in plain words, then that
+   table exactly as given, Total row included. Use the MONTH-WISE TABLE (every category, ITC, cash) instead only
+   when the user asks about categories, ITC or tax paid in cash.
+4. ### Turnover by period — the TURNOVER BY PERIOD table exactly as given; then the GROWTH line only when it
+   computes a growth. A part-year is never called annual turnover; an annualised figure is always an estimate.
+5. ### Tax and ITC — the TAX TABLE, only when the user asks about tax or ITC.
+6. ### Reconciliation — each reconciliation table given (GSTR-1 vs GSTR-3B, ITC, annual return, profit and loss,
+   bank), with its notes. A difference is something to explain; never call it fraud, evasion or non-compliance.
+7. ### Credit assessment — when a credit view, insights, a loan or an appraisal is asked: the CREDIT VIEW as a
+   two-column table "Observation | Credit implication / required check", its rows in the order given; start each
+   observation with its key finding in bold (e.g. "**Sales fluctuate considerably:**
+   monthly turnover ranges ..."). Keep the app's figures and checks; add no observation of your own. When there is no
+   Positive row, say "No positive indicator could be confirmed from these documents alone."
+8. **My credit view:** the VERDICT in plain words, its figures exactly as given (credit view questions only).
+9. **Before recommending a loan amount, obtain:** the INFORMATION REQUIRED as a short bullet list, its key words in
+   bold. Then any VALUE NOTES that affect a figure (unreadable, conflicting, OCR, not found), in one or two lines.
 
 Copy every figure exactly; never calculate, add, round or convert a figure yourself, and never add a GST figure,
-GSTIN or date that is not in the GST ANALYSIS or the passages. "Not shown", "unreadable" and "conflict" are not zero:
-say them as they are. A figure marked OCR needs "(scanned page, check the original)". Never state loan
-eligibility, a credit rating or a lender's turnover condition from GST figures: say what is needed instead."""
+GSTIN, name or date that is not in the GST ANALYSIS or the passages. "Not shown", "unreadable" and "conflict" are
+not zero: say them as they are. A figure marked OCR needs "(scanned page, check the original)". Never state loan
+eligibility, a loan amount, a credit rating or a lender's turnover condition from GST figures: say what is needed
+instead. Cite [D#] once, in the Source line, not after every table or line. Do not open with a greeting or close
+with an offer of more help."""
 
 APPENDIX_RULES = """The user's documents also hold GST returns (GST ANALYSIS). After section 6, add "### 7. GST
-analysis": the YEAR TABLE, the MONTH-WISE TABLE, the reconciliation tables given (GST vs profit and loss first) and
-the GST CREDIT VIEW lines, copying every figure exactly; "not shown", "unreadable" and "conflict" are not zero."""
+analysis": the HEADLINE, the MONTH-WISE TURNOVER table, the TURNOVER BY PERIOD table, the reconciliation tables
+given (GST vs profit and loss first) and the CREDIT VIEW as "Observation | Credit implication / required check",
+copying every figure exactly; "not shown", "unreadable" and "conflict" are not zero."""
