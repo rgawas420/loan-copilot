@@ -35,7 +35,7 @@ from app.rag.rules import rupees
 log = logging.getLogger(__name__)
 
 SEGMENT_CHARS = 30000            # text sent to the model per reading
-MAX_SEGMENTS = 4                 # per file; pages after them are reported as not read
+MAX_SEGMENTS = 8                 # per file; pages after them are reported as not read
 ROUNDING = 10.0                  # total income is rounded to the nearest ₹10 (section 288A)
 EMI_TOLERANCE = 0.01             # a printed EMI within 1% of the formula's "matches"
 

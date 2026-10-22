@@ -111,6 +111,12 @@ def financials_of(f: dict, use_llm: bool):
         if not reading or not reading.get("items"):
             return None
         d = financials.read(text, reading, source=f["name"])
+        if len(text) > financials.MAX_TEXT:              # a long upload: only the pages most like statements are read
+            kept = financials.relevant(text)
+            n = len(set(re.findall(r"(?m)^\[?Page (\d+)", kept))) or "some"
+            d.unverified.append(f"{f['name']}: the statements were read from the {n} page(s) that look most like them "
+                                f"({len(kept):,} of {len(text):,} characters); a line printed only on another page "
+                                "was not read")
         return d if d.years and len(d.cur) >= 5 else None
     return _cached(("fin", f["id"], f.get("extractor_version"), use_llm), make)
 

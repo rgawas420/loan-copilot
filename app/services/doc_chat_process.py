@@ -86,6 +86,28 @@ class _Probe:
                 "cpu_s": round(cpu, 3)}
 
 
+def manifest_of(parts, pages: Optional[int], text: str, chunks: list) -> dict:
+    """What was read from a file: pages detected and read, pages with no text (a blank page, or a scan OCR could
+    not read or was not available for), OCR pages, tables, characters and chunks. Saved beside the text, so an
+    answer can say what the document holds and what could not be read."""
+    read = sorted({p.page for p in parts if p.page and ((p.text or "").strip() or p.rows)})
+    out = {"pages": pages, "pages_read": len(read), "chars": len(text), "chunks": len(chunks),
+           "ocr_pages": sorted({p.page for p in parts if p.page and p.ocr}),
+           "tables": sum(1 for p in parts if p.rows)}
+    if pages:
+        out["pages_without_text"] = [i for i in range(1, pages + 1) if i not in set(read)]
+    return out
+
+
+def manifest(row: dict) -> dict:
+    """The file's manifest ({} for a file processed before manifests were kept)."""
+    p = store.file_dir(row) / "manifest.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except ValueError:
+        return {}
+
+
 def _pdf_pages(path: Path) -> Optional[int]:
     try:
         import pymupdf
@@ -132,6 +154,8 @@ def process(fid: str) -> str:
         ocr_pages = sum(1 for p in parts if p.ocr)
         pages = pages or max([p.page for p in parts if p.page] or [0]) or None
         _write_atomic(folder / "text.txt", text.encode("utf-8"))
+        man = manifest_of(parts, pages, text, chunks)
+        _write_atomic(folder / "manifest.json", json.dumps(man).encode("utf-8"))
         t1 = time.perf_counter()
         base = folder / INDEX
         embedded = False
@@ -150,6 +174,7 @@ def process(fid: str) -> str:
                      detail=json.dumps({"extract_s": round(t_extract, 3), "index_s": round(t_index, 3),
                                         "chunks": len(chunks), "embedded": embedded, "ocr_pages": ocr_pages,
                                         "pages": pages, "chars": len(text), "upload_bytes": row["size"],
+                                        "pages_without_text": len(man.get("pages_without_text", [])),
                                         **resources}))
         return "ready"
     except ProcessingError as e:

@@ -413,3 +413,60 @@ def test_documents_compared_with_each_other_reach_the_answer_and_a_follow_up(mon
     assert "(Interpreted as: Do the sanctioned EMIs match" in llm.prompts[1]
     assert "| HDFC Bank | ₹26,511 | ₹26,511 (HDFC) | debited in the bank |" in llm.prompts[1]
     assert store.messages(u["id"], sid)[-1]["meta"]["cross_check"] is True
+
+
+def _big_statement(monkeypatch, llm, rows=1_180):
+    """A ~200,000-character statement (over the 100,000-character setting) in a chat."""
+    from app.rag import statement
+    from tests.test_large_documents import make_statement
+    monkeypatch.setattr(statement, "_model_labels", lambda *a, **k: None)
+    text, exp = make_statement(rows, special_at=rows - 20)
+    c, u, sid, llm = _setup(monkeypatch, llm, files=(("statement.txt", text.encode()),))
+    return c, u, sid, llm, exp
+
+
+def test_a_lookup_in_a_statement_too_large_to_send_whole(monkeypatch):
+    """"Find the payment to Zenith Motors" near the end of a 200k-character statement: every transaction is
+    searched by the app, and the model is told it was given passages, not the whole text. (With plan limits on,
+    the Free plan's allowance would cut the setting to 12,000 first: the plan applies before the model.)"""
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))
+    c, u, sid, llm, exp = _big_statement(monkeypatch, FakeLLM(answer="One payment to Zenith Motors [D1]."))
+    _ask(c, sid, "Find the payment to Zenith Motors")
+    p = llm.prompts[0]
+    assert "MATCHING TRANSACTIONS (every transaction searched by the app, not a sample)" in p
+    assert f"All {exp['rows']} transactions of the statement" in p and "ZENITH MOTORS PVT LTD" in p
+    assert "DOCUMENT COVERAGE" in p and "the rest of the text was NOT given to you" in p
+    assert f"the app read ALL {exp['rows']} transactions" in p
+    assert "never say you read or checked the whole document" in p                    # the coverage rule
+    meta = store.messages(u["id"], sid)[-1]["meta"]
+    assert meta["sent_whole"] is False and meta["transactions_found"] == 1 and meta["doc_chars"] > 190_000
+    assert meta["budget"]["setting"] == 100_000 and meta["budget"]["chars"] <= 100_000
+
+
+class RefusesOver(FakeLLM):
+    """Refuses any prompt over `limit` characters (a provider's tokens-per-minute or context limit)."""
+    def __init__(self, limit, **k):
+        super().__init__(**k)
+        self.limit = limit
+
+    def stream(self, msgs):
+        from tests.test_llm_failover import _status_error
+        import groq
+        if sum(len(m.content) for m in msgs) > self.limit:
+            self.msgs.append(None)
+            raise _status_error(groq.APIStatusError, 413, "Request too large on tokens per minute (TPM)", "rate_limit_exceeded")
+        yield from super().stream(msgs)
+
+
+def test_a_refused_request_retries_with_what_the_smaller_model_takes_before_the_small_budget(monkeypatch):
+    from app.rag import context_budget
+    monkeypatch.setattr(type(get_settings()), "limits_on", property(lambda self: False))
+    monkeypatch.setattr(context_budget, "plan", lambda setting, a, o: context_budget.Budget(
+        setting, setting, "big-model", 1_000_000, "setting", "small-model", 45_000))
+    monkeypatch.setattr(context_budget, "fits", lambda m, a, o: 45_000 if m == "small-model" else 10 ** 7)
+    c, u, sid, llm, exp = _big_statement(monkeypatch, RefusesOver(90_000))
+    _ask(c, sid, "What do the transactions in the middle of the statement show?")
+    assert llm.msgs[0] is None and llm.msgs[1] is not None                 # refused once, then answered
+    assert 30_000 < len(llm.prompts[0]) < 90_000                           # ~45,000 of text, not 12,000
+    assert "the rest of the text was NOT given to you" in llm.prompts[0]
+    assert store.messages(u["id"], sid)[-1]["meta"]["shrunk"] is True

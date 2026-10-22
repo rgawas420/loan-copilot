@@ -82,6 +82,7 @@ class Txn:
     category: str = ""
     lender: str = ""
     certain: bool = False                    # set by a rule the model may not change
+    page: int = 0                            # the page it is printed on ("Page n" line of the text), 0 when unknown
 
 
 @dataclass
@@ -199,34 +200,49 @@ _SUMMARY_LINE = re.compile(r"closing\s+balance|total\s+(?:credits?|debits?|depos
                            r"end\s+of\s+statement|grand\s+total", re.I)
 
 
-def _records(text: str):
-    """Text lines grouped into transactions: a transaction starts at a line that opens with a date and runs until
-    the next one (its narration and amounts may wrap). Page footers and table headers are dropped, and a summary
-    line ("Closing Balance : ...", "Total Credits ...") ends the transaction before it: its amounts are never
-    read as that transaction's amount and balance."""
-    current: List[str] = []
+_PAGE_LINE = re.compile(r"^\s*Page (\d+)\s*$")
+
+
+def _paged(text: str):
+    """(page, line) for each line of the text; the page is the last "Page n" line before it (0 before any)."""
+    page = 0
     for line in (text or "").splitlines():
+        m = _PAGE_LINE.match(line)
+        if m:
+            page = int(m.group(1))
+            continue
+        yield page, line
+
+
+def _records(text: str):
+    """(page, record): text lines grouped into transactions: a transaction starts at a line that opens with a date
+    and runs until the next one (its narration and amounts may wrap). Page footers and table headers are dropped,
+    and a summary line ("Closing Balance : ...", "Total Credits ...") ends the transaction before it: its amounts
+    are never read as that transaction's amount and balance. The page is the one the transaction starts on."""
+    current: List[str] = []
+    start = 0
+    for page, line in _paged(text):
         if re.search(r"opening balance", line, re.I):
             if current:
-                yield "\n".join(current)
+                yield start, "\n".join(current)
                 current = []
-            yield line
+            yield page, line
             continue
         if _FOOTER.search(line):
             continue
         if _SUMMARY_LINE.search(line) and not _starts_record(line):
             if current:
-                yield "\n".join(current)
+                yield start, "\n".join(current)
                 current = []
             continue
         if _starts_record(line):
             if current:
-                yield "\n".join(current)
-            current = [line]
+                yield start, "\n".join(current)
+            current, start = [line], page
         elif current:
             current.append(line)
     if current:
-        yield "\n".join(current)
+        yield start, "\n".join(current)
 
 
 def _from_text(record: str):
@@ -255,18 +271,18 @@ def parse(text: str) -> Tuple[List[Txn], int]:
     txns: List[Txn] = []
     prev: Optional[float] = None
     unreconciled = 0
-    rows = [ln for ln in (text or "").splitlines() if " | " in ln and ":" in ln]
-    labelled = [r for r in (_from_row(ln) for ln in rows) if r]
+    rows = [(pg, ln) for pg, ln in _paged(text) if " | " in ln and ":" in ln]
+    labelled = [(pg, r) for pg, r in ((pg, _from_row(ln)) for pg, ln in rows) if r]
     if len(labelled) >= MIN_TRANSACTIONS:                 # a table statement: read its rows only
-        for when, narration, credit, debit, bal, cheque in labelled:
+        for pg, (when, narration, credit, debit, bal, cheque) in labelled:
             amount, direction = (credit, "C") if credit and not debit else (debit, "D") if debit and not credit else (0.0, None)
             if direction and prev is not None and abs((bal - prev) - (amount if direction == "C" else -amount)) > 1:
                 unreconciled += 1
             if amount:
-                txns.append(Txn(when, narration, amount, bal, direction, cheque=cheque))
+                txns.append(Txn(when, narration, amount, bal, direction, cheque=cheque, page=pg))
             prev = bal
         return txns, unreconciled
-    for record in _records(text):
+    for pg, record in _records(text):
         if re.search(r"opening balance", record, re.I):
             amts = list(_AMOUNT.finditer(record))
             if amts:
@@ -286,7 +302,7 @@ def parse(text: str) -> Tuple[List[Txn], int]:
             direction = marker
         if not amount:
             continue
-        txns.append(Txn(when, narration, amount, bal, direction))
+        txns.append(Txn(when, narration, amount, bal, direction, page=pg))
         prev = bal
     return txns, unreconciled
 
@@ -294,6 +310,87 @@ def parse(text: str) -> Tuple[List[Txn], int]:
 def looks_like(text: str) -> bool:
     """The text reads as a bank statement (enough transactions)."""
     return len(parse(text)[0]) >= MIN_TRANSACTIONS
+
+
+# ------------------------------------------------------------------ finding transactions
+FIND_MAX_ROWS = 60
+_FIND_ASK = re.compile(r"\b(find|show|list|which|when|how much|how many|paid to|received from|transactions?|entr(y|ies)|"
+                       r"payments?|credits? from|debits? to|transfers?|instalments?|emis?)\b", re.I)
+_FIND_SKIP = set("""find show list which when what how much many paid pay payment payments paying received receive from to
+the of in for and with all any every each emi emis transaction transactions entry entries statement statements bank account
+credit credits debit debits amount amounts total sum monthly month months date dates did does was were is are this that
+there their them me my our give tell transfer transfers instalment instalments cheque cheques made between during
+loan loans""".split())
+_PAID = re.compile(r"\b(paid|pay(ment)?s? to|debit\w*|emis?|instalments?|transfers? to|sent to|withdraw\w*)\b", re.I)
+_RECEIVED = re.compile(r"\b(received|receipts?|credit\w* from|deposit\w*|from)\b", re.I)
+_MONTH_YEAR = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s,'-]*(20\d{2})\b", re.I)
+
+
+@dataclass
+class Found:
+    txns: List[Txn]                  # the matches, in statement order
+    searched: int                    # every transaction of the statement
+    terms: List[str]
+    first_page: int
+    last_page: int
+
+    def section(self, name: str) -> Tuple[str, str]:
+        shown = self.txns[:FIND_MAX_ROWS]
+        cr = sum(t.amount for t in self.txns if t.direction == "C")
+        dr = sum(t.amount for t in self.txns if t.direction == "D")
+        rows = [f"| {t.when:%d %b %Y} | {t.page or '–'} | {t.narration[:90]} | "
+                f"{rupees(t.amount) if t.direction == 'D' else ''} | {rupees(t.amount) if t.direction == 'C' else ''} | "
+                f"{rupees(t.balance)} |" for t in shown]
+        head = (f"File: {name}. All {self.searched} transactions of the statement (pages {self.first_page} to "
+                f"{self.last_page}) were searched by the app for {', '.join(repr(x) for x in self.terms)}: "
+                f"{len(self.txns)} match" + ("" if len(self.txns) == 1 else "es")
+                + f"; debits {rupees(dr)}, credits {rupees(cr)} (computed by the app)"
+                + (f". The first {len(shown)} are listed." if len(self.txns) > len(shown) else "."))
+        table = "\n".join(["| Date | Page | Narration | Debit | Credit | Balance |", "|---|---|---|---|---|---|"] + rows)
+        return "MATCHING TRANSACTIONS (every transaction searched by the app, not a sample)", head + "\n" + table
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (s or "").upper())
+
+
+def find(txns: List[Txn], question: str) -> Optional[Found]:
+    """The transactions a lookup question names ("EMI paid to Bajaj Finance", "the ₹26,511 debits", "payments to
+    Vivek Sharma in July 2026"), searched over every transaction, not over the passages sent to the model. A name
+    matches with the narration's spaces removed (PDF narrations break words: "Labourp aymentBh"); a name in more
+    than a third of the transactions is not a filter. None when the question names nothing to look for or nothing
+    matches."""
+    q = question or ""
+    if not txns or not _FIND_ASK.search(q):
+        return None
+    amounts = {round(float(x.replace(",", "")), 2) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", q)
+               if float(x.replace(",", "")) >= 100 and not re.fullmatch(r"(19|20)\d{2}", x)}   # a year is not an amount
+    months = {(int(y), list(calendar.month_abbr).index(m[:3].title())) for m, y in _MONTH_YEAR.findall(q)}
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z&.]{2,}", q) if w.lower() not in _FIND_SKIP
+             and w.lower()[:3] not in {m.lower() for m in calendar.month_abbr if m}]
+    squashed = [_squash(t.narration) for t in txns]
+    names = [w for w in dict.fromkeys(_squash(w) for w in words) if len(w) >= 3
+             and 0 < sum(1 for s in squashed if w in s) <= max(3, len(txns) // 3)]
+    if not names and not amounts:
+        return None
+    hits = []
+    for t, s in zip(txns, squashed):
+        if months and (t.when.year, t.when.month) not in months:
+            continue
+        score = sum(1 for w in names if w in s) + (2 if any(abs(t.amount - a) <= 0.5 for a in amounts) else 0)
+        if score:
+            hits.append((score, t))
+    way = ("D" if _PAID.search(q) and not _RECEIVED.search(q) else "C" if _RECEIVED.search(q) and not _PAID.search(q)
+           else None)                                     # "paid to" / "EMI" are debits, "received from" credits
+    if way and any(t.direction == way for _, t in hits):
+        hits = [(sc, t) for sc, t in hits if t.direction == way]
+    if not hits:
+        return None
+    best = max(sc for sc, _ in hits)
+    got = [t for sc, t in hits if sc == best]
+    pages = [t.page for t in txns if t.page]
+    return Found(got, len(txns), [w.title() for w in names] + [rupees(a) for a in sorted(amounts)],
+                 min(pages) if pages else 0, max(pages) if pages else 0)
 
 
 def _header(text: str) -> dict:
