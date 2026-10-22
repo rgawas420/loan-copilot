@@ -18,6 +18,9 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | `app/rag/formulas.py` | The formula library: every calculation's method, inputs, source, test cases and verification status (§8) |
 | `app/rag/doc_calc.py` | Calculations: facts read from the documents, checked inputs, results with sources, follow-ups (§8) |
 | `app/rag/doc_policy.py` | Checking a customer against an uploaded policy; comparing policies; which documents are here (§8) |
+| `app/rag/income_docs.py` | ITRs, Form 16, salary slips and sanction letters: read, checked, summarised (§10) |
+| `app/rag/cross_check.py` | The same figure across documents: turnover, bank credits, profit, salary, EMIs (§11) |
+| `app/rag/doc_memory.py` | What this process holds from a file's reading, forgotten when the file is deleted (§1) |
 | `app/api/doc_chat.py` | `/api/doc-chat/*` (users) and `/api/doc-chat/admin/*` (admins) |
 | `frontend/src/components/DocumentChat.jsx`, `DocChatAdmin.jsx` | The screen and the admin section |
 | `scripts/benchmark_document_chat.py` | The benchmark below |
@@ -30,6 +33,7 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | **Saved** (the user pins 📌 a file) | `var/doc_chat/retained/<user>/` | Only when its owner deletes it. Counts against `DOC_CHAT_RETAINED_QUOTA_MB` per user. The original is kept so the file can be read again when the extractor changes. |
 | Chat history | `doc_messages` in `var/doc_chat.db` | With the chat (answers quote the documents). |
 | Events | `doc_events` | After 90 days. Ids, sizes and timings only, never file names or text. |
+| Readings in memory | the app process: each file's analysis and the model's readings (financials, GST, income documents, statement labels) | When a temporary file is taken out of its chat, and whenever a file is deleted (by its owner, with its chat, or by the cleanup). A saved file keeps them until it is deleted. A restart clears them all. |
 
 Every query filters by owner, so another user's chat or file is "not found". Folder names come only from generated ids, and every deletion checks that the path lies in its owner's folder. The AI model is sent the chat's document text: whole when it fits "Document text sent per question", otherwise the passages a question needs. With a user's own API key, that key answers and nothing is charged to the plan.
 
@@ -172,7 +176,7 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
 - **Search speed:** about 1 s per question on big files, mostly the reranker on CPU.
 - **Scanned PDFs** are read with OCR page by page, which is much slower than text PDFs (counted in "OCR pages").
 - **One process:** reading runs on one worker thread in the app process (`--workers 1`), so many large uploads at once queue up.
-- **Calculations** use what the statement and financials readers recognise; salary slips, sanction letters and valuation reports are used through quoted passages only (no dedicated reader yet). There is no cash-flow statement analysis. GST: see §9 for what is read and its limits.
+- **Calculations** use what the statement, financials, GST and income-document readers recognise (§8–§10); valuation reports, CIBIL reports and cash-flow statements are used through quoted passages only (no dedicated reader yet). GST: see §9 for what is read and its limits.
 - **Policy conditions** are the kinds in §8; anything else a policy states is listed as "Other condition" for a person to check, so such a policy can at best be a Conditional Match.
 
 ## 8. Financial calculations and policy checks
@@ -299,3 +303,59 @@ hand; run by `tests/test_doc_chat_golden.py` (needs approval like every golden r
 a register's own totals or a summary sheet are needed). GSTR-1 tables are read as the totals the model is asked for
 (B2B, B2C, exports, credit notes, amendments); unusual layouts may leave items "not shown". Reading costs one model
 call per 30,000 characters of GST text, once per file.
+
+## 10. Income and loan documents
+
+`app/rag/income_docs.py`. A file is read as one of these when its text has the document's name and at least three
+of its signs: **ITR** (ITR-1 to ITR-7, acknowledgement, computation of income), **Form 16**, **salary slip**,
+**sanction letter**. A lender's policy mentions rates, tenures and fees too, but is not taken for a sanction letter.
+Only the pages with these signs are read (an ITR bundle's financial statements are §8's), up to 4 parts of 30,000
+characters per file; one model call per part, once per file while it is unchanged.
+
+**Reading.** As with GST (§9): every amount, rate and tenure must appear on the pages read or it is dropped and
+reported; figures printed without a total (TDS + advance tax + self-assessment tax) are added by the app; an item a
+document does not show is "not shown", never zero; a tenure in years is converted to months; each figure keeps its
+file and page, OCR pages marked. The same document in two files is counted once when the figures agree; a figure
+that differs is a conflict and is not used. An ITR or Form 16 is placed by its financial year (AY 2025-26 = FY
+2024-25); a slip by its month.
+
+| Document | Figures read |
+|---|---|
+| ITR | Each income head, gross total income, Chapter VI-A deductions, total (taxable) income, exempt income, tax payable, taxes paid, refund, tax due, gross turnover (ITR-3 / 4) |
+| Form 16 | Gross salary, section 10 exemptions, standard deduction, professional tax, income from salary, gross total income, deductions, taxable income, tax payable, TDS |
+| Salary slip | Gross earnings, basic, total deductions, net pay, TDS, loan recovery |
+| Sanction letter | Lender, loan type, date, amount, rate, tenure, EMI, processing fee |
+
+**Checks (code).** Income heads against gross total income; total income against GTI less deductions (₹10, the
+section 288A rounding); Form 16 income from salary against gross salary less exemptions, standard deduction and
+professional tax, and against the ITR's salary for the same year (1%); a slip's gross less deductions against net
+pay (₹2); a sanction letter's EMI against the EMI formula on its amount, rate and tenure (1%; the formula's EMI is
+given, marked calculated, when the letter prints none). A difference is a point to check with its usual causes.
+
+**Summary (code).** Latest gross total and taxable income, the monthly average (÷ 12), year-on-year growth when two
+consecutive years are read (a fall of 10% or more is a point to check); latest and 3-slip average net pay (more than
+25% variation is a point to check); Form 16 gross salary ÷ 12; the sanctioned EMIs, with the reminder that a
+sanction does not prove disbursement. Every row says how it was computed.
+
+**Use.** An income, tax, salary, EMI, eligibility or appraisal question in a chat holding these documents gets the
+INCOME DOCUMENTS section; the answer keeps **From the documents**, **Calculated by the app** and **Observations**
+apart. The figures are also facts for §8's calculations (`itr.*`, `form16.*`, `slip.*`, `sanction.*`), so "calculate
+FOIR" can take the net pay from the slips and the EMIs from the bank statement and sanction letters.
+
+## 11. Comparing documents with each other
+
+`app/rag/cross_check.py`, built on §8's facts, so every figure keeps its document, page and status. Asked to
+compare, reconcile, cross-check, verify or appraise, with at least two kinds of document in the chat:
+
+| Comparison | How | "Consistent" within |
+|---|---|---|
+| Turnover by financial year | Books' revenue, GST total outward supplies (full years only; a part-year is listed as not compared), ITR gross turnover | 5% |
+| Bank business credits vs GST | Month by month when the GST returns cover at least 3 of the statement's months; otherwise the statement's monthly average against the latest full year ÷ 12, labelled indicative | 0.70×–1.50× |
+| Profit | ITR business income vs profit before tax in the books, same year | 10% (tax adjustments) |
+| Salary | Each slip's net pay vs that month's salary credit in the bank | 1% |
+| Obligations | Sanctioned EMIs vs bank EMI debits, matched by amount; unmatched on either side listed | 2% |
+
+Bank business credits are total credits less those the statement reader classed as own transfers, loans, FD
+closures, reversals and related parties (inferred); they include GST, which GST turnover excludes, and the answer
+says so. A difference comes with its usual causes and what to ask for; the app never calls it fraud and never picks
+one document's figure over another's. What could not be compared is listed as what to upload.
