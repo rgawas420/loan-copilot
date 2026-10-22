@@ -361,3 +361,30 @@ def test_row_match_ignores_what_is_asked_and_steps_aside_for_the_analysis(monkey
     assert doc_chat_answer.row_match("count the bank entries and cheque count", [f]) is None
     title, body = doc_chat_answer.row_match("How many lenders in Pune?", [f])
     assert "8 of 40 rows contain 'pune'" in body
+
+
+def test_income_documents_are_read_checked_and_given_to_the_answer(monkeypatch):
+    """An ITR and salary slips in the chat: the app's reading, checks and summary go to the model with the
+    income rules; the model is told to keep document figures, calculations and observations apart."""
+    from app.rag import income_docs
+    from tests.test_income_docs import ITR_24, SLIPS, _text
+    entries = [ITR_24, *SLIPS]
+    monkeypatch.setattr(income_docs, "_model_read", lambda t: {"entries": [dict(e) for e in entries]})
+    c, u, sid, llm = _setup(monkeypatch, FakeLLM(answer="**Taxable income for AY 2024-25 is ₹8,50,000** [D1]."),
+                            files=(("itr-and-slips.txt", _text(entries).encode()),))
+    ev, text, _ = _ask(c, sid, "What is the taxable income in the ITR and the net pay?")
+    p = llm.prompts[0]
+    assert "INCOME DOCUMENTS (read and checked by the app)" in p and "ITR SUMMARY" in p
+    assert "| Total income (taxable) | ₹8,50,000 |" in p
+    assert "Net monthly salary, average of 3 slips | ₹83,667" in p
+    assert "**From the documents**" in p and "**Calculated by the app**" in p
+    assert any(k == "status" and "income and loan documents" in v["text"] for k, v in ev)
+    assert store.messages(u["id"], sid)[-1]["meta"]["income"] is True
+
+
+def test_a_chat_without_income_documents_never_reads_for_them(monkeypatch):
+    from app.rag import income_docs
+    monkeypatch.setattr(income_docs, "_model_read", lambda t: (_ for _ in ()).throw(AssertionError("read")))
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, "What is the income criterion in this policy?")
+    assert "INCOME DOCUMENTS" not in llm.prompts[0]

@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import doc_chat_search, doc_memory, financials, formulas, gst, statement
+from app.rag import doc_chat_search, doc_memory, financials, formulas, gst, income_docs, statement
 from app.rag.calculators import Result, rupees
 from app.rag.eligibility import num
 
@@ -232,6 +232,7 @@ def _financial_facts(fin, add) -> List[str]:
 
 FIN = "financials"                   # the notes / facts key of the (merged) financial statements
 GST = "gst"                          # ... and of the GST returns (merged across files)
+INCOME = "income"                    # ... and of the ITRs, Form 16, salary slips and sanction letters
 
 
 def facts(files: List[dict], use_llm: bool = True) -> Tuple[List[Fact], Dict[str, List[str]]]:
@@ -257,6 +258,12 @@ def facts(files: List[dict], use_llm: bool = True) -> Tuple[List[Fact], Dict[str
         for key, label, value, unit, period, source, status in gst.facts(an):
             add(key, label, value, unit, period, source, status, {"id": GST})
         notes[GST] = an.notes
+    ifiles = income_docs.files_of(files) if use_llm else []
+    inc = income_docs.analyse_files(ifiles, use_llm) if ifiles else None
+    if inc is not None:
+        for key, label, value, unit, period, source, status in income_docs.facts(inc):
+            add(key, label, value, unit, period, source, status, {"id": INCOME})
+        notes[INCOME] = inc.notes + inc.concerns
     return out, notes
 
 

@@ -24,7 +24,8 @@ import re
 import time
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import attachment_search, doc_calc, doc_chat_search, doc_policy, financials, grounding, gst, language, statement
+from app.rag import (attachment_search, doc_calc, doc_chat_search, doc_policy, financials, grounding, gst, income_docs,
+                     language, statement)
 from app.rag.llm import get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -316,6 +317,13 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                      for a in [doc_calc.statement_of(f, use_llm)] if a]
             gst_an = gst.analyse_files(gfiles, use_llm, financials.merge(fin) if fin else None, stmts)
         show_fin = bool(fin) and (gst_an is None or gst.appraisal(q))
+    # ITRs, Form 16, salary slips and sanction letters asked about (or an appraisal): the app's reading and checks.
+    inc_an = None
+    if use_llm and not checked and income_docs.wanted(q):
+        ifiles = income_docs.files_of(files)
+        if ifiles:
+            yield "status", {"stage": "calculate", "text": "Reading the income and loan documents"}
+            inc_an = income_docs.analyse_files(ifiles, use_llm)
     if show_fin:
         yield "status", {"stage": "calculate", "text": "Analysing the financial statements"}
     if use_llm and not fin and not gst_an and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
@@ -347,16 +355,20 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             sections.append(analysis)
     else:
         analysis, rules = _analysis(q, files, use_llm, fin)
-        rows = None if analysis else row_match(q, files)   # the analysis has counted already
+        rows = None if analysis or inc_an else row_match(q, files)   # the analysis has counted already
         if rows:
             sections.append(rows)
         if analysis:
             sections.append(analysis)
+    if inc_an is not None and not (calc or checked):
+        sections.append(inc_an.section())
+        rules = "\n\n".join(r for r in (rules, income_docs.RULES) if r)
+        analysis = analysis or inc_an.section()
     context = _context(passages)
     extra = "\n\n".join(f"{title}:\n{body}" for title, body in sections)
     rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
     msgs = _messages(context, extra, rules, history, question, q)
-    llm = get_llm("rag", max_tokens=ANALYSIS_TOKENS if show_fin or gst_an else ANSWER_TOKENS)
+    llm = get_llm("rag", max_tokens=ANALYSIS_TOKENS if show_fin or gst_an or inc_an else ANSWER_TOKENS)
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -404,7 +416,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
-            "financials": show_fin, "gst": gst_an is not None, "shrunk": shrunk,
+            "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
             **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
                 {"condition": c.condition.label, "threshold": c.condition.shown, "outcome": c.outcome,
