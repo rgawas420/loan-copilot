@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import BinaryIO, Dict, List, Optional
 
 from app.core.config import get_settings
+from app.rag import doc_memory
 
 log = logging.getLogger(__name__)
 
@@ -416,6 +417,8 @@ def remove_file(owner: int, sid: str, fid: str):
             c.execute("UPDATE doc_files SET status='deleting', updated=? WHERE id=? AND owner=?", (now, fid, owner))
         _event(c, "file_removed", owner, sid, fid)
         c.commit()
+    if row["mode"] == TEMPORARY:                         # its folder goes with the next cleanup; its figures now
+        doc_memory.forget([fid])
 
 
 def set_retained(owner: int, sid: str, fid: str, retain: bool) -> dict:
@@ -631,6 +634,7 @@ def _delete_files(where: str, args: tuple) -> dict:
     done = {"deleted": 0, "failed": 0, "bytes": 0}
     with closing(_conn()) as c:
         rows = c.execute(f"SELECT * FROM doc_files WHERE status='deleting' AND {where}", args).fetchall()
+    doc_memory.forget(r["id"] for r in rows)            # figures read from them, held in this process
     for row in rows:
         try:
             d = file_dir(row)

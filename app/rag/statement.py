@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import calculators as calc
+from app.rag import calculators as calc, doc_memory
 from app.rag.rules import rupees
 
 log = logging.getLogger(__name__)
@@ -481,6 +481,7 @@ def _model_labels(holder: str, groups: Dict[Tuple[str, str], List[Txn]]) -> Opti
     prompt = CLASSIFY_PROMPT.format(holder=holder or "(not printed)", groups="\n".join(lines))
     key = hashlib.sha1(prompt.encode("utf-8")).hexdigest()
     if key in _LABEL_CACHE:
+        doc_memory.remember(_LABEL_CACHE, key)
         return {ids[g]: v for g, v in _LABEL_CACHE[key].items() if g in ids}
     from pydantic import BaseModel
     from app.rag.llm import get_llm, structured
@@ -512,6 +513,7 @@ def _model_labels(holder: str, groups: Dict[Tuple[str, str], List[Txn]]) -> Opti
         if k and cat in allowed[k[1]]:
             out[it.id.strip()] = (cat, (it.lender or "").strip()[:40])
     _LABEL_CACHE[key] = out
+    doc_memory.remember(_LABEL_CACHE, key)
     return {ids[g]: v for g, v in out.items()}
 
 

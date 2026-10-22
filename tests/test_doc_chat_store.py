@@ -133,6 +133,57 @@ def test_a_session_expires_and_the_cleanup_deletes_it():
         assert "session_expired" in kinds and "session_deleted" in kinds
 
 
+def _read_into_memory(fid):
+    """What reading a file leaves in this process: doc_calc's analysis and each reader's cached model reading."""
+    from app.rag import doc_calc, doc_memory, financials, gst, statement
+
+    def make():
+        for cache in (financials._CACHE, gst._CACHE, statement._LABEL_CACHE):
+            cache[f"k-{fid}"] = {"figure": "12,50,000"}
+            doc_memory.remember(cache, f"k-{fid}")
+        return "analysis"
+    doc_calc._cached(("fin", fid, 1, True), make)
+    assert doc_memory.held(fid) == 4
+    return lambda: [k for k in [("fin", fid, 1, True)] if k in doc_calc._analyses] + [
+        c for c in (financials._CACHE, gst._CACHE, statement._LABEL_CACHE) if f"k-{fid}" in c]
+
+
+def test_removing_a_file_forgets_what_was_read_from_it_at_once():
+    c, u = _user()
+    sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    fid = _upload(c, sid).json()["id"]
+    left = _read_into_memory(fid)
+    c.delete(f"/api/doc-chat/sessions/{sid}/files/{fid}")
+    assert left() == []                                  # before the cleanup has even run
+
+
+def test_deleting_or_expiring_a_chat_forgets_its_files_figures():
+    c, u = _user()
+    a = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    left_a = _read_into_memory(_upload(c, a).json()["id"])
+    c.delete(f"/api/doc-chat/sessions/{a}")
+    assert left_a() == []
+    b = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    left_b = _read_into_memory(_upload(c, b, "itr.pdf", PDF + b"1").json()["id"])
+    store.sweep(now=time.time() + 25 * 3600)
+    assert left_b() == []
+
+
+def test_a_saved_file_taken_out_of_a_chat_keeps_its_reading_until_deleted():
+    c, u = _user()
+    sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    fid = _upload(c, sid).json()["id"]
+    assert c.post(f"/api/doc-chat/sessions/{sid}/files/{fid}/retain", json={"retain": True}).status_code == 200
+    left = _read_into_memory(fid)
+    c.delete(f"/api/doc-chat/sessions/{sid}/files/{fid}")
+    assert len(left()) == 4                              # still in the owner's library
+    with store.closing(store._conn()) as db:
+        db.execute("UPDATE doc_files SET status='deleting' WHERE id=?", (fid,))
+        db.commit()
+    store.sweep()
+    assert left() == []
+
+
 def test_activity_pushes_the_expiry_forward():
     c, u = _user()
     sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]

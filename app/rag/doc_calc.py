@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import doc_chat_search, financials, formulas, gst, statement
+from app.rag import doc_chat_search, doc_memory, financials, formulas, gst, statement
 from app.rag.calculators import Result, rupees
 from app.rag.eligibility import num
 
@@ -81,11 +81,15 @@ _analyses: "OrderedDict[tuple, object]" = OrderedDict()
 
 
 def _cached(key: tuple, make):
+    """key = (kind, file id, ...): the file's analysis, made once; what reading it leaves in the readers' caches is
+    filed under the file and forgotten with it (app/rag/doc_memory.py)."""
     if key in _analyses:
         _analyses.move_to_end(key)
         return _analyses[key]
-    got = make()
+    with doc_memory.reading(key[1]):
+        got = make()
     _analyses[key] = got
+    doc_memory.remember(_analyses, key, key[1])
     while len(_analyses) > CACHE_FILES:
         _analyses.popitem(last=False)
     return got

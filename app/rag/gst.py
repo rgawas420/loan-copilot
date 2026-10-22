@@ -34,6 +34,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from app.rag import doc_memory
 from app.rag.financials import _num, _printed_numbers, _short
 from app.rag.rules import rupees
 
@@ -300,6 +301,7 @@ def _model_read(text: str) -> Optional[dict]:
     prompt = EXTRACT_PROMPT.format(forms=", ".join(FORMS), fields="\n".join(f"- {k}: {v}" for k, v in FIELDS), text=text)
     key = hashlib.sha1(prompt.encode("utf-8")).hexdigest()
     if key in _CACHE:
+        doc_memory.remember(_CACHE, key)
         return _CACHE[key]
     llm = get_llm("rag")
     if llm is None:
@@ -313,6 +315,7 @@ def _model_read(text: str) -> Optional[dict]:
     out = {"entries": [{**e.model_dump(exclude={"values"}), "values": {i.key: i.value for i in e.values}}
                        for e in got.entries]}
     _CACHE[key] = out
+    doc_memory.remember(_CACHE, key)
     return out
 
 

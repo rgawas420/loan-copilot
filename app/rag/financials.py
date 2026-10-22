@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import calculators as calc
+from app.rag import calculators as calc, doc_memory
 from app.rag.eligibility import emi as emi_of, emi_to_principal
 from app.rag.rules import rupees
 
@@ -314,6 +314,7 @@ def _model_read(text: str) -> Optional[dict]:
     prompt = EXTRACT_PROMPT.format(fields="\n".join(f"- {k}: {label}" for k, label, _ in FIELDS), text=relevant(text))
     key = hashlib.sha1(prompt.encode("utf-8")).hexdigest()
     if key in _CACHE:
+        doc_memory.remember(_CACHE, key)
         return _CACHE[key]
     llm = get_llm("rag")
     if llm is None:
@@ -329,6 +330,7 @@ def _model_read(text: str) -> Optional[dict]:
            "unit": got.unit or "",
            "items": {i.key: (i.current, i.previous, i.earlier) for i in got.items if i.key in _LABEL}}
     _CACHE[key] = out
+    doc_memory.remember(_CACHE, key)
     return out
 
 
