@@ -20,6 +20,8 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | `app/rag/doc_policy.py` | Checking a customer against an uploaded policy; comparing policies; which documents are here (§8) |
 | `app/rag/income_docs.py` | ITRs, Form 16, salary slips and sanction letters: read, checked, summarised (§10) |
 | `app/rag/cross_check.py` | The same figure across documents: turnover, bank credits, profit, salary, EMIs (§11) |
+| `app/rag/context_budget.py` | How much text a question may send, in the model's tokens (§12) |
+| `app/rag/doc_coverage.py` | What an answer was given and what the app covered, told to the model (§12) |
 | `app/rag/doc_memory.py` | What this process holds from a file's reading, forgotten when the file is deleted (§1) |
 | `app/api/doc_chat.py` | `/api/doc-chat/*` (users) and `/api/doc-chat/admin/*` (admins) |
 | `frontend/src/components/DocumentChat.jsx`, `DocChatAdmin.jsx` | The screen and the admin section |
@@ -51,7 +53,7 @@ The `.env` values are the defaults. **Admin console → Document Chat → Settin
 | Most files per chat | `DOC_CHAT_MAX_FILES` | 10 | |
 | Saved documents per user (MB) | `DOC_CHAT_RETAINED_QUOTA_MB` | 200 | |
 | Keyword search only up to (chunks) | `DOC_CHAT_SMALL_CHUNKS` | 40 | Files above this get an embedding index. A chunk is about 1,000 characters, so a page is 1–3 chunks and 40 chunks is about 15–40 pages. See §5. |
-| Document text sent per question (characters) | `DOC_CHAT_CONTEXT_CHARS` | 100000 | About 25k tokens, roughly 40–100 pages. A chat whose files fit is sent **whole** (no search), the way ChatGPT or Claude read a file; larger files are searched for the best passages up to this size. See §6. |
+| Document text sent per question (characters) | `DOC_CHAT_CONTEXT_CHARS` | 100000 | A ceiling: the models can lower it (§12). About 25k–33k tokens, roughly 40–100 pages. A chat whose files fit is sent **whole** (no search), the way ChatGPT or Claude read a file; larger files are searched for the best passages up to this size. See §6. |
 | (none) | `DOC_CHAT_SWEEP_MINUTES` | 15 | How often cleanup runs. |
 | (none) | `DOC_CHAT_DIR`, `DOC_CHAT_DB` | `var/doc_chat`, `var/doc_chat.db` | In Docker `var/` is `/srv/var`, which is the `./storage` volume. |
 
@@ -359,3 +361,62 @@ Bank business credits are total credits less those the statement reader classed 
 closures, reversals and related parties (inferred); they include GST, which GST turnover excludes, and the answer
 says so. A difference comes with its usual causes and what to ask for; the app never calls it fraud and never picks
 one document's figure over another's. What could not be compared is listed as what to upload.
+
+## 12. Large documents
+
+**Every page is read; not every page is sent.** Extraction reads every page (OCR for pages without text) and the
+app's readers work from the whole text: a bank statement's every transaction, whatever its size (tested to 1.1
+million characters, 6,500 transactions, in under a second). Only the text *sent to the model* with a question is
+limited.
+
+**Manifest.** Each file's `manifest.json` (beside `text.txt`) holds the pages detected and read, the pages with no
+text (blank, or a scan OCR could not read), OCR pages, tables, characters and chunks. Files read before it existed
+use their "Page n" lines instead.
+
+**Text per question, in the model's terms** (`app/rag/context_budget.py`). The setting is a ceiling in characters.
+What is sent is the smaller of the setting and what fits the configured model: its context window (gpt-5: 400k
+tokens, input capped at 272k; Groq gpt-oss: 131k), less the answer (up to 7,000 tokens), the instructions, the
+conversation, the app's sections and a 2,000-token margin, at 3 characters a token (figures and tables tokenise worse
+than prose; no tokenizer download is needed). `DOC_CHAT_MODEL_WINDOWS=model=tokens,...` adds or overrides windows.
+The plan's allowance applies before this (a plan that cannot cover the text gets the best 12,000 characters).
+
+| Setting | gpt-5 (primary) | gpt-oss-120b (fallback) |
+|---|---|---|
+| 100,000 | 100,000 sent | 100,000 sent |
+| 200,000 | 200,000 | 200,000 |
+| 300,000 | 300,000 | 300,000 |
+| 1,000,000 | about 780,000 (the model's limit) | about 330,000 |
+
+At gpt-5's published input price a full 300,000 characters is about 100k input tokens a question; the same
+documents' follow-ups reuse the provider's prompt cache. Raise the setting only when users ask whole-document
+questions of long files; totals never need it (below).
+
+**A refused request** (Groq's tokens-per-minute limit, a context limit) is retried with what fits the smaller of the
+primary and fallback models, then with the best 12,000 characters. The answer is marked `shrunk`.
+
+**What each kind of question uses.**
+- *Whole-period figures* (total credits, monthly turnover, ABB, EMIs, bounces, GST turnover): the app's analysis
+  of every transaction / return, never the passages.
+- *A lookup* ("EMI paid to Bajaj Finance", "the ₹26,511 debits", "payments to Vivek Sharma in July 2026"):
+  every transaction is searched (`statement.find`): names matched with the narration's word breaks removed,
+  amounts, months, and "paid to" / "received from" as debit / credit. MATCHING TRANSACTIONS lists them with their
+  page and totals, up to 60 rows.
+- *Several documents*: §11.
+- *Anything else*: the passages, with the app's sections.
+
+**Coverage, told to the model.** Every answer's DOCUMENT COVERAGE says, per file, the pages with no text, OCR
+pages, whether the model has the whole text or so many passages from which pages, what the app's analysis covered
+(all N transactions, their dates and pages), and any month or financial year the question names outside the
+document's dates. Rule 10 of the instructions: never say the whole document was read when only passages were given.
+The answer's meta keeps `budget`, `doc_chars`, `sent_whole` and `transactions_found`.
+
+**Measured on the 63-page ICICI current-account statement** (102,893 characters of text; 113,904 with page labels):
+511 transactions, all reconciled with the running balance; opening ₹3,53,219.36 + credits ₹5,13,33,654.72 − debits
+₹5,02,54,335.72 = the last balance ₹14,32,538.36; pages 1–62 carry transactions. At the 100,000 setting it is
+searched (passages); at 200,000 or more it is sent whole on both models. Its printed "available balance"
+₹28,59,932.36 is ₹14,27,394 above the last balance (apparently the overdraft limit): reported, not reconciled.
+
+**Limits.** Characters per token is an estimate (3.0); a provider may still refuse a request that fits. Lookups
+read bank statements only (a GST or ITR question uses its reader). Only the financials reader selects pages (40,000
+characters of a long upload, now noted in the answer); GST reads up to 8 parts of 30,000 characters per file and
+income documents 8, each noting what was not read.
