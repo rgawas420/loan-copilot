@@ -388,3 +388,28 @@ def test_a_chat_without_income_documents_never_reads_for_them(monkeypatch):
     c, u, sid, llm = _setup(monkeypatch)
     _ask(c, sid, "What is the income criterion in this policy?")
     assert "INCOME DOCUMENTS" not in llm.prompts[0]
+
+
+def test_documents_compared_with_each_other_reach_the_answer_and_a_follow_up(monkeypatch):
+    """"Do the slips match the bank?": the app's cross-document table goes to the model with its rules; a
+    follow-up ("and the EMIs?") is rewritten with the conversation and compared again from fresh facts."""
+    from app.rag import doc_calc
+    from tests.test_cross_check import F
+    facts = [F("slip.net_pay_by_month", {"2026-03": 95_000}, source="slips.txt"),
+             F("statement.salary_by_month", {"2026-03": 90_000}, source="bank.txt", status="inferred (narration)"),
+             F("sanction.emi:HDFC Bank", 26_511, source="slips.txt"),
+             F("statement.emi:HDFC", 26_511, label="EMI: HDFC (latest instalment)")]
+    monkeypatch.setattr(doc_calc, "facts", lambda files, use_llm=True: (facts, {}))
+    llm = FakeLLM(answer="**March net pay differs from the salary credited by ₹5,000** [D1].",
+                  rewrite="Do the sanctioned EMIs match the EMIs debited in the bank statement?")
+    c, u, sid, llm = _setup(monkeypatch, llm, files=(("notes.txt", b"Salary slip and bank statement notes " * 20),))
+    ev, _, _ = _ask(c, sid, "Do the salary slips match the bank credits?")
+    p = llm.prompts[0]
+    assert "CROSS-DOCUMENT CHECKS (computed by the app" in p
+    assert "| Mar 2026 | ₹95,000 | ₹90,000 | -₹5,000 | differs: explain |" in p
+    assert "Never call it fraud" in p
+    assert any(k == "status" and "Comparing the documents" in v["text"] for k, v in ev)
+    _ask(c, sid, "and the EMIs?")
+    assert "(Interpreted as: Do the sanctioned EMIs match" in llm.prompts[1]
+    assert "| HDFC Bank | ₹26,511 | ₹26,511 (HDFC) | debited in the bank |" in llm.prompts[1]
+    assert store.messages(u["id"], sid)[-1]["meta"]["cross_check"] is True

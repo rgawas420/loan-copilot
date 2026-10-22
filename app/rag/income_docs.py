@@ -49,7 +49,8 @@ FIELDS = {
           ("exempt_income", "Exempt income (incl. agricultural income)"),
           ("tax_payable", "Total tax and cess payable (after rebate and relief)"),
           ("taxes_paid", "Taxes paid (TDS + TCS + advance tax + self-assessment tax)"), ("refund", "Refund due"),
-          ("tax_due", "Tax due / balance payable")],
+          ("tax_due", "Tax due / balance payable"),
+          ("turnover", "Gross turnover / gross receipts of the business or profession (ITR-3 / ITR-4)")],
     FORM16: [("gross_salary", "Gross salary (section 17(1) + 17(2) + 17(3))"),
              ("exempt_allowances", "Allowances exempt under section 10 (total)"),
              ("standard_deduction", "Standard deduction under section 16(ia)"),
@@ -582,7 +583,7 @@ def facts(an: Analysis) -> List[tuple]:
     """(key, label, value, unit, period, source, status) for app/rag/doc_calc.py."""
     out = []
     for d in an.of(ITR):
-        for k in ("gross_total_income", "total_income", "salary", "business", "other_sources", "tax_payable"):
+        for k in ("gross_total_income", "total_income", "salary", "business", "other_sources", "tax_payable", "turnover"):
             if d.get(k) is not None:
                 out.append((f"itr.{k}:{d.period}", f"{LABEL[(ITR, k)]}, {d.period} ({d.form or 'ITR'})", d.get(k),
                             "₹ per year", d.period, _where(d), "read and checked"))
