@@ -51,6 +51,7 @@ list count number all every which value values figure figures details detail dat
 
 _BANKING = re.compile(r"(bank statements?|abb|average bank balance|bto|banking|bounces?|cheque returns?|nach)", re.I)
 _EXPLICIT_CALC = re.compile(r"\b(calculat\w*|compute\w*|work out|recalculat\w*)\b", re.I)
+_GST_WORD = re.compile(r"\bgst\w*|\bgstr", re.I)
 _COMPARE_POLICIES = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?)\b", re.I)
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
@@ -340,7 +341,16 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         cross = cross_check.compare(doc_calc.facts(files, use_llm)[0])
     if show_fin:
         yield "status", {"stage": "calculate", "text": "Analysing the financial statements"}
-    if use_llm and not fin and not gst_an and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
+    # GST asked about but no GST return attached: say so, and answer from what is here (a bank statement's
+    # analysis), never a formula the question did not ask for.
+    no_gst = bool(_GST_WORD.search(q)) and gst_an is None and not gst.files_of(files)
+    if no_gst:
+        sections.append(("GST RETURNS", "None of the attached files is a GST return (GSTR-3B, GSTR-1, GSTR-2A/2B, "
+                         "GSTR-9) or a GST turnover report, so GST turnover cannot be computed. Bank credits are not GST "
+                         "turnover: they include GST, loans, transfers and collections of earlier sales. Any bank figures "
+                         "below are banking turnover only. Ask for the GSTR-3B returns (12 months) to compute GST "
+                         "turnover and compare it with the bank credits."))
+    if use_llm and not no_gst and not fin and not gst_an and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
             not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)

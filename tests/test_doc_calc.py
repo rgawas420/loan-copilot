@@ -236,3 +236,88 @@ def test_a_gst_question_gets_the_gst_analysis(monkeypatch):
     assert "### Month-wise GST turnover" in p and "#### MONTH-WISE TURNOVER" in p and "FINANCIAL ANALYSIS" not in p
     assert _meta(u, sid)["gst"] is True
     assert any(k == "status" and x["text"] == "Reading the GST returns" for k, x in ev)
+
+
+def _company_statement() -> bytes:
+    """A company's current account (the screenshot's case): a credit narrated "SALARY" and a large HDFC
+    repayment read as an EMI."""
+    lines = ["ICICI BANK  Statement of account", "Account name: YOT LOGISTICS PRIVATE LIMITED",
+             "Account type: Current Account", "Opening Balance 5,00,000.00"]
+    bal = 500000.0
+    for mo in (4, 5, 6):
+        for day, text, amount, sign in ((2, "NEFT CR-ABC TRADERS INV", 900000, 1), (3, f"NEFT CR-SALARY REFUND {mo:02d}", 17978, 1),
+                                        (5, "NACH-HDFC BANK LTD EMI 4455", 396648, -1), (9, "RTGS-VENDOR PAYMENT", 300000, -1)):
+            bal += sign * amount
+            lines.append(f"{day:02d}/{mo:02d}/26 {text:<40} {amount:,.2f}   {bal:,.2f}")
+    return "\n".join(lines).encode()
+
+
+def test_a_gst_question_on_a_bank_statement_alone_never_becomes_a_foir(monkeypatch):
+    """The screenshot: "Calculate GST Turnover and give insights in credit perspective" with only a company's bank
+    statement got FOIR 2,206.3% (₹3,96,648 ÷ ₹17,978). Now: no calculation, the GST gap said, the statement's
+    banking analysis used."""
+    calls = _planned(monkeypatch, Plan(calculate=True, items=[Item(formula="loan.foir", inputs=[
+        Pick(input="monthly_income", source="fact", fact="F1")])]))
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _company_statement()),))
+    _ask(c, sid, "Calculate GST Turnover and give insights in credit prespective")
+    p = llm.prompts[0]
+    assert calls == [] and "CALCULATION (computed by the app" not in p and "FOIR" not in p.split("QUESTION:")[0][-20000:]
+    assert "None of the attached files is a GST return" in p and "Bank credits are not GST turnover" in p
+    assert "STATEMENT ANALYSIS" in p
+
+
+def test_a_formula_the_question_does_not_ask_for_is_not_computed(monkeypatch):
+    _planned(monkeypatch, Plan(calculate=True, items=[Item(formula="loan.foir", inputs=[])]))
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _statement()),))
+    f = store.session_files(u["id"], sid)[0]
+    assert doc_calc.run("calculate the banking turnover", [f], [], [], "") is None      # BTO asked, FOIR planned
+    assert doc_calc.asked_for("loan.foir", "what is the FOIR") and doc_calc.asked_for("banking.abb.daily", "ABB?")
+    assert doc_calc.asked_for("loan.max_by_foir", "check loan eligibility")
+    assert not doc_calc.asked_for("loan.foir", "Calculate GST Turnover and give insights in credit prespective")
+
+
+def test_a_business_account_s_salary_credits_are_not_income(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _company_statement()),))
+    f = store.session_files(u["id"], sid)[0]
+    fs, notes = doc_calc.facts([f], use_llm=False)
+    assert not [x for x in fs if x.key.startswith("statement.salary")]
+    assert any("business account" in n and "not taken as the holder's income" in n for n in notes[f["id"]])
+
+
+def test_an_impossible_foir_is_marked_not_reliable(monkeypatch):
+    calls = _planned(monkeypatch, Plan(calculate=True, items=[Item(formula="loan.foir", inputs=[
+        Pick(input="monthly_income", source="user", value="17,978"),
+        Pick(input="existing_emis", source="user", value="3,96,648", label="HDFC")])]))
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _statement()),))
+    f = store.session_files(u["id"], sid)[0]
+    out = doc_calc.run("what is the FOIR with income 17,978 and EMI 3,96,648", [f], [], [], "")
+    r = out.calcs[0].result
+    assert round(r.value, 3) == 22.063 and r.status == "Not reliable"           # 3,96,648 ÷ 17,978
+    assert "2206.3% is not possible" in r.warnings[-1]
+    assert "Status: Not reliable" in out.section(lambda *a: "")[1]
+
+
+def test_an_emi_is_never_taken_as_the_income(monkeypatch):
+    """The screenshot's ₹17,978 "monthly income" was statement.emi:SubodhChak (a payment out, "inferred (narration
+    says EMI)"). A fact can only fill an input of its kind; a yearly figure never fills a monthly one."""
+    calls = _planned(monkeypatch, Plan(calculate=True, items=[Item(formula="loan.foir", inputs=[
+        Pick(input="monthly_income", source="fact", fact="F1"), Pick(input="existing_emis", source="fact", fact="F2")])]))
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _statement()),))
+    f = store.session_files(u["id"], sid)[0]
+    fs, _ = doc_calc.facts([f], use_llm=False)
+    emi = next(x for x in fs if x.key.startswith("statement.emi:"))
+    by = {x.id: x for x in fs}
+    item = Item(formula="loan.foir", inputs=[Pick(input="monthly_income", source="fact", fact=emi.id),
+                                            Pick(input="existing_emis", source="fact", fact=_id(fs, "statement.credits_by_month"))])
+    calc = doc_calc._resolve(item, by, [], "foir", {}, False, [])
+    assert "monthly_income" not in calc.inputs and "existing_emis" not in calc.inputs
+    assert any("not a figure that can be the monthly income" in r for r in calc.rejected)
+    from tests.test_cross_check import F
+    yearly = F("itr.gross_total_income:AY 2025-26 (FY 2024-25)", 12_00_000, unit="₹ per year")
+    calc = doc_calc._resolve(Item(formula="loan.foir", inputs=[Pick(input="monthly_income", source="fact", fact=yearly.id)]),
+                             {yearly.id: yearly}, [], "foir", {}, False, [])
+    assert any("yearly figure; the input is monthly" in r for r in calc.rejected)
+
+
+def _id(fs, key):
+    return next(x.id for x in fs if x.key.startswith(key))

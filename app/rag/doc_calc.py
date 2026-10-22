@@ -174,6 +174,15 @@ def _statement_facts(f: dict, a, add) -> List[str]:
             + ", ".join(f"{t.when:%d %b}" for t in ts[-4:]) + ")", ts[-1].amount, "₹ per month", span, src,
             "inferred (recurring auto-debit)" if auto else "inferred (narration says EMI)", f)
     sal = [t for t in known if t.direction == "C" and _SALARY.search(t.narration) and t.category != "reversal"]
+    business = bool(re.search(r"current|cash credit|\bcc\b|\bod\b|overdraft", a.account_type or "", re.I)
+                    or re.search(r"\b(pvt|private|ltd|limited|llp|enterprises?|traders?|industries|& co|co\.)\b",
+                                 a.holder or "", re.I))
+    if sal and business:                                  # a company's account: "salary" credits are not its income
+        sal = []
+        notes_extra = [f"{f['name']}: a business account ({a.holder or a.account_type}); credits whose narration "
+                       "mentions salary are not taken as the holder's income"]
+    else:
+        notes_extra = []
     if sal:
         by = defaultdict(float)
         for t in sal:
@@ -190,7 +199,7 @@ def _statement_facts(f: dict, a, add) -> List[str]:
             key = "statement.abb" if r.name.startswith("ABB") else "statement.bto_adjusted_annual"
             add(key, f"{r.name} ({r.formula})", r.value, "₹" if key == "statement.abb" else "₹ per year", months, src,
                 "computed" if key == "statement.abb" else "computed; credits classified (inferred)", f)
-    notes = [w for w in a.warnings if re.search(r"do not match|could not be classed|prints|pages", w)]
+    notes = [w for w in a.warnings if re.search(r"do not match|could not be classed|prints|pages", w)] + notes_extra
     seen, dupes = set(), 0
     for t in txns:
         k = (t.when, round(t.amount, 2), t.balance, t.narration.strip().lower())
@@ -468,7 +477,53 @@ def _resolve(item: Item, fs: Dict[str, Fact], passages, question_text: str, prev
             result = f.compute({k: v.value for k, v in inputs.items()})
         except (TypeError, ValueError) as e:              # a wrong kind of value: reported, never guessed
             rejected.append(f"the inputs could not be used ({type(e).__name__}: {str(e)[:120]})")
+    if result is not None and result.value is not None and f.id in IMPOSSIBLE_ABOVE and result.value > IMPOSSIBLE_ABOVE[f.id]:
+        result.status = "Not reliable"                    # e.g. FOIR 2,206%: the inputs are not this borrower's
+        result.warnings.append(f"{f.name} of {result.value * 100:.1f}% is not possible for a running borrower: the "
+                               "income or the obligations picked are not this borrower's (a business account's "
+                               "credits, a loan disbursal read as an EMI). Do not use it; give the income and EMIs")
     return Calc(f, result, inputs, rejected, conflicts)
+
+
+IMPOSSIBLE_ABOVE = {"loan.foir": 1.0, "loan.dbr": 1.0}   # a ratio above this means the inputs are wrong
+
+# The facts that can supply an input (by key prefix); an input not listed takes any fact. The planner once took
+# an EMI debit (statement.emi:...) as the monthly income.
+_EMI = ("statement.emi:", "sanction.emi:")
+FACT_KINDS = {
+    "monthly_income": ("statement.salary", "slip.net_pay", "slip.gross_earnings", "form16.", "itr."),
+    "existing_emis": _EMI, "existing_emi": _EMI, "emis": _EMI, "proposed_emi": ("sanction.emi:",),
+    "credits": ("statement.credits", "statement.total_credits"), "debits": ("statement.debits", "statement.total_debits"),
+    "excluded": ("statement.non_business",), "balances": ("statement.sample_balances", "statement.daily_balances"),
+    "opening": ("statement.opening",), "closing": ("statement.closing",),
+    "monthly": ("gst.turnover_by_month", "statement.credits_by_month"),
+    "projected_turnover": ("gst.turnover", "gst.annualised", "fin.revenue", "itr.turnover"),
+    **{k: ("fin.",) for k in ("current_assets", "current_liabilities", "other_current_liabilities", "inventories",
+                              "net_worth", "total_debt", "ebitda", "interest", "depreciation", "pat", "profit", "revenue")},
+}
+
+# What a question must say for a formula to be computed (a follow-up of a calculation keeps its formulas): the
+# planner once answered "calculate GST turnover" on a business account with a FOIR of 2,206%.
+ASKED = [("loan.emi", r"\bemis?\b|instal"), ("loan.total_interest", r"interest|repayment"),
+         ("loan.foir", r"\bfoir\b|fixed obligation|obligations? to income|eligib"),
+         ("loan.dbr", r"\bdbr\b|debt burden|eligib"), ("loan.ltv", r"\bltv\b|loan[- ]to[- ]value"),
+         ("loan.margin_money", r"margin money|own contribution|down ?payment"),
+         ("loan.max_by_foir", r"eligib|how much loan|maximum loan|loan amount|max(imum)? (loan|amount)"),
+         ("banking.abb", r"\babb\b|average (bank |daily )?balance"),
+         ("banking.bto", r"\bbto\b|turnover|credits?\b|receipts?|inflows?"),
+         ("banking.obligations", r"obligation|\bemis?\b|repayments?"),
+         ("banking.reconciliation", r"reconcil|opening|closing"),
+         ("ratio.current", r"current ratio|liquidity"), ("ratio.quick", r"quick ratio|acid|liquidity"),
+         ("ratio.debt_equity", r"debt[- ]to[- ]equity|gearing|leverage|d/e"),
+         ("ratio.working_capital", r"working capital"), ("ratio.interest_coverage", r"interest coverage|\bicr\b"),
+         ("ratio.dscr", r"\bdscr\b|debt service|eligib|repayment capacity"),
+         ("ratio.net_margin", r"net (profit )?margin|profitab"), ("ratio.ebitda_margin", r"ebitda|operating margin"),
+         ("business.mpbf", r"mpbf|tandon|nayak|working capital (limit|finance)|permissible bank finance"),
+         ("business.annualised_turnover", r"annuali[sz]|turnover")]
+
+
+def asked_for(formula_id: str, text: str) -> bool:
+    return any(formula_id.startswith(fid) and re.search(rx, text or "", re.I) for fid, rx in ASKED)
 
 
 def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passages, question_text: str,
@@ -490,6 +545,13 @@ def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passa
             x = fs.get((p.fact or "").strip())
             if x is None:
                 rejected.append(f"{p.input}: fact {p.fact} does not exist")
+                continue
+            allowed = FACT_KINDS.get(p.input)
+            if allowed and not x.key.startswith(allowed):    # an EMI picked as the income, a loan credit as an EMI ...
+                rejected.append(f"{p.input}: {x.id} is \"{x.label}\", not a figure that can be the {p.input.replace('_', ' ')}")
+                continue
+            if "per month" in unit and "per year" in x.unit:
+                rejected.append(f"{p.input}: {x.id} ({x.label}) is a yearly figure; the input is monthly")
                 continue
             v = Value(x.value, x.shown().split(" | ")[2], f"{x.source}; {x.period}", x.status, file=x.file_id)
             if unit.endswith("by name") and not isinstance(x.value, dict):
@@ -666,9 +728,13 @@ def run(question: str, files: List[dict], answer_passages, history: List[dict], 
         for c in previous:
             prev_inputs.update(c.get("inputs") or {})
     asked = question + "\n" + "\n".join(m["text"] for m in history[-4:] if m["role"] == "user")
+    kept_ids = {c["formula_id"] for c in previous or []} if plan.uses_previous else set()
     calcs = []
     for item in plan.items[:4]:
         if formulas.get(item.formula) is None:
+            continue
+        if item.formula not in kept_ids and not asked_for(item.formula, question):
+            log.info("Document Chat: %s planned but not asked for; not computed", item.formula)
             continue
         calcs.append(_resolve(item, by_id, passages, asked, prev_inputs, plan.uses_previous, plan.exclude))
     if not calcs:
