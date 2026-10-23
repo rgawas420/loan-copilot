@@ -8,7 +8,7 @@ ANSWER_PARTIALLY_VERIFIED   answered, but a figure / contact / claim could not b
                             confirmed (the confidence badge lists what to check)
 ALTERNATIVE_RESULTS_FOUND   "other than above": more lenders found, already-shown ones    no      more, change details
                             excluded
-NO_ADDITIONAL_MATCHES       "other than above": the RM lists were read completely and     no      change city / loan type
+NO_ADDITIONAL_MATCHES     "other than above": the RM lists were read completely and     no      change city / loan type
                             no other lender has an RM for this loan type and city               / amount (if rules)
 CLARIFICATION_REQUIRED      the message had two or more plausible meanings               no      the options
 MORE_INFORMATION_REQUIRED   a customer detail needed to continue is missing (or a new     no      the missing fields
@@ -25,6 +25,9 @@ ANSWER_CUT_OFF              the model returned no text (a reasoning model used i
                             output allowance before writing)
 TEMPORARY_SERVICE_FAILURE   a timeout / connection / database error                      yes     none
 INTERNAL_ERROR              any other error                                              yes     none
+
+An answer showing the app's bankers adds more_bankers when more matched than it shows: the UI's "Show more
+bankers" pages through the rest of the ranking (/api/bankers/more), without the model.
 """
 import sqlite3
 from typing import List, Optional
@@ -163,7 +166,12 @@ def decide(prep, post: dict, conf: Optional[dict]) -> dict:
         acts = [action(o[:40], o) for o in route.options]
     elif prof is not None and prep.bankers is not None and state not in RETRY:
         acts = customer_actions(prof, has_rules)
-    return {"state": state, "retry": state in RETRY, "notice": NOTICES.get(state, ""), "actions": acts}
+    info = {"state": state, "retry": state in RETRY, "notice": NOTICES.get(state, ""), "actions": acts}
+    # more bankers matched than the answer shows: the UI's "Show more bankers" pages through them (no model call)
+    more = prep.bankers.more() if prep.bankers is not None and state not in RETRY and not post.get("not_found") else None
+    if more:
+        info["more_bankers"] = more
+    return info
 
 
 def _cited(post: dict) -> set:

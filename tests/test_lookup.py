@@ -152,10 +152,17 @@ def test_chat_answers_a_list_question_from_the_rows(folder, monkeypatch):
     llm = FakeLLM(["Pune personal loan RMs: Sachin Agarwal, Neha Joshi, Amit Kale [S1]"])
     monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
     ev = _events(_client().post("/api/chat/stream", json={"mode": "kb", "question": "personal loan rm list pune"}).text)
-    # A banker question (product + city) is answered from the banker directory built by the sync.
+    # A banker question (product + city) is answered from the banker directory built by the sync, with the app's
+    # own table: no model call
     assert ("status", {"stage": "read", "text": "Matched 3 bankers in Pune"}) in ev
-    assert "BANKER MATCH" in llm.prompts[0] and "Neha Joshi" in llm.prompts[0] and "Ravi Patil" not in llm.prompts[0]
+    text = "".join(p for k, p in ev if k == "token")
+    assert "Neha Joshi" in text and "Ravi Patil" not in text and llm.prompts == []
     assert not any(k == "verification" for k, _ in ev)
+
+    llm = FakeLLM(["Neha Joshi [S1]; CIBIL 700 [S1]"])  # asking more than bankers: the model writes it
+    monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
+    _events(_client().post("/api/chat/stream", json={"mode": "kb", "question": "personal loan rm list pune and cibil cutoff"}).text)
+    assert "BANKER MATCH" in llm.prompts[0] and "Neha Joshi" in llm.prompts[0] and "Ravi Patil" not in llm.prompts[0]
 
     llm = FakeLLM(["3 rows [S1]"])                       # not a banker question: the exact rows, counted
     monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)

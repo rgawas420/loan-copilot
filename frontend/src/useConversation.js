@@ -17,6 +17,7 @@ import { label } from "./format.js";
 // state: {state, retry, notice, actions} from the server (app/rag/states.py): the notice, a retry button and the
 //   suggestion chips under the answer. errorState: the state of a failed answer (never "not found").
 // limit: the server refused the request for the plan's limits ({code, message, plan, limit, used, ...}).
+// moreBankers: {rows, next, remaining}: the bankers loaded with "Show more bankers" (state.more_bankers is the search).
 
 const EMPTY_VIEW = { question: null, answered: 0, total: 1, ready: false, message: "", summary: [] };
 const SAVE_DELAY_MS = 400;
@@ -197,7 +198,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     const ctrl = new AbortController();
     patch(key, () => ({ abort: ctrl }));
     updateMsg(key, msgId, () => ({ streaming: true, checking: false, stages: [], error: null, limit: null, stopped: false, interrupted: false,
-                                    ...(continueFrom ? {} : { text: "", sources: null, verification: null, places: null, ad: null, confidence: null, state: null, errorState: null, feedback: null, feedbackReason: null }) }));
+                                    ...(continueFrom ? {} : { text: "", sources: null, verification: null, places: null, ad: null, confidence: null, state: null, errorState: null, feedback: null, feedbackReason: null, moreBankers: null }) }));
     const e = get(key);
     const msgs = e.data.messages;
     const reply = msgs.find((m) => m.id === msgId);
@@ -325,6 +326,18 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
 
   const stop = useCallback(() => { get(currentKey.current)?.abort?.abort(); }, []);
 
+  /** "Show more bankers" under a banker answer: the next page of the app's ranking, added to the message (and
+   *  saved with it). No AI call. Throws on failure (the button shows the error). */
+  const moreBankers = useCallback(async (msgId) => {
+    const key = currentKey.current;
+    const m = get(key)?.data.messages.find((x) => x.id === msgId);
+    const search = m?.state?.more_bankers;
+    if (!search) return;
+    const r = await api.moreBankers(search, m.moreBankers?.next ?? 0);
+    updateMsg(key, msgId, (x) => ({ moreBankers: { rows: [...(x.moreBankers?.rows || []), ...r.rows], next: r.next,
+                                                   remaining: r.remaining } }));
+  }, [updateMsg]);
+
   const rate = useCallback((msgId, rating) => {
     const key = currentKey.current;
     const m = get(key)?.data.messages.find((x) => x.id === msgId);
@@ -436,6 +449,6 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canFind: view.ready && !resultCurrent,
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, skip: () => choose(null, true), back, change, find, rename,
-    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain,
+    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers,
   };
 }

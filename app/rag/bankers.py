@@ -39,6 +39,7 @@ from app.rag import entities
 log = logging.getLogger(__name__)
 TOP = 10
 ALSO_CHECK = 8
+PAGE = 20                         # bankers per "Show more bankers" page (the app's ranking; no model call)
 MAX_ROWS_READ = 60000
 
 NOT_FOUND = ("No matching banker was found in the knowledge base for this loan type and location. Try another city, "
@@ -135,6 +136,20 @@ class Banker:
                                           ("Note", "; ".join(self.notes))) if v]
         return " | ".join(bits)
 
+    def public(self) -> dict:
+        """One row of a "Show more bankers" page (no source path: the RM lists are internal)."""
+        return {"lender": self.lender, "name": self.name, "phone": self.phone, "email": self.email,
+                "branch": self.branch, "designation": self.designation, "loan_type": self.loan_type,
+                "match": self.match, "listed": _month_name(self.recency), "notes": list(self.notes)}
+
+
+def _month_name(yyyymm: int) -> str:
+    """202608 -> 'Aug 2026'; '' when the list's month is unknown."""
+    month = yyyymm % 100
+    if not 1 <= month <= 12:
+        return ""
+    return f"{list(_MONTHS)[month - 1].title()} {yyyymm // 100}"
+
 
 @dataclass
 class Match:
@@ -150,10 +165,20 @@ class Match:
     error: str = ""                                           # the RM lists could not be read: the search is incomplete
     source: str = "row index"                                 # "directory" when read from the banker directory
     total: int = 0                                            # distinct bankers matched (before the top TOP)
+    rest: List[Banker] = field(default_factory=list)          # the ranked bankers after the top ("Show more bankers")
+    products: List[str] = field(default_factory=list)         # the loan types searched (several when combined)
 
     @property
     def lenders(self) -> List[str]:
         return list(dict.fromkeys(b.lender for b in self.top))
+
+    def more(self) -> Optional[dict]:
+        """The search behind "Show more bankers" (sent with the answer's state): the UI sends it back to page
+        through self.rest with more_page(). None when every matched banker is already shown."""
+        if not self.rest:
+            return None
+        return {"products": self.products, "city": self.city, "lenders": self.lenders_filter,
+                "exclude": self.excluded, "shown": len(self.top), "remaining": len(self.rest), "page": PAGE}
 
     def documents(self) -> List[Document]:
         """One passage per source list, with the chosen bankers' rows (so the answer can cite [S#])."""
@@ -214,7 +239,8 @@ def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude
     docstring. top: bankers kept (a lender survey wants one for each of its lenders)."""
     from app.services import banker_directory
     from app.services.knowledge_base import _db
-    res = Match(loan_type=loan_type, city=city, lenders_filter=list(lenders or []), excluded=list(exclude or []))
+    res = Match(loan_type=loan_type, city=city, lenders_filter=list(lenders or []), excluded=list(exclude or []),
+                products=[loan_type])
     if not city:
         return res
     try:
@@ -332,7 +358,7 @@ def rank_records(res: Match, records: List[Banker], top: int = TOP) -> Match:
         seen.add(_norm(b.lender))
     ranked = firsts + seconds
     res.total = len(ranked)
-    res.top = ranked[:top]
+    res.top, res.rest = ranked[:top], ranked[top:]
     shown = {_norm(b.lender) for b in res.top}
     res.also = list(dict.fromkeys(b.lender for b in ranked[top:] if _norm(b.lender) not in shown))[:ALSO_CHECK]
     return res
@@ -345,20 +371,75 @@ def combine(matches: List[Match]) -> Match:
         return matches[0]
     first = matches[0]
     res = Match(loan_type=", ".join(m.loan_type for m in matches if m.loan_type), city=first.city,
-                lenders_filter=first.lenders_filter, excluded=first.excluded, source=first.source)
+                lenders_filter=first.lenders_filter, excluded=first.excluded, source=first.source,
+                products=[p for m in matches for p in m.products])
+    key = lambda b: (_norm(b.lender), _norm(b.name), _digits(b.phone))
     seen = set()
     for m in matches:
         for b in m.top:
-            k = (_norm(b.lender), _norm(b.name), _digits(b.phone))
-            if k not in seen:
-                seen.add(k)
+            if key(b) not in seen:
+                seen.add(key(b))
                 res.top.append(b)
         res.also += [x for x in m.also if x not in res.also]
         res.rows_read += m.rows_read
         res.duplicates += m.duplicates
         res.conflicts += m.conflicts
         res.total += m.total
+    for m in matches:                                          # then each type's further bankers, in turn
+        for b in m.rest:
+            if key(b) not in seen:
+                seen.add(key(b))
+                res.rest.append(b)
     return res
+
+
+def more_page(products: List[str], city: str, lenders: Optional[List[str]] = None,
+              exclude: Optional[List[str]] = None, offset: int = 0, limit: int = PAGE) -> dict:
+    """"Show more bankers": the same search as the answer (Match.more()), ranked again, and the bankers after the
+    ones the answer showed, from offset. No model call. A knowledge-base sync since the answer can change the
+    ranking; the page is always the current one."""
+    found = [find(p, city, lenders or None, exclude or None) for p in (products or [""])]
+    errors = [m.error for m in found if m.error]
+    found = [m for m in found if m.top]
+    if not found:
+        return {"rows": [], "next": None, "remaining": 0, "error": "; ".join(errors)}
+    m = combine(found)
+    page = m.rest[offset:offset + limit]
+    end = offset + len(page)
+    return {"rows": [b.public() for b in page], "next": end if end < len(m.rest) else None,
+            "remaining": len(m.rest), "error": m.error}
+
+
+def answer(match: Match, pending: bool = False) -> str:
+    """The reply to a question asking only for bankers ("Bajaj home loan RM in Pune"), written by the app from its
+    own ranking: no answer-writing model call, so every name and number is exactly as listed. Call number() first:
+    each banker cites its list [S#] (admins open it; partners never see it). The "Bankers" heading and the "Also
+    check:" line are what followup.read_lenders reads back for "other than above". pending: a list is not yet
+    approved by an admin."""
+    cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ").strip()
+    what = f"{match.loan_type} bankers".capitalize() if match.loan_type else "Bankers"
+    at = f" at {', '.join(match.lenders_filter)}" if match.lenders_filter else ""
+    n, total = len(match.top), len(match.top) + len(match.rest)
+    lines = [f"**{what}{at} in {match.city}**", ""]
+    if total > n:
+        lines.append(f"The best {n} of {total} matched bankers: newest RM lists first, one banker per lender before a "
+                     "second. Select **Show more bankers** below for the rest.")
+    else:
+        lines.append(f"{n} matched banker{'' if n == 1 else 's'}, newest RM lists first.")
+    email = any(b.email for b in match.top)
+    lines += ["", "### Bankers", "",
+              "| # | Lender | Banker / RM | Phone | " + ("Email | " if email else "") + "Type of loan | Note |",
+              "|---|---|---|---|" + ("---|" if email else "") + "---|---|"]
+    for i, b in enumerate(match.top, 1):
+        name = f"{b.name} ({b.designation})" if b.designation else b.name
+        note = "; ".join(([f"Branch: {b.branch}"] if b.branch else []) + b.notes)
+        lines.append(f"| {i} | {cell(b.lender)} | {cell(name)} {b.ref}".rstrip() + f" | {cell(b.phone)} | "
+                     + (f"{cell(b.email)} | " if email else "") + f"{cell(b.loan_type) or 'Not stated'} | {cell(note)} |")
+    if match.also:
+        lines += ["", f"**Also check:** {', '.join(match.also)}"]
+    lines += ["", ("These come from RM lists still pending admin approval. " if pending else "")
+              + "Numbers are as listed in the RM lists; confirm with the banker before sharing them with a customer."]
+    return "\n".join(lines)
 
 
 def number(match: Match, refs: List[dict]) -> None:

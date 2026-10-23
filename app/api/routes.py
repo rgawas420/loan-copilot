@@ -398,6 +398,32 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+class MoreBankersIn(BaseModel):         # the answer state's more_bankers (app/rag/bankers.py Match.more)
+    products: List[str] = Field(default_factory=list, max_length=6)
+    city: str = Field(min_length=1, max_length=80)
+    lenders: List[str] = Field(default_factory=list, max_length=20)
+    exclude: List[str] = Field(default_factory=list, max_length=60)
+    offset: int = Field(default=0, ge=0, le=10000)
+
+
+@router.post("/bankers/more", dependencies=[Depends(rate_limited)])
+def more_bankers(body: MoreBankersIn, user=Depends(current_user)):
+    """"Show more bankers" under a banker answer: the next page of the app's ranking, read from the RM lists.
+    No model call, so no tokens are reserved; a plan without knowledge-base answers is refused as in the chat."""
+    from app.rag import bankers
+    plan = usage.plan_for(user["id"])
+    if plan and not plan.get("rag_enabled", True) and get_settings().limits_on:
+        raise HTTPException(403, {"code": "rag_not_in_plan", "plan": plan["name"],
+                                  "message": f"Knowledge-base answers are not included in the {plan['name']} plan."})
+    try:
+        page = bankers.more_page(body.products, body.city, body.lenders, body.exclude, body.offset)
+    except Exception:
+        log.exception("More bankers failed")
+        raise HTTPException(503, "Could not read the RM lists right now. Try again in a minute.")
+    _activity(user, "more_bankers", f"{body.city}, offset {body.offset}")
+    return page
+
+
 # ------------------------------------------------------------------ admin: policies
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")[:60] or "policy"

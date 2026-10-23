@@ -42,6 +42,10 @@ export const api = {
     request("/api/chat", { body: { case: caseData, result, question, history } }),
   askKb: (question, loanType, history) =>
     request("/api/kb/ask", { body: { question, loan_type: loanType || null, history } }),
+  // "Show more bankers": the next page of the app's ranking (search: the answer state's more_bankers; no AI call)
+  moreBankers: (search, offset) =>
+    request("/api/bankers/more", { body: { products: search.products, city: search.city, lenders: search.lenders,
+                                           exclude: search.exclude, offset } }),
 
   // accounts
   me: () => request("/api/auth/me"),

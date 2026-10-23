@@ -153,6 +153,7 @@ class Prepared:
         self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
         self.rm_cities = None               # a lender's RMs per city, for a contact question naming no city
         self.gap = None                     # no policy for the lender's product: what is held instead (policy_gap.py)
+        self.banker_table = False           # a question asking only for bankers: the app's table is the answer
         self.state = None                   # set here when decided before generation (app/rag/states.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
@@ -212,10 +213,21 @@ class Prepared:
             # "R zone lenders in Pune (with RMs)": which lenders accept it, before the city's bankers of any lender
             self.survey = None if self.calculation or self.draft else _survey(question, plan)
             self.bankers = None if self.calculation or self.survey else _banker_question(question, plan)
+            # "Bajaj home loan RM in Pune" and nothing else, in English: the app writes the answer from its own
+            # ranking (no answer-writing call, no passage search); a question asking more goes to the model
+            self.banker_table = bool(self.bankers and mode == "kb" and not partial and not self.attachments
+                                     and not self.draft and _only_bankers(plan, lang or language.detect(question)))
             # "L&T personal loan RM" without a city: the cities the lender has RMs in, and which one (no names)
             self.rm_cities = (None if self.calculation or self.draft or self.survey or self.bankers
                               else _rm_cities(question, plan))
-            if self.rm_cities:
+            if self.banker_table:
+                self.retrieval = retrieval.Retrieval(
+                    plan=plan, candidates=[], selected=[], passes=[], timings={},
+                    validation={"sufficient": True, "reason": "", "checks": [
+                        {"check": "banker directory", "ok": True, "info": True,
+                         "detail": f"{len(self.bankers.top)} of {len(self.bankers.top) + len(self.bankers.rest)} "
+                                   "bankers; answered with the app's table (no passage search, no model)"}]})
+            elif self.rm_cities:
                 self.direct, self.state = self.rm_cities.text(), states.MORE_INFORMATION_REQUIRED
                 self.retrieval = retrieval.Retrieval(
                     plan=plan, candidates=[], selected=[], passes=[], timings={},
@@ -229,7 +241,7 @@ class Prepared:
                 self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
                                                     supporting=bool(self.bankers or self.lookup or self.facts
                                                                     or self.survey or self.calculation))
-        if self.focus or profile or self.direct:
+        if self.focus or profile or self.direct or self.banker_table:
             self.lookup = None
         docs = self.retrieval.docs
         if self.bankers:   # the chosen bankers' lists first ([S1]...), then at most 3 policy passages
@@ -271,6 +283,10 @@ class Prepared:
         self._rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
         self._result, self._partial = result, partial
         self._compose(docs)
+        if self.banker_table:      # after _compose: each banker's [S#] is known
+            paths = {b.path for b in self.bankers.top}
+            pending = any("approv" in w for r in self.refs if r.get("source") in paths for w in r.get("warnings") or [])
+            self.direct = bankers.answer(self.bankers, pending)
 
     def _compose(self, docs: List[Document]):
         """The numbered passages, the extra sections and the messages for the model, from these passages."""
@@ -325,9 +341,9 @@ class Prepared:
         return parts
 
     def finish(self, answer: str) -> dict:
-        if self.direct:
-            return {"sources": [], "unsupported_figures": [], "contact_mismatches": [], "invalid_citations": [],
-                    "not_found": False}
+        if self.direct:            # the app's own reply; its banker table cites the RM lists it was read from
+            return {"sources": grounding.cited_refs(answer, self.refs) if self.banker_table else [],
+                    "unsupported_figures": [], "contact_mismatches": [], "invalid_citations": [], "not_found": False}
         answer = grounding.normalize_citations(answer)
         sources = [] if self.not_found else grounding.cited_refs(answer, self.refs)
         if self.attachments and not self.not_found:
@@ -419,6 +435,12 @@ def _banker_question(question: str, plan) -> Optional["bankers.Match"]:
         log.exception("Banker directory lookup failed")
         return None
     return bankers.combine(found) if found else None
+
+
+def _only_bankers(plan, lang: str) -> bool:
+    """The question asks for bankers and nothing else (no CIBIL, ROI, code ...), in English: the app's banker
+    table answers it as well as the model would. Other languages are written by the model."""
+    return set(plan.metrics) <= {"contact"} and not language.needs_translation(lang)
 
 
 def _rm_cities(question: str, plan) -> Optional["bankers.CitySummary"]:
@@ -537,7 +559,7 @@ def _status_after_search(prep: Prepared) -> dict:
         return {"stage": "read", "text": f"Counted RMs in {len(prep.rm_cities.cities)} cities"}
     if prep.gap:
         return {"stage": "read", "text": f"No {prep.gap.what} policy in the knowledge base"}
-    if prep.direct:
+    if prep.direct and not prep.banker_table:
         return {"stage": "read", "text": "Some customer details are missing"}
     if prep.focus:
         n = len(prep.attachments)
@@ -941,7 +963,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         _record(prep, text, post, None, {}, user_id, "chat")
         _remember(prep, user_id)
         yield "token", text
-        yield "sources", []
+        yield "sources", post["sources"]
         yield "state", prep.state_info
         return
     places = _start_places(prep)                  # looked up while the answer is written

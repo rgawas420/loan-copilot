@@ -322,6 +322,49 @@ function Suggestions({ items, disabled, onPick }) {
   );
 }
 
+/** "Show more bankers": the rest of the app's banker ranking under the answer, a page at a time (no AI call).
+ *  search: the state's more_bankers; loaded: the message's moreBankers ({rows, next, remaining}). */
+function MoreBankers({ search, loaded, onMore }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const rows = loaded?.rows || [];
+  const remaining = loaded ? (loaded.next == null ? 0 : loaded.remaining - loaded.next) : search.remaining;
+  const more = async () => {
+    setLoading(true); setError("");
+    try { await onMore(); } catch (err) { setError(err.message); } finally { setLoading(false); }
+  };
+  return (
+    <div className="more-bankers">
+      {rows.length > 0 && (
+        <div className="md-table">
+          <table>
+            <thead><tr><th>#</th><th>Lender</th><th>Banker / RM</th><th>Phone</th><th>Type of loan</th><th>Last listed</th><th>Note</th></tr></thead>
+            <tbody>
+              {rows.map((b, i) => (
+                <tr key={`${b.lender}|${b.name}|${b.phone}`}>
+                  <td>{(search.shown || 0) + i + 1}</td><td>{b.lender}</td>
+                  <td>{b.name}{b.designation ? ` (${b.designation})` : ""}</td>
+                  <td><a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`}>{b.phone}</a></td>
+                  <td>{b.loan_type || "Not stated"}</td><td>{b.listed || "—"}</td>
+                  <td>{[b.branch, ...(b.notes || [])].filter(Boolean).join("; ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {remaining > 0 && (
+        <button type="button" className="btn btn-ghost btn-sm" disabled={loading} onClick={more}>
+          <Icon name="chevron" size={14} />
+          {loading ? "Loading…" : `Show more bankers (${remaining} more)`}
+        </button>
+      )}
+      {rows.length > 0 && remaining === 0 && <p className="ad-note">All {(search.shown || 0) + rows.length} matched bankers shown.</p>}
+      {error && <p className="verify-note" role="alert"><Icon name="alert" size={15} /><span>{error}</span></p>}
+    </div>
+  );
+}
+
 const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions }) {
   const [copied, copy] = useCopy();
   const [askWhy, setAskWhy] = useState(false);
@@ -384,6 +427,9 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {!m.streaming && !m.error && m.state?.retry && (
           <button className="btn btn-ghost btn-sm state-retry" disabled={!!busy} onClick={() => actions.retry(m.id)}>
             <Icon name="refresh" size={14} />Try again</button>
+        )}
+        {!m.streaming && !m.error && m.state?.more_bankers && (
+          <MoreBankers search={m.state.more_bankers} loaded={m.moreBankers} onMore={() => actions.moreBankers(m.id)} />
         )}
         {!m.streaming && <Sources sources={sources} isAdmin={isAdmin} />}
         {!m.streaming && !m.error && isLast && m.state?.actions?.length > 0 && (
@@ -560,8 +606,8 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);
   const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
-                                    rate: c.rate, explain: c.explain, suggest }),
-    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, suggest]);
+                                    rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest }),
+    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest]);
 
   const composer = c.status === "ready" && (
     <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}

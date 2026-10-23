@@ -91,3 +91,50 @@ def test_combine_keeps_each_loan_types_bankers_once():
     assert m.loan_type == "Car Loan, Education Loan"
     assert [b.name for b in m.top] == ["Asha", "Ravi", "Kiran"]   # Ravi (no loan type) once
     assert bankers.combine([car]) is car
+
+
+def _many(n, loan_type="Car Loan"):
+    m = bankers.Match(loan_type=loan_type, city="Pune", products=[loan_type])
+    rows = [(AUG, row(f"Lender {i:02d}", f"RM {i}", f"90000{i:05d}", loan=loan_type)) for i in range(n)]
+    return bankers.rank(m, rows, METAS, {})
+
+
+def test_the_rest_of_the_ranking_is_kept_for_show_more():
+    m = _many(35)
+    assert len(m.top) == 10 and len(m.rest) == 25 and m.total == 35
+    assert not {b.name for b in m.top} & {b.name for b in m.rest}
+    assert m.more() == {"products": ["Car Loan"], "city": "Pune", "lenders": [], "exclude": [], "shown": 10,
+                        "remaining": 25, "page": bankers.PAGE}
+    assert _many(10).more() is None                                # every matched banker is already shown
+    assert m.rest[0].public()["listed"] == "Aug 2026" and "path" not in m.rest[0].public()
+
+
+def test_combine_keeps_each_types_further_bankers_once():
+    car, edu = _many(12), _many(12, "Education Loan")             # the same 12 bankers listed for both types
+    m = bankers.combine([car, edu])
+    assert len(m.top) == 10 and len(m.rest) == 2 and m.products == ["Car Loan", "Education Loan"]
+
+
+def test_more_page_pages_through_the_rest(monkeypatch):
+    monkeypatch.setattr(bankers, "find", lambda p, city, lenders=None, exclude=None, top=bankers.TOP: _many(35, p))
+    first = bankers.more_page(["Car Loan"], "Pune")
+    assert len(first["rows"]) == 20 and first["next"] == 20 and first["remaining"] == 25
+    assert first["rows"][0]["name"] == _many(35).rest[0].name
+    last = bankers.more_page(["Car Loan"], "Pune", offset=first["next"])
+    assert len(last["rows"]) == 5 and last["next"] is None
+    monkeypatch.setattr(bankers, "find", lambda *a, **k: bankers.Match(loan_type="Car Loan", city="Pune",
+                                                                       error="RM lists: OperationalError"))
+    assert bankers.more_page(["Car Loan"], "Pune") == {"rows": [], "next": None, "remaining": 0,
+                                                       "error": "RM lists: OperationalError"}
+
+
+def test_the_answer_state_offers_more_bankers():
+    from types import SimpleNamespace
+    from app.rag import states
+    prep = SimpleNamespace(profile=None, bankers=_many(35), state=None, refs=[])
+    info = states.decide(prep, {"sources": []}, {"level": "high"})
+    assert info["more_bankers"]["remaining"] == 25
+    prep.bankers = _many(5)
+    assert "more_bankers" not in states.decide(prep, {"sources": []}, {"level": "high"})
+    prep.bankers = _many(35)
+    assert "more_bankers" not in states.decide(prep, {"sources": [], "not_found": True}, None)
