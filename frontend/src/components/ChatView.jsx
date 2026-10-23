@@ -127,7 +127,7 @@ const srcTitle = (s) => s.title || s.source.split("/").pop();
 const srcWhere = (s) => s.location || s.section || "";
 
 // Where a source stands (decided by the app): Internal knowledge base, Official site, Public site, Estimated by the app.
-const LABEL_HINT = { Internal: "Urban Money knowledge base", Official: "Regulator or the lender's own website",
+const LABEL_HINT = { Internal: "9paisa knowledge base", Official: "Regulator or the lender's own website",
                      Public: "Other website: verify on the official site", Estimated: "Calculated by the app: indicative" };
 function SourceLabel({ label }) {
   if (!label) return null;

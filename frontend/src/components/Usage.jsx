@@ -116,11 +116,11 @@ export function OwnKeyFailCard({ fail, busy, onUsePlan }) {
         <p>{fail.message}</p>
         <div className="row-gap">
           {onUsePlan && fail.can_use_plan && (
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={onUsePlan}>Retry on my Urban Money plan</button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={onUsePlan}>Retry on my 9paisa plan</button>
           )}
           <button className="btn btn-ghost btn-sm" onClick={() => { window.location.hash = "#/keys"; }}>AI provider keys</button>
         </div>
-        {onUsePlan && !fail.can_use_plan && <p className="muted small">Your Urban Money plan has no allowance left for a retry.</p>}
+        {onUsePlan && !fail.can_use_plan && <p className="muted small">Your 9paisa plan has no allowance left for a retry.</p>}
       </div>
     </div>
   );

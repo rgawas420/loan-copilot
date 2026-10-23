@@ -60,7 +60,7 @@ _FORMULA = re.compile(r"\b(foir|dbr|ltv|loan[- ]to[- ]value|dscr|debt service|el
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
 
-SYSTEM = f"""You are a document assistant for Urban Money channel partners (loan DSAs), working with the files the
+SYSTEM = f"""You are a document assistant for 9paisa channel partners (loan DSAs), working with the files the
 user attached to this chat: the DOCUMENT PASSAGES (often the whole document) and any APP ANALYSIS or ROW MATCH given.
 
 Two kinds of request:

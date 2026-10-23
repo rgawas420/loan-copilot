@@ -55,8 +55,8 @@ _FORMAT = {
 
 def rules(kind: str, question: str) -> str:
     who = audience(question)
-    privacy = ("The draft is for a CUSTOMER: never include payouts, commissions, slabs, Urban Money / DSA codes, "
-               "internal RM or banker phone numbers, or anything about Urban Money's earnings.") if who != "internal" else \
+    privacy = ("The draft is for a CUSTOMER: never include payouts, commissions, slabs, 9paisa / DSA codes, "
+               "internal RM or banker phone numbers, or anything about 9paisa's earnings.") if who != "internal" else \
               ("The draft is for partners or the team: internal figures may be included when the passages give them "
                "and the request asks for them.")
     return f"""Additional rules: the user asked you to DRAFT {_FORMAT.get(kind, _FORMAT['message'])}.

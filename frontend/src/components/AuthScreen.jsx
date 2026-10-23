@@ -90,7 +90,7 @@ export default function AuthScreen({ onAuthed }) {
       <div className="auth-card">
         <span className="logo lg" aria-hidden="true">₹</span>
         <h1>{register ? "Create your account" : "Welcome back"}</h1>
-        <p className="auth-sub">Urban Money Loan Copilot</p>
+        <p className="auth-sub">9paisa Loan Copilot</p>
         {googleId && (
           <>
             <GoogleButton clientId={googleId} register={register} disabled={busy} onCredential={google} onError={setError} />
@@ -129,7 +129,7 @@ export default function AuthScreen({ onAuthed }) {
           </p>
         ) : !register && <p className="auth-switch muted">Sign-up is closed. Ask an administrator for an account.</p>}
       </div>
-      <p className="auth-foot">Indicative lender matching for Urban Money channel partners. Each account's chats are private.</p>
+      <p className="auth-foot">Indicative lender matching for 9paisa channel partners. Each account's chats are private.</p>
     </main>
   );
 }

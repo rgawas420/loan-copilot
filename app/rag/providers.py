@@ -171,7 +171,7 @@ _MESSAGES = {
     ERROR: "{p} returned an error for this request.",
     KEY_UNREADABLE: "Your saved {p} key can no longer be read on the server. Enter it again under AI provider keys.",
     KEY_MISSING: "Your {p} key was saved for one session only and is not available in this session. Add it again "
-                 "under AI provider keys, or use your Urban Money plan.",
+                 "under AI provider keys, or use your 9paisa plan.",
 }
 
 

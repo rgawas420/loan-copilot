@@ -44,7 +44,7 @@ MAX_FACT_LENDERS = 12               # lenders asked about in one "their codes" f
 _REFERS = re.compile(r"\b(respective|their|these|those|above|listed|same|all (?:the |these )?(?:banks?|lenders?|nbfcs?)|"
                      r"each (?:bank|lender))\b", re.I)
 # the words a fact follow-up asks with, for the question asked in its place
-_FACT_WORDS = {"code": "Urban Money code", "payout": "payout", "roi": "ROI", "processing_fee": "processing fee",
+_FACT_WORDS = {"code": "9paisa code", "payout": "payout", "roi": "ROI", "processing_fee": "processing fee",
                "documents": "documents required", "pincode": "pincode list", "ltv": "LTV", "tenure": "tenure",
                "max_amount": "maximum loan amount", "min_amount": "minimum loan amount"}
 ANSWER_CHARS = 900                  # how much of the last answer the router sees

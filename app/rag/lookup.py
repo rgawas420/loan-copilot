@@ -47,7 +47,7 @@ rm rms sm sms asm asms bm bms manager managers relationship sales banker bankers
 phone phones mobile mobiles email emails name names code codes dsa pin pincode pincodes payout payouts slab slabs
 grid count records record entries entry rows row total no location locations city area region branch branches
 format formate below above table bank banks loan loans lender lenders product products related releted releletd
-regarding about available current latest new person people team who whom data sheet file urban money um respective
+regarding about available current latest new person people team who whom data sheet file urban money um 9paisa paisa respective
 """.split())
 
 
@@ -171,6 +171,7 @@ def filter_words(question: str, banks: List[str], products: List[str]) -> List[s
     t = entities._norm(question)
     for alias in [a for b in banks for a in entities.bank_aliases(b)] + [a for p in products for a in entities.product_aliases(p)]:
         t = entities._alias_re(alias).sub(" ", t)
+    t = re.sub(r"\b9 ?paisa\b", " ", t)                       # the app's own name, not a row filter
     words = [w for w in re.findall(r"[a-z0-9]+", t) if w not in _NOISE and (len(w) >= 3 or w.isdigit())]
     return list(dict.fromkeys(words))[:6]
 

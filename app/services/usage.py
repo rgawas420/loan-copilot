@@ -291,7 +291,7 @@ def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation
     if cap and c.execute("SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND billed_to='user_key' AND created>=?",
                          (user["id"], day)).fetchone()[0] >= cap:
         raise QuotaError(429, "byok_daily_limit", f"You have made today's {cap:,} requests with your own API key. "
-                         "Try again tomorrow, or switch to your Urban Money plan.")
+                         "Try again tomorrow, or switch to your 9paisa plan.")
     c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
                  period_start, period_end, reserved_tokens, status, created, expires, billed_to)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

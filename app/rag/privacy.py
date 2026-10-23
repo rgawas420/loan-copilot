@@ -26,11 +26,11 @@ ACCOUNT = re.compile(r"(?<!\d)\d{9,18}(?!\d)")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 URL = re.compile(r"https?://|www\.", re.I)
 PRIVATE_WORDS = re.compile(
-    r"\b(dsa|connector code|our code|um code|urban ?money code|code book|payouts?|commissions?|brokerage|slabs?|"
+    r"\b(dsa|connector code|our code|um code|urban ?money code|9 ?paisa code|code book|payouts?|commissions?|brokerage|slabs?|"
     r"grid|capping|clawback|rm list|sm list|rm contact|banker contact|customer name|applicant name)\b", re.I)
 
 CHECKS = [("phone number", PHONE), ("PAN", PAN), ("Aadhaar number", AADHAAR), ("account number", ACCOUNT),
-          ("email address", EMAIL), ("link", URL), ("Urban Money internal data", PRIVATE_WORDS)]
+          ("email address", EMAIL), ("link", URL), ("9paisa internal data", PRIVATE_WORDS)]
 
 
 class Blocked(ValueError):

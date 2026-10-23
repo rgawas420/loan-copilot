@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Urban Money Loan Copilot",
+  "name": "9paisa Loan Copilot",
   "short_name": "Loan Copilot",
-  "description": "Match loan cases to lenders, programs and RMs, and ask the Urban Money knowledge base.",
+  "description": "Match loan cases to lenders, programs and RMs, and ask the 9paisa knowledge base.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

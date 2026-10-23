@@ -86,7 +86,7 @@ async def lifespan(_app):
         task.cancel()
 
 
-app = FastAPI(title="Urban Money reranker", lifespan=lifespan)
+app = FastAPI(title="9paisa reranker", lifespan=lifespan)
 
 
 @app.post("/rerank")

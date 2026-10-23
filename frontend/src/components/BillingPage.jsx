@@ -219,7 +219,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
               </section>
 
               <section className="panel">
-                <h2>Usage this billing period <span className="muted small">on your Urban Money plan</span></h2>
+                <h2>Usage this billing period <span className="muted small">on your 9paisa plan</span></h2>
                 <div className="stats">
                   <div className="stat"><span>Used</span><b>{tokens(usage.used)}</b></div>
                   <div className="stat"><span>Limit</span><b>{tokens(usage.limit)}</b></div>

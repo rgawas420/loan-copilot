@@ -238,7 +238,7 @@
         h("dt", {}, "Calculated maximum"), h("dd", {}, `${money(e.indicative_max_loan)} against ${money(e.requested)} requested`),
         h("dt", {}, "Banker or RM"), h("dd", {}, r.banker_rm),
         h("dt", {}, "Mobile"), h("dd", {}, r.mobile),
-        h("dt", {}, "Urban Money code"), h("dd", {}, r.urban_money_code),
+        h("dt", {}, "9paisa code"), h("dd", {}, r.urban_money_code),
         h("dt", {}, "Policy last verified"), h("dd", {}, r.policy_last_verified)));
     }
     if (r.top_lender || r.concerns_or_deviations?.length) {

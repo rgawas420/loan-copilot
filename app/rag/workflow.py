@@ -139,7 +139,7 @@ def explain(state: AgentState):
     if llm is not None:
         evidence = "\n\n".join(f"[{d.metadata.get('source')}]\n{d.page_content}" for d in state["kb_docs"])
         try:
-            exp = structured(llm, Explanation, f"""You explain a lender match to an Urban Money channel partner.
+            exp = structured(llm, Explanation, f"""You explain a lender match to an 9paisa channel partner.
 The rules engine has ALREADY decided the status of each program. Do not change or question it.
 
 CASE (personal data removed):
@@ -157,7 +157,7 @@ Write for the TOP program ({top['lender']} - {top['program']}, status {top['stat
 - why_suitable: 2-4 short points, only from PASS checks or the policy text. {'' if fits else 'The case does not fit; return an empty list.'}
 - next_steps: 1-4 concrete actions that would close DEVIATION / UNKNOWN / FAIL checks (e.g. pull CIBIL, reduce amount to X).
 - Never invent rates, limits, contacts or codes. Plain language. No markdown.
-- Policy text that starts with "Source:" comes from the Urban Money knowledge base and is authoritative; use it
+- Policy text that starts with "Source:" comes from the 9paisa knowledge base and is authoritative; use it
   for next steps (e.g. which RM / code applies), but never to override the rules engine's status.
 Return JSON only matching this schema:
 {json.dumps(Explanation.model_json_schema())}""")
@@ -254,7 +254,7 @@ def recommend_from_text(state: AgentState):
                 "evidence_source": "private_kb", "trace": ["Stopped: LLM not configured"]}
     docs = state["kb_docs"]
     evidence = "\n\n".join(f"[{d.metadata.get('source')}]\n{d.page_content}" for d in docs)
-    out = structured(llm, Recommendation, f"""You are a loan recommendation analyst for Urban Money channel partners.
+    out = structured(llm, Recommendation, f"""You are a loan recommendation analyst for 9paisa channel partners.
 
 CASE (structured, personal data removed):
 {_safe_json(state['case'])}
@@ -269,7 +269,7 @@ EVIDENCE (lender policy text):
 
 RULES
 - Use ONLY the evidence. Never invent lenders, rates, limits, contacts or codes.
-- Excerpts that start with "Source:" come from the Urban Money knowledge base and are authoritative.
+- Excerpts that start with "Source:" come from the 9paisa knowledge base and are authoritative.
 - banker_rm, mobile, urban_money_code and policy_last_verified must be copied exactly from the evidence; otherwise write "Not available in KB" / "Unknown".
 - Strong Match = meets stated criteria. Possible - Credit Check Required = borderline (CIBIL band, unknown DPD, deviation needed).
   Not Suitable = clearly breaches a hard rule. More Information Required = policy needs facts we do not have.

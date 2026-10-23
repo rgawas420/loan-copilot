@@ -74,7 +74,7 @@ def confidence(prep, post: dict, result: Optional[dict], corrected: bool = False
     if any(w.startswith("expired") for w in warned):
         medium.append("Part of it comes from a document past its validity date.")
     if any("pending approval" in w for w in warned):
-        medium.append("Part of it comes from imported data that Urban Money has not approved yet.")
+        medium.append("Part of it comes from imported data that 9paisa has not approved yet.")
     if getattr(prep, "shortened", False):
         medium.append("The documents were shortened to fit the AI provider's limit, so a detail may be missing.")
     if any(s.get("older_edition") for s in cited):

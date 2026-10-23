@@ -125,7 +125,7 @@ def classify(question: str, history: Optional[list] = None) -> Route:
                 routed.reason += " (a follow-up: the conversation is about this insurer)"
                 return routed
     if websearch.INTERNAL.search(q):
-        return Route(PRIVATE, "asks for Urban Money's own data (codes, payouts, contacts)")
+        return Route(PRIVATE, "asks for 9paisa's own data (codes, payouts, contacts)")
     insurers = sources.insurers_in(q)
     if insurers:
         name = insurers[0]

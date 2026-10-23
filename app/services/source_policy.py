@@ -13,7 +13,7 @@ def is_admin(user: Optional[dict]) -> bool:
     return bool(user) and user.get("role") == "admin"
 
 
-INTERNAL_BASIS = {"basis": True, "label": "Internal", "title": "Urban Money knowledge base",
+INTERNAL_BASIS = {"basis": True, "label": "Internal", "title": "9paisa knowledge base",
                   "location": "Internal documents (details visible to admins)"}
 
 

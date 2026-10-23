@@ -110,7 +110,7 @@ async def lifespan(_app):
             drive_stop.set()
 
 
-app = FastAPI(title="Urban Money Loan Copilot", lifespan=lifespan)
+app = FastAPI(title="9paisa Loan Copilot", lifespan=lifespan)
 
 
 @app.exception_handler(spend.SpendCapReached)

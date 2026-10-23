@@ -176,7 +176,7 @@ class RazorpayProvider(Provider):
             "customer_notify": 1, "notes": {"checkout_id": checkout_id, "user_id": str(user["id"])}})
         return {"external_id": sub["id"], "client": {
             "provider": "razorpay", "checkout_id": checkout_id, "key": self.key_id, "subscription_id": sub["id"],
-            "name": "Urban Money Loan Copilot", "description": f"{plan['name']} plan",
+            "name": "9paisa Loan Copilot", "description": f"{plan['name']} plan",
             "prefill": {"name": user.get("name", ""), "email": user.get("email", "")}}}
 
     def verify_checkout(self, payload, external_id):

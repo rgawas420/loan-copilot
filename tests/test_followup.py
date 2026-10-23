@@ -142,7 +142,7 @@ def test_codes_of_the_respective_banks_are_asked_for_the_listed_lenders(monkeypa
     _decided(monkeypatch, "followup")                              # the model did not see lender_facts
     r = followup.resolve("Along with that Kindly provide Urban code of respective banks", hist)
     assert r.relation == "lender_facts" and r.lenders == ["Kotak Mahindra Bank", "Saraswat Bank", "Federal Bank"]
-    assert r.question == "LAP Urban Money code for Kotak Mahindra Bank, Saraswat Bank, Federal Bank"
+    assert r.question == "LAP 9paisa code for Kotak Mahindra Bank, Saraswat Bank, Federal Bank"
     _, h = chat._route("kb", "their codes", hist, [], "", None)
     assert h == []                                                 # answered on its own: no older lender carried
 

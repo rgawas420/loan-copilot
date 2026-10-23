@@ -301,7 +301,7 @@ def _business_rows(path: Path, sources: Dict[str, dict]) -> List[Part]:
 
 
 ROW_SPECS = {
-    "urban_money_codes.csv": {"title": "Structured Urban Money codes", "category": "Codes", "builder": _codes_rows},
+    "urban_money_codes.csv": {"title": "Structured 9paisa codes", "category": "Codes", "builder": _codes_rows},
     "payouts.csv": {"title": "Structured payouts", "category": "Payout", "builder": _payout_rows},
     "serviceability.csv": {"title": "Structured serviceability", "category": "Pincode list", "builder": _serviceability_rows},
 }

@@ -269,7 +269,7 @@ class Profile:
             codes = (um_codes(list(dict.fromkeys(b.lender for b in match.top[:TOP_SHOWN])), self.loan_type)
                      if match.top and _ASKS_CODE.search(self.question) else None)
             out.append((f"BANKERS TABLE for {where or 'the location'} (chosen and ranked by the app from the knowledge "
-                        "base" + ("; UM codes from the newest code book" if codes is not None else "") +
+                        "base" + ("; 9paisa codes from the newest code book" if codes is not None else "") +
                         "; copy exactly)", bankers_table(match, codes)))
             out.append(("RANKING BASIS (state it in one short line under the bankers table)", self.ranking_basis()))
             out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(also_check(match)) or "(none)"))
@@ -295,7 +295,7 @@ def bankers_table(match, codes: Optional[Dict[str, str]] = None) -> str:
     leading # column is what followup.read_lenders reads back."""
     if not match.top:
         return match.table()
-    head = "| # | Lender | Banker / RM | Contact |" + (" UM code |" if codes is not None else "")
+    head = "| # | Lender | Banker / RM | Contact |" + (" 9paisa code |" if codes is not None else "")
     out = [head, "|---" * head.count(" |") + "|"]
     for i, b in enumerate(match.top[:TOP_SHOWN], 1):
         note = f" ({', '.join(b.notes)})" if b.notes else ""
@@ -584,7 +584,7 @@ colleague: the answer first, then the working. Markdown, in this order:
    sentences: lenders must confirm they accept it, no lender's acceptance has been verified here, and what to
    collect to check it (for example the exact locality, survey / CTS number, approved plan). State nothing about
    the place or its rules that you were not given. Leave this section out when there is no such condition.
-5. "### <location> bankers" (add " and Urban Money codes" when the table has a UM code column) then the BANKERS
+5. "### <location> bankers" (add " and 9paisa codes" when the table has a 9paisa code column) then the BANKERS
    TABLE exactly: same rows, order, names, numbers, codes, notes and [S#]. Never add, drop, reorder or change a
    row, and never add a banker or a code. Under it, one short italic line with the RANKING BASIS. Then a line
    "**Also check:** " with the ALSO CHECK names, comma-separated; leave it out when it says (none).

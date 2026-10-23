@@ -123,7 +123,7 @@ export default function ApiKeys({ sidebarOpen, onOpenSidebar }) {
                           onClick={() => run(() => api.byokPrefs({ mode: "user_key", active_provider: prefs.active_provider || keys[0]?.provider }),
                             "Answers now run on your own key.")}>Use my key</button>
                   <button className={!ownKeyMode ? "on" : ""} disabled={busy}
-                          onClick={() => run(() => api.byokPrefs({ mode: "plan" }), "Answers now use your Urban Money plan.")}>Use Urban Money plan</button>
+                          onClick={() => run(() => api.byokPrefs({ mode: "plan" }), "Answers now use your 9paisa plan.")}>Use 9paisa plan</button>
                 </nav>
                 <p className="hint">{ownKeyMode
                   ? `Answers run on your ${keys.find((k) => k.provider === prefs.active_provider)?.label || ""} key and are billed by that provider. If it fails, you are asked before anything runs on your plan.`

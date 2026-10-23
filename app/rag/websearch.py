@@ -38,12 +38,12 @@ WEB_INTENT = re.compile(
     r"stock price|market cap|ceo|managing director|chairman|founded|established in|owner of|who owns)\b", re.I)
 # Urban Money's own data: always the knowledge base.
 INTERNAL = re.compile(
-    r"\b(dsa|connector|our code|um code|urban ?money code|code book|payouts?|commission|brokerage|slabs?|grid|"
+    r"\b(dsa|connector|our code|um code|urban ?money code|9 ?paisa code|code book|payouts?|commission|brokerage|slabs?|grid|"
     r"\brm\b|\bsm\b|relationship manager|sales manager|banker|pin ?codes?|serviceab\w*|capping|clawback|"
     r"rm list|contact of (?:the )?rm)\b", re.I)
 
 SYSTEM = """You answer questions about public information (bank websites, customer care numbers, addresses,
-IFSC, RBI rates, news) for Urban Money channel partners, using ONLY the WEB SEARCH RESULTS below.
+IFSC, RBI rates, news) for 9paisa channel partners, using ONLY the WEB SEARCH RESULTS below.
 
 Rules:
 1. Use only facts stated in the results. Do not use your own knowledge, and do not guess.

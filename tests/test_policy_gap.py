@@ -134,7 +134,7 @@ def test_with_the_website_fallback_the_gap_reply_and_the_website_answer_come_tog
     assert "starting from 11% p.a.*" in web_part and "3% up to 5 Cr" not in web_part
     assert "Ask the L&T Finance RM for the current Personal Loan policy" in missing
     st = dict(ev)["state"]
-    assert st["state"] == states.ANSWER_PARTIALLY_VERIFIED and "not yet confirmed by Urban Money" in st["notice"]
+    assert st["state"] == states.ANSWER_PARTIALLY_VERIFIED and "not yet confirmed by 9paisa" in st["notice"]
     assert st["actions"] == [states.action("Personal Loan RMs", "L&T Finance Personal Loan RM")]
     assert [x["url"] for x in dict(ev)["sources"]] == ["https://www.ltfinance.com/personal-loan"]
     assert "verification" not in dict(ev), dict(ev)["verification"]   # knowledge-base figures: not checked as web ones

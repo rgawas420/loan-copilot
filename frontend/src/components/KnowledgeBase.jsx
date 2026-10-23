@@ -1078,7 +1078,7 @@ function TestSearch() {
             <li key={i}>
               <div className="hit-head">
                 <b>{h.source}</b>{h.page && <span className="muted"> · Page {h.page}</span>}{h.section && <span className="muted"> · {h.section}</span>}
-                <span className={`tag ${h.primary ? "ok" : ""}`}>{h.primary ? "Urban Money" : "Policy upload"}</span>
+                <span className={`tag ${h.primary ? "ok" : ""}`}>{h.primary ? "9paisa" : "Policy upload"}</span>
                 <span className="tag">{h.match === "exact" ? "Exact match" : h.match === "keyword" ? "Keyword" : "Semantic"}</span>
                 {h.rerank != null && <span className="tag" title="Reranker relevance (0-1)">relevance {h.rerank.toFixed(2)}</span>}
               </div>

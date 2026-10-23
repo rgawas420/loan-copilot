@@ -648,7 +648,7 @@ def _web_post(answer: str, question: str, results: List[dict]) -> dict:
 
 
 BLOCKED_REPLY = ("I can't search the web for this without sending personal or internal details. Ask again "
-                 "without customer names, phone numbers, PAN, account numbers or Urban Money codes.")
+                 "without customer names, phone numbers, PAN, account numbers or 9paisa codes.")
 
 
 def _stream_web(mode, question, history, user_id, llm, lang=None, route=None) -> Iterator[Tuple[str, object]]:

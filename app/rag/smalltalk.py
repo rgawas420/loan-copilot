@@ -30,7 +30,7 @@ FALLBACK = {
     "how_are_you": "I'm doing well, thanks! What can I help you with today?",
     "thanks": "You're welcome! Let me know if there's anything else you need.",
     "bye": "Goodbye! Come back any time you need help with a loan case.",
-    "about": "I'm the Urban Money Loan Copilot. I answer questions from Urban Money's knowledge base (lender policies, DSA codes, RM contacts, payout sheets, pincode lists) and help you find suitable lenders for a loan case. Just ask, or describe a case.",
+    "about": "I'm the 9paisa Loan Copilot. I answer questions from 9paisa's knowledge base (lender policies, DSA codes, RM contacts, payout sheets, pincode lists) and help you find suitable lenders for a loan case. Just ask, or describe a case.",
 }
 
 def kind(message: str, attachments=()) -> Optional[str]:

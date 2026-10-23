@@ -165,7 +165,7 @@ function Contact({ r }) {
   const bits = [
     known(r.banker_rm) && <>RM <strong>{r.banker_rm}</strong></>,
     known(r.mobile) && <>mobile <strong>{telHref(r.mobile) ? <a href={telHref(r.mobile)}>{r.mobile}</a> : r.mobile}</strong></>,
-    known(r.urban_money_code) && <>Urban Money code <strong>{r.urban_money_code}</strong></>,
+    known(r.urban_money_code) && <>9paisa code <strong>{r.urban_money_code}</strong></>,
   ].filter(Boolean);
   return (
     <>
@@ -174,7 +174,7 @@ function Contact({ r }) {
         <p>{bits.map((b, i) => <span key={i}>{i > 0 && (i === bits.length - 1 ? " and " : ", ")}{b}</span>)}.
           {known(r.policy_last_verified) && <span className="muted"> Policy last verified {r.policy_last_verified}.</span>}</p>
       ) : (
-        <p>The knowledge base has no RM, mobile number or Urban Money code for this lender yet. Ask your manager or the
+        <p>The knowledge base has no RM, mobile number or 9paisa code for this lender yet. Ask your manager or the
           product team before logging the file.</p>
       )}
     </>
