@@ -54,6 +54,13 @@ def _xlsx(path: Path, rows):
     wb.save(path)
 
 
+def _copy(src: Path, dest: Path):
+    """A byte-identical copy (saving the same rows again is not: openpyxl stamps each file with the time it is saved,
+    so two saves a second apart differ)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(src.read_bytes())
+
+
 JUN = [["HDFC LTD", "Home Loan", "Pune", "MR Ajit Pawar", "9800000001"],
        ["ICICI BANK", "Top Up-HL", "Pune", "Neha Joshi - 9800000002", ""],
        ["Axis Bank", "Personal Loan", "Pune", "Karan Mehra", "9800000003"]]
@@ -88,10 +95,10 @@ def test_sync_builds_a_deduplicated_directory_newest_list_first(folder):
     lists = folder / "03 - Banker & RM Lists"
     _xlsx(lists / "Pan India RM list Jun-26.xlsx", JUN)
     _xlsx(lists / "Pan India RM list Aug 2026.xlsx", AUG)
-    _xlsx(folder / "WhatsApp Chat" / "Pan India RM list Aug 2026.xlsx", AUG)       # byte-identical copy
+    _copy(lists / "Pan India RM list Aug 2026.xlsx", folder / "WhatsApp Chat" / "Pan India RM list Aug 2026.xlsx")
     sync = kb.sync()
     assert sync["duplicates"] == ["WhatsApp Chat/Pan India RM list Aug 2026.xlsx = "
-                                  "03 - Banker & RM Lists/Pan India RM list Aug 2026.xlsx"]
+                                  "03 - Banker & RM Lists/Pan India RM list Aug 2026.xlsx"], sync
     report = sync["banker_directory"]
     assert report["files"] == 2 and "duplicate_file" not in report["issues"]       # the copy was never indexed
     assert report["issues"]["phone_in_name"] == 1 and report["issues"]["invalid_phone"] == 1
@@ -132,7 +139,7 @@ def test_table_lookup_counts_identical_files_once_and_shows_the_newest_list_firs
     lists = folder / "03 - Banker & RM Lists"
     _xlsx(lists / "Pan India RM list Jun-26.xlsx", JUN * 3)                       # more matching rows, older
     _xlsx(lists / "Pan India RM list Aug 2026.xlsx", AUG)
-    _xlsx(folder / "WhatsApp Chat" / "Pan India RM list Aug 2026.xlsx", AUG)
+    _copy(lists / "Pan India RM list Aug 2026.xlsx", folder / "WhatsApp Chat" / "Pan India RM list Aug 2026.xlsx")
     kb.sync()
     look = lookup.find("hdfc rm list pune", ["HDFC Bank"], [])
     assert [f["path"] for f in look.files] == ["03 - Banker & RM Lists/Pan India RM list Aug 2026.xlsx",

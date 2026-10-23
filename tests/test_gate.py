@@ -21,9 +21,9 @@ def _run(results, status="finished", config_hash="old"):
     rag_debug.init_db()
     with closing(rag_debug._conn()) as c:
         rid = c.execute("INSERT INTO rag_eval_runs(started, finished, trigger, status, config_hash, config, total, passed, "
-                        "results) VALUES ('2026-10-11T00:00:00+00:00', '2026-10-11T00:10:00+00:00', 'test', ?, ?, '{}', ?, ?, ?)",
-                        (status, config_hash, len(results), sum(1 for r in results if r.get("passed")),
-                         json.dumps(results))).lastrowid
+                        "results) VALUES ('2026-10-11T00:00:00+00:00', '2026-10-11T00:10:00+00:00', 'test', ?, ?, '{}', ?, ?, ?) "
+                        "RETURNING id", (status, config_hash, len(results), sum(1 for r in results if r.get("passed")),
+                                         json.dumps(results))).fetchone()[0]
         c.commit()
     return rid
 

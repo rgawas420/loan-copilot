@@ -1,6 +1,5 @@
 """Token usage, quotas, subscriptions, payments and webhooks."""
 import json
-import sqlite3
 import threading
 import uuid
 from datetime import timedelta
@@ -148,10 +147,10 @@ def test_stream_without_provider_usage_is_estimated(monkeypatch):
 
 def test_ledger_is_append_only():
     usage.record(None, provider="groq", model="m", input_tokens=1, output_tokens=1)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(Exception, match="append-only"):          # SQLite's or Postgres's error
         with transaction() as c:
             c.execute("UPDATE usage_ledger SET total_tokens=0")
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(Exception, match="append-only"):
         with transaction() as c:
             c.execute("DELETE FROM usage_ledger")
 

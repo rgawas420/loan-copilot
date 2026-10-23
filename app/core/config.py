@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     policy_dir: Path = BASE_DIR / "data" / "policies"    # structured policy rules (YAML, used by the rules engine)
     upload_dir: Path = BASE_DIR / "uploads"
     audit_db: Path = BASE_DIR / "audit.db"
+    # Postgres for what AUDIT_DB holds (accounts, sessions, chats, billing, usage, audit, feedback, ads, RAG traces)
+    # so several web processes or servers share it, e.g. postgresql://app:pw@postgres:5432/urban_money. Copy the
+    # SQLite records first: scripts/migrate_to_postgres.py. Search indexes and caches stay SQLite on each server.
+    database_url: str = ""
     max_upload_mb: int = 10
     policy_stale_days: int = 90
     rate_limit_per_min: int = 12                         # per logged-in user (per client IP when not logged in)
@@ -158,7 +162,7 @@ class Settings(BaseSettings):
     doc_chat_db: Path = BASE_DIR / "var" / "doc_chat.db"
     # Postgres for Document Chat's records instead of the SQLite file above (several servers or web processes share
     # it), e.g. postgresql://app:pw@postgres:5432/urban_money. Copy the SQLite records first:
-    # scripts/migrate_doc_chat_to_postgres.py
+    # scripts/migrate_to_postgres.py
     doc_chat_database_url: str = ""
     db_pool_size: int = 20                               # Postgres connections per process
     doc_chat_retention_hours: int = 24                   # a temporary session expires this long after its last activity

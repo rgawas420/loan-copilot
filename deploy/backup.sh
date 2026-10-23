@@ -23,6 +23,12 @@ for db in storage/*.db; do
   gzip "$DEST/db/$(basename "$db")"          # the question log makes these large; text compresses ~10x
 done
 
+# Postgres (DATABASE_URL / DOC_CHAT_DATABASE_URL on the compose service): a consistent dump, taken while the app runs.
+# Restore: docker compose exec -T postgres pg_restore -U app -d urban_money --clean --if-exists < postgres.dump
+if [ -n "$(docker compose ps --status running -q postgres 2>/dev/null)" ]; then
+  docker compose exec -T postgres pg_dump -U app -d urban_money -Fc > "$DEST/db/postgres.dump"   # compressed format
+fi
+
 # The local vector index (storage/vectors.npz) is saved by replacing the whole file in one step, so a plain copy is
 # always a complete file. Kept uncompressed: vectors do not compress, and its text is compressed inside it.
 [ -f storage/vectors.npz ] && cp storage/vectors.npz "$DEST/vectors.npz"

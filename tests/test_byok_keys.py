@@ -27,7 +27,7 @@ def test_keys_are_encrypted_bound_to_their_row_and_survive_rotation(on, monkeypa
     monkeypatch.setattr(on, "byok_encryption_key", f"{new},{old}")
     assert byok.decrypt(7, "anthropic", ct) == KEY                  # old master key still opens it
     with read() as c:
-        c.execute("DELETE FROM byok_keys WHERE user_id=7")
+        c.execute("DELETE FROM byok_keys")          # keys other tests stored under their own master keys
     c, u = _user()
     with read() as conn:
         conn.execute("""INSERT INTO byok_keys(user_id, provider, ciphertext, key_last4, fingerprint, fast_model,

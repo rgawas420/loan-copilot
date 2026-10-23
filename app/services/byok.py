@@ -31,6 +31,7 @@ from app.core.config import get_settings
 from app.core.logging import remember_secret
 from app.rag import providers
 from app.rag.providers import ByokError, Credentials
+from app.services import sqldb
 from app.services.db import iso, now, read, transaction
 
 log = logging.getLogger(__name__)
@@ -418,9 +419,11 @@ def update_models(user: dict, token: Optional[str], provider: str, fast_model: s
 
 
 def _erase(c, where: str, args: tuple):
-    """Overwrite, then delete (secure_delete zeroes the freed pages; the WAL is checkpointed so no copy stays)."""
+    """Overwrite, then delete (secure_delete zeroes the freed pages; the WAL is checkpointed so no copy stays).
+    On Postgres the old row version stays on disk until VACUUM reclaims it (the key in it is still encrypted)."""
     c.execute("PRAGMA secure_delete = ON")
-    c.execute(f"UPDATE byok_keys SET ciphertext=zeroblob(length(ciphertext)), key_last4='', fingerprint='' WHERE {where}", args)
+    zeros = "repeat('0', length(ciphertext))" if isinstance(c, sqldb.PgConnection) else "zeroblob(length(ciphertext))"
+    c.execute(f"UPDATE byok_keys SET ciphertext={zeros}, key_last4='', fingerprint='' WHERE {where}", args)
     c.execute(f"DELETE FROM byok_keys WHERE {where}", args)
 
 

@@ -6,6 +6,15 @@ import tempfile
 from pathlib import Path
 
 _tmp = Path(tempfile.mkdtemp(prefix="umtest-"))
+# TEST_POSTGRES_URL=postgresql://... runs the tests on that Postgres database instead of SQLite: the main database
+# (DATABASE_URL) and Document Chat. It is emptied at the start of the run (like the fresh audit.db file) and Document
+# Chat's tables before each test: use a database kept for tests only.
+_TEST_PG = os.environ.get("TEST_POSTGRES_URL", "").strip()
+if _TEST_PG:
+    import psycopg
+    with psycopg.connect(_TEST_PG, autocommit=True) as _pg:
+        _pg.execute("DROP SCHEMA public CASCADE")
+        _pg.execute("CREATE SCHEMA public")
 _fixtures = Path(__file__).resolve().parent / "fixtures"     # fictitious sample lenders, test-only
 shutil.copytree(_fixtures / "policies", _tmp / "policies")
 (_tmp / "uploads").mkdir()
@@ -27,14 +36,11 @@ os.environ.update({
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
     # never the developer's shared services: Document Chat on its SQLite test file, readers and limits in-process
     "DOC_CHAT_DATABASE_URL": "", "REDIS_URL": "", "RERANKER_URL": "", "DOC_CHAT_WORKER": "inline",
+    "DATABASE_URL": _TEST_PG,
 })
 
 
 import pytest  # noqa: E402
-
-# TEST_POSTGRES_URL=postgresql://... runs every Document Chat test on that Postgres database instead of SQLite (its
-# tables are emptied before each test: use a database kept for tests only).
-_TEST_PG = os.environ.get("TEST_POSTGRES_URL", "").strip()
 
 
 @pytest.fixture(autouse=True)

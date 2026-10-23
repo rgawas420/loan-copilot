@@ -14,7 +14,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 from app.core.config import get_settings
-from app.services import db
+from app.services import db, sqldb
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
@@ -27,6 +27,9 @@ class AccountError(Exception):
 
 
 def _conn():
+    pg = db.postgres()                           # DATABASE_URL set
+    if pg is not None:
+        return pg
     c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys = ON")
@@ -126,10 +129,10 @@ def register(email: str, name: str, password: str) -> dict:
         if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise AccountError("An account with this email already exists. Log in instead.")
         role = _new_role(c, email)
-        cur = c.execute("INSERT INTO users(email,name,password_hash,role,active,created) VALUES (?,?,?,?,1,?)",
-                        (email, name, hash_password(password), role, _now()))
+        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created) VALUES (?,?,?,?,1,?) "
+                        "RETURNING id", (email, name, hash_password(password), role, _now())).fetchone()[0]
         c.commit()
-        row = c.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+        row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     return public_user(row)
 
 
@@ -167,11 +170,12 @@ def google_login(sub: str, email: str, name: str, allow_new: bool) -> tuple:
             elif not EMAIL_RE.match(email) or len(email) > 200:
                 raise AccountError("This Google account's email address can't be used.")
             else:
-                cur = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub) "
-                                "VALUES (?,?,?,?,1,?,?)",
-                                (email, (name or email.split("@")[0])[:80], NO_PASSWORD, _new_role(c, email), _now(), sub))
+                uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub) "
+                                "VALUES (?,?,?,?,1,?,?) RETURNING id",
+                                (email, (name or email.split("@")[0])[:80], NO_PASSWORD, _new_role(c, email), _now(),
+                                 sub)).fetchone()[0]
                 created = True
-                row = c.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+                row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
             c.commit()
             row = c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     if not row["active"]:
@@ -360,7 +364,7 @@ def update_conversation(user_id: int, cid: str, title: str | None = None, data: 
 def delete_conversation(user_id: int, cid: str) -> bool:
     with closing(_conn()) as c:
         n = c.execute("DELETE FROM conversations WHERE id=? AND user_id=?", (cid, user_id)).rowcount
-        if n and c.execute("SELECT 1 FROM sqlite_master WHERE name='recommendations'").fetchone():
+        if n and sqldb.table_exists(c, "recommendations"):
             c.execute("DELETE FROM recommendations WHERE conversation_id=? AND user_id=?", (cid, user_id))
         c.commit()
     return n > 0

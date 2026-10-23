@@ -484,8 +484,8 @@ setting is in `.env`.
 
 `DOC_CHAT_DATABASE_URL=postgresql://...` puts sessions, files, messages, events, settings and formula approvals in
 Postgres instead of `var/doc_chat.db`, so several web processes, workers or servers share one set of records. Empty
-(the default): the SQLite file, as before. The files themselves stay in `DOC_CHAT_DIR`. The rest of the app's SQLite
-databases (users, billing, KB) are not moved yet.
+(the default): the SQLite file, as before. The files themselves stay in `DOC_CHAT_DIR`. The main database (users,
+chats, billing, usage) moves with `DATABASE_URL` (step 4); the search indexes stay SQLite on each server.
 
 `app/services/sqldb.py` gives Postgres connections SQLite's interface (`?` placeholders, rows by name or position,
 iterated as values), from a pool of `DB_POOL_SIZE` (20) per process; the schema is created once under an advisory
@@ -493,17 +493,32 @@ lock. SQL in the store is written to run on both (`RETURNING id`, `ON CONFLICT .
 On Postgres, upload claims use `FOR UPDATE SKIP LOCKED`: measured with 4 processes and 200 waiting files, each file
 was claimed once and the work split 53/59/44/44 (without it, three processes lost every race and stopped at 2-4).
 
-To switch on (compose service `postgres`, data in the `pg_data` volume, not published):
-1. `.env`: `POSTGRES_PASSWORD=<strong password>` and
-   `DOC_CHAT_DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money`.
-2. `docker compose --profile workers up -d postgres`.
-3. Stop uploads (`docker compose stop app doc-worker`) and copy the records once:
-   `docker compose run --rm app python scripts/migrate_doc_chat_to_postgres.py` (`--dry-run` counts first). It
-   refuses a database that already has records, copies all tables or none, checks each table's row count, and moves
-   the id counters past the copied ids.
-4. `docker compose up -d app` (and the workers). Roll back: empty `DOC_CHAT_DATABASE_URL` and restart; the SQLite
-   file is untouched by the copy, but anything written to Postgres after the switch is not in it.
+To switch on: DEPLOY.md section 11 (both databases, one copy script, `scripts/migrate_to_postgres.py`; compose
+service `postgres`, data in the `pg_data` volume, not published; the nightly backup dumps it).
 
-Back up with `docker compose exec postgres pg_dump -U app urban_money > doc_chat_backup.sql`.
-Tests: `TEST_POSTGRES_URL=postgresql://... pytest` runs every Document Chat test on that database (its tables are
-emptied before each test: a database kept for tests only).
+Tests: `TEST_POSTGRES_URL=postgresql://... pytest` runs the whole suite on that database (emptied at the start of the
+run, Document Chat's tables before each test: a database kept for tests only).
+
+### Phase 2, step 4: the main database on Postgres
+
+`DATABASE_URL=postgresql://...` moves what `AUDIT_DB` holds: accounts, login sessions, chats, billing (plans,
+subscriptions, payments, charges, webhooks), the usage ledger and reservations, BYOK keys, the audit log, feedback,
+ads, document checklists, recommendations and RAG traces / golden tests. Every module that opened the file now asks
+`db.postgres()` first (`accounts`, `audit`, `feedback`, `ads`, `rag_debug`, and `db.connect` for billing, usage,
+commercial, byok, doc_checklist).
+
+What `app/services/sqldb.py` translates, so the existing SQL runs unchanged: `PRAGMA table_info` (the startup
+column checks) from `information_schema`, other PRAGMAs ignored; DDL and scripts under a schema lock with
+`ADD COLUMN IF NOT EXISTS` (several processes starting together); `BEGIN IMMEDIATE` as `BEGIN` plus one database-wide
+advisory lock; `LIKE` as `ILIKE` (SQLite ignores case); bool and datetime parameters stored as SQLite stores them.
+What was rewritten to run on both: `lastrowid` -> `RETURNING id`, `INSERT OR IGNORE` -> `ON CONFLICT DO NOTHING`,
+`sqlite_master` -> `sqldb.table_exists`, `SUM(MAX(a, b))` and `SET x=(id=?)` -> `CASE`, a `GROUP BY` missing two
+columns, an alias `day` without `AS`, the upsert's ambiguous `input_tokens=input_tokens+...` (now
+`usage_totals.input_tokens`), the ledger's append-only triggers (a PL/pgSQL trigger on Postgres), BYOK's
+`zeroblob` erase (on Postgres the old row version stays on disk until VACUUM; the key in it is encrypted).
+
+Measured: the 1,201 unit tests pass on SQLite and on Postgres 16. 4 processes x 50 read-then-write transactions
+through `db.transaction()` ended at exactly 200 (no lost update). The local `audit.db` (4,609 rows, 32 tables) and
+`doc_chat.db` (275 rows) copied with every count matching; 13 old `rag_traces` rows from a manual test on 2026-10-08
+had `user_id='probe'` (text in a number column) and are copied with an empty user. The app then served every page
+that reads them (chats, usage, billing console, users, ads, RAG traces, Document Chat) for each of the 3 accounts.

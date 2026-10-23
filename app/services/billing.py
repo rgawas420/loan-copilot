@@ -208,11 +208,11 @@ def _insert_plan(c, p: dict) -> int:
     t = iso(now())
     cols = ["code", "name"] + [k for k in PLAN_DEFAULTS]
     vals = [json.dumps(p[k]) if k in JSON_FIELDS else int(p[k]) if k in BOOL_FIELDS else p[k] for k in cols]
-    cur = c.execute(f"INSERT INTO plans({','.join(cols)},created,updated) VALUES ({','.join('?' * len(cols))},?,?)",
-                    (*vals, t, t))
+    pid = c.execute(f"INSERT INTO plans({','.join(cols)},created,updated) VALUES ({','.join('?' * len(cols))},?,?) "
+                    "RETURNING id", (*vals, t, t)).fetchone()[0]
     if p.get("is_default"):
-        c.execute("UPDATE plans SET is_default=0 WHERE id<>?", (cur.lastrowid,))
-    return cur.lastrowid
+        c.execute("UPDATE plans SET is_default=0 WHERE id<>?", (pid,))
+    return pid
 
 
 def _validate_plan(p: dict):
@@ -311,12 +311,12 @@ def _create(c, user_id: int, plan: dict, start, status: str = "active", provider
             external_id: Optional[str] = None, paid: bool = False, trial_days: int = 0) -> dict:
     end = start + timedelta(days=trial_days) if trial_days else add_interval(start, plan["billing_interval"], 1)
     t = iso(now())
-    cur = c.execute("""INSERT INTO subscriptions(user_id, plan_id, status, billing_cycle, is_trial, start_date,
+    sid = c.execute("""INSERT INTO subscriptions(user_id, plan_id, status, billing_cycle, is_trial, start_date,
                        current_period_start, current_period_end, paid_period_start, payment_provider,
-                       external_subscription_id, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       external_subscription_id, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
                     (user_id, plan["id"], status, plan["billing_interval"], 1 if trial_days else 0, iso(start),
-                     iso(start), iso(end), iso(start) if paid else None, provider, external_id, t, t))
-    return _sub(c, cur.lastrowid)
+                     iso(start), iso(end), iso(start) if paid else None, provider, external_id, t, t)).fetchone()[0]
+    return _sub(c, sid)
 
 
 def _end(c, sub: dict, status: str, at):
@@ -332,8 +332,9 @@ def _close_period(c, sub: dict, plan: dict):
     tokens = r["overage_tokens"] if r else 0
     if tokens > 0:
         amount = -(-tokens * plan["overage_price_per_1k_minor"] // 1000)          # round up to the paisa
-        c.execute("""INSERT OR IGNORE INTO charges(user_id, subscription_id, kind, period_start, period_end, tokens,
-                     amount_minor, currency, status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        c.execute("""INSERT INTO charges(user_id, subscription_id, kind, period_start, period_end, tokens,
+                     amount_minor, currency, status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                     ON CONFLICT DO NOTHING""",
                   (sub["user_id"], sub["id"], "overage", sub["current_period_start"], sub["current_period_end"], tokens,
                    amount, plan["currency"], "due", iso(now()), iso(now())))
 
@@ -607,8 +608,9 @@ def _record_payment(c, provider: str, ev: payments.Event, sub: Optional[dict], s
         co = c.execute("SELECT user_id FROM checkouts WHERE provider=? AND external_id=?",
                        (provider, ev.external_subscription_id)).fetchone()
         user_id = co["user_id"] if co else None
-    cur = c.execute("""INSERT OR IGNORE INTO payments(user_id, subscription_id, provider, external_payment_id, kind,
-                       amount_minor, currency, status, description, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+    cur = c.execute("""INSERT INTO payments(user_id, subscription_id, provider, external_payment_id, kind,
+                       amount_minor, currency, status, description, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT DO NOTHING""",
                     (user_id, sub["id"] if sub else None, provider, ev.external_payment_id,
                      "subscription", ev.amount_minor or 0, (ev.currency or "INR").upper(), status,
                      ev.raw_type, iso(now()), iso(now())))

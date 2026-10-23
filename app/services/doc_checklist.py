@@ -115,9 +115,8 @@ def save(data: dict, line_id: Optional[int] = None) -> dict:
     cols = list(d)
     with transaction() as c:
         if line_id is None:
-            cur = c.execute(f"INSERT INTO doc_checklist({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-                            [d[k] for k in cols])
-            line_id = cur.lastrowid
+            line_id = c.execute(f"INSERT INTO doc_checklist({','.join(cols)}) VALUES ({','.join('?' * len(cols))}) "
+                                "RETURNING id", [d[k] for k in cols]).fetchone()[0]
         elif c.execute(f"UPDATE doc_checklist SET {','.join(k + '=?' for k in cols)} WHERE id=?",
                        [*(d[k] for k in cols), line_id]).rowcount == 0:
             raise ChecklistError("That checklist line no longer exists.")

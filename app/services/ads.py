@@ -49,6 +49,9 @@ def _iso(t=None):
 
 
 def _conn():
+    pg = db.postgres()                           # DATABASE_URL set
+    if pg is not None:
+        return pg
     c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
     c.row_factory = sqlite3.Row
     return db.tune(c)
@@ -156,10 +159,10 @@ def create(data: dict) -> dict:
     row.setdefault("active", 1)
     with closing(_conn()) as c:
         cols = ", ".join(row)
-        cur = c.execute(f"INSERT INTO ads({cols}, created, updated) VALUES ({', '.join('?' * len(row))}, ?, ?)",
-                        (*row.values(), _iso(), _iso()))
+        ad_id = c.execute(f"INSERT INTO ads({cols}, created, updated) VALUES ({', '.join('?' * len(row))}, ?, ?) "
+                          "RETURNING id", (*row.values(), _iso(), _iso())).fetchone()[0]
         c.commit()
-        return get(cur.lastrowid)
+        return get(ad_id)
 
 
 def update(ad_id: int, data: dict) -> dict:
@@ -316,6 +319,7 @@ def record(ad_id: int, user_id: int, kind: str, detail: str = "") -> Optional[st
         c.execute("INSERT INTO ad_events(ts, ad_id, user_id, kind, detail) VALUES (?,?,?,?,?)",
                   (_iso(), ad_id, user_id, kind, detail[:300]))
         if kind == "hide":
-            c.execute("INSERT OR IGNORE INTO ad_hidden(user_id, ad_id, ts) VALUES (?,?,?)", (user_id, ad_id, _iso()))
+            c.execute("INSERT INTO ad_hidden(user_id, ad_id, ts) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                      (user_id, ad_id, _iso()))
         c.commit()
     return r["link"]

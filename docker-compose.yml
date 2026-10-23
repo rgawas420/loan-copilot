@@ -78,10 +78,11 @@ services:
     expose:
       - "6379"
 
-  # Document Chat's records shared by every web process and worker (app/services/sqldb.py). Off unless asked for:
-  # set POSTGRES_PASSWORD and DOC_CHAT_DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money in .env,
+  # The records shared by every web process and worker (app/services/sqldb.py): accounts, chats, billing, usage, audit
+  # (DATABASE_URL) and Document Chat (DOC_CHAT_DATABASE_URL). Off unless asked for; DEPLOY.md section 11: set
+  # POSTGRES_PASSWORD and both URLs (postgresql://app:<password>@postgres:5432/urban_money) in .env,
   # docker compose --profile workers up -d postgres, copy the SQLite records once
-  # (docker compose run --rm app python scripts/migrate_doc_chat_to_postgres.py), then restart app and workers.
+  # (docker compose run --rm app python scripts/migrate_to_postgres.py), then restart app and workers.
   # Data in the pg_data volume: back it up with  docker compose exec postgres pg_dump -U app urban_money > backup.sql
   postgres:
     image: postgres:16-alpine

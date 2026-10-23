@@ -40,6 +40,9 @@ def _now():
 
 
 def _conn():
+    pg = db.postgres()                           # DATABASE_URL set
+    if pg is not None:
+        return pg
     c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
     c.row_factory = sqlite3.Row
     return db.tune(c)
@@ -388,9 +391,8 @@ def golden_save(item: dict, gid: Optional[int] = None) -> dict:
         if gid is None:
             data.setdefault("active", 1)
             cols = ", ".join(data)
-            cur = c.execute(f"INSERT INTO rag_golden({cols}, created, updated) VALUES ({', '.join('?' * len(data))}, ?, ?)",
-                            (*data.values(), _now(), _now()))
-            gid = cur.lastrowid
+            gid = c.execute(f"INSERT INTO rag_golden({cols}, created, updated) VALUES ({', '.join('?' * len(data))}, ?, ?) "
+                            "RETURNING id", (*data.values(), _now(), _now())).fetchone()[0]
         else:
             if not c.execute("SELECT 1 FROM rag_golden WHERE id=?", (gid,)).fetchone():
                 raise LookupError("Test not found.")
@@ -456,7 +458,7 @@ def set_baseline(rid: int) -> dict:
             raise LookupError("Run not found.")
         if r["status"] != "finished":
             raise ValueError("Only a finished run can be the baseline (resume a stopped run first).")
-        c.execute("UPDATE rag_eval_runs SET baseline=(id=?)", (rid,))
+        c.execute("UPDATE rag_eval_runs SET baseline=CASE WHEN id=? THEN 1 ELSE 0 END", (rid,))
         c.commit()
     return {"baseline": rid}
 
@@ -647,8 +649,8 @@ def run_golden(trigger: str = "manual", resume: Optional[int] = None) -> Optiona
         state.update(running=True, trigger=trigger, progress=f"{len(kept)}/{len(cases)}")
         with closing(_conn()) as c:
             rid = c.execute("INSERT INTO rag_eval_runs(started, trigger, status, config_hash, config, total, passed) "
-                            "VALUES (?,?,?,?,?,?,0)", (_now(), trigger, "running", config_hash(cfg),
-                                                       json.dumps({**cfg, "judge": jcfg}), len(cases))).lastrowid
+                            "VALUES (?,?,?,?,?,?,0) RETURNING id", (_now(), trigger, "running", config_hash(cfg),
+                                                       json.dumps({**cfg, "judge": jcfg}), len(cases))).fetchone()[0]
             c.commit()
         results, stopped = list(kept), ""
         for g in todo:
@@ -717,10 +719,10 @@ def rejudge(rid: int) -> Optional[int]:
         cfg = {**json.loads(r["config"] or "{}"), "judge": jcfg}
         with closing(_conn()) as c:
             new = c.execute("INSERT INTO rag_eval_runs(started, finished, trigger, status, config_hash, config, total, passed, "
-                            "results) VALUES (?,?,?,?,?,?,?,?,?)",
+                            "results) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
                             (r["started"], _now(), f"re-judged run {rid} ({jcfg['prompt_version']})", r["status"],
                              r["config_hash"], json.dumps(cfg), r["total"], sum(1 for x in results if x.get("passed")),
-                             json.dumps(results, ensure_ascii=False))).lastrowid
+                             json.dumps(results, ensure_ascii=False))).fetchone()[0]
             c.commit()
         return new
     except _Stop as e:

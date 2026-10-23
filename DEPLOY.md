@@ -103,6 +103,7 @@ delete), and set `BACKUP_REMOTE=remote:bucket/urban-money` in `.env`. Each night
 | `storage/vectors.npz` (deleted, corrupt, or an older copy restored) | Nothing to do: the next start re-indexes the files whose vectors are missing |
 | A wrong document version was activated | *Admin console > Knowledge base > Details > Rollback* |
 | A database | Stop the app, `gunzip` the copy from `backups/<date>/db/` into `storage/`, start |
+| The Postgres database (when `DATABASE_URL` is set) | Stop the app, `docker compose exec -T postgres pg_restore -U app -d urban_money --clean --if-exists < backups/<date>/db/postgres.dump`, start |
 | The whole server | New server (sections 2-4), restore `backups/<date>` from the off-site copy into `storage/` and `kb/`, `docker compose up -d` |
 
 ## 8. Updating
@@ -154,6 +155,36 @@ docker compose up -d
 
 "This session only" keys live in the app's memory, so they need the single app process this setup runs (they end
 on logout or restart).
+
+## 11. Moving the databases to Postgres (optional)
+
+Needed only before running more than one app process or server; one server runs well on the SQLite files. Postgres
+then holds accounts, sessions, chats, billing, usage, the audit log, feedback, ads, RAG traces and Document Chat's
+records. Search indexes and caches (`kb_index.db`, `raw_index.db`, the places cache) stay SQLite on each server: they
+are rebuilt from the documents.
+
+```bash
+nano .env      # POSTGRES_PASSWORD=<long random password>
+               # DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money
+               # DOC_CHAT_DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money
+docker compose --profile workers up -d postgres
+docker compose stop app doc-worker                                    # nothing may write while the records move
+docker compose run --rm app python scripts/migrate_to_postgres.py --dry-run   # counts, and values it must fix
+docker compose run --rm app python scripts/migrate_to_postgres.py
+docker compose up -d app                                               # (and the workers, if used)
+```
+
+The copy refuses a database that already has records, copies each database in one transaction, checks every table's
+row count, and leaves the SQLite files untouched. Text in a number column (SQLite accepts it, Postgres does not) is
+copied as empty and listed by `--dry-run`. Billing's check-then-write steps stay one at a time on Postgres (one
+database-wide lock per transaction, as SQLite's write lock). The nightly backup adds `db/postgres.dump` while the
+`postgres` service runs.
+
+Rolling back: empty `DATABASE_URL` and `DOC_CHAT_DATABASE_URL`, `docker compose up -d app`. The app is back on the
+SQLite files as they were at the copy: anything written to Postgres since (new users, chats, usage) is not in them.
+
+Still tied to one app process after the move: "This session only" BYOK keys (in memory) and rate limits unless
+`REDIS_URL` is set.
 
 ## Useful commands
 

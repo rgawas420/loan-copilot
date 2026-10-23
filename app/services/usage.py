@@ -32,7 +32,7 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from app.core.config import get_settings
-from app.services import billing
+from app.services import billing, sqldb
 from app.services.db import iso, now, parse, read, transaction
 
 CHARS_PER_TOKEN = 3.5          # only for reservations and for streams that ended before the provider's usage
@@ -80,6 +80,21 @@ def estimate_tokens(chars: int) -> int:
 
 
 # ------------------------------------------------------------------ schema
+# The ledger is append-only: the database itself refuses to change or delete a row.
+_APPEND_ONLY_SQLITE = """
+CREATE TRIGGER IF NOT EXISTS usage_ledger_no_update BEFORE UPDATE ON usage_ledger
+    BEGIN SELECT RAISE(ABORT, 'usage_ledger is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS usage_ledger_no_delete BEFORE DELETE ON usage_ledger
+    BEGIN SELECT RAISE(ABORT, 'usage_ledger is append-only'); END;
+"""
+_APPEND_ONLY_PG = """
+CREATE OR REPLACE FUNCTION usage_ledger_append_only() RETURNS trigger LANGUAGE plpgsql AS
+    $$ BEGIN RAISE EXCEPTION 'usage_ledger is append-only'; END $$;
+CREATE OR REPLACE TRIGGER usage_ledger_no_change BEFORE UPDATE OR DELETE ON usage_ledger
+    FOR EACH ROW EXECUTE FUNCTION usage_ledger_append_only();
+"""
+
+
 def init_db():
     with read() as c:
         c.executescript("""
@@ -97,10 +112,6 @@ def init_db():
         CREATE INDEX IF NOT EXISTS usage_ledger_created ON usage_ledger(created);
         CREATE INDEX IF NOT EXISTS usage_ledger_request ON usage_ledger(request_id);   -- settle(), once per request
         CREATE INDEX IF NOT EXISTS usage_ledger_provider ON usage_ledger(provider, created);  -- fallback budget
-        CREATE TRIGGER IF NOT EXISTS usage_ledger_no_update BEFORE UPDATE ON usage_ledger
-            BEGIN SELECT RAISE(ABORT, 'usage_ledger is append-only'); END;
-        CREATE TRIGGER IF NOT EXISTS usage_ledger_no_delete BEFORE DELETE ON usage_ledger
-            BEGIN SELECT RAISE(ABORT, 'usage_ledger is append-only'); END;
         CREATE TABLE IF NOT EXISTS usage_totals(subscription_id INTEGER NOT NULL, period_start TEXT NOT NULL,
             user_id INTEGER, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
             total_tokens INTEGER NOT NULL DEFAULT 0, overage_tokens INTEGER NOT NULL DEFAULT 0,
@@ -116,6 +127,7 @@ def init_db():
             model TEXT NOT NULL, input_per_1m REAL NOT NULL, output_per_1m REAL NOT NULL,
             currency TEXT NOT NULL DEFAULT 'USD', effective_from TEXT NOT NULL, effective_to TEXT, created TEXT);
         """)
+        c.executescript(_APPEND_ONLY_PG if isinstance(c, sqldb.PgConnection) else _APPEND_ONLY_SQLITE)
         for table in ("usage_ledger", "ai_requests"):   # existing rows were all paid for by the plan
             if "billed_to" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN billed_to TEXT NOT NULL DEFAULT 'plan'")
@@ -161,10 +173,10 @@ def set_price(provider: str, model: str, input_per_1m: float, output_per_1m: flo
     with transaction() as c:
         c.execute("UPDATE model_prices SET effective_to=? WHERE provider=? AND model=? AND effective_to IS NULL",
                   (t, provider, model))
-        cur = c.execute("""INSERT INTO model_prices(provider, model, input_per_1m, output_per_1m, currency,
-                           effective_from, created) VALUES (?,?,?,?,?,?,?)""",
-                        (provider.strip(), model.strip(), input_per_1m, output_per_1m, currency.upper(), t, t))
-        return dict(c.execute("SELECT * FROM model_prices WHERE id=?", (cur.lastrowid,)).fetchone())
+        pid = c.execute("""INSERT INTO model_prices(provider, model, input_per_1m, output_per_1m, currency,
+                           effective_from, created) VALUES (?,?,?,?,?,?,?) RETURNING id""",
+                        (provider.strip(), model.strip(), input_per_1m, output_per_1m, currency.upper(), t, t)).fetchone()[0]
+        return dict(c.execute("SELECT * FROM model_prices WHERE id=?", (pid,)).fetchone())
 
 
 def provider_tokens_today(provider: str) -> int:
@@ -184,7 +196,8 @@ def _period_used(c, sub_id: int, period_start: str) -> dict:
 
 def _held(c, where: str, args: tuple) -> int:
     """Tokens still held by open reservations (reserved minus what their calls have already recorded)."""
-    return c.execute(f"SELECT COALESCE(SUM(MAX(reserved_tokens - actual_tokens, 0)), 0) FROM ai_requests "
+    return c.execute(f"SELECT COALESCE(SUM(CASE WHEN reserved_tokens > actual_tokens THEN reserved_tokens - actual_tokens "
+                     f"ELSE 0 END), 0) FROM ai_requests "
                      f"WHERE status='reserved' AND {where}", args).fetchone()[0]
 
 
@@ -347,9 +360,11 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
             c.execute("""INSERT INTO usage_totals(subscription_id, period_start, user_id, input_tokens, output_tokens,
                          total_tokens, overage_tokens, cost) VALUES (?,?,?,?,?,?,?,?)
                          ON CONFLICT(subscription_id, period_start) DO UPDATE SET
-                         input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
-                         total_tokens=total_tokens+excluded.total_tokens, overage_tokens=overage_tokens+excluded.overage_tokens,
-                         cost=cost+excluded.cost""",
+                         input_tokens=usage_totals.input_tokens+excluded.input_tokens,
+                         output_tokens=usage_totals.output_tokens+excluded.output_tokens,
+                         total_tokens=usage_totals.total_tokens+excluded.total_tokens,
+                         overage_tokens=usage_totals.overage_tokens+excluded.overage_tokens,
+                         cost=usage_totals.cost+excluded.cost""",
                       (sub_id, res.period_start, res.user_id, input_tokens, output_tokens, total, overage, tc))
         if res:
             c.execute("UPDATE ai_requests SET actual_tokens=actual_tokens+? WHERE id=?", (total, res.id))
@@ -469,7 +484,7 @@ def daily(user_id: Optional[int], rng: str = "30d") -> dict:
     with transaction() as c:
         start, _ = _range(c, user_id, rng) if user_id else (iso(now().replace(hour=0, minute=0, second=0) - timedelta(days=29)), None)
         where, args = ("user_id=? AND " if user_id else "") + "created>=?", ((user_id,) if user_id else ()) + (start,)
-        rows = c.execute(f"""SELECT substr(created,1,10) day, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t,
+        rows = c.execute(f"""SELECT substr(created,1,10) AS day, SUM(input_tokens) i, SUM(output_tokens) o, SUM(total_tokens) t,
                              SUM(CASE WHEN billed_to='user_key' THEN total_tokens ELSE 0 END) b,
                              SUM(CASE WHEN billed_to='plan' THEN total_cost ELSE 0 END) cost
                              FROM usage_ledger WHERE {where} GROUP BY day ORDER BY day""", args).fetchall()
@@ -595,7 +610,7 @@ def admin_overview() -> dict:
                           JOIN plans p ON p.id=s.plan_id WHERE s.status IN ('trialing','active','past_due') AND p.allow_overage=1""")
         top = c.execute("""SELECT l.user_id, u.name, u.email, SUM(l.total_tokens) t, SUM(l.total_cost) cost, COUNT(*) calls
                            FROM usage_ledger l LEFT JOIN users u ON u.id=l.user_id WHERE l.created>=? AND l.billed_to='plan'
-                           GROUP BY l.user_id ORDER BY t DESC LIMIT 10""", (month,)).fetchall()
+                           GROUP BY l.user_id, u.name, u.email ORDER BY t DESC LIMIT 10""", (month,)).fetchall()
         models = c.execute("""SELECT provider, model, billed_to, SUM(input_tokens) i, SUM(output_tokens) o,
                               SUM(total_tokens) t, SUM(total_cost) cost, COUNT(*) calls FROM usage_ledger WHERE created>=?
                               GROUP BY provider, model, billed_to ORDER BY t DESC""", (month,)).fetchall()

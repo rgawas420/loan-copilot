@@ -70,9 +70,9 @@ def test_only_stale_runs_are_marked_interrupted():
     rag_debug.init_db()
     now = datetime.now(timezone.utc)
     with rag_debug.closing(rag_debug._conn()) as c:
-        ids = [c.execute("INSERT INTO rag_eval_runs(started, trigger, status, heartbeat) VALUES (?,?,?,?)",
+        ids = [c.execute("INSERT INTO rag_eval_runs(started, trigger, status, heartbeat) VALUES (?,?,?,?) RETURNING id",
                          (start.isoformat(timespec="seconds"), "test", "running",
-                          beat.isoformat(timespec="seconds") if beat else None)).lastrowid
+                          beat.isoformat(timespec="seconds") if beat else None)).fetchone()[0]
                for start, beat in ((now - timedelta(hours=3), now - timedelta(minutes=2)),     # a script's run, alive
                                    (now - timedelta(hours=3), now - timedelta(hours=1)),       # died an hour ago
                                    (now - timedelta(minutes=5), None))]                         # just started

@@ -20,6 +20,9 @@ class CaseAccessError(Exception):
 
 
 def _conn():
+    pg = db.postgres()                           # DATABASE_URL set
+    if pg is not None:
+        return pg
     c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
     c.row_factory = sqlite3.Row
     return db.tune(c)
