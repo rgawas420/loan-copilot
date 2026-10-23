@@ -18,7 +18,6 @@ import hashlib
 import logging
 import secrets
 import shutil
-import sqlite3
 import threading
 import time
 from contextlib import closing
@@ -27,6 +26,7 @@ from typing import BinaryIO, Dict, List, Optional
 
 from app.core.config import get_settings
 from app.rag import doc_memory
+from app.services import sqldb
 
 log = logging.getLogger(__name__)
 
@@ -77,28 +77,28 @@ class DocChatError(Exception):
 
 # ------------------------------------------------------------------ database
 _init_lock = threading.Lock()
-_ready_for: Optional[str] = None
+_ready: set = set()
 
 
 def _db_path() -> Path:
     return get_settings().doc_chat_db
 
 
-def _conn() -> sqlite3.Connection:
-    global _ready_for
-    path = _db_path()
-    if _ready_for != str(path):
-        with _init_lock:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(path)) as c:
-                c.execute("PRAGMA journal_mode=WAL")
-                c.executescript(_SCHEMA)
-                c.commit()
-            _ready_for = str(path)
-    c = sqlite3.connect(path, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA busy_timeout=15000")
-    return c
+def _db_url() -> str:
+    """Postgres when DOC_CHAT_DATABASE_URL is set (several servers share it), else the SQLite file DOC_CHAT_DB."""
+    return (get_settings().doc_chat_database_url or "").strip()
+
+
+def _db_key() -> str:
+    return _db_url() or str(_db_path())
+
+
+def _conn():
+    """A connection with sqlite3's interface, to Postgres or SQLite (app/services/sqldb.py)."""
+    url = _db_url()
+    if sqldb.is_postgres(url):
+        return sqldb.connect_postgres(url, _SCHEMA, get_settings().db_pool_size)
+    return sqldb.connect_sqlite(_db_path(), _SCHEMA, _ready, _init_lock)
 
 
 def _now() -> float:
@@ -138,13 +138,13 @@ def defaults() -> dict:
 # Every request reads the settings, several times: the admin's stored values are kept for CONF_TTL_S (a change made
 # in this process applies at once; one made by another process within CONF_TTL_S).
 CONF_TTL_S = 5.0
-_stored_conf: Dict[str, tuple] = {}      # database path -> (read at, stored values)
+_stored_conf: Dict[str, tuple] = {}      # database (path or URL) -> (read at, stored values)
 
 
 def conf() -> dict:
     """The settings in force: the admin's values over the .env defaults."""
     import json
-    path = str(_db_path())
+    path = _db_key()
     hit = _stored_conf.get(path)
     if hit is None or time.monotonic() - hit[0] > CONF_TTL_S:
         with closing(_conn()) as c:
@@ -180,7 +180,7 @@ def update_conf(values: dict) -> dict:
         if clean:
             _event(c, "settings_changed", detail=json.dumps(clean))
         c.commit()
-    _stored_conf.pop(str(_db_path()), None)
+    _stored_conf.pop(_db_key(), None)
     return conf()
 
 
@@ -522,6 +522,49 @@ def pending_ids() -> List[str]:
         return [r["id"] for r in c.execute("SELECT id FROM doc_files WHERE status='uploaded' ORDER BY created")]
 
 
+def claim_next(min_wait_s: float = 0) -> Optional[dict]:
+    """The next waiting file, marked 'processing' for the caller, or None. Safe from any number of threads and
+    processes: a file is claimed by exactly one (the update succeeds only while it is still 'uploaded').
+    Fair: a user whose file is being read waits behind users with none, so one user's batch of large files does not
+    hold up everyone else's; otherwise oldest first. min_wait_s: only files waiting at least this long (the web
+    process's fallback behind external workers)."""
+    # Postgres: rows another process is claiming are skipped, not raced for (SQLite runs one writer at a time)
+    skip = " FOR UPDATE OF f SKIP LOCKED" if sqldb.is_postgres(_db_url()) else ""
+    with closing(_conn()) as c:
+        for _ in range(5):                                # lost a race: the next candidate
+            row = c.execute(
+                "SELECT f.id FROM doc_files f WHERE f.status='uploaded' AND f.updated <= ? ORDER BY "
+                "(SELECT COUNT(*) FROM doc_files p WHERE p.owner=f.owner AND p.status='processing'), f.created LIMIT 1"
+                + skip, (_now() - min_wait_s,)).fetchone()
+            if row is None:
+                return None
+            if c.execute("UPDATE doc_files SET status='processing', updated=? WHERE id=? AND status='uploaded'",
+                         (_now(), row["id"])).rowcount:
+                c.commit()
+                return dict(c.execute("SELECT * FROM doc_files WHERE id=?", (row["id"],)).fetchone())
+            c.commit()
+    return None
+
+
+def requeue(fid: str):
+    """A file whose reading was cut short on purpose (a worker shutting down): waiting again, for the next worker."""
+    with closing(_conn()) as c:
+        c.execute("UPDATE doc_files SET status='uploaded', updated=? WHERE id=? AND status='processing'", (_now(), fid))
+        c.commit()
+
+
+def queue_report() -> dict:
+    """Uploads waiting and being read, and how long the oldest has waited: a growing queue means no worker is
+    running or they are all busy."""
+    with closing(_conn()) as c:
+        r = c.execute("SELECT SUM(CASE WHEN status='uploaded' THEN 1 ELSE 0 END) AS waiting, "
+                      "SUM(CASE WHEN status='processing' THEN 1 ELSE 0 END) AS processing, "
+                      "MIN(CASE WHEN status='uploaded' THEN updated END) AS oldest FROM doc_files "
+                      "WHERE status IN ('uploaded', 'processing')").fetchone()
+    return {"waiting": r["waiting"] or 0, "processing": r["processing"] or 0,
+            "oldest_wait_s": round(_now() - r["oldest"], 1) if r["oldest"] else None}
+
+
 def retry_file(owner: int, sid: str, fid: str) -> dict:
     """A failed file is queued again (its original is still there: temporary originals are deleted only once
     processing succeeded)."""
@@ -546,8 +589,9 @@ def add_message(owner: int, sid: str, role: str, text: str, sources: Optional[li
     with closing(_conn()) as c:
         _session_row(c, owner, sid)
         mid = c.execute("INSERT INTO doc_messages(session_id, owner, role, text, sources, meta, created) "
-                        "VALUES (?,?,?,?,?,?,?)", (sid, owner, role, text, json.dumps(sources or [], ensure_ascii=False),
-                                                   json.dumps(meta or {}, ensure_ascii=False), _now())).lastrowid
+                        "VALUES (?,?,?,?,?,?,?) RETURNING id", (sid, owner, role, text,
+                                                                json.dumps(sources or [], ensure_ascii=False),
+                                                                json.dumps(meta or {}, ensure_ascii=False), _now())).fetchone()[0]
         if role == "user" and not c.execute("SELECT title FROM doc_sessions WHERE id=?", (sid,)).fetchone()[0]:
             c.execute("UPDATE doc_sessions SET title=? WHERE id=?", (text.strip().splitlines()[0][:80], sid))
         c.commit()
@@ -610,8 +654,10 @@ def formula_approvals() -> Dict[str, dict]:
 
 def approve_formula(fid: str, version: str, by: str, note: str = ""):
     with closing(_conn()) as c:
-        c.execute("INSERT OR REPLACE INTO formula_approvals(formula_id, version, approved_by, approved_at, note) "
-                  "VALUES (?,?,?,?,?)", (fid, version, by, _now(), note[:500]))
+        c.execute("INSERT INTO formula_approvals(formula_id, version, approved_by, approved_at, note) "
+                  "VALUES (?,?,?,?,?) ON CONFLICT(formula_id) DO UPDATE SET version=excluded.version, "
+                  "approved_by=excluded.approved_by, approved_at=excluded.approved_at, note=excluded.note",
+                  (fid, version, by, _now(), note[:500]))
         _event(c, "formula_approved", detail=f"{fid} v{version}")
         c.commit()
 
@@ -815,7 +861,8 @@ def metrics(hours: int = 24) -> dict:
                        "ocr_pages": sum(d.get("ocr_pages") or 0 for d in proc),
                        "index_bytes": nbytes.get("file_processed", 0),
                        "rss_peak_mb": max(seconds(proc, "rss_peak_mb") or [0]) or None,
-                       "cpu_s_p50": _pct(seconds(proc, "cpu_s"), 50)},
+                       "cpu_s_p50": _pct(seconds(proc, "cpu_s"), 50),
+                       "worker": get_settings().doc_chat_worker, "queue": queue_report()},
         "answers": {"answered": answered, "cached": cached,
                     "cache_hit_rate": round(cached / (answered + cached), 3) if answered + cached else None,
                     "not_found": sum(1 for d in ans if d.get("not_found")),

@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 10
     policy_stale_days: int = 90
     rate_limit_per_min: int = 12                         # per logged-in user (per client IP when not logged in)
+    redis_url: str = ""                                  # e.g. redis://redis:6379/0: rate limits shared by every web process
     warmup: bool = True                                  # load embeddings + KB at startup, not on the first request
     # Concurrency. Every request handler, and every step of a streamed answer, runs on a worker thread; most of
     # their time is spent waiting on Groq / Pinecone, so threads are cheap and the default 40 is far too few.
@@ -100,6 +101,8 @@ class Settings(BaseSettings):
     rag_top_p: float = 1.0
     rag_reasoning_effort: str = ""                       # gpt-oss on Groq: low / medium / high; empty = model default
     reranker: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"   # a cross-encoder model, "lexical", or "none"
+    reranker_url: str = ""                               # the reranker service (app/rerank_service.py), e.g. http://reranker:8100
+    reranker_timeout_s: float = 10.0
     rag_candidates: int = 30                             # candidates kept after hybrid search, before reranking (30: a
                                                          # policy's other sections reach the reranker; no slower)
     rag_top_k: int = 6                                   # passages sent to the LLM (5-8)
@@ -153,6 +156,11 @@ class Settings(BaseSettings):
     doc_chat_enabled: bool = True
     doc_chat_dir: Path = BASE_DIR / "var" / "doc_chat"   # tmp/ (deleted with the session) and retained/
     doc_chat_db: Path = BASE_DIR / "var" / "doc_chat.db"
+    # Postgres for Document Chat's records instead of the SQLite file above (several servers or web processes share
+    # it), e.g. postgresql://app:pw@postgres:5432/urban_money. Copy the SQLite records first:
+    # scripts/migrate_doc_chat_to_postgres.py
+    doc_chat_database_url: str = ""
+    db_pool_size: int = 20                               # Postgres connections per process
     doc_chat_retention_hours: int = 24                   # a temporary session expires this long after its last activity
     doc_chat_max_file_mb: int = 25
     doc_chat_max_pages: int = 300
@@ -161,6 +169,12 @@ class Settings(BaseSettings):
     doc_chat_sweep_minutes: int = 15
     doc_chat_small_chunks: int = 40                      # up to this many chunks: keyword search only, no embeddings
     doc_chat_context_chars: int = 100000                 # document text per question: a chat's files up to this are sent whole
+    # Who reads uploads (app/services/doc_chat_process.py): "inline" = a thread of the web process; "external" = the
+    # doc-worker containers (python -m app.services.doc_chat_worker), the web process reading only what they leave
+    # waiting for DOC_CHAT_WORKER_FALLBACK_S (none running, or all busy).
+    doc_chat_worker: str = "inline"
+    doc_chat_poll_s: float = 2.0                         # how often an external worker looks for new uploads
+    doc_chat_worker_fallback_s: int = 120
     ads_enabled: bool = True                             # sponsored cards under knowledge-base answers
     ads_every_n_answers: int = 3                         # at most one ad per this many answers, per user
     # Branch map under customer-profile answers: OpenStreetMap (Nominatim) search, no key; cached, 1 request/s.

@@ -443,3 +443,67 @@ What each question costs the server and the AI provider, cut without changing wh
   cached-input price. Only OpenAI's own API gets the key: never Groq, a partner's OpenAI-compatible endpoint,
   Anthropic or Gemini (`llm.cache_keyed`). Each answer records `input_tokens` and `cached_tokens`; the admin metrics
   show `input_tokens_p50` and `provider_cached_share` (cached ÷ input tokens).
+
+### Phase 2, step 1: upload readers outside the web process
+
+The queue is the database: an upload waits with status `uploaded`, and a reader claims it with one atomic update
+(`store.claim_next`), so any number of readers share it and none reads a file twice. Claims are fair: a user whose
+file is being read waits behind users with none (one user's ten 300-page scans do not hold everyone up).
+
+| `DOC_CHAT_WORKER` | Who reads uploads |
+|---|---|
+| `inline` (default) | a thread of the web process, as before (woken at upload; also looks every 10 s) |
+| `external` | the `doc-worker` containers (`python -m app.services.doc_chat_worker`); the web process reads only a file left waiting `DOC_CHAT_WORKER_FALLBACK_S` (120 s), so uploads never stall when no worker runs |
+
+To switch on: `DOC_CHAT_WORKER=external` in `.env`, then
+`docker compose --profile workers up -d --scale doc-worker=2` (and `docker compose up -d app` for the setting).
+Workers share `./storage` (database and files) with the app, so they run on the same host for now; each takes one
+file at a time (`--scale` sets how many in parallel; each needs ~1 GB and a CPU core for a 300-page file).
+On `docker compose stop` a worker finishes its file for up to 45 s, otherwise puts it back in the queue.
+The admin metrics show `processing.worker` and `processing.queue` (waiting, being read, oldest wait): a growing
+`oldest_wait_s` means no worker is running or they are all busy.
+
+### Phase 2, step 2: reranker service and shared rate limits
+
+- **Reranker service** (`app/rerank_service.py`, compose service `reranker`): the same cross-encoder in its own
+  process; requests arriving together are scored in one model run. Switch on with
+  `RERANKER_URL=http://reranker:8100`. The app maps the service's raw logits exactly as before: measured on the
+  real model, the scores are identical (max difference 0.0). If the service cannot be reached, the app scores with
+  its own copy of the model for 30 s, then tries the service again (logged; the trace says which ran).
+  Measured on the dev PC (8 cores), 20 users at once, 32 passages each: in-process 2.7-3.9 s, service 3.5-4.7 s.
+  On one machine the service is not faster; what it buys is the web process's CPU and memory (one model for all
+  web processes) and a reranker that can move to its own machine.
+- **Redis rate limits** (`app/core/ratelimit.py`, compose service `redis`, no persistence): with
+  `REDIS_URL=redis://redis:6379/0` a user's per-minute limit is one window across every web process. Redis down:
+  the in-process limit applies for 30 s (logged).
+
+Both, and the upload workers, start with `docker compose --profile workers up -d`; each is used only when its
+setting is in `.env`.
+
+### Phase 2, step 3: Document Chat records on Postgres
+
+`DOC_CHAT_DATABASE_URL=postgresql://...` puts sessions, files, messages, events, settings and formula approvals in
+Postgres instead of `var/doc_chat.db`, so several web processes, workers or servers share one set of records. Empty
+(the default): the SQLite file, as before. The files themselves stay in `DOC_CHAT_DIR`. The rest of the app's SQLite
+databases (users, billing, KB) are not moved yet.
+
+`app/services/sqldb.py` gives Postgres connections SQLite's interface (`?` placeholders, rows by name or position,
+iterated as values), from a pool of `DB_POOL_SIZE` (20) per process; the schema is created once under an advisory
+lock. SQL in the store is written to run on both (`RETURNING id`, `ON CONFLICT ... DO UPDATE`, `CASE` in `SUM`).
+On Postgres, upload claims use `FOR UPDATE SKIP LOCKED`: measured with 4 processes and 200 waiting files, each file
+was claimed once and the work split 53/59/44/44 (without it, three processes lost every race and stopped at 2-4).
+
+To switch on (compose service `postgres`, data in the `pg_data` volume, not published):
+1. `.env`: `POSTGRES_PASSWORD=<strong password>` and
+   `DOC_CHAT_DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money`.
+2. `docker compose --profile workers up -d postgres`.
+3. Stop uploads (`docker compose stop app doc-worker`) and copy the records once:
+   `docker compose run --rm app python scripts/migrate_doc_chat_to_postgres.py` (`--dry-run` counts first). It
+   refuses a database that already has records, copies all tables or none, checks each table's row count, and moves
+   the id counters past the copied ids.
+4. `docker compose up -d app` (and the workers). Roll back: empty `DOC_CHAT_DATABASE_URL` and restart; the SQLite
+   file is untouched by the copy, but anything written to Postgres after the switch is not in it.
+
+Back up with `docker compose exec postgres pg_dump -U app urban_money > doc_chat_backup.sql`.
+Tests: `TEST_POSTGRES_URL=postgresql://... pytest` runs every Document Chat test on that database (its tables are
+emptied before each test: a database kept for tests only).

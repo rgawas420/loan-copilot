@@ -195,6 +195,64 @@ def test_search_never_reaches_another_chat_or_user():
     assert store.session_files(mu["id"], sid) == []                       # removed: gone from search at once
 
 
+def _txt(n):
+    return f"Sanction letter {n}: processing fee {n}% of the loan amount. ".encode() + FILLER.encode()
+
+
+def test_waiting_files_are_claimed_once_each_even_by_many_workers():
+    import threading
+    c, _ = _user()
+    chats = [_chat(c), _chat(c)]                                          # (10 files per chat at most)
+    ids = {_upload(c, chats[n % 2], f"f{n}.txt", _txt(n))["id"] for n in range(12)}
+    got, lock = [], threading.Lock()
+
+    def worker():
+        while (row := store.claim_next()) is not None:
+            with lock:
+                got.append(row["id"])
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(got) == sorted(ids)                                     # every file, none twice
+    assert store.queue_report() == {"waiting": 0, "processing": 12, "oldest_wait_s": None}
+
+
+def test_a_user_with_a_file_being_read_waits_behind_others():
+    a, _ = _user()
+    b, _ = _user()
+    sa, sb = _chat(a), _chat(b)
+    a1, a2 = _upload(a, sa, "a1.txt", _txt(1))["id"], _upload(a, sa, "a2.txt", _txt(2))["id"]
+    b1 = _upload(b, sb, "b1.txt", _txt(3))["id"]
+    assert store.claim_next()["id"] == a1                                 # oldest first
+    assert store.claim_next()["id"] == b1                                 # a is being served: b before a's second
+    assert store.claim_next()["id"] == a2 and store.claim_next() is None
+
+
+def test_the_fallback_reads_only_files_left_waiting(monkeypatch):
+    c, _ = _user()
+    sid = _chat(c)
+    f = _upload(c, sid, "late.txt", _txt(7))
+    assert store.claim_next(min_wait_s=120) is None                       # fresh: left to the external workers
+    monkeypatch.setattr(store, "_now", lambda: __import__("time").time() + 121)
+    assert store.queue_report()["oldest_wait_s"] >= 120
+    assert store.claim_next(min_wait_s=120)["id"] == f["id"]
+
+
+def test_the_worker_reads_everything_waiting_and_requeues_on_shutdown():
+    c, _ = _user()
+    sid = _chat(c)
+    ids = [_upload(c, sid, f"w{n}.txt", _txt(n))["id"] for n in range(3)]
+    assert process.run_pending() == 3
+    assert {f["status"] for f in c.get(f"/api/doc-chat/sessions/{sid}").json()["files"]} == {"ready"}
+    f = _upload(c, sid, "cut.txt", _txt(9))
+    assert store.claim_next()["id"] == f["id"]
+    store.requeue(f["id"])                                                # a worker stopped in the middle
+    assert store.pending_ids() == [f["id"]] and process.run_pending() == 1
+    assert store.file_by_id(f["id"])["status"] == "ready" and ids
+
+
 def test_a_files_index_is_read_once_and_forgotten_with_the_file(isolated):
     from app.rag import doc_memory
     c, u = _user()

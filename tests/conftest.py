@@ -25,10 +25,32 @@ os.environ.update({
     "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
+    # never the developer's shared services: Document Chat on its SQLite test file, readers and limits in-process
+    "DOC_CHAT_DATABASE_URL": "", "REDIS_URL": "", "RERANKER_URL": "", "DOC_CHAT_WORKER": "inline",
 })
 
 
 import pytest  # noqa: E402
+
+# TEST_POSTGRES_URL=postgresql://... runs every Document Chat test on that Postgres database instead of SQLite (its
+# tables are emptied before each test: use a database kept for tests only).
+_TEST_PG = os.environ.get("TEST_POSTGRES_URL", "").strip()
+
+
+@pytest.fixture(autouse=True)
+def _doc_chat_database(monkeypatch):
+    from app.services import doc_chat_store as store
+    store._stored_conf.clear()
+    if _TEST_PG:
+        from contextlib import closing
+        from app.core.config import get_settings
+        monkeypatch.setattr(get_settings(), "doc_chat_database_url", _TEST_PG)
+        with closing(store._conn()) as c:
+            c.execute("TRUNCATE doc_sessions, doc_files, doc_session_files, doc_messages, doc_events, doc_settings, "
+                      "formula_approvals RESTART IDENTITY")
+            c.commit()
+    yield
+    store._stored_conf.clear()
 
 
 @pytest.fixture(autouse=True)

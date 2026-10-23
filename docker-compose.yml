@@ -26,6 +26,87 @@ services:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
 
+  # Document Chat upload readers, outside the web process (app/services/doc_chat_worker.py). Off unless asked for:
+  #   set DOC_CHAT_WORKER=external in .env, then  docker compose --profile workers up -d --scale doc-worker=2
+  # They share ./storage (the Document Chat database and files) with the app, so they run on this host.
+  doc-worker:
+    image: urban-money-copilot
+    profiles: ["workers"]
+    restart: unless-stopped
+    env_file: .env
+    command: ["python", "-m", "app.services.doc_chat_worker"]
+    volumes:
+      - ./storage:/srv/var
+    depends_on: [app]
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 3g
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # The reranker in its own process (app/rerank_service.py): batches every web process's scoring into one model.
+  # Off unless asked for: set RERANKER_URL=http://reranker:8100 in .env, then  docker compose --profile workers up -d
+  # (the app falls back to its own copy of the model when the service cannot be reached).
+  reranker:
+    image: urban-money-copilot
+    profiles: ["workers"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RERANKER_URL: ""              # the service scores itself
+    command: ["uvicorn", "app.rerank_service:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "1"]
+    expose:
+      - "8100"                      # the app only; not published
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # Rate limits shared by every web process (app/core/ratelimit.py). Only short-lived windows: nothing persisted.
+  # Off unless asked for: set REDIS_URL=redis://redis:6379/0 in .env, then  docker compose --profile workers up -d
+  redis:
+    image: redis:7.4-alpine
+    profiles: ["workers"]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    expose:
+      - "6379"
+
+  # Document Chat's records shared by every web process and worker (app/services/sqldb.py). Off unless asked for:
+  # set POSTGRES_PASSWORD and DOC_CHAT_DATABASE_URL=postgresql://app:<password>@postgres:5432/urban_money in .env,
+  # docker compose --profile workers up -d postgres, copy the SQLite records once
+  # (docker compose run --rm app python scripts/migrate_doc_chat_to_postgres.py), then restart app and workers.
+  # Data in the pg_data volume: back it up with  docker compose exec postgres pg_dump -U app urban_money > backup.sql
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["workers"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: urban_money
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    expose:
+      - "5432"                      # the app and workers only; not published
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d urban_money"]
+      interval: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -43,3 +124,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  pg_data:

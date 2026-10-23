@@ -16,7 +16,6 @@ every file still "uploaded"; one stuck "processing" is marked failed by the clea
 import json
 import logging
 import os
-import queue
 import threading
 import time
 from pathlib import Path
@@ -192,14 +191,56 @@ def process(fid: str) -> str:
 
 
 # ------------------------------------------------------------------ worker
-_jobs: "queue.Queue[str]" = queue.Queue()
+# The queue is the database: a file waits with status 'uploaded' and a worker claims it (store.claim_next), so any
+# number of workers - this process's thread, the doc-worker containers (app/services/doc_chat_worker.py), several
+# web processes - share it without reading a file twice, and nothing waiting is lost in a restart.
+# DOC_CHAT_WORKER=inline: this process's thread reads every upload, woken at once by enqueue().
+# DOC_CHAT_WORKER=external: the workers read them; this thread only takes what has waited DOC_CHAT_WORKER_FALLBACK_S.
+INLINE_POLL_S = 10.0                 # the thread also looks this often (a file a restart or a retry left waiting)
+_wake = threading.Event()
 _worker: Optional[threading.Thread] = None
 _lock = threading.Lock()
+_current: Optional[str] = None       # the file this process is reading (a worker shutting down requeues it)
+
+
+def external() -> bool:
+    return get_settings().doc_chat_worker.strip().lower() == "external"
 
 
 def enqueue(fid: str):
-    _jobs.put(fid)
+    """A file now waits (status 'uploaded'): wake this process's reader. An external worker finds it by polling."""
+    _wake.set()
     _ensure_worker()
+
+
+def run_pending(stop: Optional[threading.Event] = None, min_wait_s: float = 0) -> int:
+    """Claim and read waiting files until none is left (or stop is set); returns how many were read."""
+    global _current
+    n = 0
+    while not (stop is not None and stop.is_set()):
+        row = store.claim_next(min_wait_s)
+        if row is None:
+            break
+        _current = row["id"]
+        try:
+            process(row["id"])
+        except Exception:
+            log.exception("Document Chat job failed")
+        finally:
+            _current = None
+        n += 1
+    return n
+
+
+def loop(stop: threading.Event, poll_s: float, min_wait_s: float = 0):
+    """Read waiting files, then wait to be woken or for poll_s, until stop is set."""
+    while not stop.is_set():
+        try:
+            run_pending(stop, min_wait_s)
+        except Exception:                                 # e.g. the database briefly locked: try again next time
+            log.exception("Document Chat worker pass failed")
+        _wake.wait(poll_s)
+        _wake.clear()
 
 
 def _ensure_worker():
@@ -207,21 +248,14 @@ def _ensure_worker():
     with _lock:
         if _worker is not None and _worker.is_alive():
             return
-
-        def run():
-            for fid in store.pending_ids():              # what a restart left waiting
-                _jobs.put(fid)
-            while True:
-                fid = _jobs.get()
-                try:
-                    process(fid)
-                except Exception:
-                    log.exception("Document Chat job failed")
-
-        _worker = threading.Thread(target=run, name="doc-chat-processing", daemon=True)
+        s = get_settings()
+        fallback = s.doc_chat_worker_fallback_s if external() else 0
+        poll = max(INLINE_POLL_S, fallback / 4) if fallback else INLINE_POLL_S
+        _worker = threading.Thread(target=loop, args=(threading.Event(), poll, fallback), name="doc-chat-processing",
+                                   daemon=True)
         _worker.start()
 
 
 def start():
-    """At startup: process what was waiting when the app stopped."""
+    """At startup: read what was waiting when the app stopped (inline), or stand behind the external workers."""
     _ensure_worker()
