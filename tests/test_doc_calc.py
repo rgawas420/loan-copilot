@@ -203,7 +203,7 @@ def test_another_users_chat_cannot_supply_facts(monkeypatch):
     c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _statement()),))
     other_c, other_u, other_sid, _ = _setup(monkeypatch, files=(("other.txt", b"Net Pay: Rs. 99,000\n"),))
     calls = _planned(monkeypatch, Plan(calculate=False))
-    _ask(c, sid, "Calculate the ABB")
+    _ask(c, sid, "Calculate the FOIR from the statement's EMIs")         # a formula: the calculation plan
     assert all("other.txt" not in p.file for p in calls[0]["passages"])
     assert all("other.txt" not in f.source for f in calls[0]["facts"])
 

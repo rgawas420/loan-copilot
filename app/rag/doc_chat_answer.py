@@ -374,10 +374,11 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                          "turnover: they include GST, loans, transfers and collections of earlier sales. Any bank figures "
                          "below are banking turnover only. Ask for the GSTR-3B returns (12 months) to compute GST "
                          "turnover and compare it with the bank credits."))
-    # A whole-period banking figure (turnover, ABB, monthly totals) is the statement analysis over every transaction,
-    # not a one-formula plan; a formula, a what-if or an explicit "calculate" still gets the calculation.
-    plain_period = period_data and not (_EXPLICIT_CALC.search(question) or _FORMULA.search(question)
-                                        or doc_calc.previous_calc(history))
+    # A whole-period banking figure (turnover, ABB, cheque counts, EMI debits, monthly totals) is the statement
+    # analysis over every transaction, not a one-formula plan, even when the user says "calculate" ("calculate the
+    # ABB, BTO, cheque counts and loan EMI" is the analysis: a formula plan read "loan EMI" as an EMI to compute from
+    # a principal). A formula (FOIR, DSCR, eligibility) or a what-if still gets the calculation.
+    plain_period = period_data and not (_FORMULA.search(question) or doc_calc.previous_calc(history))
     if use_llm and not no_gst and not fin and not gst_an and not plain_period and \
             doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
             not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them

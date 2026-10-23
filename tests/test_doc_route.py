@@ -90,6 +90,29 @@ def test_abb_is_the_statement_analysis_not_a_one_formula_plan(monkeypatch):
     assert "#### ABB TABLE" in llm.prompts[0]
 
 
+def test_calculate_the_statement_figures_is_the_statement_analysis(monkeypatch):
+    """The production question of 2026-10-23: "calculate" with ABB, BTO, cheques, loan EMI and monthly entries is
+    the statement analysis (a formula plan read "loan EMI" as a loan to compute and had no cheque counts)."""
+    def no_plan(*a, **k):
+        raise AssertionError("statement figures come from the statement analysis")
+    monkeypatch.setattr(doc_calc, "run", no_plan)
+    c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", daily_statement(*A, "ICICI")),))
+    _ask(c, sid, "Read attached bank statement and calculate average bank balance (ABB), banking turnover (BTO), "
+                 "inward and outward cheque count, loan emi, monthly credit and debit entries")
+    prompt = llm.prompts[0]
+    for block in ("#### ABB TABLE", "#### BTO TABLE", "#### CHEQUE TABLE", "#### EMI TOTAL", "#### MONTHLY TABLE"):
+        assert block in prompt, block
+    assert _meta(u, sid)["route"] == "whole_period"
+
+
+def test_pdf_reader_is_not_pymupdf_2():
+    """PyMuPDF 2.0 moved every number's points and commas after its digits on a real bank statement ("200046.00"
+    read as "20004600 ."), so no transaction was read and GST returns lost their figures (production, 2026-10-23).
+    A simple generated PDF does not show it, so the version is checked; requirements.txt pins it below 2.0."""
+    import pymupdf
+    assert int(pymupdf.__version__.split(".")[0]) < 2, f"PyMuPDF {pymupdf.__version__}: check numbers on a real statement first"
+
+
 def test_a_formula_on_a_statement_still_gets_the_calculation(monkeypatch):
     called = []
     monkeypatch.setattr(doc_calc, "run", lambda *a, **k: called.append(a[0]))
