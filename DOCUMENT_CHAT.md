@@ -5,7 +5,10 @@ Users chat with their own documents (PDF, Word, Excel, CSV, text, JSON, images),
 ```text
 upload ──> checked (type by content, size) ──> var/doc_chat/tmp/<user>/<chat>/<file>/
        ──> read on this server (text; OCR only for pages without text) ──> chunks (+ embeddings for big files)
-question ──> this chat's files: sent whole when they fit, else searched ──> passages ──> model ──> answer with [D#] citations
+question ──> route (§14): whole-period figure ──> the app's analysis of every transaction / document (passages only to cite)
+                          summary / comparison ──> the files whole when they fit, else an even spread
+                          specific question ──> its best passages; widened when weak or not found
+         ──> model ──> answer with [D#] citations
 cleanup (every 15 min) ──> expired chats and removed files deleted from disk and recorded in doc_events
 ```
 
@@ -22,6 +25,7 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | `app/rag/cross_check.py` | The same figure across documents: turnover, bank credits, profit, salary, EMIs (§11) |
 | `app/rag/context_budget.py` | How much text a question may send, in the model's tokens (§12) |
 | `app/rag/doc_coverage.py` | What an answer was given and what the app covered, told to the model (§12) |
+| `app/rag/doc_route.py` | Which evidence a question gets: whole-period data, whole documents, or passages (§14) |
 | `app/rag/doc_memory.py` | What this process holds from a file's reading, forgotten when the file is deleted (§1) |
 | `app/api/doc_chat.py` | `/api/doc-chat/*` (users) and `/api/doc-chat/admin/*` (admins) |
 | `frontend/src/components/DocumentChat.jsx`, `DocChatAdmin.jsx` | The screen and the admin section |
@@ -53,7 +57,8 @@ The `.env` values are the defaults. **Admin console → Document Chat → Settin
 | Most files per chat | `DOC_CHAT_MAX_FILES` | 10 | |
 | Saved documents per user (MB) | `DOC_CHAT_RETAINED_QUOTA_MB` | 200 | |
 | Keyword search only up to (chunks) | `DOC_CHAT_SMALL_CHUNKS` | 40 | Files above this get an embedding index. A chunk is about 1,000 characters, so a page is 1–3 chunks and 40 chunks is about 15–40 pages. See §5. |
-| Document text sent per question (characters) | `DOC_CHAT_CONTEXT_CHARS` | 100000 | A ceiling: the models can lower it (§12). About 25k–33k tokens, roughly 40–100 pages. A chat whose files fit is sent **whole** (no search), the way ChatGPT or Claude read a file; larger files are searched for the best passages up to this size. See §6. |
+| Document text sent per question (characters) | `DOC_CHAT_CONTEXT_CHARS` | 100000 | A ceiling: the models can lower it (§12). About 25k–33k tokens, roughly 40–100 pages. For a summary or comparison, a chat whose files fit is sent **whole** (no search), the way ChatGPT or Claude read a file; larger files are searched up to this size. A specific question starts from the smaller setting below and is widened up to this one when needed. See §6 and §14. |
+| Passages for a specific question (characters; widened when not found) | `DOC_CHAT_SPECIFIC_CHARS` | 30000 | A specific question (a rate, a clause, one figure) gets its most relevant passages up to this (never under 12,000); files that fit are still sent whole. Widened to the setting above when the passages look weak or the answer is not found in them. Summaries, comparisons and whole-period figures are not limited by it. See §14. |
 | (none) | `DOC_CHAT_SWEEP_MINUTES` | 15 | How often cleanup runs. |
 | (none) | `DOC_CHAT_DIR`, `DOC_CHAT_DB` | `var/doc_chat`, `var/doc_chat.db` | In Docker `var/` is `/srv/var`, which is the `./storage` volume. |
 
@@ -522,3 +527,49 @@ through `db.transaction()` ended at exactly 200 (no lost update). The local `aud
 `doc_chat.db` (275 rows) copied with every count matching; 13 old `rag_traces` rows from a manual test on 2026-10-08
 had `user_id='probe'` (text in a number column) and are copied with an empty user. The app then served every page
 that reads them (chats, usage, billing console, users, ads, RAG traces, Document Chat) for each of the 3 accounts.
+## 14. Which evidence a question gets (hybrid strategy)
+
+Decided 2026-10-23. Every question, a follow-up included (after it is rewritten as a standalone question), is routed
+by `app/rag/doc_route.py` before anything is searched:
+
+| Route | Questions | Evidence |
+|---|---|---|
+| **Whole-period** | totals, averages and month-by-month figures over a statement's period: turnover / BTO, ABB, credits, debits, inflows, monthly summaries, bounce counts, a summary of a bank statement; a reconciliation across documents | The app's analysis of **every transaction** of **every** bank statement (`statement.analyse`), the combined banking of several statements (`statement.combine`), and the cross-document checks (§11). Passages: 12,000 characters, only for citing. Rule: never add up, count or average figures from passages. |
+| **Whole-document** | summaries and overviews (not of a bank statement), comparisons of documents | The files whole when they fit "Document text sent per question", else an even spread over each file. |
+| **Specific** | everything else: a rate, a clause, a date, one figure, a transaction | The most relevant passages up to "Passages for a specific question" (30,000). |
+
+**Widening a specific question.** Before answering: when the best passage's reranker score is under 0.2, the search
+is widened at once to "Document text sent per question" (`expanded: weak_evidence`). After answering: when the model
+says "I couldn't find this in the attached documents." and more text is available, the search is widened (with other
+wordings of the question) and the question answered again; the screen replaces the first answer
+(`expanded: not_found`). That second call happens only on a miss.
+
+**Several statements** (two accounts, or one account in several files): each statement's analysis is sent, named by
+its file, and a COMBINED BANKING section adds them up month by month: credits per account, combined credits and
+debits, combined business credits (own-account transfers are not business credits, so money moved between the
+holder's accounts is not counted twice as turnover), combined gross and adjusted BTO, and the combined ABB (the
+accounts' monthly ABBs added, as lenders do for consolidated banking) over the full months every statement covers.
+Before 2026-10-23 only the first statement was analysed.
+
+**A statement whose transactions cannot be read** (a scan, an unusual layout) gets the whole-period route without
+data: the files go whole when they fit, and the model may give only totals printed in the statement itself; it says
+a computed total needs a readable statement. It never totals a sample.
+
+A plain whole-period figure ("What is the ABB?", "total turnover") is the statement analysis, not the one-formula
+calculation plan; a formula (FOIR, DSCR, eligibility), a what-if or an explicit "calculate" still gets the
+calculation (§8), whose facts come from the same full analysis.
+
+Measured on the real 63-page ICICI statement (113,904 characters, 511 transactions), no model calls:
+
+| Question | Route |
+|---|---|
+| Give me a monthly summary / What is the total turnover? / What is the ABB? / How many bounces? / Summarise this bank statement | whole-period |
+| What was the balance on 15 June? / Who is the account holder? / Find the EMI paid to Bajaj Finance | specific |
+
+"Give me a monthly summary" was before answered from 64 passages (41,846 characters) and **no** statement analysis
+("monthly" was not one of the analysis words), so the model added up passages. Now: the monthly table from all 511
+transactions (₹4,79,33,655 credits over the six full months Apr–Sep 2026, the part month 1 Oct shown apart) and
+13 passages (9,875 characters) to cite.
+
+Each answer records `route`, `route_reason`, `statements`, `search_chars` and `expanded` in its meta, and `route` /
+`expanded` in the `answer` event. Tests: `tests/test_doc_route.py`.

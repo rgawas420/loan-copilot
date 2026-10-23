@@ -25,7 +25,7 @@ import time
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_policy,
-                     financials, grounding, gst, income_docs, language, statement)
+                     doc_route, financials, grounding, gst, income_docs, language, statement)
 from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -53,6 +53,10 @@ _BANKING = re.compile(r"(bank statements?|abb|average bank balance|bto|banking|
 _EXPLICIT_CALC = re.compile(r"\b(calculat\w*|compute\w*|work out|recalculat\w*)\b", re.I)
 _GST_WORD = re.compile(r"\bgst\w*|\bgstr", re.I)
 _COMPARE_POLICIES = re.compile(r"\b(compare|comparison|difference|differ|versus|vs\.?)\b", re.I)
+# A formula over the figures (not a plain total): still the calculation, even on a whole-period question.
+_FORMULA = re.compile(r"\b(foir|dbr|ltv|loan[- ]to[- ]value|dscr|debt service|eligib\w*|how much loan|maximum loan|"
+                      r"interest coverage|current ratio|quick ratio|debt[- ]to[- ]equity|mpbf|working capital|what if|"
+                      r"suppose|assum\w*|instead|exclud\w*|includ\w*|without)\b", re.I)
 
 _FORMAT = grounding.SYSTEM_PROMPT[grounding.SYSTEM_PROMPT.index("Formatting (Markdown"):]
 
@@ -191,17 +195,21 @@ def financial_docs(question: str, files: List[dict], use_llm: bool) -> list:
     return [d for d in (doc_calc.financials_of(f, use_llm) for f in files[:financials.MAX_DOCUMENTS]) if d]
 
 
-def _analysis(question: str, files: List[dict], use_llm: bool, fin: Optional[list] = None):
-    """(section, rules) of the app's own analysis when the question asks for it, else (None, ""): the financial
-    statements' analysis when fin holds them, else a bank statement's (app/rag/doc_calc.py keeps the analyses)."""
+def _analysis(question: str, files: List[dict], use_llm: bool, fin: Optional[list] = None, force: bool = False):
+    """([sections], rules) of the app's own analysis when the question asks for it (or force: a whole-period
+    question), else ([], ""): the financial statements' analysis when fin holds them, else every bank statement's,
+    with their combined banking when there are several (app/rag/doc_calc.py keeps the analyses)."""
     if fin:
-        return financials.analyse(financials.merge(fin), question).section(), financials.RULES
-    if statement.wanted(question, False):
-        for f in files:
-            a = doc_calc.statement_of(f, use_llm)
-            if a:
-                return a.section(question), statement.RULES
-    return None, ""
+        return [financials.analyse(financials.merge(fin), question).section()], financials.RULES
+    if force or statement.wanted(question, False):
+        found = [(f["name"], a) for f in files for a in [doc_calc.statement_of(f, use_llm)] if a]
+        if found:
+            secs = [a.section(question) for _, a in found]
+            if len(found) > 1:                            # say which statement each analysis is
+                secs = [(f"{title} — {name}", body) for (title, body), (name, _) in zip(secs, found)]
+            both = statement.combine(found)
+            return secs + ([both] if both else []), statement.RULES
+    return [], ""
 
 
 def _cite(passages: List[doc_chat_search.Passage], file_id: str, quote: str) -> str:
@@ -299,9 +307,25 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     bud = context_budget.plan(budget, ANALYSIS_TOKENS, fixed_chars + SECTION_RESERVE_CHARS)
     total_chars = doc_chat_search.text_chars(files)
     total_chunks = sum(len(doc_chat_search._load(f)[0] or []) for f in files)
-    big = total_chars > bud.chars                          # searched, not sent whole: search in several wordings
+    # Which evidence (app/rag/doc_route.py): a whole-period figure from the app's structured data over every
+    # transaction (passages only to cite), a summary or comparison from the whole documents, a specific question
+    # from its most relevant passages - widened when they look weak, or when the answer is not found in them.
+    route = doc_route.classify(q, files)
+    period_data = route.kind == doc_route.WHOLE_PERIOD and bool(route.statements)
+    if route.kind == doc_route.SPECIFIC:
+        search_chars = min(bud.chars, max(doc_chat_search.BUDGET_CHARS, store.conf()["specific_chars"]))
+    elif period_data:
+        search_chars = min(bud.chars, doc_chat_search.BUDGET_CHARS)
+    else:
+        search_chars = bud.chars
+    big = total_chars > search_chars                       # searched, not sent whole: search in several wordings
     alt = variants(q, use_llm) if big and not attachment_search.is_summary(q) else []
-    passages = doc_chat_search.search(q, files, bud.chars, alt)
+    passages = doc_chat_search.search(q, files, search_chars, alt)
+    expanded = None
+    if route.kind == doc_route.SPECIFIC and search_chars < bud.chars and \
+            doc_route.weak(passages, len(passages) >= total_chunks):
+        expanded = "weak_evidence"
+        passages = doc_chat_search.search(q, files, bud.chars, alt)
     t_search = time.perf_counter() - t_search
     sections = []
     calc = policy = None
@@ -336,7 +360,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             inc_an = income_docs.analyse_files(ifiles, use_llm)
     # The same figure in two kinds of document (turnover, profit, salary, EMIs), compared by the app.
     cross = None
-    if use_llm and not checked and cross_check.wanted(q):
+    if use_llm and not checked and (cross_check.wanted(q) or route.reason.startswith("reconciliation")):
         yield "status", {"stage": "calculate", "text": "Comparing the documents with each other"}
         cross = cross_check.compare(doc_calc.facts(files, use_llm)[0])
     if show_fin:
@@ -350,7 +374,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                          "turnover: they include GST, loans, transfers and collections of earlier sales. Any bank figures "
                          "below are banking turnover only. Ask for the GSTR-3B returns (12 months) to compute GST "
                          "turnover and compare it with the bank credits."))
-    if use_llm and not no_gst and not fin and not gst_an and doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
+    # A whole-period banking figure (turnover, ABB, monthly totals) is the statement analysis over every transaction,
+    # not a one-formula plan; a formula, a what-if or an explicit "calculate" still gets the calculation.
+    plain_period = period_data and not (_EXPLICIT_CALC.search(question) or _FORMULA.search(question)
+                                        or doc_calc.previous_calc(history))
+    if use_llm and not no_gst and not fin and not gst_an and not plain_period and \
+            doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
             not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
@@ -371,19 +400,20 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     elif gst_an is not None:
         rows = None
         if show_fin:
-            analysis, rules = _analysis(q, files, use_llm, fin)
+            secs, rules = _analysis(q, files, use_llm, fin)
             rules += "\n\n" + gst.APPENDIX_RULES
-            sections += [analysis, gst_an.section()]
+            analysis = secs[0] if secs else None
+            sections += [*secs, gst_an.section()]
         else:
             analysis, rules = gst_an.section(), gst.RULES
             sections.append(analysis)
     else:
-        analysis, rules = _analysis(q, files, use_llm, fin)
+        secs, rules = _analysis(q, files, use_llm, fin, force=period_data)
+        analysis = secs[0] if secs else None
         rows = None if analysis or inc_an else row_match(q, files)   # the analysis has counted already
         if rows:
             sections.append(rows)
-        if analysis:
-            sections.append(analysis)
+        sections += secs
     if inc_an is not None and not (calc or checked):
         sections.append(inc_an.section())
         rules = "\n\n".join(r for r in (rules, income_docs.RULES) if r)
@@ -401,8 +431,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         if hit:
             sections.append(hit.section(f["name"]))
             found += len(hit.txns)
+    if route.kind == doc_route.WHOLE_PERIOD:             # totals from the full data only, never from a sample
+        unreadable = route.reason.endswith("not readable")
+        rules = "\n\n".join(x for x in (rules, doc_route.NO_DATA_RULE if unreadable else doc_route.RULES) if x)
     rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
-    max_tokens = ANALYSIS_TOKENS if show_fin or gst_an or inc_an or cross else ANSWER_TOKENS
+    max_tokens = ANALYSIS_TOKENS if show_fin or gst_an or inc_an or cross or period_data else ANSWER_TOKENS
+    fit = None
     if not calc:                                          # the sections are known now: the passages must fit beside them
         body = sum(len(t) + len(b) for t, b in sections) + len(rules) + fixed_chars + COVERAGE_RESERVE_CHARS
         fit = min(budget, context_budget.fits(bud.model, max_tokens, body))
@@ -421,33 +455,53 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
-    parts, t_first, shrunk, usage = [], None, False, {}
-    # A provider that refuses the request for its size: first what fits the smaller of the two models' windows,
-    # then the best passages of the small budget.
-    retry = min(budget, min(context_budget.fits(m, max_tokens, len(extra) + len(rules) + fixed_chars)
-                            for m in (bud.model, bud.fallback_model or bud.model)))
-    sizes = list(dict.fromkeys(n for n in (retry, doc_chat_search.BUDGET_CHARS) if n >= doc_chat_search.BUDGET_CHARS))
-    with purpose("doc_chat_answer"):
-        while True:
-            try:
-                for chunk in llm.stream(msgs):
-                    um = getattr(chunk, "usage_metadata", None)              # sent with the last chunk
-                    usage = um if isinstance(um, dict) and um else usage
-                    if chunk.content:
-                        t_first = t_first or time.perf_counter() - t0
-                        parts.append(chunk.content)
-                        yield "token", chunk.content
-                break
-            except Exception as e:
-                sizes = [n for n in sizes if n < len(context)]
-                if parts or not sizes or not _too_large(e):
-                    raise
-                log.warning("Document Chat: %s chars refused as too large; answering from %s chars", len(context), sizes[0])
-                shrunk = True
-                yield "status", {"stage": "search", "text": "The documents are too long for the AI model; using the most relevant parts"}
-                passages = doc_chat_search.search(q, files, sizes.pop(0), alt)
-                context, extra, msgs = assemble()
-    answer = re.sub(r"\[S(\d+)\]", r"[D\1]", grounding.normalize_citations("".join(parts)))   # a habit of [S#]
+    t_first, shrunk, usage = None, False, {}
+
+    def generate():
+        """The model's answer to msgs, streamed as tokens. A provider that refuses the request for its size: first
+        what fits the smaller of the two models' windows, then the best passages of the small budget."""
+        nonlocal passages, context, extra, msgs, t_first, shrunk, usage
+        parts = []
+        retry = min(budget, min(context_budget.fits(m, max_tokens, len(extra) + len(rules) + fixed_chars)
+                                for m in (bud.model, bud.fallback_model or bud.model)))
+        sizes = list(dict.fromkeys(n for n in (retry, doc_chat_search.BUDGET_CHARS) if n >= doc_chat_search.BUDGET_CHARS))
+        with purpose("doc_chat_answer"):
+            while True:
+                try:
+                    for chunk in llm.stream(msgs):
+                        um = getattr(chunk, "usage_metadata", None)          # sent with the last chunk
+                        usage = um if isinstance(um, dict) and um else usage
+                        if chunk.content:
+                            t_first = t_first or time.perf_counter() - t0
+                            parts.append(chunk.content)
+                            yield "token", chunk.content
+                    break
+                except Exception as e:
+                    sizes = [n for n in sizes if n < len(context)]
+                    if parts or not sizes or not _too_large(e):
+                        raise
+                    log.warning("Document Chat: %s chars refused as too large; answering from %s chars", len(context), sizes[0])
+                    shrunk = True
+                    yield "status", {"stage": "search", "text": "The documents are too long for the AI model; using the most relevant parts"}
+                    passages = doc_chat_search.search(q, files, sizes.pop(0), alt)
+                    context, extra, msgs = assemble()
+        return "".join(parts)
+
+    raw = yield from generate()
+    # A specific question answered "not found" from its most relevant passages: widen the search once to the full
+    # budget (and other wordings) and answer again, when that gives the model more of the documents.
+    if route.kind == doc_route.SPECIFIC and fit and not shrunk and NOT_FOUND.lower()[:30] in raw.lower() \
+            and len(passages) < total_chunks:
+        wider = doc_chat_search.search(q, files, max(doc_chat_search.BUDGET_CHARS, fit),
+                                       alt or (variants(q, use_llm) if not attachment_search.is_summary(q) else []))
+        if len(_context(wider)) > len(context):
+            expanded = "not_found"
+            yield "status", {"stage": "search", "text": "Not in the most relevant parts; searching more of the documents"}
+            passages = wider
+            context, extra, msgs = assemble()
+            yield "replace", ""
+            raw = yield from generate()
+    answer = re.sub(r"\[S(\d+)\]", r"[D\1]", grounding.normalize_citations(raw))   # a habit of [S#]
     evidence = context + "\n" + extra
     figures = [] if NOT_FOUND.lower()[:30] in answer.lower() else grounding.verify_figures(answer, evidence, question)
     if figures:                                           # one correction, kept only if it is better
@@ -471,7 +525,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "cross_check": cross is not None, "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
             "budget": bud.meta(), "doc_chars": total_chars, "sent_whole": len(passages) >= total_chunks,
-            "transactions_found": found,
+            "transactions_found": found, **route.meta(), "search_chars": search_chars, "expanded": expanded,
             **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
                 {"condition": c.condition.label, "threshold": c.condition.shown, "outcome": c.outcome,
                  "customer": c.customer.shown if c.customer else None} for c in policy.checks]}} if checked else {}),
@@ -485,7 +539,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     mid = store.add_message(owner, sid, "assistant", answer, sources, meta)
     store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
                                                                                  "search_s", "first_token_s", "not_found",
-                                                                                 "input_tokens", "cached_tokens")},
+                                                                                 "input_tokens", "cached_tokens", "route",
+                                                                                 "expanded")},
                                                           "unsupported": len(figures)}))
     yield "sources", sources
     if figures:

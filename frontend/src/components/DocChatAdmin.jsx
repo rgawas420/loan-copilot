@@ -11,6 +11,7 @@ const FIELDS = [
   ["retained_quota_mb", "Saved documents per user (MB)"],
   ["small_chunks", "Keyword search only up to (chunks)"],
   ["context_chars", "Document text sent per question (characters)"],
+  ["specific_chars", "Passages for a specific question (characters; widened when not found)"],
 ];
 
 const KINDS = {

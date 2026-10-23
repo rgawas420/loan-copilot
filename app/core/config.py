@@ -173,6 +173,9 @@ class Settings(BaseSettings):
     doc_chat_sweep_minutes: int = 15
     doc_chat_small_chunks: int = 40                      # up to this many chunks: keyword search only, no embeddings
     doc_chat_context_chars: int = 100000                 # document text per question: a chat's files up to this are sent whole
+    # ... for a specific question (a rate, a clause, one figure): the most relevant passages up to this; files up to it
+    # still go whole. Widened to DOC_CHAT_CONTEXT_CHARS when the evidence is weak or the answer is not found in it.
+    doc_chat_specific_chars: int = 30000
     # Who reads uploads (app/services/doc_chat_process.py): "inline" = a thread of the web process; "external" = the
     # doc-worker containers (python -m app.services.doc_chat_worker), the web process reading only what they leave
     # waiting for DOC_CHAT_WORKER_FALLBACK_S (none running, or all busy).

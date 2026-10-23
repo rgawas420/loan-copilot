@@ -124,7 +124,7 @@ def _event(c, kind: str, owner=None, session_id=None, file_id=None, ok=True, nby
 SETTINGS = {"enabled": (bool, None, None), "save_enabled": (bool, None, None), "retention_hours": (int, 1, 720),
             "max_file_mb": (int, 1, 200), "max_pages": (int, 1, 5000), "max_files": (int, 1, 50),
             "retained_quota_mb": (int, 0, 10000), "small_chunks": (int, 0, 100000),
-            "context_chars": (int, 4000, 1000000)}
+            "context_chars": (int, 4000, 1000000), "specific_chars": (int, 4000, 1000000)}
 
 
 def defaults() -> dict:
@@ -132,7 +132,7 @@ def defaults() -> dict:
     return {"enabled": s.doc_chat_enabled, "save_enabled": True, "retention_hours": s.doc_chat_retention_hours,
             "max_file_mb": s.doc_chat_max_file_mb, "max_pages": s.doc_chat_max_pages, "max_files": s.doc_chat_max_files,
             "retained_quota_mb": s.doc_chat_retained_quota_mb, "small_chunks": s.doc_chat_small_chunks,
-            "context_chars": s.doc_chat_context_chars}
+            "context_chars": s.doc_chat_context_chars, "specific_chars": s.doc_chat_specific_chars}
 
 
 # Every request reads the settings, several times: the admin's stored values are kept for CONF_TTL_S (a change made

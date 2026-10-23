@@ -958,6 +958,72 @@ def analyse(text: str, use_llm: bool = False) -> Optional[Analysis]:
     return a
 
 
+def _monthly_abb(txns: List[Txn], m: str) -> Optional[float]:
+    """The month's average of the end-of-day balances on the sample dates (as the ABB table), None without any."""
+    eod = _eod(txns)
+    y, mo = map(int, m.split("-"))
+    got = [v for v in (eod.get(date(y, mo, d)) for d in list(SAMPLE_DAYS) + [calendar.monthrange(y, mo)[1]])
+           if v is not None]
+    return sum(got) / len(got) if got else None
+
+
+def combine(analyses: List[Tuple[str, "Analysis"]]) -> Optional[Tuple[str, str]]:
+    """Two or more statements (several accounts, or one account in several files) as one banking picture, computed
+    from every transaction of each: credits per account per month, combined credits, debits and business credits,
+    and the combined ABB (the accounts' monthly ABBs added, as lenders do for consolidated banking) over the full
+    months every statement covers. Own-account transfers are counted in each account's gross credits but are not
+    business credits, so the combined adjusted BTO does not count money moved between the holder's accounts twice.
+    None for fewer than two statements."""
+    if len(analyses) < 2:
+        return None
+    names = [n for n, _ in analyses]
+    fulls = [set(_full_months(a.txns)) for _, a in analyses]
+    months = sorted(set().union(*({_month(t.when) for t in a.txns} for _, a in analyses)))
+    common = sorted(set.intersection(*fulls))
+
+    def credits(a, m, business=False):
+        return sum(t.amount for t in a.txns if t.direction == "C" and _month(t.when) == m
+                   and (not business or t.category in BUSINESS))
+
+    def debits(a, m):
+        return sum(t.amount for t in a.txns if t.direction == "D" and _month(t.when) == m)
+
+    rows, tot = [], [0.0, 0.0, 0.0]
+    for m in months:
+        per = [credits(a, m) for _, a in analyses]
+        c, d, b = sum(per), sum(debits(a, m) for _, a in analyses), sum(credits(a, m, True) for _, a in analyses)
+        note = "" if m in common else " (not a full month in every statement)"
+        if m in common:
+            tot = [tot[0] + c, tot[1] + d, tot[2] + b]
+        rows.append([_month_label(m) + note] + [rupees(v) if v else "–" for v in per] + [rupees(c), rupees(d), rupees(b)])
+    head = ["Month"] + [f"Credits: {n}" for n in names] + ["Combined credits", "Combined debits", "Combined business credits"]
+    lines = [f"Statements combined: {len(analyses)} ("
+             + "; ".join(f"{n}: {len(a.txns)} transactions, {a.txns[0].when:%d %b %Y} to {a.txns[-1].when:%d %b %Y}"
+                         for n, a in analyses) + "). Every transaction of each statement is counted."]
+    if common:
+        k = len(common)
+        span = f"{_month_label(common[0])} to {_month_label(common[-1])}" if k > 1 else _month_label(common[0])
+        rows.append([f"**Total, full months in every statement ({span})**"] + [""] * len(names)
+                     + [f"**{rupees(tot[0])}**", f"**{rupees(tot[1])}**", f"**{rupees(tot[2])}**"])
+        abbs = []
+        for m in common:
+            vals = [_monthly_abb(a.txns, m) for _, a in analyses]
+            if all(v is not None for v in vals):
+                abbs.append(sum(vals))
+        lines += [f"- Combined gross BTO: {rupees(tot[0])} over {k} month{'s' if k != 1 else ''} "
+                  f"({rupees(tot[0] / k)} a month)",
+                  f"- Combined adjusted BTO (business credits; own-account transfers excluded): {rupees(tot[2])} "
+                  f"({rupees(tot[2] / k)} a month)",
+                  "- Combined ABB (the accounts' monthly ABBs added, then averaged over the months): "
+                  + (f"{rupees(sum(abbs) / len(abbs))} over {len(abbs)} month{'s' if len(abbs) != 1 else ''}"
+                     if abbs else "Unverified (no month has sample-date balances in every statement)")]
+    else:
+        lines.append("- The statements share no full month, so no combined BTO or ABB is computed: each statement's "
+                     "own figures are in its analysis.")
+    return ("COMBINED BANKING (built by the app from every transaction of every statement; copy exactly)",
+            "\n".join(lines) + "\n\n" + _table(head, rows))
+
+
 def wanted(question: str, focus: bool) -> bool:
     """A question that asks for a statement analysis (or any question about the upload itself)."""
     return focus or bool(_ASK.search(question or ""))

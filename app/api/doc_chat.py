@@ -216,6 +216,7 @@ class SettingsIn(BaseModel):
     retained_quota_mb: int | None = None
     small_chunks: int | None = None
     context_chars: int | None = None
+    specific_chars: int | None = None
 
 
 @router.get("/admin/settings")
