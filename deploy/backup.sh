@@ -37,10 +37,16 @@ fi
 # reading of every scanned page again). Chat uploads and Document Chat's temporary files are left out: they are
 # users' private files, deleted after their retention period, and a backup would keep them past it (documents a
 # user chose to save, storage/doc_chat/retained, are backed up).
-tar -czf "$DEST/files.tar.gz" --exclude='storage/*.db' --exclude='storage/*.db-wal' --exclude='storage/*.db-shm' \
+# While the app runs, SQLite creates and removes its -wal / -shm / -journal files in storage/ (left out here: the
+# databases are copied above with SQLite's online backup), so tar may see the folder change and exit 1 ("file
+# changed as we read it"). That is a warning, not a failed backup; any other code still stops the script.
+rc=0
+tar -czf "$DEST/files.tar.gz" --warning=no-file-changed \
+    --exclude='storage/*.db' --exclude='storage/*.db-wal' --exclude='storage/*.db-shm' --exclude='storage/*.db-journal' \
     --exclude='storage/vectors.npz' --exclude='storage/.vectors.npz.*' \
     --exclude='storage/raw_index.db*' --exclude='storage/raw_extract' --exclude='storage/attachments' \
-    --exclude='storage/doc_chat/tmp' storage kb
+    --exclude='storage/doc_chat/tmp' storage kb || rc=$?
+[ "$rc" -le 1 ] || { echo "backup $STAMP: tar failed ($rc)" >&2; exit "$rc"; }
 find backups -maxdepth 1 -type d -name '20*' -mtime +14 -exec rm -rf {} +    # keep two weeks on the server
 
 REMOTE=${BACKUP_REMOTE:-$(sed -n 's/^BACKUP_REMOTE=\([^ #]*\).*/\1/p' .env 2>/dev/null | tail -n 1)}
