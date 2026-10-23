@@ -135,12 +135,22 @@ def defaults() -> dict:
             "context_chars": s.doc_chat_context_chars}
 
 
+# Every request reads the settings, several times: the admin's stored values are kept for CONF_TTL_S (a change made
+# in this process applies at once; one made by another process within CONF_TTL_S).
+CONF_TTL_S = 5.0
+_stored_conf: Dict[str, tuple] = {}      # database path -> (read at, stored values)
+
+
 def conf() -> dict:
     """The settings in force: the admin's values over the .env defaults."""
     import json
-    with closing(_conn()) as c:
-        stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM doc_settings")}
-    return {**defaults(), **{k: v for k, v in stored.items() if k in SETTINGS}}
+    path = str(_db_path())
+    hit = _stored_conf.get(path)
+    if hit is None or time.monotonic() - hit[0] > CONF_TTL_S:
+        with closing(_conn()) as c:
+            stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM doc_settings")}
+        hit = _stored_conf[path] = (time.monotonic(), stored)
+    return {**defaults(), **{k: v for k, v in hit[1].items() if k in SETTINGS}}
 
 
 def update_conf(values: dict) -> dict:
@@ -170,6 +180,7 @@ def update_conf(values: dict) -> dict:
         if clean:
             _event(c, "settings_changed", detail=json.dumps(clean))
         c.commit()
+    _stored_conf.pop(str(_db_path()), None)
     return conf()
 
 
@@ -814,7 +825,11 @@ def metrics(hours: int = 24) -> dict:
                     "regenerated": n.get("answer_regenerated", 0),
                     "seconds_p50": _pct(seconds(ans, "seconds"), 50), "seconds_p95": _pct(seconds(ans, "seconds"), 95),
                     "first_token_s_p50": _pct(seconds(ans, "first_token_s"), 50),
-                    "search_s_p50": _pct(seconds(ans, "search_s"), 50), "search_s_p95": _pct(seconds(ans, "search_s"), 95)},
+                    "search_s_p50": _pct(seconds(ans, "search_s"), 50), "search_s_p95": _pct(seconds(ans, "search_s"), 95),
+                    # the answers' input served from the AI provider's prompt cache (OpenAI): cheaper and faster
+                    "input_tokens_p50": _pct(seconds(ans, "input_tokens"), 50),
+                    "provider_cached_share": round(sum(seconds(ans, "cached_tokens")) / sum(seconds(ans, "input_tokens")), 3)
+                    if sum(seconds(ans, "input_tokens")) else None},
         "cleanup": {"runs": n.get("sweep", 0), "files_deleted": n.get("file_deleted", 0),
                     "bytes_freed": nbytes.get("file_deleted", 0), "failures": n.get("file_delete_failed", 0)},
         "storage": storage_report(),

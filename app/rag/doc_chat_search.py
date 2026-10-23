@@ -19,11 +19,14 @@ app/services/doc_chat_store.session_files). The knowledge base is never searched
     the reranker cannot tell such codes apart and would otherwise rank a neighbour's figures above them.
 Duplicate passages (the same text in two files) are sent once. Each passage carries its file and its page /
 sheet label for the citation."""
+import os
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import List, Sequence, Tuple
 
-from app.rag import attachment_search as base
+from app.rag import attachment_search as base, doc_memory
 from app.services import doc_chat_store as store
 from app.services.doc_chat_process import INDEX
 
@@ -48,9 +51,69 @@ class Passage:
     score: float = 0.0
 
 
+class Index:
+    """A file's chunks and vectors as read from disk, with their keyword statistics (made on first use)."""
+
+    def __init__(self, chunks, vecs):
+        self.chunks, self.vecs, self._terms = chunks, vecs, None
+        self.size = _size(chunks or [])
+
+    @property
+    def terms(self) -> base.Terms:
+        if self._terms is None:
+            self._terms = base.Terms(base.chunk_texts(self.chunks or []))
+        return self._terms
+
+
+# A question reads a file's index several times (its size, the search, the row match, the coverage), and the next
+# question on the same files reads it again: the most recent indexes are kept in memory (at most CACHE_INDEXES files
+# and CACHE_CHARS characters of text; the keyword statistics take about ten times the text), keyed by their files'
+# modification times (a file read again gets a new entry), and forgotten with the file (app/rag/doc_memory.py).
+CACHE_INDEXES = 32
+CACHE_CHARS = 8_000_000
+_indexes: "OrderedDict[tuple, Index]" = OrderedDict()
+_indexes_lock = threading.Lock()
+
+
+def _stamp(p: str):
+    try:
+        st = os.stat(p)
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
+def index(row: dict) -> Index:
+    base_path = str(store.file_dir(row) / INDEX)
+    key = (base_path, _stamp(f"{base_path}.chunks.json"), _stamp(f"{base_path}.vec.npy"))
+    with _indexes_lock:
+        got = _indexes.get(key)
+        if got is not None:
+            _indexes.move_to_end(key)
+            return got
+    got = Index(*base.load(base_path))
+    if got.chunks and key[1] is not None and got.size <= CACHE_CHARS:
+        with _indexes_lock:
+            _indexes[key] = got
+            while len(_indexes) > CACHE_INDEXES or sum(x.size for x in _indexes.values()) > CACHE_CHARS:
+                _indexes.popitem(last=False)
+        doc_memory.remember(_indexes, key, row["id"])
+    return got
+
+
 def _load(row: dict):
-    folder = store.file_dir(row)
-    return base.load(str(folder / INDEX))
+    ix = index(row)
+    return ix.chunks, ix.vecs
+
+
+def _index_of(row: dict) -> Index:
+    """The file's Index with its keyword statistics: the cached one when _load gave the cached chunks."""
+    chunks, vecs = _load(row)
+    with _indexes_lock:
+        for x in _indexes.values():
+            if x.chunks is chunks:
+                return x
+    return Index(chunks, vecs)
 
 
 def _exact(question: str, docs) -> List[Tuple[int, int]]:
@@ -60,10 +123,10 @@ def _exact(question: str, docs) -> List[Tuple[int, int]]:
     if not codes:
         return []
     found = {w: [] for w in codes}
-    for d, (_, chunks, _) in enumerate(docs):
-        for i, c in enumerate(chunks):
-            terms = set(base._terms(c["label"] + " " + c["text"]))
-            for w in codes & terms:
+    for d, doc in enumerate(docs):                        # (file, chunks, vecs[, Index])
+        ix = doc[3] if len(doc) > 3 else Index(doc[1], None)
+        for i, tf in enumerate(ix.terms.tf):
+            for w in codes.intersection(tf):
                 found[w].append((d, i))
     return list(dict.fromkeys(x for hits in found.values() if len(hits) <= EXACT_MAX_CHUNKS for x in hits))
 
@@ -88,24 +151,27 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS, variant
     matches join the candidates, and the reranker still judges every candidate against the question as asked."""
     docs = []
     for f in files:
-        chunks, vecs = _load(f)
-        if chunks:
-            docs.append((f, chunks, vecs))
+        ix = _index_of(f)
+        if ix.chunks:
+            docs.append((f, ix.chunks, ix.vecs, ix))
     if not docs:
         return []
-    total = sum(_size(chunks) for _, chunks, _ in docs)
+    total = sum(ix.size for *_, ix in docs)
     if total <= budget:                                   # small documents: send everything
-        return [Passage(f["id"], f["name"], c["label"], c["text"], i) for f, chunks, _ in docs for i, c in enumerate(chunks)]
+        return [Passage(f["id"], f["name"], c["label"], c["text"], i) for f, chunks, *_ in docs for i, c in enumerate(chunks)]
     queries = [question, *[v for v in variants if v and v != question]]
+    # Each wording is embedded once for all the files (only when a file has vectors).
+    qvecs = {q: base.query_vector(q) for q in queries} \
+        if not base.is_summary(question) and any(vecs is not None for _, _, vecs, _ in docs) else {}
     cands = []                                            # (doc index, chunk index)
     if base.is_summary(question):
         share = budget // len(docs)
-        for d, (f, chunks, vecs) in enumerate(docs):
+        for d, (f, chunks, vecs, _) in enumerate(docs):
             cands += [(d, i) for i in base.select(question, chunks, vecs, share)]
         ranked = [(1.0, d, i) for d, i in cands]
     else:
-        for d, (f, chunks, vecs) in enumerate(docs):
-            lists = [base.candidates(q, chunks, vecs, PER_FILE_CANDIDATES) for q in queries]
+        for d, (f, chunks, vecs, ix) in enumerate(docs):
+            lists = [base.candidates(q, chunks, vecs, PER_FILE_CANDIDATES, ix.terms, qvecs.get(q)) for q in queries]
             cands += [(d, i) for i in base._rrf(*lists)[:PER_FILE_CANDIDATES + VARIANT_CANDIDATES * (len(queries) - 1)]]
         texts = [docs[d][1][i]["label"] + "\n" + docs[d][1][i]["text"] for d, i in cands]
         scores = base.rerank_scores(question, texts) or [1.0 / (1 + n) for n in range(len(cands))]
@@ -143,8 +209,8 @@ def search(question: str, files: List[dict], budget: int = BUDGET_CHARS, variant
                 for j in (i - r, i + r):
                     if 0 <= j < len(docs[d][1]) and _table(docs[d][1][j]["label"]) == _table(docs[d][1][i]["label"]):
                         take(sc * 0.5, d, j)
-        more = [[(d, i) for i in base.candidates(question, chunks, vecs, budget // 500)]
-                for d, (_, chunks, vecs) in enumerate(docs)]
+        more = [[(d, i) for i in base.candidates(question, chunks, vecs, budget // 500, ix.terms, qvecs.get(question))]
+                for d, (_, chunks, vecs, ix) in enumerate(docs)]
         for n in range(max(len(m) for m in more)):        # file by file in turn, so no file is crowded out
             for m in more:
                 if n < len(m):

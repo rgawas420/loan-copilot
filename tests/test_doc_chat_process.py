@@ -193,3 +193,22 @@ def test_search_never_reaches_another_chat_or_user():
     assert store.session_files(mu["id"], sid2) == []                      # my other chat: not linked
     me.delete(f"/api/doc-chat/sessions/{sid}/files/{f['id']}")
     assert store.session_files(mu["id"], sid) == []                       # removed: gone from search at once
+
+
+def test_a_files_index_is_read_once_and_forgotten_with_the_file(isolated):
+    from app.rag import doc_memory
+    c, u = _user()
+    sid = _chat(c)
+    f = _upload(c, sid, "policy.pdf", _policy())
+    assert process.process(f["id"]) == "ready"
+    row = store.file_by_id(f["id"])
+    first = doc_chat_search.index(row)
+    assert first.chunks and doc_chat_search.index(row) is first           # asked again: from memory
+    assert doc_chat_search._index_of(row) is first and doc_memory.held(f["id"]) >= 1
+    assert any("Processing fee" in p.text for p in doc_chat_search.search("processing fee", [row], 3000))
+    (store.file_dir(row) / "index.chunks.json").write_text(json.dumps([{"label": "Page 1", "text": "read again"}]),
+                                                           encoding="utf-8")
+    assert doc_chat_search.index(row).chunks == [{"label": "Page 1", "text": "read again"}]   # changed on disk: new entry
+    c.delete(f"/api/doc-chat/sessions/{sid}/files/{f['id']}")
+    assert doc_memory.held(f["id"]) == 0
+    assert not [x for x in doc_chat_search._indexes.values() if x is first or x.chunks[0]["text"] == "read again"]

@@ -26,7 +26,7 @@ from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_policy,
                      financials, grounding, gst, income_docs, language, statement)
-from app.rag.llm import get_llm
+from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
 
@@ -416,11 +416,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         ext = "\n\n".join(f"{title}:\n{b}" for title, b in [*sections, cov])
         return ctx, ext, _messages(ctx, ext, rules, history, question, q)
     context, extra, msgs = assemble()
-    llm = get_llm("rag", max_tokens=max_tokens)
+    # The same files, the same key: OpenAI keeps the documents' prompt cached for the chat's next questions.
+    llm = cache_keyed(get_llm("rag", max_tokens=max_tokens), f"doc-chat-{sig[:32]}")
     if llm is None:
         raise RuntimeError("The AI model is not configured, so answers are unavailable.")
     yield "status", {"stage": "write", "text": "Preparing answer"}
-    parts, t_first, shrunk = [], None, False
+    parts, t_first, shrunk, usage = [], None, False, {}
     # A provider that refuses the request for its size: first what fits the smaller of the two models' windows,
     # then the best passages of the small budget.
     retry = min(budget, min(context_budget.fits(m, max_tokens, len(extra) + len(rules) + fixed_chars)
@@ -430,6 +431,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         while True:
             try:
                 for chunk in llm.stream(msgs):
+                    um = getattr(chunk, "usage_metadata", None)              # sent with the last chunk
+                    usage = um if isinstance(um, dict) and um else usage
                     if chunk.content:
                         t_first = t_first or time.perf_counter() - t0
                         parts.append(chunk.content)
@@ -475,10 +478,14 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             "context_chars": len(context) + len(extra), "unsupported": figures,
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,
+            # the answer's input tokens, and how many of them the provider served from its prompt cache
+            "input_tokens": usage.get("input_tokens"),
+            "cached_tokens": (usage.get("input_token_details") or {}).get("cache_read"),
             "not_found": NOT_FOUND.lower()[:30] in answer.lower()}
     mid = store.add_message(owner, sid, "assistant", answer, sources, meta)
     store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
-                                                                                 "search_s", "first_token_s", "not_found")},
+                                                                                 "search_s", "first_token_s", "not_found",
+                                                                                 "input_tokens", "cached_tokens")},
                                                           "unsupported": len(figures)}))
     yield "sources", sources
     if figures:

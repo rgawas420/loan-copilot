@@ -420,3 +420,26 @@ searched (passages); at 200,000 or more it is sent whole on both models. Its pri
 read bank statements only (a GST or ITR question uses its reader). Only the financials reader selects pages (40,000
 characters of a long upload, now noted in the answer); GST reads up to 8 parts of 30,000 characters per file and
 income documents 8, each noting what was not read.
+
+
+## 13. Load and cost (scaling phase 1)
+
+What each question costs the server and the AI provider, cut without changing what is sent or how it is ranked:
+
+- **Indexes kept in memory.** A question read a file's `index.chunks.json` / `index.vec.npy` five to seven times
+  (its size, the search, the row match, the coverage...) and the next question read them again. The most recent
+  32 files (at most 8 million characters of text) are now kept (`doc_chat_search.index`), keyed by the files'
+  modification time and size, so a file read again gets a new entry; they are forgotten with the file
+  (`doc_memory`, like the analyses).
+- **Keyword statistics made once.** BM25 re-tokenised every chunk for each wording of the question (up to four)
+  and again for the extra candidates; the word counts are now made once per file (`attachment_search.Terms`) and
+  give the same scores. Each wording is embedded once for all the files, not once per file.
+  Measured on a 1,600-chunk (300-page) synthetic file: loading and keyword search 0.86 s per question before,
+  0.11 s for the first question after, 0.02 s for the next (the reranker, about 1 s on CPU, is unchanged).
+- **Settings read from memory.** `store.conf()` opened the database on every call (several per request); the
+  stored values are now kept for 5 s (`CONF_TTL_S`). A change in the admin console applies at once in this process.
+- **OpenAI prompt cache.** The answer call carries `prompt_cache_key = doc-chat-<files signature>`, so the questions
+  of a chat on the same files reach the same cache and the documents (the start of the prompt) are billed at the
+  cached-input price. Only OpenAI's own API gets the key: never Groq, a partner's OpenAI-compatible endpoint,
+  Anthropic or Gemini (`llm.cache_keyed`). Each answer records `input_tokens` and `cached_tokens`; the admin metrics
+  show `input_tokens_p50` and `provider_cached_share` (cached ÷ input tokens).

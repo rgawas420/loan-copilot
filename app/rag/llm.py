@@ -165,6 +165,26 @@ def model_name(llm) -> Optional[str]:
     return getattr(llm, "model_name", None)
 
 
+def cache_keyed(llm, key: str):
+    """The model with OpenAI's prompt_cache_key set: requests sharing a long prompt start (the same documents) and the
+    same key reach the same prompt cache, so a follow-up pays the cached-input price for them. Only OpenAI's own API
+    takes the key; any other model (Groq, an OpenAI-compatible endpoint, Anthropic, Gemini) is returned unchanged, and
+    in a FailoverChat only the OpenAI model gets it."""
+    from app.rag.failover import FailoverChat
+    if llm is None:
+        return None
+    if isinstance(llm, FailoverChat):
+        return FailoverChat([(p, cache_keyed(m, key), n) for p, m, n in llm.models],
+                            cache_keyed(llm.solo, key) if llm.solo is not None else None)
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError:
+        return llm
+    if isinstance(llm, ChatOpenAI) and not llm.openai_api_base:
+        return llm.bind(prompt_cache_key=key)
+    return llm
+
+
 def rag_params(prov: Optional[str] = None) -> dict:
     """The exact generation parameters for grounded answers (also shown in traces and golden-test runs)."""
     s = get_settings()

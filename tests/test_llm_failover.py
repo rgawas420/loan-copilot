@@ -386,3 +386,18 @@ def test_chat_with_both_providers_down_shows_a_clear_error_and_no_answer(monkeyp
     err = dict(ev)["error"]
     assert err["code"] == "rate_limited" and "daily usage limit" in err["message"] and not err["partial"]
     assert not [k for k, _ in ev if k == "token"]
+
+
+def test_the_prompt_cache_key_reaches_openai_only():
+    from langchain_groq import ChatGroq
+    from langchain_openai import ChatOpenAI
+    oa = ChatOpenAI(model="gpt-5-mini", api_key="x")
+    gq = ChatGroq(model="llama-3.3-70b-versatile", api_key="x")
+    compatible = ChatOpenAI(model="some-model", api_key="x", base_url="https://llm.example.com/v1")
+    keyed = llm.cache_keyed(oa, "doc-chat-k1")
+    assert keyed.kwargs == {"prompt_cache_key": "doc-chat-k1"} and llm.model_name(keyed) == "gpt-5-mini"
+    assert oa._get_request_payload([("user", "hi")], **keyed.kwargs)["prompt_cache_key"] == "doc-chat-k1"
+    assert llm.cache_keyed(gq, "k") is gq and llm.cache_keyed(compatible, "k") is compatible and llm.cache_keyed(None, "k") is None
+    both = llm.cache_keyed(failover.FailoverChat([("openai", oa, "gpt-5-mini"), ("groq", gq, "llama")], oa), "k2")
+    assert both.models[0][1].kwargs == {"prompt_cache_key": "k2"} and both.models[1][1] is gq   # Groq never gets it
+    assert both.solo.kwargs == {"prompt_cache_key": "k2"} and both.model_name == "gpt-5-mini"

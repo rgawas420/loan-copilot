@@ -129,20 +129,34 @@ def _terms(text: str) -> List[str]:
     return [w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in _STOP and (len(w) > 2 or w.isdigit())]
 
 
-def _bm25(query: str, docs: Sequence[str], k1: float = 1.5, b: float = 0.75) -> List[float]:
-    toks = [_terms(d) for d in docs]
-    n = len(toks) or 1
-    avg = sum(len(t) for t in toks) / n or 1
-    df = Counter(w for t in toks for w in set(t))
+class Terms:
+    """The keyword statistics of a list of texts (each one's word counts, and how many texts hold each word), worked
+    out once: a file searched with several wordings of a question, or asked about again, is not re-tokenised."""
+
+    def __init__(self, docs: Sequence[str]):
+        self.tf = [Counter(_terms(d)) for d in docs]
+        self.lens = [sum(c.values()) for c in self.tf]
+        self.n = len(self.tf) or 1
+        self.avg = sum(self.lens) / self.n or 1
+        self.df = Counter(w for c in self.tf for w in c)
+
+
+def chunk_texts(chunks: List[dict]) -> List[str]:
+    """What the keyword search and the reranker read of each chunk: its label, then its text."""
+    return [c["label"] + "\n" + c["text"] for c in chunks]
+
+
+def _bm25(query: str, docs: Sequence[str], k1: float = 1.5, b: float = 0.75, terms: Optional[Terms] = None) -> List[float]:
+    t = terms or Terms(docs)
     q = list(dict.fromkeys(_terms(query)))
+    idf = {w: math.log(1 + (t.n - t.df[w] + 0.5) / (t.df[w] + 0.5)) for w in q if t.df[w]}
     out = []
-    for t in toks:
-        tf = Counter(t)
+    for tf, ln in zip(t.tf, t.lens):
         s = 0.0
-        for w in q:
-            if tf[w]:
-                idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
-                s += idf * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * len(t) / avg))
+        for w, wi in idf.items():
+            f = tf.get(w)
+            if f:
+                s += wi * f * (k1 + 1) / (f + k1 * (1 - b + b * ln / t.avg))
         out.append(s)
     return out
 
@@ -190,16 +204,27 @@ def is_summary(question: str) -> bool:
     return bool(_SUMMARY.search(question or ""))
 
 
-def candidates(question: str, chunks: List[dict], vecs=None, k: int = CANDIDATES) -> List[int]:
-    """The k most promising chunks: keyword (BM25) and embedding rankings fused (keyword only without vectors)."""
-    texts = [c["label"] + "\n" + c["text"] for c in chunks]
-    kw = _bm25(expand(question), texts)
+def query_vector(question: str):
+    """The question's embedding (float32), or None when the embedding model fails."""
+    try:
+        import numpy as np
+        from app.rag.vectorstore import get_embeddings
+        return np.asarray(get_embeddings().embed_query(question), dtype="float32")
+    except Exception as e:
+        log.warning("Embedding a question failed (keyword only): %s", type(e).__name__)
+        return None
+
+
+def candidates(question: str, chunks: List[dict], vecs=None, k: int = CANDIDATES, terms: Optional[Terms] = None,
+               qvec=None) -> List[int]:
+    """The k most promising chunks: keyword (BM25) and embedding rankings fused (keyword only without vectors).
+    terms: the chunks' keyword statistics and qvec: the question's embedding, when the caller already has them."""
+    kw = _bm25(expand(question), [] if terms else chunk_texts(chunks), terms=terms)
     rankings = [[i for i in sorted(range(len(chunks)), key=lambda i: -kw[i]) if kw[i] > 0]]
-    if vecs is not None:
+    q = (qvec if qvec is not None else query_vector(question)) if vecs is not None else None
+    if q is not None:                                     # (a failed embedding was logged by query_vector)
         try:
             import numpy as np
-            from app.rag.vectorstore import get_embeddings
-            q = np.asarray(get_embeddings().embed_query(question), dtype="float32")
             rankings.append([int(i) for i in np.argsort(-(vecs @ q))])
         except Exception as e:
             log.warning("Embedding search over a document failed (keyword only): %s", type(e).__name__)

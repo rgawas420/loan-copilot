@@ -157,6 +157,31 @@ def test_loan_terms_worded_differently_still_match():
     assert candidates("What do I pay to close my loan early?", chunks)[0] == 17
 
 
+def test_keyword_statistics_made_once_score_as_before():
+    import math
+    from collections import Counter
+
+    def reference(query, docs, k1=1.5, b=0.75):           # the BM25 before the statistics were kept
+        toks = [search._terms(d) for d in docs]
+        n = len(toks) or 1
+        avg = sum(len(t) for t in toks) / n or 1
+        df = Counter(w for t in toks for w in set(t))
+        out = []
+        for t in toks:
+            tf = Counter(t)
+            out.append(sum(math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5)) * tf[w] * (k1 + 1)
+                           / (tf[w] + k1 * (1 - b + b * len(t) / avg)) for w in dict.fromkeys(search._terms(query)) if tf[w]))
+        return out
+
+    docs = ["Page 3\nProcessing fee 1% of the loan amount", "Rate of interest 9.5% p.a. floating, rate reset yearly",
+            "Foreclosure charges nil after 12 EMIs; foreclosure by own funds", "", "fee fee fee waiver on fee"]
+    terms = search.Terms(docs)
+    for q in ("processing fee", "close my loan early", "rate of interest", "nothing matches", "fee 2024"):
+        assert search._bm25(search.expand(q), [], terms=terms) == pytest.approx(reference(search.expand(q), docs), abs=1e-12)
+    chunks = [{"label": d.split("\n")[0] if "\n" in d else "", "text": d.split("\n")[-1]} for d in docs]
+    assert search.candidates("processing fee", chunks) == search.candidates("processing fee", chunks, terms=search.Terms(search.chunk_texts(chunks)))
+
+
 def test_scanned_pages_are_labelled_ocr():
     from app.rag.attachment_search import chunks_from_parts
     from app.services.ingestion import Part

@@ -267,3 +267,14 @@ def test_admin_storage_and_cleanup():
     assert "sessions_expired" in c.post("/api/doc-chat/admin/cleanup").json()
     plain, _ = _user()
     assert plain.get("/api/doc-chat/admin/storage").status_code == 403
+
+
+def test_settings_are_kept_in_memory_and_a_change_applies_at_once(monkeypatch):
+    assert store.conf()["context_chars"] == store.defaults()["context_chars"]
+    assert store.update_conf({"context_chars": 5000})["context_chars"] == 5000     # this process: at once
+    with store.closing(store._conn()) as db:                              # another process's change ...
+        db.execute("UPDATE doc_settings SET value='6000' WHERE key='context_chars'")
+        db.commit()
+    assert store.conf()["context_chars"] == 5000                          # ... within CONF_TTL_S: not yet
+    monkeypatch.setattr(store, "CONF_TTL_S", -1)
+    assert store.conf()["context_chars"] == 6000                          # ... after it: read again
