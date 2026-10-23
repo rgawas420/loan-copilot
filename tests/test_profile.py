@@ -212,3 +212,52 @@ def test_the_table_shows_the_first_bankers_and_the_rest_go_to_also_check():
               f"\n\n### Customer Profile\n| Field | Details |\n|---|---|\n| Loan Type | Home Loan |")
     assert followup.read_lenders(answer) == ([f"Lender {i}" for i in range(5)], ["Lender 5", "Lender 6", "Aavas Financiers"])
     assert followup.read_table(answer)[0]["loan_type"] == "Home Loan"     # follow-ups still find the customer
+
+
+SCHOOL_Q = ("I have customer who has school business. he has annual turnover of 2.5 cr he earns 50% margin from "
+            "business. He has already taken loan from avanse finance for 13%ROI, he has given total property of 13 cr "
+            "value. now he want to trasfer loan to other bank for lower rate of interest. Property type is sheti "
+            "navikas property, which bank or finace will pride loan. location Pune")
+
+
+def test_a_turnover_is_not_income_and_a_stated_margin_gives_the_surplus():
+    f = {"annual_income": "2.5 cr", "property_location": "Pune"}
+    profile._fix_turnover(SCHOOL_Q, f)
+    assert f == {"annual_turnover": "2.5 cr", "profit_margin": "50%", "property_location": "Pune"}
+    c = profile.compute({**f, "loan_type": "LAP", "interest_rate": "13%"})
+    assert c["income_basis"] == "margin" and round(c["income"]) == 1041667          # 1.25 cr a year / 12
+    assert "income ₹10.42 lakh a month (the stated 50% margin on ₹2.50 crore turnover" in c["assumptions"]
+    only = profile.compute({"annual_turnover": "2.5 cr"})                         # no margin: nothing assumed
+    assert not only["computed"] and "turnover is not income" in only["reason"]
+
+
+def test_a_school_takeover_is_a_balance_transfer_case_with_its_figures():
+    f = {"loan_type": "LAP", "property_location": "Pune", "existing_loans": "loan from avanse finance",
+         "interest_rate": "13%ROI", "property_value": "13 cr", "annual_turnover": "2.5 cr", "profit_margin": "50%",
+         "property_type": "sheti navikas property", "business_details": "school business"}
+    p = profile.Profile(question=SCHOOL_Q, fields=f, calc=profile.compute(f))
+    assert p.balance_transfer and "School / educational institution" in p.case_topics()
+    assert "balance transfer" in p.case_type() and "school" in p.search and "balance transfer" in p.search
+    t = p.figures_table()
+    for row in ("| Calculated annual surplus | ₹1.25 crore |", "| Average monthly surplus | ₹10.42 lakh |",
+                "| Existing interest rate | 13% |", "| Property value stated | ₹13.00 crore |"):
+        assert row in t, row
+    assert any("outstanding amount" in m for m in p.missing_for_eligibility())
+    names = [n for n, _ in p.sections()]
+    assert names[0].startswith("CASE TYPE") and names[1].startswith("CASE FIGURES")
+
+
+def test_a_plain_salaried_case_has_no_case_type():
+    p = profile.Profile(question=PROFILE_Q, fields=FIELDS, calc=profile.compute(FIELDS))
+    assert not p.balance_transfer and p.case_topics() == [] and p.case_type() == "" and p.find_fit() == []
+    assert not any(n.startswith(("CASE TYPE", "CASE FIGURES", "FIT LENDERS")) for n, _ in p.sections())
+
+
+def test_fit_lenders_are_ranked_by_how_many_case_topics_their_material_names(monkeypatch):
+    import app.rag.survey as survey
+    doc = lambda l: Document(id=l, page_content=f"Lender: {l}\nschool")
+    found = {'"school"': {"A Bank": doc("A Bank"), "B Bank": doc("B Bank")}, '"agricultural"': {"B Bank": doc("B Bank")}}
+    monkeypatch.setattr(survey, "best_by_lender",
+                        lambda match, limit=0: (next((v for k, v in found.items() if k in match), {}), 0))
+    p = profile.Profile(question="school on agricultural land", fields={})
+    assert p.find_fit() == ["B Bank", "A Bank"] and set(p.fit) == {"A Bank", "B Bank"}

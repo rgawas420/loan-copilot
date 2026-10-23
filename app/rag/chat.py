@@ -186,8 +186,15 @@ class Prepared:
                      "detail": "answered from the user's attachments; the knowledge base was not searched"}]})
         elif profile:      # a customer profile: the app picks the bankers; a focused query finds the product's policy
             lt = profile.loan_type or loan_type or ""
+            fit = [] if profile.lenders else profile.find_fit()     # "school business": lenders that fund schools
             self.bankers = (bankers.find(lt, profile.city, profile.lenders or None, profile.exclude or None)
                             if profile.lenders or profile.exclude else bankers.find(lt, profile.city))
+            if fit:            # the fitting lenders' RMs first; the city's other bankers stay in "Also check"
+                first = bankers.find(lt, profile.city, fit, profile.exclude or None)
+                if first.top:
+                    first.also = [l for l in dict.fromkeys(first.also + self.bankers.lenders + self.bankers.also)
+                                  if l not in first.lenders]
+                    self.bankers = first
             profile.eligibility = lender_eligibility.evaluate_all(profile.fields, self.bankers.lenders + profile.explain)
             stop = _profile_stop(profile, self.bankers)
             if stop:           # the app answers itself: no further lenders, or the RM lists could not be read
@@ -247,8 +254,10 @@ class Prepared:
         if self.bankers:   # the chosen bankers' lists first ([S1]...), then at most 3 policy passages
             # Other contact-list passages are left out: their raw rows (other lenders, older numbers) only compete
             # with the app's de-duplicated choice, and the model picked from them instead.
-            docs = self.bankers.documents() + [d for d in docs if d.metadata.get("source") not in
-                                               {b.path for b in self.bankers.top} and not _is_contacts(d)][:PROFILE_POLICY_PASSAGES]
+            fit = list(profile.fit.values()) if profile else []       # each fitting lender's passage
+            docs = self.bankers.documents() + fit + [d for d in docs if d.metadata.get("source") not in
+                                                     {b.path for b in self.bankers.top} and not _is_contacts(d)
+                                                     and d.id not in {f.id for f in fit}][:PROFILE_POLICY_PASSAGES]
         if self.lookup:     # the exact rows first; chunks of the same files would only repeat (part of) them
             docs = self.lookup.documents() + [d for d in docs if d.metadata.get("source") not in self.lookup.paths]
         if self.survey:     # one passage per lender; the search's passages only repeat the same flyers

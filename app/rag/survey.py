@@ -82,32 +82,7 @@ def find(question: str, banks: List[str], products: List[str] = ()) -> Optional[
     asked = detect(question, banks)
     if not asked:
         return None
-    from app.rag.retrieval import _active
-    from app.services.knowledge_base import CORPUS, _db
-    match = " AND ".join(f"({_match(t)})" for t in asked)
-    try:
-        with closing(_db()) as db:
-            rows = db.execute("SELECT id, meta, text, bm25(kb_fts) AS score FROM kb_fts WHERE kb_fts MATCH ? "
-                              "ORDER BY score LIMIT ?", (match, MAX_HITS)).fetchall()
-    except Exception:
-        log.exception("Lender survey search failed")
-        return None
-    active = _active()
-    best: Dict[str, Document] = {}
-    total = 0
-    for r in rows:
-        meta = json.loads(r["meta"])
-        if meta.get("corpus") == CORPUS and (meta.get("status") not in (None, "", "ACTIVE") or (
-                active is not None and meta.get("sha") and active.get(meta.get("source")) not in (None, meta["sha"]))):
-            continue
-        lender = meta.get("bank") or entities.page_lender(r["text"])
-        if not lender:
-            continue                      # a passage that names no lender cannot say which lender accepts it
-        total += 1
-        if lender not in best and len(best) < MAX_LENDERS:
-            best[lender] = Document(id=r["id"], page_content=f"Lender: {lender}\n{r['text']}",
-                                    metadata={**meta, "bank": lender, "match": "survey",
-                                              "keyword_score": round(-r["score"], 4)})
+    best, total = best_by_lender(" AND ".join(f"({_match(t)})" for t in asked))
     if not best:
         return None
     s = Survey(topic=" + ".join(asked), lenders=list(best), docs=list(best.values()), total=total)
@@ -121,6 +96,37 @@ def find(question: str, banks: List[str], products: List[str] = ()) -> Optional[
     else:
         _flyer_numbers(s.docs)
     return s
+
+
+def best_by_lender(match: str, limit: int = MAX_LENDERS) -> tuple:
+    """({lender: its best passage}, passages read) for a keyword-index MATCH expression: active documents only, a
+    passage naming no lender left out. Also used by a customer profile's lender fit (app/rag/profile.py)."""
+    from app.rag.retrieval import _active
+    from app.services.knowledge_base import CORPUS, _db
+    try:
+        with closing(_db()) as db:
+            rows = db.execute("SELECT id, meta, text, bm25(kb_fts) AS score FROM kb_fts WHERE kb_fts MATCH ? "
+                              "ORDER BY score LIMIT ?", (match, MAX_HITS)).fetchall()
+    except Exception:
+        log.exception("Lender survey search failed")
+        return {}, 0
+    active = _active()
+    best: Dict[str, Document] = {}
+    total = 0
+    for r in rows:
+        meta = json.loads(r["meta"])
+        if meta.get("corpus") == CORPUS and (meta.get("status") not in (None, "", "ACTIVE") or (
+                active is not None and meta.get("sha") and active.get(meta.get("source")) not in (None, meta["sha"]))):
+            continue
+        lender = meta.get("bank") or entities.page_lender(r["text"])
+        if not lender:
+            continue                      # a passage that names no lender cannot say which lender accepts it
+        total += 1
+        if lender not in best and len(best) < limit:
+            best[lender] = Document(id=r["id"], page_content=f"Lender: {lender}\n{r['text']}",
+                                    metadata={**meta, "bank": lender, "match": "survey",
+                                              "keyword_score": round(-r["score"], 4)})
+    return best, total
 
 
 def _city(question: str) -> str:
