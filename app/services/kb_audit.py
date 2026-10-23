@@ -19,7 +19,7 @@ ACTIONS = {
     "reject": "Rejected an upload", "process": "Processed", "remove": "Removed from the knowledge base",
     "archive": "Archived", "restore": "Restored", "delete": "Deleted", "rollback": "Rolled back",
     "merge": "Merged duplicates", "verify": "Verified text", "unverify": "Removed verified text",
-    "metadata": "Changed metadata", "authority": "Changed source priority",
+    "metadata": "Changed metadata", "authority": "Changed source priority", "approval": "Changed approval",
     "duplicate": "Skipped a duplicate file",
     "alias": "Changed a name alias",
     "official_site": "Changed an official website",

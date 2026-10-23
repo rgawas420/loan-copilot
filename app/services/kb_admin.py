@@ -222,7 +222,8 @@ def overview() -> dict:
                       "versions": d.get("versions") or 0, "label": d.get("label") or "",
                       "effective_from": d.get("effective_from"), "effective_until": d.get("effective_until"),
                       "extraction": d.get("extraction") or "",
-                      **({k: authority[f["path"]][k] for k in ("priority", "source_label", "notes")}
+                      **({k: authority[f["path"]][k] for k in ("priority", "source_label", "notes", "approval",
+                                                               "approved_by", "approved_at")}
                          if f["path"] in authority else {})})
     arch = _archive_root()
     archived = [{k: v for k, v in _info(p, arch).items() if k != "_mtime"} for p in kb.discover(arch)] if arch.is_dir() else []

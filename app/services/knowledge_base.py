@@ -105,7 +105,8 @@ def _doc_type(db, rel: str, parts) -> str:
 
 _migrated: set = set()
 VERSION_COLUMNS = {"file": "TEXT", "label": "TEXT", "effective_from": "TEXT", "effective_until": "TEXT",
-                   "extraction": "TEXT"}
+                   "extraction": "TEXT",
+                   "approved_by": "TEXT", "approved_at": "TEXT"}     # an admin approved this imported version
 DOC_COLUMNS = {"source_type": "TEXT", "priority": "INTEGER",           # NULL: the default for the document type
                "doc_type": "TEXT"}                                     # NULL until inferred (see kb_versions)
 

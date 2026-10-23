@@ -21,14 +21,14 @@ const STATUS = {
 };
 const FILTERS = [["", "All statuses"], ["indexed", "Indexed"], ["keyword", "Keyword index"],
   ["attention", "Needs attention"], ["ocr", "Text not verified (OCR)"], ["pending", "Not processed"], ["failed", "Failed"],
-  ["active", "Queued or processing"]];
+  ["active", "Queued or processing"], ["unapproved", "Pending approval"]];
 const PAGE = 100;
 
 const size = (n) => (n == null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB`
   : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const matches = (f, status) => !status ||
-  (status === "ocr" ? f.extraction === "ocr" :
+  (status === "ocr" ? f.extraction === "ocr" : status === "unapproved" ? f.approval === "pending" :
     status === "attention" ? ["failed", "pending", "unsupported", "too_large"].includes(f.status) || f.extraction === "ocr"
     : status === "active" ? ["queued", "processing"].includes(f.status) : f.status === status);
 
@@ -1144,6 +1144,9 @@ export default function KnowledgeBase() {
   }
 
   const selected = [...sel];
+  // imported documents (Drive imports, the data package) are "pending approval" until an admin approves them
+  const toApprove = files.filter((f) => sel.has(f.path) && f.approval === "pending").map((f) => f.path);
+  const unapproved = files.filter((f) => f.approval === "pending").length;
   const allShownSelected = shown.length > 0 && shown.slice(0, limit).every((f) => sel.has(f.path));
   const toggleAll = () => setSel(allShownSelected ? new Set() : new Set(shown.slice(0, limit).map((f) => f.path)));
   const toggle = (p) => setSel((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
@@ -1164,6 +1167,7 @@ export default function KnowledgeBase() {
         <div className="stat"><span>Documents</span><b>{files.length}</b></div>
         <div className="stat"><span>Searchable</span><b>{(c.indexed || 0) + (c.keyword || 0)}</b></div>
         <div className="stat"><span>Needs attention</span><b className={attention ? "warn-num" : ""}>{attention}</b></div>
+        {unapproved > 0 && <div className="stat"><span>Pending approval</span><b className="warn-num">{unapproved}</b></div>}
         <div className="stat"><span>Sections indexed</span><b>{data.chunks.toLocaleString()}</b></div>
         <div className="stat"><span>Total size</span><b>{size(data.total_size)}</b></div>
         <div className="stat"><span>Vector store</span><b className="small-b">{data.store}</b></div>
@@ -1222,6 +1226,9 @@ export default function KnowledgeBase() {
         {selected.length > 0 && (
           <div className="bulk-bar">
             <b>{selected.length} selected</b>
+            {toApprove.length > 0 && (
+              <button className="btn btn-ghost btn-sm" onClick={() => act(() => api.kbApprove(toApprove), `Approved ${toApprove.length} file(s).`)}>
+                Approve{toApprove.length < selected.length ? ` ${toApprove.length} pending` : ""}</button>)}
             <button className="btn btn-ghost btn-sm" onClick={() => act(() => api.kbProcess(selected), `Reprocessing ${selected.length} file(s).`)}>Reprocess</button>
             <button className="btn btn-ghost btn-sm" onClick={() => act(() => api.kbArchive(selected), `Archived ${selected.length} file(s).`)}>Archive</button>
             <button className="btn btn-ghost btn-sm danger-text"
@@ -1257,13 +1264,21 @@ export default function KnowledgeBase() {
                       </td>
                       <td><span className={`tag ${st.cls}`} title={st.tip}>{st.label}</span>
                         {EXTRACTION[f.extraction] && <span className={`tag block-tag ${EXTRACTION[f.extraction].cls}`}
-                                                          title={EXTRACTION[f.extraction].tip}>{EXTRACTION[f.extraction].label}</span>}</td>
+                                                          title={EXTRACTION[f.extraction].tip}>{EXTRACTION[f.extraction].label}</span>}
+                        {f.approval === "pending" && <span className="tag block-tag warn"
+                          title="Imported document: its passages are marked “pending approval” until an admin approves this version">Pending approval</span>}
+                        {f.approval === "approved" && <span className="tag block-tag ok"
+                          title={`Approved by ${f.approved_by} on ${when(f.approved_at)}`}>Approved</span>}</td>
                       <td className="num">{f.chunks ?? ""}</td>
                       <td className="num nowrap">{size(f.size)}</td>
                       <td className="nowrap small">{when(f.processed)}</td>
                       <td className="actions">
                         <button className="link small" onClick={() => setPreview({ path: f.path })}>Preview</button>
                         <button className="link small" onClick={() => setDetails(f.path)}>Details</button>
+                        {f.approval === "pending" &&
+                          <button className="link small" onClick={() => act(() => api.kbApprove([f.path]), `Approved ${f.name}.`)}>Approve</button>}
+                        {f.approval === "approved" &&
+                          <button className="link small" onClick={() => act(() => api.kbApprove([f.path], true), `${f.name} is pending approval again.`)}>Revoke approval</button>}
                         {(EXTRACTION[f.extraction] || (f.status === "failed" && isImage(f.name))) &&
                           <button className="link small" onClick={() => setVerify({ path: f.path })}>Verify text</button>}
                         <a className="link small" href={api.kbDownloadUrl(f.path)} download>Download</a>

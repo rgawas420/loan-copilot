@@ -568,6 +568,23 @@ def kb_delete(body: PathsIn, admin=Depends(admin_user)):
     return {"deleted": done, "errors": errors}
 
 
+class ApproveIn(PathsIn):
+    revoke: bool = False
+
+
+@router.post("/approve")
+def kb_approve(body: ApproveIn, admin=Depends(admin_user)):
+    """Approve imported documents (Drive imports, the data package): their passages are no longer marked "pending
+    approval". Approval is for the current version; new content from the Drive sync is pending again."""
+    res = kb_versions.approve(body.paths, admin["email"], revoke=body.revoke)
+    if res["approved"]:
+        what = "approval revoked" if body.revoke else "approved"
+        accounts.log(admin["id"], "kb_unapprove" if body.revoke else "kb_approve", ", ".join(res["approved"])[:300])
+        for p in res["approved"]:
+            kb_audit.record("approval", admin["email"], p, detail=f"current version {what}")
+    return res
+
+
 @router.post("/archive")
 def kb_archive(body: PathsIn, admin=Depends(admin_user)):
     """Take files out of the knowledge base without deleting them (they can be restored)."""

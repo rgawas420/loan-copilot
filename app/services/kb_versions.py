@@ -210,10 +210,19 @@ def backfill_periods(db):
 
 
 STAGING_PREFIX = "Structured Package/"     # rows imported from the delivered data package (app/services/structured_package.py)
+# Imported folders: their documents are "pending approval" until an admin approves the ACTIVE version. Approval
+# belongs to the version, so new content (the Drive sync's next download) is pending again.
+IMPORTED = {STAGING_PREFIX: "imported package", "Drive Imports/": "Drive import"}
+
+
+def imported_as(rel: str) -> str:
+    """'Drive import' / 'imported package' for a document needing approval, else ''."""
+    return next((what for prefix, what in IMPORTED.items() if (rel or "").startswith(prefix)), "")
 
 
 def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date] = None) -> dict:
-    """{source_type, source_label, base, priority, reasons}: the priority used when documents disagree."""
+    """{source_type, source_label, base, priority, reasons, approval}: the priority used when documents disagree.
+    approval: 'pending' / 'approved' for an imported document, else ''."""
     st = doc.get("source_type") or default_source(doc_type_of(doc))
     label, default = SOURCE_TYPES.get(st, SOURCE_TYPES["REFERENCE"])
     base = doc["priority"] if doc.get("priority") is not None else default
@@ -226,12 +235,14 @@ def authority_of(doc: dict, version: Optional[dict] = None, today: Optional[date
     if until and until < (today or date.today()).isoformat():
         prio -= EXPIRED_PENALTY
         notes.append(f"expired {until}")
-    if (doc.get("path") or "").startswith(STAGING_PREFIX):
-        notes.append("imported package, pending approval")     # imported is not approved (its records say pending)
-    elif (doc.get("path") or "").startswith("Drive Imports/"):
-        notes.append("Drive import, pending approval")
+    approval = ""
+    if what := imported_as(doc.get("path")):
+        approval = "approved" if v.get("approved_at") else "pending"
+        if approval == "pending":
+            notes.append(f"{what}, pending approval")
     return {"source_type": st, "source_label": label, "base": base, "priority": max(0, prio), "notes": notes,
-            "custom": doc.get("priority") is not None}
+            "custom": doc.get("priority") is not None, "approval": approval,
+            "approved_by": v.get("approved_by") or "", "approved_at": v.get("approved_at") or ""}
 
 
 def authority_map() -> Dict[str, dict]:
@@ -241,7 +252,8 @@ def authority_map() -> Dict[str, dict]:
         if _authority_cache:
             return _authority_cache
         with closing(_db()) as db:
-            rows = db.execute("SELECT d.*, v.extraction, v.effective_from, v.effective_until, v.label FROM kb_docs d "
+            rows = db.execute("SELECT d.*, v.extraction, v.effective_from, v.effective_until, v.label, v.approved_by, "
+                              "v.approved_at FROM kb_docs d "
                               "JOIN kb_versions v ON v.doc_id=d.doc_id AND v.status=?", (ACTIVE,)).fetchall()
         for r in rows:
             r = dict(r)
@@ -251,6 +263,31 @@ def authority_map() -> Dict[str, dict]:
                                            "effective_from": r["effective_from"], "effective_until": r["effective_until"]}
         _authority_cache.setdefault("", {})              # loaded, even when empty
         return _authority_cache
+
+
+def approve(paths: List[str], by: str, revoke: bool = False) -> dict:
+    """An admin approves the ACTIVE version of these imported documents: "pending approval" is no longer shown
+    with their passages (revoke: pending again). {approved: [paths], errors: [{path, error}]}. Updating
+    kb_docs.updated tells the other processes' caches (_db_stamp)."""
+    done, errors = [], []
+    now = _now()
+    by, at = (None, None) if revoke else (by, now)
+    with _lock, closing(_db()) as db:
+        for rel in dict.fromkeys(paths):
+            if not imported_as(rel):
+                errors.append({"path": rel, "error": "Only imported documents (Drive imports, the data package) need approval."})
+                continue
+            row = db.execute("SELECT doc_id FROM kb_docs WHERE path=?", (rel,)).fetchone()
+            n = db.execute("UPDATE kb_versions SET approved_by=?, approved_at=? WHERE doc_id=? AND status=?",
+                           (by, at, row["doc_id"], ACTIVE)).rowcount if row else 0
+            if not n:
+                errors.append({"path": rel, "error": "This document has not been processed yet."})
+                continue
+            db.execute("UPDATE kb_docs SET updated=? WHERE path=?", (now, rel))
+            done.append(rel)
+        db.commit()
+    _invalidate()
+    return {"approved": done, "errors": errors}
 
 
 def set_authority(rel: str, source_type: Optional[str], priority: Optional[int]) -> dict:

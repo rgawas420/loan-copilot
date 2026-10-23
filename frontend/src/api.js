@@ -173,6 +173,7 @@ export const api = {
   kbSyncFolder: (full = false) => request("/api/admin/kb/sync", { body: { full } }),
   kbDelete: (paths) => request("/api/admin/kb/delete", { body: { paths } }),
   kbArchive: (paths) => request("/api/admin/kb/archive", { body: { paths } }),
+  kbApprove: (paths, revoke = false) => request("/api/admin/kb/approve", { body: { paths, revoke } }),
   kbRestore: (paths) => request("/api/admin/kb/restore", { body: { paths } }),
   kbDeleteArchived: (paths) => request("/api/admin/kb/archived/delete", { body: { paths } }),
   kbPreview: (path) => request(`/api/admin/kb/preview?path=${encodeURIComponent(path)}`),
