@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.main import app
-from app.services import doc_chat_store as store
+from app.services import doc_chat_process as process, doc_chat_store as store
 
 PDF = b"%PDF-1.4\n" + b"0" * 2000
 
@@ -74,6 +74,26 @@ def test_an_identical_file_is_stored_once():
     a = _upload(c, sid).json()
     b = _upload(c, sid, "copy.pdf").json()
     assert a["id"] == b["id"] and len(c.get(f"/api/doc-chat/sessions/{sid}").json()["files"]) == 1
+
+
+def test_a_reading_by_an_older_extractor_is_never_reused():
+    """A saved PDF read by an older reader (in production: PyMuPDF 2.0, every number garbled) is read again when the
+    same file is uploaded, not linked to its old reading."""
+    c, _ = _user()
+    sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    old = _upload(c, sid).json()
+    c.post(f"/api/doc-chat/sessions/{sid}/files/{old['id']}/retain", json={"retain": True})
+    with store.closing(store._conn()) as db:
+        db.execute("UPDATE doc_files SET status='ready', extractor_version='3|doc-chunks-2|old' WHERE id=?", (old["id"],))
+        db.commit()
+    sid2 = c.post("/api/doc-chat/sessions", json={}).json()["id"]
+    new = _upload(c, sid2, "again.pdf").json()
+    assert new["id"] != old["id"] and new["status"] == "uploaded"               # read again by the current reader
+    with store.closing(store._conn()) as db:
+        db.execute("UPDATE doc_files SET status='ready', extractor_version=? WHERE id=?",
+                   (process.version(".pdf"), new["id"]))
+        db.commit()
+    assert _upload(c, sid2, "third.pdf").json()["id"] == new["id"]          # a current reading: reused
 
 
 def test_another_user_can_never_reach_my_chat_or_files():
@@ -205,6 +225,9 @@ def test_a_saved_document_outlives_its_chat_and_is_reused(isolated):
     c.delete(f"/api/doc-chat/sessions/{sid}")
     store.sweep(now=time.time() + 30 * 3600)
     assert saved.exists() and c.get("/api/doc-chat/library").json()["files"][0]["id"] == fid
+    with store.closing(store._conn()) as db:                 # read by the current reader (tests do not process)
+        db.execute("UPDATE doc_files SET status='ready', extractor_version=? WHERE id=?", (process.version(".pdf"), fid))
+        db.commit()
     sid2 = c.post("/api/doc-chat/sessions", json={}).json()["id"]
     assert _upload(c, sid2, "again.pdf").json()["id"] == fid                      # the same bytes: not stored twice
     assert c.delete(f"/api/doc-chat/library/{fid}").json() == {"ok": True}

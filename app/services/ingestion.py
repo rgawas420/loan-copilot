@@ -45,7 +45,8 @@ HEADER_SCAN_ROWS = 15
 EXTRACTOR_VERSION = 1           # default cache version; see EXTRACTOR_VERSIONS
 # Bump a format's number after changing its loader: only that format's cached extractions are redone
 # (so images and spreadsheets are not OCR'd / re-read again when the PDF loader changes).
-EXTRACTOR_VERSIONS = {".pdf": 3, ".docx": 2, ".doc": 2, ".md": 2, ".txt": 2, ".text": 2, ".html": 2, ".htm": 2,
+# .pdf 4: readings made by PyMuPDF 2.0 (production 2026-10-22/23) had every number's points moved ("20004600 .")
+EXTRACTOR_VERSIONS = {".pdf": 4, ".docx": 2, ".doc": 2, ".md": 2, ".txt": 2, ".text": 2, ".html": 2, ".htm": 2,
                       ".xls": 2, ".xlsx": 2, ".xlsm": 2}       # 2: percentage cells as "11.5%", not 0.115
 CHUNKER_VERSION = "2"           # bump when chunk text or metadata changes: the next sync re-indexes every file
 HEADER_PREFIXES = ("Source:", "Document:", "Section:", "Lender:")

@@ -366,12 +366,16 @@ def add_file(owner: int, sid: str, filename: str, stream: BinaryIO) -> dict:
         raise
     sha = digest.hexdigest()
     now = _now()
+    from app.services.doc_chat_process import version
     with closing(_conn()) as c:
         _session_row(c, owner, sid)
+        # The same content already here: reuse its reading, but only one made by the current reader (or one still
+        # being read): a file read by an older extractor is read again (e.g. PDFs read by PyMuPDF 2.0).
         same = c.execute("SELECT f.* FROM doc_files f LEFT JOIN doc_session_files l ON l.file_id = f.id AND "
                          "l.session_id = ? WHERE f.owner = ? AND f.sha256 = ? AND f.status IN (%s) AND "
-                         "(f.mode = ? OR (l.session_id IS NOT NULL AND l.removed IS NULL)) LIMIT 1"
-                         % ",".join("?" * len(LIVE)), (sid, owner, sha, *LIVE, RETAINED)).fetchone()
+                         "(f.mode = ? OR (l.session_id IS NOT NULL AND l.removed IS NULL)) AND "
+                         "(f.extractor_version = ? OR f.status IN ('uploaded', 'processing')) LIMIT 1"
+                         % ",".join("?" * len(LIVE)), (sid, owner, sha, *LIVE, RETAINED, version(ext))).fetchone()
         if same is not None:                                  # nothing new to store: link the existing copy
             shutil.rmtree(folder, ignore_errors=True)
             c.execute("INSERT INTO doc_session_files(session_id, file_id, added, removed) VALUES (?,?,?,NULL) "
