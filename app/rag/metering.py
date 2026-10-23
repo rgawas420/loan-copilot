@@ -185,6 +185,18 @@ class UsageCallback(BaseCallbackHandler):
             log.exception("Could not record LLM usage")
 
 
+class BudgetGuard(BaseCallbackHandler):
+    """Before every call on the app's keys: the monthly AI budget (app/services/spend.py). raise_error: its
+    SpendCapReached stops the call before anything is sent to the provider (and a fallback provider is never tried
+    for it). Listed before the usage callback, so a refused call records nothing."""
+    raise_error = True
+
+    def on_chat_model_start(self, serialized, messages, **kwargs):
+        from app.services import spend
+        spend.guard(getattr(_meter.get(), "reservation", None))
+
+
+guard = BudgetGuard()
 callback = UsageCallback()
 openai_callback = UsageCallback("openai")
 _user_key_callbacks: Dict[str, UsageCallback] = {}

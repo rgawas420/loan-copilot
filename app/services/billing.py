@@ -46,6 +46,11 @@ DEFAULT_SETTINGS = {
     "byok_providers": providers.default_admin_config(),
     "byok_daily_requests": 0,
     "byok_vision_fallback": "app",
+    # The hard monthly budget on the app's AI provider spend, all providers and every call (app/services/spend.py);
+    # alerts at these % of it. A partner's own key does not count.
+    "llm_budget_enabled": True,
+    "llm_budget_monthly_inr": 50000,
+    "llm_budget_alerts": [70, 90],
 }
 
 PLAN_DEFAULTS = {
@@ -161,6 +166,14 @@ def update_settings(values: dict) -> dict:
             raise BillingError("Enter a valid USD to INR rate.")
         elif k in ("grace_days", "anonymous_daily_tokens", "anonymous_max_concurrent", "byok_daily_requests") and int(v) < 0:
             raise BillingError(f"{k} cannot be negative.")
+        elif k == "llm_budget_alerts":
+            v = sorted({int(x) for x in v if 0 < int(x) < 100})
+        elif k == "llm_budget_monthly_inr":
+            v = float(v)
+            if not 0 <= v <= 100_000_000:
+                raise BillingError("Enter the monthly AI budget in rupees (0 = no budget).")
+        elif k == "llm_budget_enabled" and not isinstance(v, bool):
+            raise BillingError("llm_budget_enabled must be true or false.")
         elif k == "byok_vision_fallback" and v not in ("app", "ocr"):
             raise BillingError("byok_vision_fallback must be app or ocr.")
         elif k == "byok_providers":

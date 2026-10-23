@@ -32,7 +32,7 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from app.core.config import get_settings
-from app.services import billing, sqldb
+from app.services import billing, spend, sqldb
 from app.services.db import iso, now, parse, read, transaction
 
 CHARS_PER_TOKEN = 3.5          # only for reservations and for streams that ended before the provider's usage
@@ -220,6 +220,9 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
         limits = s.limits_on
         if byok:
             return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t)
+        # The app's monthly AI budget (all plans, all providers), whether or not plan limits are on: the request's
+        # worst-case cost must fit what is left (app/services/spend.py).
+        reserved_inr = spend.admit(c, spend.estimate_inr(c, overhead + user_tokens, _output_estimate(plan)))
         if limits and user_tokens > plan["max_context_tokens"]:
             raise QuotaError(413, "request_too_large", f"This request is too large for the {plan['name']} plan "
                              f"(about {user_tokens:,} tokens; the limit is {plan['max_context_tokens']:,}). "
@@ -248,12 +251,20 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
                                  f"than the {max(limit - used - held, 0):,} left in your allowance.",
                                  **_limit_details(sub, used, c))
         c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
-                     period_start, period_end, reserved_tokens, status, created, expires) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     period_start, period_end, reserved_tokens, status, created, expires, reserved_inr)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (rid, user["id"], sub["id"], plan["id"], conversation_id, message_id, feature, sub["current_period_start"],
                    sub["current_period_end"], estimate, "reserved", iso(t),
-                   iso(t + timedelta(minutes=s.usage_reservation_ttl_min))))
+                   iso(t + timedelta(minutes=s.usage_reservation_ttl_min)), reserved_inr))
     return Reservation(rid, user["id"], feature, estimate, sub["id"], plan, sub["current_period_start"],
                        sub["current_period_end"], conversation_id, message_id)
+
+
+def _output_estimate(plan: dict) -> int:
+    """Output tokens a request may produce, for the budget: the plan's cap, but at least what an OpenAI answer may
+    use (its reasoning counts as output and the plan does not cap it)."""
+    s = get_settings()
+    return max(int(plan.get("max_output_tokens") or 0), s.openai_max_output_tokens if s.openai_api_key else 0, 4000)
 
 
 def _check_rate(c, user: dict, plan: dict, t):
@@ -305,10 +316,11 @@ def _reserve_anonymous(c, rid: str, feature: str, estimate: int, t) -> Reservati
     if used + _held(c, "user_id IS NULL", ()) + estimate > budget:
         raise QuotaError(402, "quota_exceeded", "Today's AI allowance for use without an account is used up. "
                          "Log in to continue.", limit=budget, used=used)
-    c.execute("""INSERT INTO ai_requests(id, user_id, feature, reserved_tokens, status, created, expires)
-                 VALUES (?,?,?,?,?,?,?)""",
+    reserved_inr = spend.admit(c, spend.estimate_inr(c, estimate, estimate))
+    c.execute("""INSERT INTO ai_requests(id, user_id, feature, reserved_tokens, status, created, expires, reserved_inr)
+                 VALUES (?,?,?,?,?,?,?,?)""",
               (rid, None, feature, estimate, "reserved", iso(t),
-               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min))))
+               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min)), reserved_inr))
     return Reservation(rid, None, feature, estimate)
 
 
@@ -348,9 +360,13 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
     total = int(total_tokens) if total_tokens is not None else input_tokens + output_tokens
     t = iso(now())
     parts = split_input(input_tokens, breakdown)
+    alerts = []
     with transaction() as c:
         price = price_for(c, provider, model, t)
         ic, oc, tc = cost(price, input_tokens, output_tokens)
+        if billed == PLAN:                    # the app's money: counted against the monthly AI budget
+            usd = tc if price is not None else spend.unpriced_cost_usd(c, input_tokens, output_tokens)
+            alerts = spend.add(c, usd * spend.config(c)["usd_to_inr"], res.id if res else None)
         overage = 0
         sub_id = res.subscription_id if res else None
         if res and sub_id and billed == PLAN:
@@ -381,6 +397,7 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
                    parts["question"], parts["other"], source, ic, oc, tc, price["currency"] if price else None,
                    price["id"] if price else None, overage, res.period_start if res else None,
                    res.period_end if res else None, status, t, billed))
+    spend.announce(alerts)
     return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total, "cost": tc,
             "billed_to": billed}
 
@@ -642,6 +659,7 @@ def admin_overview() -> dict:
                     "calls": r["calls"]} for r in models],
         "features": [{"feature": r["feature"], "label": FEATURES.get(r["feature"], r["feature"]), "total_tokens": r["t"],
                       "cost_inr": round(r["cost"] * fx, 2), "calls": r["calls"]} for r in features],
+        "ai_budget": spend.status(),                     # the month's hard budget (IST month), alerts, unpriced models
     }
 
 

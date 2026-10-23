@@ -372,6 +372,19 @@ development), `app/rag/metering.py` (records every LLM call), `app/api/billing.p
 - **Lifecycle:** free → trial → active → past_due (grace days) → expired or canceled → back to free. Applied when a
   subscription is read; chats and usage history are never deleted.
 - **Classic page without login:** a shared daily token budget (Admin > Billing & usage > Settings; 0 = log in).
+- **Monthly AI budget (hard cap)** (`app/services/spend.py`; Admin > Billing & usage > Settings, default ₹50,000 a
+  month, alerts at 70% and 90%): what the app spends on AI providers in a calendar month (India time), whatever made
+  the call and whichever provider answered: answers, rewrites and checks, fallback-provider calls, retries the app
+  makes, background reading (statement labels, financials, OCR second readings), fact extraction, golden tests. A
+  partner's own key does not count. Two locks, both in the database (one budget for every process and server):
+  `usage.reserve()` reserves each request's worst-case cost (its tokens at the highest price of the app's models)
+  in the same locked transaction as the plan quota, and refuses with `503 ai_budget_reached` when spent + reserved
+  + this request would pass the budget; and a callback on every app model refuses any call that does not fit (a
+  request may use its own reservation; background calls need room left), before anything reaches the provider and
+  without switching to the fallback. It applies whether or not `PLAN_LIMITS_ENABLED` is on. A model with no price
+  is charged at the highest price on the list (the overview lists such models). Alerts are recorded once per month,
+  logged, shown on the overview and posted to `SPEND_ALERT_WEBHOOK_URL` when set. A call already running at the
+  cap is let finish, so a month can end over the budget by what the calls in flight then cost.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -381,8 +394,10 @@ development), `app/rag/metering.py` (records every LLM call), `app/api/billing.p
 | POST | `/api/webhooks/payment` | Signed payment-provider events |
 | GET/POST/PUT | `/api/admin/billing/...` | Overview, users, ledger, plans, prices, payments, settings (admin) |
 
-AI endpoints answer `402` (limit reached, with plan, limit and usage), `429` (rate or concurrency) or `413`
-(request too large for the plan) with a JSON `detail.code`; streamed answers end with a `usage` event.
+AI endpoints answer `402` (limit reached, with plan, limit and usage), `429` (rate or concurrency), `413`
+(request too large for the plan) or `503` (`ai_budget_reached`: the month's AI budget) with a JSON `detail.code`;
+streamed answers end with a `usage` event, or an `error` event with `code: ai_budget_reached` when the budget stops a
+call mid-answer.
 
 ## Partners' own AI keys (BYOK)
 

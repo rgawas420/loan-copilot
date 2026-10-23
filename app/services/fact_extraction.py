@@ -214,8 +214,10 @@ def _model():
     s = get_settings()
     if provider() == "groq" and s.groq_api_key and model_for("fast").startswith("openai/gpt-oss"):
         from langchain_groq import ChatGroq
+        from app.rag.metering import callback, guard           # metered and within the AI budget like every call
         return ChatGroq(model=model_for("fast"), temperature=0, max_tokens=MAX_TOKENS, reasoning_effort="low",
-                        api_key=s.groq_api_key, max_retries=0, timeout=max(s.llm_timeout_s, 120))
+                        api_key=s.groq_api_key, max_retries=0, timeout=max(s.llm_timeout_s, 120),
+                        callbacks=[guard, callback])
     return get_llm("fast", max_tokens=MAX_TOKENS)
 
 

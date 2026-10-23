@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import doc_chat_search
 from app.services import doc_chat_process as process, doc_chat_store as store
+from app.services.spend import SpendCapReached
 
 router = APIRouter(prefix="/api/doc-chat")
 
@@ -174,6 +175,9 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
         except store.DocChatError as e:
             status = "failed"
             yield _sse("error", {"message": str(e), "partial": wrote})
+        except SpendCapReached as e:                     # the month's AI budget: no model was called
+            status = "failed"
+            yield _sse("error", {"message": str(e), "partial": wrote, "code": SpendCapReached.code})
         except Exception as e:
             status = "failed"
             import logging

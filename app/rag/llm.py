@@ -142,11 +142,11 @@ def _freeze(p: dict) -> tuple:
 @lru_cache(maxsize=32)
 def _build(frozen: tuple):
     from langchain_groq import ChatGroq
-    from app.rag.metering import callback
+    from app.rag.metering import callback, guard
     s = get_settings()
     p = {k: dict(v) if k == "model_kwargs" else v for k, v in frozen}
     p.setdefault("max_retries", 2)
-    return ChatGroq(**p, api_key=s.groq_api_key, timeout=s.llm_timeout_s, callbacks=[callback])
+    return ChatGroq(**p, api_key=s.groq_api_key, timeout=s.llm_timeout_s, callbacks=[guard, callback])
 
 
 @lru_cache(maxsize=16)
@@ -154,11 +154,11 @@ def _build_openai(frozen: tuple):
     """A model on OpenAI. Reasoning models take no temperature or top_p; output is capped generously because the
     reasoning tokens count toward it. stream_usage: streamed answers report their token usage too."""
     from langchain_openai import ChatOpenAI
-    from app.rag.metering import openai_callback
+    from app.rag.metering import guard, openai_callback
     s = get_settings()
     p = dict(frozen)
     p.setdefault("max_retries", 3)
-    return ChatOpenAI(**p, api_key=s.openai_api_key, stream_usage=True, callbacks=[openai_callback])
+    return ChatOpenAI(**p, api_key=s.openai_api_key, stream_usage=True, callbacks=[guard, openai_callback])
 
 
 def model_name(llm) -> Optional[str]:

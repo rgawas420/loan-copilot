@@ -368,10 +368,12 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
             status = "failed"
             from app.rag import states
             yield _sse("error", {**e.payload(_can_use_plan(user)), "partial": wrote, "state": states.for_error(e)})
-        except RuntimeError as e:
+        except RuntimeError as e:         # (also the month's AI budget reached: SpendCapReached, its own message)
             status = "failed"
             from app.rag import states
-            yield _sse("error", {"message": str(e), "partial": wrote, "state": states.for_error(e)})
+            from app.services.spend import SpendCapReached
+            code = {"code": SpendCapReached.code} if isinstance(e, SpendCapReached) else {}
+            yield _sse("error", {"message": str(e), "partial": wrote, "state": states.for_error(e), **code})
         except Exception as e:
             status = "failed"
             from app.rag import states

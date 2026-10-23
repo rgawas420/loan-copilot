@@ -28,8 +28,22 @@ function Overview() {
   if (error) return <p className="err" role="alert">{error}</p>;
   if (!o) return <p className="empty">Loading…</p>;
   const comp = o.components || {};
+  const b = o.ai_budget;
   return (
     <>
+      {b && b.enabled && b.budget_inr > 0 && (
+        <section className="panel" aria-label="Monthly AI budget">
+          <h2>AI budget <span className="muted small">{b.month} (India time), all providers, resets {b.resets}</span></h2>
+          <div className="stats">
+            <Stat label="Spent this month" value={inr(b.spent_inr)} note={`${b.percent}% of ${inr(b.budget_inr)} · ${tokens(b.calls)} calls`} />
+            <Stat label="Reserved by running requests" value={inr(b.reserved_inr)} />
+            <Stat label="Left" value={inr(b.remaining_inr)} note={b.blocked ? "Budget reached: new AI requests are refused" : `Alerts at ${b.alerts.join("% and ")}%`} />
+          </div>
+          {b.blocked && <p className="err" role="alert">The monthly AI budget is used up: partners' AI requests are refused until {b.resets} or until the budget is raised in Settings.</p>}
+          {b.alerts_sent.length > 0 && <p className="hint">Alerts sent this month: {b.alerts_sent.map((a) => `${a.threshold}%`).join(", ")}.</p>}
+          {b.unpriced_models.length > 0 && <p className="hint">No price set for {b.unpriced_models.join(", ")}: their calls are counted at the
+            highest price on the list. Add their prices under Model prices.</p>}
+        </section>)}
       <div className="stats">
         <Stat label="Total users" value={tokens(o.total_users)} />
         <Stat label="Active subscribers" value={tokens(o.active_subscribers)}
@@ -483,6 +497,7 @@ function Settings({ data, reload }) {
   const [f, setF] = useState(null);
   const [msg, setMsg] = useState("");
   useEffect(() => { if (data) setF({ ...data.settings, warn_thresholds: data.settings.warn_thresholds.join(", "),
+    llm_budget_alerts: (data.settings.llm_budget_alerts || []).join(", "),
     byok_providers: Object.fromEntries(Object.entries(data.settings.byok_providers || {}).map(([n, c]) => [n, {
       ...c, models: (c.models || []).join(", "), ...(c.hosts ? { hosts: c.hosts.join(", ") } : {}) }])) }); }, [data]);
   if (!f) return <p className="empty">Loading…</p>;
@@ -497,6 +512,8 @@ function Settings({ data, reload }) {
         usd_to_inr: Number(f.usd_to_inr), grace_days: Number(f.grace_days), near_limit_policy: f.near_limit_policy,
         anonymous_daily_tokens: Number(f.anonymous_daily_tokens), anonymous_max_concurrent: Number(f.anonymous_max_concurrent),
         byok_daily_requests: Number(f.byok_daily_requests), byok_vision_fallback: f.byok_vision_fallback,
+        llm_budget_enabled: !!f.llm_budget_enabled, llm_budget_monthly_inr: Number(f.llm_budget_monthly_inr),
+        llm_budget_alerts: String(f.llm_budget_alerts).split(",").map((x) => Number(x.trim())).filter(Boolean),
         byok_providers: Object.fromEntries(Object.entries(f.byok_providers).map(([n, c]) => [n, {
           enabled: !!c.enabled, models: listOf(c.models), ...(c.hosts !== undefined ? { hosts: listOf(c.hosts) } : {}) }])) });
       setMsg("Saved."); reload();
@@ -517,6 +534,16 @@ function Settings({ data, reload }) {
           <label>USD to INR (for cost reports)<input type="number" min="0" step="0.01" value={f.usd_to_inr} onChange={set("usd_to_inr")} /></label>
           <label>Tokens per day without login (0 = log in required)<input type="number" min="0" value={f.anonymous_daily_tokens} onChange={set("anonymous_daily_tokens")} /></label>
           <label>Concurrent requests without login<input type="number" min="0" value={f.anonymous_max_concurrent} onChange={set("anonymous_max_concurrent")} /></label>
+        </div>
+        <h3 className="sub-h">Monthly AI budget</h3>
+        <p className="hint">A hard limit on what the app spends on AI providers each calendar month (India time): every
+          model call on the app's keys, fallback provider and background reading included. Partners' own keys do not count.
+          At the limit, new AI requests are refused with a clear message.</p>
+        <div className="form-grid">
+          <label className="check"><input type="checkbox" checked={!!f.llm_budget_enabled}
+            onChange={(e) => setF((x) => ({ ...x, llm_budget_enabled: e.target.checked }))} /> Enforce the budget</label>
+          <label>Budget per month (₹)<input type="number" min="0" step="1000" value={f.llm_budget_monthly_inr} onChange={set("llm_budget_monthly_inr")} /></label>
+          <label>Alerts at (% of the budget)<input value={f.llm_budget_alerts} onChange={set("llm_budget_alerts")} placeholder="70, 90" /></label>
         </div>
         <h3 className="sub-h">Partners' own API keys</h3>
         <p className="hint">{data.byok?.enabled

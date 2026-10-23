@@ -17,7 +17,8 @@ from app.api.rag_admin import router as rag_admin_router
 from app.api.routes import router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
-from app.services import accounts, ads, billing, commercial, doc_checklist, feedback, rag_debug, recommendations, usage
+from app.services import (accounts, ads, billing, commercial, doc_checklist, feedback, rag_debug, recommendations, spend,
+                          usage)
 from app.services.audit import init_db
 
 setup_logging()
@@ -29,6 +30,7 @@ doc_checklist.init_db()
 from app.services import fact_programs  # noqa: E402  (lender rules from approved facts)
 fact_programs.rebuild_quietly()
 usage.init_db()
+spend.init_db()                       # the monthly AI budget (after usage: it adds columns to ai_requests)
 rag_debug.init_db()
 feedback.init_db()
 ads.init_db()
@@ -109,6 +111,15 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Urban Money Loan Copilot", lifespan=lifespan)
+
+
+@app.exception_handler(spend.SpendCapReached)
+async def _ai_budget_reached(request: Request, e: spend.SpendCapReached):
+    """The month's AI budget stopped a model call in a request that is not streamed: say so, as the admission does."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"detail": {"code": e.code, "message": str(e)}}, status_code=503)
+
+
 app.include_router(router)
 app.include_router(accounts_router)
 app.include_router(billing_router)

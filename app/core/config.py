@@ -197,6 +197,9 @@ class Settings(BaseSettings):
     plan_limits_enabled: bool = True                     # False: no plan limit applies (tokens, requests, rate, models,
                                                          # files, RAG); usage is still recorded. A temporary switch.
     usage_reservation_ttl_min: int = 15                  # a reservation left open longer (crash) is released
+    # The monthly AI budget itself (₹, alerts) is an admin setting (app/services/spend.py); alerts are logged, shown in
+    # the console and, with this set, posted as JSON {"text", "threshold", "spent_inr", ...} (Slack, Google Chat...).
+    spend_alert_webhook_url: str = ""
     usage_estimate_chat: int = 4000                      # tokens reserved for a chat answer, besides the user's text
     usage_estimate_recommend: int = 6000                 # ... for a recommendation (explanation, grading, rewrites)
     usage_estimate_intake: int = 2500                    # ... for reading a free-text case description
