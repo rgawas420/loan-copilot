@@ -32,16 +32,19 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from app.core.config import get_settings
-from app.services import billing, spend, sqldb
+from app.services import billing, spend, sqldb, teams
 from app.services.db import iso, now, parse, read, transaction
 
 CHARS_PER_TOKEN = 3.5          # only for reservations and for streams that ended before the provider's usage
 COMPONENTS = ("system", "history", "context", "question", "other")
 
-# Provider list prices (USD per 1M tokens) on first run; admins update them in the console. Verify against the
-# provider's current price list.
-SEED_PRICES = [("groq", "openai/gpt-oss-20b", 0.075, 0.30), ("groq", "openai/gpt-oss-120b", 0.15, 0.60),
-               ("openai", "gpt-5", 1.25, 10.00), ("openai", "gpt-5-mini", 0.25, 2.00)]
+# Provider list prices on first run; admins update them in the console. Verify against the provider's current price
+# list. (provider, model, input USD / 1M tokens, output USD / 1M, cached input USD / 1M or None, USD per call or None)
+SEED_PRICES = [("groq", "openai/gpt-oss-20b", 0.075, 0.30, None, None), ("groq", "openai/gpt-oss-120b", 0.15, 0.60, None, None),
+               ("openai", "gpt-5", 1.25, 10.00, 0.125, None), ("openai", "gpt-5-mini", 0.25, 2.00, 0.025, None),
+               # web search: priced per call (Tavily credits; advanced search uses two)
+               ("tavily", "search-basic", 0.0, 0.0, None, 0.008), ("tavily", "search-advanced", 0.0, 0.0, None, 0.016)]
+UINR = 1_000_000                  # seat usage is counted in millionths of a rupee (integers: no rounding drift)
 _DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")      # OpenAI reports "gpt-5-2025-08-07" for "gpt-5"
 
 
@@ -70,6 +73,10 @@ class Reservation:
     message_id: Optional[str] = None
     billed_to: str = "plan"                       # "user_key": the partner's own API key answers (no plan tokens)
     credentials: Any = field(default=None, repr=False, compare=False)   # that key, for this request only
+    org_id: Optional[int] = None                  # the user's organisation (app/services/teams.py)
+    ai_mode: bool = False                         # the plan's allowance is actual AI cost per seat (not tokens)
+    allowance_uinr: int = 0                       # that seat's allowance for the period, when ai_mode
+    overage_ok: bool = False                      # usage beyond it is billable (overage on, plan allows, seat opted in)
 
 
 PLAN, USER_KEY = "plan", "user_key"
@@ -132,12 +139,35 @@ def init_db():
             if "billed_to" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN billed_to TEXT NOT NULL DEFAULT 'plan'")
         c.execute("CREATE INDEX IF NOT EXISTS ai_requests_billed ON ai_requests(user_id, billed_to, created)")
+        # Added for seats and full cost accounting: the organisation, cached input tokens, the USD->INR rate used and
+        # the cost in rupees (rows from before keep NULL: reports fall back to the current rate)
+        _add_columns(c, "usage_ledger", {"org_id": "INTEGER", "cached_input_tokens": "INTEGER NOT NULL DEFAULT 0",
+                                         "fx_rate": "REAL", "cost_inr": "REAL"})
+        _add_columns(c, "model_prices", {"cached_input_per_1m": "REAL", "per_call": "REAL"})
+        _add_columns(c, "ai_requests", {"org_id": "INTEGER"})
+        c.execute("CREATE INDEX IF NOT EXISTS usage_ledger_org ON usage_ledger(org_id, created)")
+        c.execute("""CREATE TABLE IF NOT EXISTS seat_usage(subscription_id INTEGER NOT NULL, period_start TEXT NOT NULL,
+                     user_id INTEGER NOT NULL, cost_uinr INTEGER NOT NULL DEFAULT 0, overage_uinr INTEGER NOT NULL DEFAULT 0,
+                     calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(subscription_id, period_start, user_id))""")
+        c.execute("CREATE INDEX IF NOT EXISTS ai_requests_seat ON ai_requests(subscription_id, period_start, user_id, status)")
     with transaction() as c:
-        for prov, model, i, o in SEED_PRICES:          # a model with no price yet (later seeds reach old databases)
+        for prov, model, i, o, cached, per_call in SEED_PRICES:   # a model with no price yet (later seeds reach old databases)
+            row = c.execute("SELECT id, input_per_1m, cached_input_per_1m FROM model_prices WHERE provider=? AND model=? "
+                            "AND effective_to IS NULL", (prov, model)).fetchone()
             if not c.execute("SELECT 1 FROM model_prices WHERE provider=? AND model=?", (prov, model)).fetchone():
                 c.execute("""INSERT INTO model_prices(provider, model, input_per_1m, output_per_1m, currency,
-                             effective_from, created) VALUES (?,?,?,?,?,?,?)""",
-                          (prov, model, i, o, "USD", "2020-01-01T00:00:00+00:00", iso(now())))
+                             effective_from, created, cached_input_per_1m, per_call) VALUES (?,?,?,?,?,?,?,?,?)""",
+                          (prov, model, i, o, "USD", "2020-01-01T00:00:00+00:00", iso(now()), cached, per_call))
+            elif row and cached is not None and row["cached_input_per_1m"] is None and row["input_per_1m"] == i:
+                # the seed's cached price, only on a price row the admin has not changed
+                c.execute("UPDATE model_prices SET cached_input_per_1m=? WHERE id=?", (cached, row["id"]))
+
+
+def _add_columns(c, table: str, cols: Dict[str, str]):
+    have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+    for name, sql in cols.items():
+        if name not in have:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql}")
 
 
 # ------------------------------------------------------------------ prices and cost
@@ -152,11 +182,18 @@ def price_for(c, provider: str, model: str, at: str):
     return None
 
 
-def cost(price, input_tokens: int, output_tokens: int):
+def cost(price, input_tokens: int, output_tokens: int, cached_tokens: int = 0):
+    """(input, output, total) USD. Cached input tokens (part of input_tokens) are priced at the cached rate when the
+    price has one; a call with no tokens on a per-call price (web search) costs that price."""
     if price is None:
         return 0.0, 0.0, 0.0
-    i = input_tokens / 1_000_000 * price["input_per_1m"]
-    o = output_tokens / 1_000_000 * price["output_per_1m"]
+    p = dict(price)
+    if p.get("per_call") and not input_tokens and not output_tokens:
+        return 0.0, 0.0, round(p["per_call"], 8)
+    cached = min(max(int(cached_tokens or 0), 0), input_tokens)
+    cached_rate = p["cached_input_per_1m"] if p.get("cached_input_per_1m") is not None else p["input_per_1m"]
+    i = ((input_tokens - cached) * p["input_per_1m"] + cached * cached_rate) / 1_000_000
+    o = output_tokens / 1_000_000 * p["output_per_1m"]
     return round(i, 8), round(o, 8), round(i + o, 8)
 
 
@@ -165,18 +202,26 @@ def list_prices() -> List[dict]:
         return [dict(r) for r in c.execute("SELECT * FROM model_prices ORDER BY provider, model, effective_from DESC")]
 
 
-def set_price(provider: str, model: str, input_per_1m: float, output_per_1m: float, currency: str = "USD") -> dict:
+def set_price(provider: str, model: str, input_per_1m: float, output_per_1m: float, currency: str = "USD",
+              cached_input_per_1m: Optional[float] = None, per_call: Optional[float] = None,
+              admin_id: Optional[int] = None) -> dict:
     """A new price applies from now; the previous one is closed, so old ledger rows keep the cost they had."""
-    if input_per_1m < 0 or output_per_1m < 0:
+    if min(input_per_1m, output_per_1m, cached_input_per_1m or 0, per_call or 0) < 0:
         raise billing.BillingError("Prices cannot be negative.")
     t = iso(now())
     with transaction() as c:
+        before = c.execute("SELECT input_per_1m, output_per_1m, cached_input_per_1m, per_call FROM model_prices "
+                           "WHERE provider=? AND model=? AND effective_to IS NULL", (provider, model)).fetchone()
         c.execute("UPDATE model_prices SET effective_to=? WHERE provider=? AND model=? AND effective_to IS NULL",
                   (t, provider, model))
         pid = c.execute("""INSERT INTO model_prices(provider, model, input_per_1m, output_per_1m, currency,
-                           effective_from, created) VALUES (?,?,?,?,?,?,?) RETURNING id""",
-                        (provider.strip(), model.strip(), input_per_1m, output_per_1m, currency.upper(), t, t)).fetchone()[0]
-        return dict(c.execute("SELECT * FROM model_prices WHERE id=?", (pid,)).fetchone())
+                           effective_from, created, cached_input_per_1m, per_call) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id""",
+                        (provider.strip(), model.strip(), input_per_1m, output_per_1m, currency.upper(), t, t,
+                         cached_input_per_1m, per_call)).fetchone()[0]
+        after = dict(c.execute("SELECT * FROM model_prices WHERE id=?", (pid,)).fetchone())
+        billing.audit(c, admin_id, "price_set", f"{provider}/{model}", dict(before) if before else None,
+                      {k: after[k] for k in ("input_per_1m", "output_per_1m", "cached_input_per_1m", "per_call")})
+        return after
 
 
 def provider_tokens_today(provider: str) -> int:
@@ -215,20 +260,25 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
                   (iso(t), iso(t)))
         if user is None:
             return _reserve_anonymous(c, rid, feature, overhead + user_tokens + 1200, t)
-        sub = billing.current(c, user["id"])
+        sub = billing.current(c, user["id"])           # a team member's is the team owner's subscription
         plan = sub["plan"]
         limits = s.limits_on
+        org_id = teams.ensure_org(c, user["id"])["org_id"]
         if byok:
-            return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t)
+            return _reserve_byok(c, rid, user, sub, feature, conversation_id, message_id, t, org_id)
         # The app's monthly AI budget (all plans, all providers), whether or not plan limits are on: the request's
         # worst-case cost must fit what is left (app/services/spend.py).
-        reserved_inr = spend.admit(c, spend.estimate_inr(c, overhead + user_tokens, _output_estimate(plan)))
+        worst_inr = spend.estimate_inr(c, overhead + user_tokens, _output_estimate(plan))
+        reserved_inr = spend.admit(c, worst_inr)
         if limits and user_tokens > plan["max_context_tokens"]:
             raise QuotaError(413, "request_too_large", f"This request is too large for the {plan['name']} plan "
                              f"(about {user_tokens:,} tokens; the limit is {plan['max_context_tokens']:,}). "
                              "Shorten the question or attach fewer files.", plan=plan["name"])
         if limits:
             _check_rate(c, user, plan, t)
+        if plan.get("ai_allowance_minor"):
+            return _reserve_seat(c, rid, user, sub, feature, conversation_id, message_id, t, org_id, worst_inr,
+                                 max(reserved_inr, worst_inr), limits)
         period = (sub["id"], sub["current_period_start"])
         if limits and plan["max_requests"] and c.execute(
                 """SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND billed_to='plan'
@@ -251,13 +301,93 @@ def reserve(user: Optional[dict], feature: str, input_chars: int = 0, conversati
                                  f"than the {max(limit - used - held, 0):,} left in your allowance.",
                                  **_limit_details(sub, used, c))
         c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
-                     period_start, period_end, reserved_tokens, status, created, expires, reserved_inr)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     period_start, period_end, reserved_tokens, status, created, expires, reserved_inr, org_id)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (rid, user["id"], sub["id"], plan["id"], conversation_id, message_id, feature, sub["current_period_start"],
                    sub["current_period_end"], estimate, "reserved", iso(t),
-                   iso(t + timedelta(minutes=s.usage_reservation_ttl_min)), reserved_inr))
+                   iso(t + timedelta(minutes=s.usage_reservation_ttl_min)), reserved_inr, org_id))
     return Reservation(rid, user["id"], feature, estimate, sub["id"], plan, sub["current_period_start"],
-                       sub["current_period_end"], conversation_id, message_id)
+                       sub["current_period_end"], conversation_id, message_id, org_id=org_id)
+
+
+# ------------------------------------------------------------------ per-seat AI allowance (plans with ai_allowance_minor)
+def seat_used_uinr(c, sub_id: int, period_start: str, user_id: int) -> int:
+    r = c.execute("SELECT cost_uinr FROM seat_usage WHERE subscription_id=? AND period_start=? AND user_id=?",
+                  (sub_id, period_start, user_id)).fetchone()
+    return int(r[0]) if r else 0
+
+
+def seat_held_uinr(c, sub_id: int, period_start: str, user_id: int) -> int:
+    """Rupees (in millionths) still reserved by the seat's open requests (worst case minus what they recorded)."""
+    v = c.execute("""SELECT COALESCE(SUM(CASE WHEN reserved_inr > actual_inr THEN reserved_inr - actual_inr ELSE 0 END), 0)
+                     FROM ai_requests WHERE status='reserved' AND subscription_id=? AND period_start=? AND user_id=?
+                     AND billed_to='plan'""", (sub_id, period_start, user_id)).fetchone()[0]
+    return int(round(float(v) * UINR))
+
+
+def seat_allowance_uinr(c, sub: dict, user_id: int) -> int:
+    """The plan's allowance per seat plus the admin's adjustments for this seat and period."""
+    minor = int(sub["plan"].get("ai_allowance_minor") or 0) + \
+        teams.adjustment_minor(c, sub["id"], sub["current_period_start"], user_id)
+    return max(minor, 0) * UINR // 100
+
+
+def _overage_ok(c, sub: dict, user_id: int, projected_over_inr: float) -> bool:
+    """Usage beyond the allowance may be billed: overage enabled by the admin, allowed by the plan, the seat opted in,
+    and the charge would stay within the plan's cap per seat."""
+    plan, cfg = sub["plan"], billing.get_settings_all(c)
+    if not (cfg.get("overage_enabled") and plan.get("allow_overage") and teams.overage_opt_in(c, user_id)):
+        return False
+    cap = int(plan.get("max_overage_minor") or 0)
+    if not cap:
+        return False                                  # no cap configured: overage is never open-ended
+    return billing.overage_charge_minor(projected_over_inr, float(cfg["overage_multiplier"]), 0) <= cap
+
+
+def _reserve_seat(c, rid, user, sub, feature, conversation_id, message_id, t, org_id, worst_inr: float,
+                  reserve_inr: float, limits: bool) -> Reservation:
+    """A request on a plan whose allowance is actual AI cost per seat. Its worst-case cost (the highest configured
+    model price, as for the app's budget) must fit the seat's allowance, minus what the seat used and still holds,
+    under the write lock: concurrent requests, retries, other models or the fallback provider cannot overrun it."""
+    plan, period = sub["plan"], (sub["id"], sub["current_period_start"])
+    allowance = seat_allowance_uinr(c, sub, user["id"])
+    used = seat_used_uinr(c, *period, user["id"])
+    held = seat_held_uinr(c, *period, user["id"])
+    est = int(round(worst_inr * UINR))
+    over = max(0, used + held + est - allowance) / UINR
+    overage_ok = _overage_ok(c, sub, user["id"], over)
+    if limits and not teams.seat_covered(c, user["id"], plan["seats"]):
+        raise QuotaError(402, "seat_not_covered", f"Your team's {plan['name']} plan has no free seat for you. Ask the "
+                         "team owner to upgrade the plan or free a seat.", plan=plan["name"])
+    if limits and plan["max_requests"] and c.execute(
+            """SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND user_id=? AND
+               billed_to='plan' AND status IN ('reserved','completed')""", (*period, user["id"])).fetchone()[0] >= plan["max_requests"]:
+        raise QuotaError(402, "request_limit", f"You have used all {plan['max_requests']:,} AI requests in this "
+                         f"billing period of the {plan['name']} plan.", **_seat_limit_details(c, sub, user["id"]))
+    if limits and used + held + est > allowance and not overage_ok:
+        if used >= allowance:
+            raise QuotaError(402, "quota_exceeded", "You've used your full AI allowance for this billing period.",
+                             **_seat_limit_details(c, sub, user["id"]))
+        if billing.get_settings_all(c)["near_limit_policy"] == "block" or used + held >= allowance:
+            raise QuotaError(402, "insufficient_quota", "Not enough of your AI allowance is left for this request. "
+                             "Try a shorter question, or wait for answers in progress to finish.",
+                             **_seat_limit_details(c, sub, user["id"]))
+    c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
+                 period_start, period_end, reserved_tokens, status, created, expires, reserved_inr, org_id)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (rid, user["id"], sub["id"], plan["id"], conversation_id, message_id, feature, sub["current_period_start"],
+               sub["current_period_end"], 0, "reserved", iso(t),
+               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min)), reserve_inr, org_id))
+    return Reservation(rid, user["id"], feature, 0, sub["id"], plan, sub["current_period_start"], sub["current_period_end"],
+                       conversation_id, message_id, org_id=org_id, ai_mode=True, allowance_uinr=allowance,
+                       overage_ok=overage_ok)
+
+
+def _seat_limit_details(c, sub: dict, user_id: int) -> dict:
+    """What a refusal shows: a percentage, never rupees."""
+    s = seat_summary(c, sub, user_id)
+    return {"plan": sub["plan"]["name"], "unit": "percent", "limit": 100, "used": s["percentage"],
+            "period_end": sub["current_period_end"], "billing_interval": sub["plan"]["billing_interval"]}
 
 
 def _output_estimate(plan: dict) -> int:
@@ -281,7 +411,8 @@ def _check_rate(c, user: dict, plan: dict, t):
                          f"{'it' if plan['max_concurrent'] == 1 else 'one'} to finish.")
 
 
-def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation_id, message_id, t) -> Reservation:
+def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation_id, message_id, t,
+                  org_id: Optional[int] = None) -> Reservation:
     """A request on the user's own key: the server-protecting limits, and no tokens from the plan."""
     plan = sub["plan"]
     if get_settings().limits_on:
@@ -293,13 +424,13 @@ def _reserve_byok(c, rid: str, user: dict, sub: dict, feature: str, conversation
         raise QuotaError(429, "byok_daily_limit", f"You have made today's {cap:,} requests with your own API key. "
                          "Try again tomorrow, or switch to your 9paisa plan.")
     c.execute("""INSERT INTO ai_requests(id, user_id, subscription_id, plan_id, conversation_id, message_id, feature,
-                 period_start, period_end, reserved_tokens, status, created, expires, billed_to)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 period_start, period_end, reserved_tokens, status, created, expires, billed_to, org_id)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (rid, user["id"], sub["id"], plan["id"], conversation_id, message_id, feature, sub["current_period_start"],
                sub["current_period_end"], 0, "reserved", iso(t),
-               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min)), USER_KEY))
+               iso(t + timedelta(minutes=get_settings().usage_reservation_ttl_min)), USER_KEY, org_id))
     return Reservation(rid, user["id"], feature, 0, sub["id"], plan, sub["current_period_start"],
-                       sub["current_period_end"], conversation_id, message_id, USER_KEY)
+                       sub["current_period_end"], conversation_id, message_id, USER_KEY, org_id=org_id)
 
 
 def _reserve_anonymous(c, rid: str, feature: str, estimate: int, t) -> Reservation:
@@ -351,28 +482,35 @@ def split_input(input_tokens: int, chars: Optional[Dict[str, int]]) -> Dict[str,
 def record(res: Optional[Reservation], *, provider: str, model: str, input_tokens: int, output_tokens: int,
            total_tokens: Optional[int] = None, source: str = "provider", purpose: str = "", status: str = "completed",
            breakdown: Optional[Dict[str, int]] = None, user_id: Optional[int] = None,
-           billed_to: Optional[str] = None) -> dict:
-    """Append one LLM call to the ledger, with its cost, and update the period counter (one transaction).
-    billed_to: who paid the provider ("plan", or "user_key" for the partner's own key: then the cost is only an
-    estimate for them, and the plan's counter is left alone); default: the reservation's."""
+           billed_to: Optional[str] = None, cached_input_tokens: int = 0) -> dict:
+    """Append one LLM call (or web search) to the ledger, with its cost in USD and in rupees at the rate used, and
+    update the period and seat counters (one transaction). billed_to: who paid the provider ("plan", or "user_key" for
+    the partner's own key: then the cost is only an estimate for them, and the plan's counters are left alone);
+    default: the reservation's. cached_input_tokens: the part of input_tokens the provider served from its cache."""
     billed = billed_to or (res.billed_to if res else PLAN)
     input_tokens, output_tokens = max(0, int(input_tokens)), max(0, int(output_tokens))
+    cached_input_tokens = min(max(0, int(cached_input_tokens or 0)), input_tokens)
     total = int(total_tokens) if total_tokens is not None else input_tokens + output_tokens
     t = iso(now())
     parts = split_input(input_tokens, breakdown)
     alerts = []
     with transaction() as c:
         price = price_for(c, provider, model, t)
-        ic, oc, tc = cost(price, input_tokens, output_tokens)
+        ic, oc, tc = cost(price, input_tokens, output_tokens, cached_input_tokens)
+        fx = spend.config(c)["usd_to_inr"]
+        usd = tc if price is not None else spend.unpriced_cost_usd(c, input_tokens, output_tokens)
+        cost_inr = round(usd * fx, 6)
         if billed == PLAN:                    # the app's money: counted against the monthly AI budget
-            usd = tc if price is not None else spend.unpriced_cost_usd(c, input_tokens, output_tokens)
-            alerts = spend.add(c, usd * spend.config(c)["usd_to_inr"], res.id if res else None)
+            alerts = spend.add(c, cost_inr, res.id if res else None)
         overage = 0
         sub_id = res.subscription_id if res else None
+        if res and sub_id and billed == PLAN and res.user_id:
+            _add_seat_usage(c, res, int(round(cost_inr * UINR)))
         if res and sub_id and billed == PLAN:
             before = _period_used(c, sub_id, res.period_start)["total_tokens"]
             limit = res.plan["token_limit"]
-            overage = max(0, before + total - limit) - max(0, before - limit)
+            if not res.ai_mode:               # an AI-allowance plan's overage is counted per seat, in rupees
+                overage = max(0, before + total - limit) - max(0, before - limit)
             c.execute("""INSERT INTO usage_totals(subscription_id, period_start, user_id, input_tokens, output_tokens,
                          total_tokens, overage_tokens, cost) VALUES (?,?,?,?,?,?,?,?)
                          ON CONFLICT(subscription_id, period_start) DO UPDATE SET
@@ -388,18 +526,48 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
                      feature, purpose, provider, model, input_tokens, output_tokens, total_tokens, system_tokens,
                      history_tokens, context_tokens, question_tokens, other_tokens, usage_source, input_cost,
                      output_cost, total_cost, cost_currency, price_id, overage_tokens, billing_period_start,
-                     billing_period_end, request_status, created, billed_to)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     billing_period_end, request_status, created, billed_to, org_id, cached_input_tokens, fx_rate, cost_inr)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (res.id if res else None, res.user_id if res else user_id, sub_id,
                    res.plan.get("id") if res and res.plan else None, res.conversation_id if res else None,
                    res.message_id if res else None, res.feature if res else "system", purpose, provider, model,
                    input_tokens, output_tokens, total, parts["system"], parts["history"], parts["context"],
                    parts["question"], parts["other"], source, ic, oc, tc, price["currency"] if price else None,
                    price["id"] if price else None, overage, res.period_start if res else None,
-                   res.period_end if res else None, status, t, billed))
+                   res.period_end if res else None, status, t, billed, res.org_id if res else None,
+                   cached_input_tokens, fx, cost_inr))
     spend.announce(alerts)
     return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total, "cost": tc,
-            "billed_to": billed}
+            "cost_inr": cost_inr, "cached_input_tokens": cached_input_tokens, "billed_to": billed}
+
+
+def _add_seat_usage(c, res: Reservation, uinr: int):
+    """Add one call's cost to the seat's period total. On an AI-allowance plan, the part beyond the seat's allowance
+    is billable overage only when the request was admitted as such (res.overage_ok); otherwise the app absorbs it
+    (a request admitted inside the allowance can end slightly above it), and the user is never charged for it."""
+    over = 0
+    if res.ai_mode and res.overage_ok:
+        before = seat_used_uinr(c, res.subscription_id, res.period_start, res.user_id)
+        a = res.allowance_uinr
+        over = max(0, before + uinr - a) - max(0, before - a)
+    c.execute("""INSERT INTO seat_usage(subscription_id, period_start, user_id, cost_uinr, overage_uinr, calls)
+                 VALUES (?,?,?,?,?,1) ON CONFLICT(subscription_id, period_start, user_id) DO UPDATE SET
+                 cost_uinr=seat_usage.cost_uinr+excluded.cost_uinr, overage_uinr=seat_usage.overage_uinr+excluded.overage_uinr,
+                 calls=seat_usage.calls+1""", (res.subscription_id, res.period_start, res.user_id, uinr, over))
+
+
+def record_search(model: str = "search-basic") -> Optional[dict]:
+    """One web search on the app's search key, priced per call, under the request in context (or as system usage).
+    Never raises: a search that was made is recorded, and a recording failure must not break the answer."""
+    try:
+        from app.rag import metering
+        res = getattr(metering.current(), "reservation", None)
+        return record(res, provider="tavily", model=model, input_tokens=0, output_tokens=0, purpose="web_search",
+                      billed_to=PLAN)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not record a web search")
+        return None
 
 
 def rebuild_totals() -> int:
@@ -420,21 +588,34 @@ def rebuild_totals() -> int:
             c.execute("""INSERT INTO usage_totals(subscription_id, period_start, user_id, input_tokens, output_tokens,
                          total_tokens, overage_tokens, cost) VALUES (?,?,?,?,?,?,?,?)""",
                       (sid, ps, a["user_id"], a["i"], a["o"], a["t"], a["ov"], a["cost"]))
+        # Seat totals: cost and calls from the ledger; billable overage cannot be re-derived (it depended on the
+        # seat's opt-in when each request was admitted), so it is kept as recorded.
+        fx = float(billing.get_settings_all(c)["usd_to_inr"])
+        kept = {(r["subscription_id"], r["period_start"], r["user_id"]): r["overage_uinr"]
+                for r in c.execute("SELECT subscription_id, period_start, user_id, overage_uinr FROM seat_usage")}
+        c.execute("DELETE FROM seat_usage")
+        for r in c.execute("""SELECT subscription_id, billing_period_start ps, user_id, COUNT(*) n,
+                              SUM(COALESCE(cost_inr, total_cost * ?)) cost FROM usage_ledger
+                              WHERE subscription_id IS NOT NULL AND user_id IS NOT NULL AND billed_to='plan'
+                              GROUP BY subscription_id, billing_period_start, user_id""", (fx,)).fetchall():
+            key = (r["subscription_id"], r["ps"], r["user_id"])
+            c.execute("INSERT INTO seat_usage(subscription_id, period_start, user_id, cost_uinr, overage_uinr, calls) "
+                      "VALUES (?,?,?,?,?,?)", (*key, int(round((r["cost"] or 0) * UINR)), kept.get(key, 0), r["n"]))
         return len(acc)
 
 
 # ------------------------------------------------------------------ what users see
-def _warning(pct: float, cfg: dict, allow_overage: bool) -> Optional[dict]:
+def _warning(pct: float, cfg: dict, allow_overage: bool, unit: str = "AI token allowance") -> Optional[dict]:
     if pct >= 100:
         return {"level": "overage" if allow_overage else "blocked", "threshold": 100,
-                "message": "You've used your full AI token allowance for this billing period."
+                "message": f"You've used your full {unit} for this billing period."
                            + (" Further usage is billed as overage." if allow_overage else "")}
     reached = [t for t in cfg["warn_thresholds"] if pct >= t]
     if not reached:
         return None
     top = max(reached)
     return {"level": "strong" if top == max(cfg["warn_thresholds"]) else "warning", "threshold": top,
-            "message": f"You have used {top}% of your AI token allowance for this billing period."}
+            "message": f"You have used {top}% of your {unit} for this billing period."}
 
 
 def _limit_details(sub: dict, used: Optional[int], c) -> dict:
@@ -445,7 +626,72 @@ def _limit_details(sub: dict, used: Optional[int], c) -> dict:
             "period_end": sub["current_period_end"], "billing_interval": plan["billing_interval"]}
 
 
-def summary(c, sub: dict) -> dict:
+ANSWER_FEATURES = ("chat", "doc_chat", "recommend")
+
+
+def avg_answer_cost_inr(c, user_id: Optional[int] = None) -> Optional[float]:
+    """Average actual AI cost of one answer (all its model calls and searches): the user's own recent answers when
+    there are enough of them, else everyone's recent answers; None when there is no history yet."""
+    fx = float(billing.get_settings_all(c)["usd_to_inr"])
+    sql = f"""SELECT SUM(COALESCE(l.cost_inr, l.total_cost * ?)) cost FROM usage_ledger l JOIN ai_requests a ON a.id=l.request_id
+              WHERE a.billed_to='plan' AND a.feature IN ({','.join('?' * len(ANSWER_FEATURES))}) {{user}}
+              GROUP BY l.request_id ORDER BY MAX(l.id) DESC LIMIT 50"""
+    for uid in ([user_id] if user_id else []) + [None]:
+        args = (fx, *ANSWER_FEATURES) + ((uid,) if uid else ())
+        costs = [r["cost"] for r in c.execute(sql.format(user="AND a.user_id=?" if uid else ""), args) if r["cost"]]
+        if len(costs) >= (5 if uid else 1):
+            return sum(costs) / len(costs)
+    return None
+
+
+def answers_for(inr: float, per_answer: Optional[float]) -> Optional[int]:
+    """About how many typical answers an amount buys (None without a cost history)."""
+    return int(max(inr, 0) // per_answer) if per_answer and per_answer > 0 else None
+
+
+def seat_summary(c, sub: dict, user_id: int) -> dict:
+    """One seat's allowance on an AI-allowance plan, as the user sees it: a percentage used and roughly how many
+    answers are left. No rupee cost, token count or provider is in it."""
+    plan, period = sub["plan"], (sub["id"], sub["current_period_start"])
+    allowance = seat_allowance_uinr(c, sub, user_id)
+    used = seat_used_uinr(c, *period, user_id)
+    held = seat_held_uinr(c, *period, user_id)
+    pct = round(used / allowance * 100, 1) if allowance else 100.0
+    cfg = billing.get_settings_all(c)
+    over_ok = _overage_ok(c, sub, user_id, 0)
+    row = c.execute("SELECT overage_uinr FROM seat_usage WHERE subscription_id=? AND period_start=? AND user_id=?",
+                    (*period, user_id)).fetchone()
+    over_inr = (row["overage_uinr"] if row else 0) / UINR
+    requests = c.execute("""SELECT COUNT(*) FROM ai_requests WHERE subscription_id=? AND period_start=? AND user_id=?
+                            AND billed_to='plan' AND status IN ('reserved','completed','stopped','failed')
+                            AND actual_inr>0""", (*period, user_id)).fetchone()[0]
+    remaining = max(allowance - used, 0) / UINR
+    return {"mode": "ai", "plan": plan["name"], "plan_id": plan["id"], "plan_code": plan["code"], "status": sub["status"],
+            "is_trial": bool(sub["is_trial"]), "is_free": plan["price_minor"] == 0,
+            "period_start": sub["current_period_start"], "period_end": sub["current_period_end"],
+            "renewal_date": sub["current_period_end"], "cancel_at_period_end": bool(sub["cancel_at_period_end"]),
+            "percentage": pct, "remaining_percent": round(max(100 - pct, 0), 1),
+            "in_progress_percent": round(held / allowance * 100, 1) if allowance else 0,
+            "answers_left": answers_for(remaining, avg_answer_cost_inr(c, user_id)),
+            "requests": requests, "max_requests": plan["max_requests"],
+            "seat_covered": teams.seat_covered(c, user_id, plan["seats"]),
+            "allow_overage": over_ok, "overage_multiplier": float(cfg["overage_multiplier"]) if over_ok else None,
+            "overage_amount": billing.overage_charge_minor(over_inr, float(cfg["overage_multiplier"]),
+                                                           int(plan.get("max_overage_minor") or 0)) / 100 if over_inr else 0,
+            "overage_cap": int(plan.get("max_overage_minor") or 0) / 100 if over_ok else None,
+            # paid usage beyond the allowance is offered (the seat may opt in): the rule shown before any charge
+            "overage_offer": {"multiplier": float(cfg["overage_multiplier"]), "cap": int(plan["max_overage_minor"]) / 100,
+                              "opted_in": teams.overage_opt_in(c, user_id)}
+            if cfg.get("overage_enabled") and plan.get("allow_overage") and plan.get("max_overage_minor") else None,
+            "currency": plan["currency"], "warning": _warning(pct, cfg, over_ok, unit="AI allowance"),
+            "blocked": pct >= 100 and not over_ok, "thresholds": cfg["warn_thresholds"],
+            "byok": own_key_usage(c, user_id, sub["current_period_start"])}
+
+
+def summary(c, sub: dict, user_id: Optional[int] = None) -> dict:
+    """The user's allowance for the current period: per seat on an AI-allowance plan, else the subscription's tokens."""
+    if sub["plan"].get("ai_allowance_minor"):
+        return seat_summary(c, sub, user_id or sub["user_id"])
     plan = sub["plan"]
     period = (sub["id"], sub["current_period_start"])
     tot = _period_used(c, *period)
@@ -486,7 +732,7 @@ def own_key_usage(c, user_id: int, since: str) -> dict:
 
 def current_usage(user_id: int) -> dict:
     with transaction() as c:
-        return summary(c, billing.current(c, user_id))
+        return summary(c, billing.current(c, user_id), user_id)
 
 
 def _range(c, user_id: int, rng: str):
@@ -579,6 +825,9 @@ def history(user_id: Optional[int] = None, *, admin: bool = False, limit: int = 
                              ORDER BY l.id DESC LIMIT ? OFFSET ?""", (*args, max(1, min(limit, 500)), max(0, offset))).fetchall()
     user_cols = ("id", "created", "feature", "purpose", "model", "input_tokens", "output_tokens", "total_tokens",
                  "conversation_id", "request_status", "usage_source", "provider", "billed_to")
+    if not admin and user_id and is_ai_mode(user_id):    # an AI-allowance seat: what was done and when, nothing more
+        user_cols = ("id", "created", "feature", "purpose", "conversation_id", "request_status", "billed_to")
+        total = {"n": total["n"], "i": None, "o": None, "t": None, "cost": 0}
     items = []
     for r in rows:
         d = dict(r) if admin else {k: r[k] for k in user_cols}
@@ -673,14 +922,61 @@ def admin_users(q: str = "") -> List[dict]:
         out = []
         for u in rows:
             sub = billing.current(c, u["id"])
-            s = summary(c, sub)
-            cost_ = _period_used(c, sub["id"], sub["current_period_start"])["cost"]
+            s = summary(c, sub, u["id"])
+            m = teams.membership(c, u["id"])
+            if s.get("mode") == "ai":                  # the seat's own cost and allowance (admins see rupees)
+                cost_inr = seat_used_uinr(c, sub["id"], sub["current_period_start"], u["id"]) / UINR
+                extra = {"used": None, "limit": None, "allowance_inr": seat_allowance_uinr(c, sub, u["id"]) / UINR}
+            else:
+                cost_inr = _period_used(c, sub["id"], sub["current_period_start"])["cost"] * fx
+                extra = {"used": s["used"], "limit": s["limit"]}
             out.append({"user_id": u["id"], "name": u["name"], "email": u["email"], "role": u["role"],
                         "active": bool(u["active"]), "plan": s["plan"], "status": s["status"], "is_trial": s["is_trial"],
-                        "period_start": s["period_start"], "period_end": s["period_end"], "used": s["used"],
-                        "limit": s["limit"], "percentage": s["percentage"], "requests": s["requests"],
-                        "cost_inr": round(cost_ * fx, 2)})
+                        "period_start": s["period_start"], "period_end": s["period_end"], "mode": s.get("mode", "tokens"),
+                        "percentage": s["percentage"], "requests": s["requests"], "cost_inr": round(cost_inr, 2),
+                        "org": m["org_name"] if m else None, "team_role": m["role"] if m else None, **extra})
     return out
+
+
+def is_ai_mode(user_id: int) -> bool:
+    """The user's plan counts an AI allowance (users then see percentages, never tokens, models or providers)."""
+    with transaction() as c:
+        return bool(billing.current(c, user_id)["plan"].get("ai_allowance_minor"))
+
+
+def seat_daily(user_id: int, rng: str = "30d") -> dict:
+    """An AI-allowance seat's usage by day, as a % of its allowance (no rupees, tokens or models)."""
+    with transaction() as c:
+        sub = billing.current(c, user_id)
+        start, _ = _range(c, user_id, rng)
+        allowance = seat_allowance_uinr(c, sub, user_id) / UINR
+        fx = float(billing.get_settings_all(c)["usd_to_inr"])
+        rows = c.execute("""SELECT substr(created,1,10) AS day, SUM(COALESCE(cost_inr, total_cost * ?)) cost, COUNT(DISTINCT request_id) n
+                            FROM usage_ledger WHERE user_id=? AND created>=? AND billed_to='plan' GROUP BY day""",
+                         (fx, user_id, start)).fetchall()
+    by_day = {r["day"]: r for r in rows}
+    out, d, end = [], parse(start).date(), now().date()
+    while d <= end:
+        r = by_day.get(d.isoformat())
+        out.append({"date": d.isoformat(), "percent": round((r["cost"] or 0) / allowance * 100, 2) if r and allowance else 0,
+                    "requests": r["n"] if r else 0})
+        d += timedelta(days=1)
+    return {"range": rng, "start": start, "unit": "percent", "days": out}
+
+
+def seat_by_category(user_id: int) -> dict:
+    """An AI-allowance seat's usage this period by kind of work, as a % of its allowance."""
+    with transaction() as c:
+        sub = billing.current(c, user_id)
+        allowance = seat_allowance_uinr(c, sub, user_id) / UINR
+        fx = float(billing.get_settings_all(c)["usd_to_inr"])
+        rows = c.execute("""SELECT feature, SUM(COALESCE(cost_inr, total_cost * ?)) cost, COUNT(DISTINCT request_id) n
+                            FROM usage_ledger WHERE user_id=? AND subscription_id=? AND billing_period_start=?
+                            AND billed_to='plan' GROUP BY feature ORDER BY cost DESC""",
+                         (fx, user_id, sub["id"], sub["current_period_start"])).fetchall()
+    return {"unit": "percent", "categories": [{"feature": r["feature"], "label": FEATURES.get(r["feature"], r["feature"]),
+                                               "percent": round((r["cost"] or 0) / allowance * 100, 2) if allowance else 0,
+                                               "requests": r["n"]} for r in rows]}
 
 
 def admin_user_detail(user_id: int) -> dict:
@@ -690,8 +986,12 @@ def admin_user_detail(user_id: int) -> dict:
             raise billing.BillingError("User not found.", 404)
         fx = float(billing.get_settings_all(c)["usd_to_inr"])
         sub = billing.current(c, user_id)
-        s = summary(c, sub)
+        s = summary(c, sub, user_id)
         period = (sub["id"], sub["current_period_start"])
+        seat = {"cost_inr": round(seat_used_uinr(c, *period, user_id) / UINR, 2),
+                "allowance_inr": round(seat_allowance_uinr(c, sub, user_id) / UINR, 2),
+                "adjustments_inr": teams.adjustment_minor(c, *period, user_id) / 100} if s.get("mode") == "ai" else None
+        m = teams.membership(c, user_id)
         tot = _period_used(c, *period)
         comp = c.execute("""SELECT COALESCE(SUM(system_tokens),0) system, COALESCE(SUM(history_tokens),0) history,
                             COALESCE(SUM(context_tokens),0) context, COALESCE(SUM(question_tokens),0) question,
@@ -707,7 +1007,8 @@ def admin_user_detail(user_id: int) -> dict:
             "components": dict(comp), "models": [{"model": r["model"], "billed_to": r["billed_to"],
                                                   "total_tokens": r["t"], "calls": r["calls"],
                                                   "cost_inr": round(r["cost"] * fx, 2)} for r in models],
-            "subscriptions": billing.user_subscriptions(user_id), "own_keys": _own_keys_admin(user_id)}
+            "subscriptions": billing.user_subscriptions(user_id), "own_keys": _own_keys_admin(user_id),
+            "seat": seat, "team": {"org": m["org_name"], "role": m["role"]} if m else None}
 
 
 def _own_keys_admin(user_id: int) -> dict:

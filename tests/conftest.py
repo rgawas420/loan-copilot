@@ -32,6 +32,9 @@ os.environ.update({
     "UPLOAD_DIR": str(_tmp / "uploads"), "ATTACHMENT_DIR": str(_tmp / "attachments"),
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
     "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
+    "BILLING_ENABLED": "true",
+    # payments: always the mock provider, never the developer's Razorpay keys (no network, no real checkout)
+    "PAYMENT_PROVIDER": "mock", "RAZORPAY_KEY_ID": "", "RAZORPAY_KEY_SECRET": "", "RAZORPAY_WEBHOOK_SECRET": "",
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
     # never the developer's shared services: Document Chat on its SQLite test file, readers and limits in-process

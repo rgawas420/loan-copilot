@@ -102,7 +102,8 @@ def _text(m) -> str:
 
 
 def _usage_from(response) -> tuple:
-    """(input, output, total, model) from an LLMResult, or Nones when the provider reported nothing."""
+    """(input, output, total, model, cached input) from an LLMResult, or Nones when the provider reported nothing.
+    Cached input: the part of the input the provider served from its prompt cache (OpenAI), billed at a lower rate."""
     model = None
     try:
         gen = response.generations[0][0]
@@ -111,13 +112,15 @@ def _usage_from(response) -> tuple:
         model = meta.get("model_name") or meta.get("model")
         um = getattr(msg, "usage_metadata", None)
         if um and (um.get("input_tokens") or um.get("output_tokens")):
-            return um.get("input_tokens", 0), um.get("output_tokens", 0), um.get("total_tokens"), model
+            cached = (um.get("input_token_details") or {}).get("cache_read") or 0
+            return um.get("input_tokens", 0), um.get("output_tokens", 0), um.get("total_tokens"), model, cached
     except (IndexError, AttributeError, TypeError):
         pass
     tu = ((getattr(response, "llm_output", None) or {}).get("token_usage")) or {}
     if tu.get("prompt_tokens") or tu.get("completion_tokens"):
-        return tu.get("prompt_tokens", 0), tu.get("completion_tokens", 0), tu.get("total_tokens"), model
-    return None, None, None, model
+        cached = (tu.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        return tu.get("prompt_tokens", 0), tu.get("completion_tokens", 0), tu.get("total_tokens"), model, cached
+    return None, None, None, model, 0
 
 
 def _generated_text(response) -> str:
@@ -162,7 +165,7 @@ class UsageCallback(BaseCallbackHandler):
             run = self._runs.pop(run_id, None)
         if run is None:
             return
-        i, o, total, model = _usage_from(response) if response is not None else (None, None, None, None)
+        i, o, total, model, cached = _usage_from(response) if response is not None else (None, None, None, None, 0)
         source = "provider"
         if i is None:
             out_text = "".join(run["out"]) or (_generated_text(response) if response is not None else "")
@@ -178,7 +181,8 @@ class UsageCallback(BaseCallbackHandler):
             rec = usage.record(res, provider=self.provider,
                                model=model or run["model"], input_tokens=i, output_tokens=o, total_tokens=total,
                                source=source, purpose=run["purpose"], status=status, breakdown=run["breakdown"],
-                               billed_to=self.billed_to, user_id=creds.user_id if own and creds is not None else None)
+                               billed_to=self.billed_to, user_id=creds.user_id if own and creds is not None else None,
+                               cached_input_tokens=cached)
             if meter is not None:
                 meter.calls.append(rec)
         except Exception:

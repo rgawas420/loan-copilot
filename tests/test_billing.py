@@ -236,7 +236,7 @@ def test_warning_thresholds():
     billing.assign_plan(u["id"], _plan(token_limit=10_000)["id"])
     assert usage.current_usage(u["id"])["warning"] is None
     _spend(u["id"], 7600)
-    assert usage.current_usage(u["id"])["warning"]["threshold"] == 75
+    assert usage.current_usage(u["id"])["warning"]["threshold"] == 70        # default warnings at 70% and 90%
     _spend(u["id"], 1500)
     w = usage.current_usage(u["id"])["warning"]
     assert w["threshold"] == 90 and w["level"] == "strong"

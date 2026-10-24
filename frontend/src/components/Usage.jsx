@@ -26,7 +26,7 @@ export function UsageBar({ usage, label }) {
   const pct = Math.min(usage.percentage || 0, 100);
   return (
     <div className={`ubar ${toneOf(usage)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100}
-         aria-valuenow={Math.round(pct)} aria-label={label || "Token allowance used"}>
+         aria-valuenow={Math.round(pct)} aria-label={label || (usage.mode === "ai" ? "AI allowance used" : "Token allowance used")}>
       <span style={{ width: `${pct}%` }} />
     </div>
   );
@@ -44,7 +44,9 @@ export function UsageMeter({ usage, onOpen }) {
         </span>
       </span>
       <UsageBar usage={usage} />
-      <span className="umeter-foot">{compact(usage.used)} / {compact(usage.limit)} tokens</span>
+      <span className="umeter-foot">{usage.mode === "ai"
+        ? `${Math.round(usage.remaining_percent)}% left${usage.answers_left != null ? ` · about ${tokens(usage.answers_left)} answers` : ""}`
+        : `${compact(usage.used)} / ${compact(usage.limit)} tokens`}</span>
     </button>
   );
 }
@@ -68,7 +70,7 @@ export function UsageWarning({ usage, onView }) {
 }
 
 const QUOTA_CODES = new Set(["quota_exceeded", "insufficient_quota", "request_limit"]);
-const UPGRADE_CODES = new Set([...QUOTA_CODES, "rag_not_in_plan", "file_limit", "request_too_large"]);
+const UPGRADE_CODES = new Set([...QUOTA_CODES, "rag_not_in_plan", "file_limit", "request_too_large", "seat_not_covered"]);
 
 /** Shown in the chat when the server refused a request for the plan's limits. */
 export function LimitCard({ limit }) {
@@ -82,7 +84,13 @@ export function LimitCard({ limit }) {
           : limit.code === "insufficient_quota" ? "Not enough of your AI allowance is left for this request."
           : limit.code === "rate_limited" || limit.code === "too_many_concurrent" ? "Slow down a little."
           : "Your plan does not allow this request."}</b>
-        {quota && limit.limit != null ? (
+        {quota && limit.unit === "percent" ? (
+          <>
+            <p>{limit.code === "insufficient_quota" ? limit.message : `Your ${limit.plan} plan's AI allowance for this billing period is used up.`}</p>
+            <p className="limit-usage">Your usage: <b>{Math.round(limit.used)}% of your allowance</b>
+              {limit.period_end && <span className="muted"> · resets {longDate(limit.period_end)}</span>}</p>
+          </>
+        ) : quota && limit.limit != null ? (
           <>
             <p>Your {limit.plan} plan allows {tokens(limit.limit)} tokens per billing period.
               {limit.code === "insufficient_quota" && ` ${limit.message}`}</p>

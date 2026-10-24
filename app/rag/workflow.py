@@ -307,6 +307,8 @@ def search_web(state: AgentState):
         return {"web_results": "", "trace": ["Web search not sent (the query held private details)"]}
     try:
         r = web.invoke({"query": q})
+        from app.services import usage
+        usage.record_search("search-basic")
     except Exception:
         log.exception("Web search failed")
         return {"web_results": "", "trace": ["Web search failed"]}

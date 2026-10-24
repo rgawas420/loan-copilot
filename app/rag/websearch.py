@@ -232,6 +232,7 @@ def _tavily_search(query: str, k: int, deep: bool, domains: Optional[List[str]] 
     imitating an official one (app/rag/sources.lookalike) is dropped."""
     from langchain_tavily import TavilySearch
     from app.rag import privacy
+    from app.services import usage
     try:
         query = privacy.check(query)
     except privacy.Blocked as e:
@@ -243,6 +244,7 @@ def _tavily_search(query: str, k: int, deep: bool, domains: Optional[List[str]] 
     for attempt in range(2):                     # one retry on an outage; a rate limit is not retried at once
         try:
             r = tool.invoke({"query": query})
+            usage.record_search("search-advanced" if deep else "search-basic")     # priced per call
             break
         except Exception as e:
             status = _status_of(e)

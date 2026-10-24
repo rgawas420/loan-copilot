@@ -56,6 +56,11 @@ def _hmac(secret: str, message: bytes) -> str:
 class Provider:
     name = ""
 
+    def ensure_plan(self, plan: dict, amount_minor: int) -> dict:
+        """Make sure the provider has a plan charging amount_minor (price incl. GST) per period. Returns the
+        external_ids to store on the plan (unchanged when nothing had to be created)."""
+        return plan.get("external_ids") or {}
+
     def create_checkout(self, user: dict, plan: dict, checkout_id: str) -> dict:
         """Start a subscription checkout. Returns {'external_id': ..., 'client': {...data for the browser}}."""
         raise NotImplementedError
@@ -75,6 +80,11 @@ class Provider:
         raise NotImplementedError
 
     def refund(self, external_payment_id: str, amount_minor: Optional[int] = None) -> dict:
+        raise NotImplementedError
+
+    def add_charge(self, external_id: str, amount_minor: int, description: str, key: str) -> dict:
+        """Add a one-off amount (e.g. overage) to the subscription's next invoice. key: our idempotency key (the
+        billing service also guards the charge's status, so a charge is never sent twice)."""
         raise NotImplementedError
 
 
@@ -123,6 +133,9 @@ class MockProvider(Provider):
     def refund(self, external_payment_id, amount_minor=None):
         return {"id": f"rfnd_mock_{secrets.token_hex(6)}"}
 
+    def add_charge(self, external_id, amount_minor, description, key):
+        return {"id": f"ao_mock_{hashlib.sha256(key.encode()).hexdigest()[:12]}", "amount": amount_minor}
+
 
 # ------------------------------------------------------------------ Razorpay
 RAZORPAY_API = "https://api.razorpay.com/v1"
@@ -166,6 +179,20 @@ class RazorpayProvider(Provider):
             raise PaymentError(f"Razorpay: {msg or e.reason}")
         except urllib.error.URLError as e:
             raise PaymentError(f"Could not reach Razorpay ({e.reason}).")
+
+    def ensure_plan(self, plan, amount_minor):
+        """Create the Razorpay plan on first checkout, and again whenever the price (or GST) changed, since a
+        Razorpay plan's amount cannot be edited. An id entered by the admin without an amount is kept as is."""
+        ids = dict(plan.get("external_ids") or {})
+        if ids.get("razorpay") and ids.get("razorpay_amount") in (None, int(amount_minor)):
+            return ids
+        rzp = self._call("POST", "/plans", {
+            "period": "yearly" if plan["billing_interval"] == "yearly" else "monthly", "interval": 1,
+            "item": {"name": f"{plan['name']} plan"[:60], "amount": int(amount_minor), "currency": "INR",
+                     "description": "Price including GST"},
+            "notes": {"plan_id": str(plan["id"]), "code": plan.get("code", "")}})
+        ids.update(razorpay=rzp["id"], razorpay_amount=int(amount_minor))
+        return ids
 
     def create_checkout(self, user, plan, checkout_id):
         rzp_plan = (plan.get("external_ids") or {}).get("razorpay")
@@ -225,6 +252,12 @@ class RazorpayProvider(Provider):
     def refund(self, external_payment_id, amount_minor=None):
         return self._call("POST", f"/payments/{external_payment_id}/refund",
                           {"amount": amount_minor} if amount_minor else {})
+
+    def add_charge(self, external_id, amount_minor, description, key):
+        """A Razorpay subscription add-on: charged with the subscription's next invoice."""
+        return self._call("POST", f"/subscriptions/{external_id}/addons", {
+            "item": {"name": description[:60], "amount": int(amount_minor), "currency": "INR",
+                     "description": f"{description} ({key})"[:255]}, "quantity": 1})
 
 
 def get_provider(name: Optional[str] = None) -> Provider:

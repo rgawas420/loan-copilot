@@ -1,6 +1,8 @@
-// Settings > Usage & billing: current plan, token usage, usage by day and model, plans (upgrade, trial,
-// downgrade, cancel), usage history and payments. A paid plan is switched on by the server only after it has
-// verified the payment with the provider; this page only starts the checkout.
+// Settings > Usage & billing: current plan, usage, usage by day and model, plans (upgrade, trial, downgrade,
+// cancel), team seats, usage history, invoices and payments. A paid plan is switched on by the server only after it
+// has verified the payment with the provider; this page only starts the checkout.
+// AI-allowance plans (usage.mode === "ai"): the server sends percentages and approximate answers only, never rupee
+// costs, tokens or model names, and this page shows exactly that.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
@@ -70,14 +72,17 @@ function PlanCard({ plan, sub, trialAvailable, busy, onSubscribe, onTrial, onDow
     <div className={`plan-card${current ? " current" : ""}`}>
       <h3>{plan.name}</h3>
       <p className="plan-price">{plan.price ? inr(plan.price, 0) : "₹0"}<span> / {per(plan)}</span></p>
-      <p className="plan-tokens"><b>{tokens(plan.token_limit)}</b> tokens / {per(plan)}</p>
+      {plan.allowance_mode === "ai"
+        ? <p className="plan-tokens"><b>{plan.seats} seat{plan.seats === 1 ? "" : "s"}</b>
+            {plan.approx_answers != null && <> · about <b>{tokens(plan.approx_answers)}</b> answers per seat / {per(plan)}</>}</p>
+        : <p className="plan-tokens"><b>{tokens(plan.token_limit)}</b> tokens / {per(plan)}</p>}
       <ul>{plan.features.map((f) => <li key={f}><Icon name="check" size={14} />{f}</li>)}</ul>
       {action}
     </div>
   );
 }
 
-function History() {
+function History({ ai }) {
   const [page, setPage] = useState(0);
   const [data, setData] = useState(null);
   const size = 20;
@@ -88,9 +93,17 @@ function History() {
     <>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Date</th><th>Type</th><th>Model</th><th className="num">Input</th><th className="num">Output</th><th className="num">Total</th></tr></thead>
+          {ai ? <thead><tr><th>Date</th><th>Type</th><th>Status</th></tr></thead>
+            : <thead><tr><th>Date</th><th>Type</th><th>Model</th><th className="num">Input</th><th className="num">Output</th><th className="num">Total</th></tr></thead>}
           <tbody>
-            {data.items.map((r) => (
+            {ai && data.items.map((r) => (
+              <tr key={r.id}>
+                <td className="nowrap">{dateTime(r.created)}</td>
+                <td>{r.feature_label}<small className="block muted">{r.purpose_label}</small></td>
+                <td className="muted">{r.billed_to === "user_key" ? "Your own key" : r.request_status}</td>
+              </tr>
+            ))}
+            {!ai && data.items.map((r) => (
               <tr key={r.id}>
                 <td className="nowrap">{dateTime(r.created)}</td>
                 <td>{r.feature_label}<small className="block muted">{r.purpose_label}{r.request_status !== "completed" ? ` · ${r.request_status}` : ""}
@@ -114,6 +127,122 @@ function History() {
   );
 }
 
+/** An AI-allowance seat: % used and left, approximate answers left, and the overage rule (opt-in) when offered. */
+function SeatUsage({ usage, busy, onOptIn }) {
+  const offer = usage.overage_offer;
+  return (
+    <section className="panel">
+      <h2>Your AI allowance <span className="muted small">this billing period</span></h2>
+      <div className="stats">
+        <div className="stat"><span>Used</span><b>{Math.round(usage.percentage)}%</b></div>
+        <div className="stat"><span>Remaining</span><b>{Math.round(usage.remaining_percent)}%</b></div>
+        <div className="stat"><span>Answers left</span><b>{usage.answers_left != null ? `about ${tokens(usage.answers_left)}` : "–"}</b></div>
+        <div className="stat"><span>AI requests</span><b>{tokens(usage.requests)}{usage.max_requests ? <small className="muted"> / {tokens(usage.max_requests)}</small> : null}</b></div>
+      </div>
+      <p className="hint">Answers left is approximate: it is based on what your recent answers used. Long documents and
+        detailed analyses use more of the allowance than short questions.</p>
+      {offer && (
+        <div className="overage-box">
+          <p><b>Paid usage beyond your allowance</b> is {offer.opted_in ? "on" : "off"} for your seat.
+            It is charged at {offer.multiplier}× the actual AI cost of the extra usage, at most {inr(offer.cap, 0)} + GST per
+            billing period, and added to the team's next invoice. Nothing is charged unless you turn it on.</p>
+          {offer.opted_in && usage.overage_amount > 0 && <p className="small">So far this period: {inr(usage.overage_amount)} + GST.</p>}
+          <button className={`btn btn-sm ${offer.opted_in ? "btn-ghost" : "btn-primary"}`} disabled={busy}
+                  onClick={() => onOptIn(!offer.opted_in)}>{offer.opted_in ? "Turn off" : "Turn on paid usage"}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The team's seats: members and roles; the owner and admins add / remove members and see each seat's % used. */
+function TeamPanel({ onChanged }) {
+  const [team, setTeam] = useState(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api.team().then(setTeam).catch((e) => setErr(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  async function act(fn) {
+    setBusy(true); setErr("");
+    try { setTeam(await fn()); onChanged?.(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  if (!team || (team.seats <= 1 && team.members.length <= 1)) return null;     // a one-seat plan: no team to manage
+  const full = team.used_seats >= team.seats;
+  return (
+    <section className="panel">
+      <h2>Team <span className="muted small">{team.used_seats} of {team.seats} seats used · {team.plan}</span></h2>
+      {err && <p className="err" role="alert">{err}</p>}
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Member</th><th>Role</th>{team.can_manage && <th className="num">Allowance used</th>}<th /></tr></thead>
+          <tbody>
+            {team.members.map((m) => (
+              <tr key={m.user_id}>
+                <td>{m.name}{m.you && <span className="tag">You</span>}<small className="block muted">{m.email}</small>
+                  {!m.seat_covered && <small className="block err">No seat on the current plan</small>}</td>
+                <td>{team.role === "owner" && m.role !== "owner" ? (
+                  <select value={m.role} disabled={busy} onChange={(e) => act(() => api.teamRole(m.user_id, e.target.value))}>
+                    <option value="member">Member</option><option value="admin">Admin</option>
+                  </select>) : <span className="cap">{m.role}</span>}</td>
+                {team.can_manage && <td className="num">{m.percentage != null ? `${Math.round(m.percentage)}%` : "–"}</td>}
+                <td className="num">{m.role !== "owner" && (team.can_manage || m.you) && (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => api.teamRemove(m.user_id))}>
+                    {m.you ? "Leave" : "Remove"}</button>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {team.can_manage && (full
+        ? <p className="hint">All seats are in use. Upgrade the plan or remove a member to add someone.</p>
+        : (
+          <form className="row-gap team-add" onSubmit={(e) => { e.preventDefault(); act(() => api.teamAdd(email.trim(), role)).then(() => setEmail("")); }}>
+            <label className="sr-only" htmlFor="team-email">Email of the member to add</label>
+            <input id="team-email" type="email" required placeholder="Email of an existing account" value={email}
+                   onChange={(e) => setEmail(e.target.value)} />
+            {team.role === "owner" && (
+              <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role">
+                <option value="member">Member</option><option value="admin">Admin</option>
+              </select>)}
+            <button className="btn btn-primary btn-sm" disabled={busy || !email.trim()}>Add member</button>
+          </form>))}
+      <p className="hint">Each member has their own monthly AI allowance; unused allowance is not shared or carried over.
+        Members see only their own usage.</p>
+    </section>
+  );
+}
+
+/** Tax invoices and credit notes (owner and admins of the team). */
+function Invoices() {
+  const [list, setList] = useState(null);
+  useEffect(() => { api.invoices().then((r) => setList(r.invoices)).catch(() => setList([])); }, []);
+  if (!list?.length) return null;
+  return (
+    <>
+      <h3 className="sub-h">Invoices</h3>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Number</th><th>Date</th><th className="num">Taxable</th><th className="num">GST</th><th className="num">Total</th><th /></tr></thead>
+          <tbody>
+            {list.map((i) => (
+              <tr key={i.id}>
+                <td>{i.number}<small className="block muted">{i.kind_label}</small></td>
+                <td className="nowrap">{longDate(i.issued)}</td>
+                <td className="num">{inr(i.taxable)}</td>
+                <td className="num">{inr(i.gst)}<small className="block muted">{i.gst_rate}%</small></td>
+                <td className="num"><b>{inr(i.total)}</b></td>
+                <td className="num"><a className="link small" href={api.invoicePdfUrl(i.id)}>PDF</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged }) {
   const [usage, setUsage] = useState(null);
   const [subData, setSubData] = useState(null);
@@ -121,6 +250,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
   const [range, setRange] = useState("7d");
   const [daily, setDaily] = useState(null);
   const [models, setModels] = useState(null);
+  const [categories, setCategories] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ text: "", error: false });
   const [mock, setMock] = useState(null);
@@ -130,11 +260,14 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
   const load = useCallback(async () => {
     try {
       const [u, s, p, m] = await Promise.all([api.usage(), api.subscription(), api.plans(), api.usageByModel("period")]);
-      setUsage(u); setSubData(s); setPlans(p.plans); setModels(m.models);
+      setUsage(u); setSubData(s); setPlans(p.plans); setModels(m.models); setCategories(m.categories || null);
       onUsageChanged?.(u);
     } catch (e) { setMsg({ text: e.message, error: true }); }
   }, [onUsageChanged]);
   useEffect(() => { load(); }, [load]);
+  const msgRef = useRef(null);
+  // the message sits at the top; bring it into view when it appears (e.g. a failed checkout lower down the page)
+  useEffect(() => { if (msg.text) msgRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [msg]);
   useEffect(() => { api.usageDaily(range).then((d) => setDaily(d.days)).catch(() => setDaily([])); }, [range]);
 
   async function run(fn, ok) {
@@ -162,6 +295,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
   }
 
   const sub = subData?.subscription;
+  const ai = usage?.mode === "ai";
   return (
     <div className="chat-main admin-main">
       <header className="topbar">
@@ -170,7 +304,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
       </header>
       <div className="admin-scroll">
         <div className="admin-wrap">
-          {msg.text && <p className={msg.error ? "err" : "ok-note"} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
+          {msg.text && <p ref={msgRef} className={msg.error ? "err" : "ok-note"} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
           {!sub || !usage ? <p className="empty">Loading…</p> : (
             <>
               <section className="panel plan-now">
@@ -179,8 +313,9 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                     <span className="muted small">Current plan</span>
                     <h2 className="plan-name">{sub.plan.name}
                       <span className={`tag ${sub.status === "past_due" ? "off" : "ok"}`}>{STATUS[sub.status] || sub.status}</span></h2>
-                    <p className="muted">{sub.plan.price ? `${inr(sub.plan.price, 0)} / ${per(sub.plan)}` : "Free"} ·{" "}
-                      {tokens(sub.plan.token_limit)} tokens / {per(sub.plan)}</p>
+                    <p className="muted">{sub.plan.price ? `${inr(sub.plan.price, 0)} + GST / ${per(sub.plan)}` : "Free"} ·{" "}
+                      {ai ? `${sub.plan.seats} seat${sub.plan.seats === 1 ? "" : "s"}, each with its own AI allowance`
+                        : `${tokens(sub.plan.token_limit)} tokens / ${per(sub.plan)}`}</p>
                   </div>
                   <div className="plan-now-dates">
                     {sub.is_trial ? <>Trial ends<b>{longDate(sub.current_period_end)}</b></>
@@ -191,11 +326,20 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                   </div>
                 </div>
                 <div className="plan-meter">
-                  <div className="row-between"><span><b>{tokens(usage.used)}</b> used</span>
-                    <span className="muted">{Math.round(usage.percentage)}% of {tokens(usage.limit)}</span></div>
+                  {ai ? (
+                    <div className="row-between"><span><b>{Math.round(usage.percentage)}%</b> of your AI allowance used</span>
+                      <span className="muted">{Math.round(usage.remaining_percent)}% left
+                        {usage.answers_left != null && ` · approximately ${tokens(usage.answers_left)} answers`}</span></div>
+                  ) : (
+                    <div className="row-between"><span><b>{tokens(usage.used)}</b> used</span>
+                      <span className="muted">{Math.round(usage.percentage)}% of {tokens(usage.limit)}</span></div>
+                  )}
                   <UsageBar usage={usage} />
                   <p className="muted small">Billing period {periodText(usage.period_start, usage.period_end)}
-                    {usage.in_progress > 0 && ` · ${tokens(usage.in_progress)} reserved for answers in progress`}</p>
+                    {!ai && usage.in_progress > 0 && ` · ${tokens(usage.in_progress)} reserved for answers in progress`}
+                    {ai && usage.in_progress_percent > 0 && ` · ${usage.in_progress_percent}% held for answers in progress`}</p>
+                  {ai && usage.seat_covered === false && <p className="usage-warn inline strong"><Icon name="alert" size={16} />
+                    Your team's plan has no free seat for you. Ask the team owner to upgrade or free a seat.</p>}
                 </div>
                 {usage.warning && <p className={`usage-warn inline ${usage.warning.level}`}><Icon name="alert" size={16} />{usage.warning.message}</p>}
                 {sub.status === "past_due" && <p className="usage-warn inline strong"><Icon name="alert" size={16} />
@@ -218,6 +362,8 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                 </div>
               </section>
 
+              {ai ? <SeatUsage usage={usage} busy={busy} onOptIn={(v) => run(() => api.overageOptIn(v),
+                v ? "Paid usage beyond your allowance is on for your seat." : "Paid usage beyond your allowance is off.")} /> : (
               <section className="panel">
                 <h2>Usage this billing period <span className="muted small">on your 9paisa plan</span></h2>
                 <div className="stats">
@@ -232,26 +378,33 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                   <p className="hint">Usage over the allowance is billed at {inr(usage.overage_price_per_1k)} per 1,000 tokens at the
                     end of the period. Overage so far: {tokens(usage.overage_tokens)} tokens ({inr(usage.overage_amount)}).</p>
                 )}
-              </section>
+              </section>)}
+
+              <TeamPanel onChanged={load} />
 
               <OwnKeyUsage byok={usage.byok} />
 
               <section className="panel">
                 <div className="panel-head">
-                  <h2>Token usage</h2>
+                  <h2>{ai ? "Usage by day" : "Token usage"}</h2>
                   <nav className="seg small-seg" aria-label="Range">
                     {RANGES.map((r) => <button key={r.id} className={range === r.id ? "on" : ""} onClick={() => setRange(r.id)}>{r.label}</button>)}
                   </nav>
                 </div>
-                {daily && <BarChart data={daily.map((d) => ({ key: d.date, label: shortDate(d.date), value: d.total_tokens,
-                  detail: `${tokens(d.input_tokens)} input · ${tokens(d.output_tokens)} output` }))} />}
+                {daily && (ai
+                  ? <BarChart unit="% of allowance" data={daily.map((d) => ({ key: d.date, label: shortDate(d.date), value: d.percent,
+                      detail: `${d.requests} request${d.requests === 1 ? "" : "s"}` }))} />
+                  : <BarChart data={daily.map((d) => ({ key: d.date, label: shortDate(d.date), value: d.total_tokens,
+                      detail: `${tokens(d.input_tokens)} input · ${tokens(d.output_tokens)} output` }))} />)}
               </section>
 
               <section className="panel">
-                <h2>Usage by model <span className="muted small">this billing period</span></h2>
-                {models && <HBars rows={models.map((m) => ({ key: `${m.provider}/${m.model}/${m.billed_to}`,
-                  label: m.billed_to === "user_key" ? `${m.model} (your key)` : m.model, value: m.total_tokens,
-                  extra: `· ${m.calls} call${m.calls === 1 ? "" : "s"}` }))} />}
+                <h2>{ai ? "Usage by kind of work" : "Usage by model"} <span className="muted small">this billing period</span></h2>
+                {ai ? (categories && <HBars rows={categories.map((x) => ({ key: x.feature, label: x.label, value: x.percent,
+                  extra: `% · ${x.requests} request${x.requests === 1 ? "" : "s"}` }))} />)
+                  : (models && <HBars rows={models.map((m) => ({ key: `${m.provider}/${m.model}/${m.billed_to}`,
+                    label: m.billed_to === "user_key" ? `${m.model} (your key)` : m.model, value: m.total_tokens,
+                    extra: `· ${m.calls} call${m.calls === 1 ? "" : "s"}` }))} />)}
               </section>
 
               <section className="panel" ref={plansRef}>
@@ -271,7 +424,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
 
               <section className="panel">
                 <h2>Usage history</h2>
-                <History />
+                <History ai={ai} />
               </section>
 
               <section className="panel">
@@ -301,6 +454,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                     </table>
                   </div>
                 )}
+                <Invoices />
                 <h3 className="sub-h">Payment method</h3>
                 <p className="hint">{subData.provider === "razorpay"
                   ? "Cards, UPI and net banking are entered in Razorpay's secure checkout. This app never sees or stores your card details."

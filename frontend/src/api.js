@@ -133,6 +133,14 @@ export const api = {
   cancelSubscription: () => request("/api/subscription/cancel", { method: "POST" }),
   verifyCheckout: (checkoutId, payload) => request("/api/subscription/verify", { body: { checkout_id: checkoutId, payload } }),
   mockComplete: (checkoutId, outcome) => request("/api/subscription/mock/complete", { body: { checkout_id: checkoutId, outcome } }),
+  // team (seats) and invoices
+  team: () => request("/api/team"),
+  teamAdd: (email, role = "member") => request("/api/team/members", { body: { email, role } }),
+  teamRole: (userId, role) => request(`/api/team/members/${userId}`, { method: "PATCH", body: { role } }),
+  teamRemove: (userId) => request(`/api/team/members/${userId}`, { method: "DELETE" }),
+  overageOptIn: (optIn) => request("/api/team/overage", { method: "PUT", body: { opt_in: optIn } }),
+  invoices: () => request("/api/invoices"),
+  invoicePdfUrl: (id) => `/api/invoices/${id}/pdf`,
 
   // admin: billing and usage
   billingOverview: () => request("/api/admin/billing/overview"),
@@ -158,6 +166,17 @@ export const api = {
   billingChargeStatus: (id, status) => request(`/api/admin/billing/charges/${id}`, { method: "PATCH", body: { status } }),
   billingRebuildTotals: () => request("/api/admin/billing/rebuild-totals", { method: "POST" }),
   billingMockEvent: (subId, kind) => request(`/api/admin/billing/mock/subscriptions/${subId}`, { body: { kind } }),
+  billingProfit: (filters = {}) => {
+    const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== "" && v != null)).toString();
+    return request(`/api/admin/billing/profit${qs ? `?${qs}` : ""}`);
+  },
+  billingSimulate: (seatsTotal = 50) => request(`/api/admin/billing/simulate?seats_total=${seatsTotal}`),
+  billingAdjustSeat: (userId, amount, reason) => request(`/api/admin/billing/seats/${userId}/adjust`, { body: { amount, reason } }),
+  billingCollectCharge: (id) => request(`/api/admin/billing/charges/${id}/collect`, { method: "POST" }),
+  billingInvoices: () => request("/api/admin/billing/invoices"),
+  billingInvoicePdfUrl: (id) => `/api/admin/billing/invoices/${id}/pdf`,
+  billingAudit: (action = "") => request(`/api/admin/billing/audit${action ? `?action=${encodeURIComponent(action)}` : ""}`),
+  billingOrgs: () => request("/api/admin/billing/orgs"),
 
   // admin console (admin role)
   adminStats: () => request("/api/admin/stats"),

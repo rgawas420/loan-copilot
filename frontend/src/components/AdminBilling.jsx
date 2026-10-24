@@ -1,12 +1,12 @@
-// Admin > Billing & usage: revenue and provider cost, where tokens go, per-user usage, the usage ledger,
-// plans, model prices, payments and webhooks, and billing settings.
+// Admin > Billing & usage: revenue and provider cost, profit and margin, where tokens go, per-user usage, the usage
+// ledger, plans, model prices, payments and webhooks, invoices, the billing audit log and billing settings.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { BarChart, HBars, UsageBar, compact, dateTime, inr, periodText, shortDate, tokens } from "./Usage.jsx";
 
-const SECTIONS = [["overview", "Overview"], ["users", "Users"], ["ledger", "Usage ledger"], ["plans", "Plans"],
-                  ["prices", "Model prices"], ["payments", "Payments"], ["terms", "Sharing terms"],
-                  ["settings", "Settings"]];
+const SECTIONS = [["overview", "Overview"], ["profit", "Profit"], ["users", "Users"], ["ledger", "Usage ledger"],
+                  ["plans", "Plans"], ["prices", "Model prices"], ["payments", "Payments"], ["invoices", "Invoices"],
+                  ["audit", "Audit log"], ["terms", "Sharing terms"], ["settings", "Settings"]];
 const COMPONENT_LABELS = { system: "System prompt", history: "Conversation history", context: "RAG context",
                            question: "User question", other: "Case, attachments and other input", output: "AI responses" };
 
@@ -115,12 +115,17 @@ function UserDetail({ id, plans, mockTools, onClose, onChanged }) {
       <div className="panel-head"><h2>{d.user.name} <span className="muted small">{d.user.email}</span></h2>
         <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button></div>
       <div className="stats">
-        <Stat label="Plan" value={u.plan} note={u.is_trial ? "trial" : u.status} />
+        <Stat label="Plan" value={u.plan} note={[u.is_trial ? "trial" : u.status, d.team && `${d.team.role} of ${d.team.org}`].filter(Boolean).join(" · ")} />
         <Stat label="Billing period" value={periodText(u.period_start, u.period_end)} />
-        <Stat label="Token usage" value={`${compact(u.used)} / ${compact(u.limit)}`} note={`${u.percentage}%`} />
-        <Stat label="Input" value={tokens(u.input_tokens)} />
-        <Stat label="Output" value={tokens(u.output_tokens)} />
-        <Stat label="Estimated provider cost" value={inr(d.provider_cost_inr)} note={`$${d.provider_cost_usd}`} />
+        {d.seat ? <>
+          <Stat label="Seat AI cost this period" value={inr(d.seat.cost_inr)} note={`${u.percentage}% of ${inr(d.seat.allowance_inr)}`} />
+          <Stat label="Adjustments this period" value={inr(d.seat.adjustments_inr)} />
+        </> : <>
+          <Stat label="Token usage" value={`${compact(u.used)} / ${compact(u.limit)}`} note={`${u.percentage}%`} />
+          <Stat label="Input" value={tokens(u.input_tokens)} />
+          <Stat label="Output" value={tokens(u.output_tokens)} />
+        </>}
+        <Stat label="Estimated provider cost" value={inr(d.provider_cost_inr)} note={`$${d.provider_cost_usd} (whole subscription)`} />
         <Stat label="Requests" value={tokens(u.requests)} />
       </div>
       <UsageBar usage={u} />
@@ -146,6 +151,7 @@ function UserDetail({ id, plans, mockTools, onClose, onChanged }) {
           </div>
         </>
       ) : <p className="muted small">None{d.own_keys?.session_keys ? ` saved (${d.own_keys.session_keys} for one session only)` : ""}.</p>}
+      {d.seat && <SeatAdjust userId={id} onDone={(m) => { setMsg(m); load(); onChanged(); }} />}
       <h3 className="sub-h">Change plan (no payment)</h3>
       <div className="row-gap">
         <select value={planId} onChange={(e) => setPlanId(e.target.value)} aria-label="Plan">
@@ -199,7 +205,9 @@ function Users({ plans, mockTools }) {
                   <td><button className="link" onClick={() => setOpen(r.user_id)}>{r.name}</button><small className="block muted">{r.email}</small></td>
                   <td>{r.plan}{r.is_trial && <span className="tag">trial</span>}{r.status === "past_due" && <span className="tag off">past due</span>}</td>
                   <td className="nowrap">{periodText(r.period_start, r.period_end)}</td>
-                  <td className="usage-cell"><span>{compact(r.used)} / {compact(r.limit)}</span><UsageBar usage={{ percentage: r.percentage, blocked: r.percentage >= 100, warning: r.percentage >= 75 }} /></td>
+                  <td className="usage-cell"><span>{r.mode === "ai" ? `${r.percentage}% of ${inr(r.allowance_inr)}` : `${compact(r.used)} / ${compact(r.limit)}`}</span>
+                    <UsageBar usage={{ percentage: r.percentage, blocked: r.percentage >= 100, warning: r.percentage >= 70 }} />
+                    {r.org && <small className="block muted">{r.team_role} · {r.org}</small>}</td>
                   <td className="num">{tokens(r.requests)}</td><td className="num">{inr(r.cost_inr)}</td>
                 </tr>
               ))}</tbody>
@@ -271,9 +279,10 @@ const EMPTY_PLAN = { name: "", description: "", price: 0, currency: "INR", billi
   allowed_models: [], max_requests: 0, requests_per_minute: 20, max_concurrent: 2, max_context_tokens: 16000,
   max_output_tokens: 1200, rag_enabled: true, max_file_mb: 5, max_files_per_month: 30, allow_overage: false,
   overage_price_per_1k: 0, max_overage_tokens: 0, trial_days: 0, features: [], external_ids: {}, is_default: false,
-  is_active: true, sort_order: 10 };
+  is_active: true, sort_order: 10, seats: 1, ai_allowance: 0, max_overage: 0 };
 const NUM = ["price", "token_limit", "max_requests", "requests_per_minute", "max_concurrent", "max_context_tokens", "max_output_tokens",
-  "max_file_mb", "max_files_per_month", "overage_price_per_1k", "max_overage_tokens", "trial_days", "sort_order"];
+  "max_file_mb", "max_files_per_month", "overage_price_per_1k", "max_overage_tokens", "trial_days", "sort_order", "seats",
+  "ai_allowance", "max_overage"];
 
 function PlanForm({ plan, models, onSaved, onCancel }) {
   const [p, setP] = useState({ ...EMPTY_PLAN, ...plan });
@@ -286,7 +295,10 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
     body.allowed_models = typeof p.allowed_models === "string" ? p.allowed_models.split(",").map((s) => s.trim()).filter(Boolean) : p.allowed_models;
     body.features = typeof p.features === "string" ? p.features.split("\n").map((s) => s.trim()).filter(Boolean) : p.features;
     body.external_ids = { ...(p.external_ids || {}), razorpay: p.rzp ?? p.external_ids?.razorpay ?? "" };
-    for (const k of ["id", "code", "price_minor", "overage_price_per_1k_minor", "created", "updated", "rzp"]) delete body[k];
+    // a hand-entered id is used as is; an empty one lets the first checkout create the Razorpay plan
+    if (p.rzp !== undefined && p.rzp !== p.external_ids?.razorpay) delete body.external_ids.razorpay_amount;
+    for (const k of ["id", "code", "price_minor", "overage_price_per_1k_minor", "created", "updated", "rzp", "ai_allowance_minor",
+                     "max_overage_minor", "allowance_mode", "approx_answers"]) delete body[k];
     try { await api.billingSavePlan(body, plan.id); onSaved(); } catch (x) { setErr(x.message); }
   }
   const field = (k, label, props = {}) => <label>{label}<input value={p[k]} onChange={set(k)} {...props} /></label>;
@@ -297,7 +309,9 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
         {field("name", "Plan name", { required: true, maxLength: 60 })}
         {field("price", "Price (₹)", { type: "number", min: 0, step: "0.01" })}
         <label>Billing interval<select value={p.billing_interval} onChange={set("billing_interval")}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
-        {field("token_limit", "Tokens per period", { type: "number", min: 0 })}
+        {field("seats", "Seats (users)", { type: "number", min: 1, max: 1000 })}
+        {field("ai_allowance", "AI allowance per seat (₹ of actual AI cost; 0 = use tokens)", { type: "number", min: 0, step: "0.01" })}
+        {field("token_limit", "Tokens per period (when no ₹ allowance)", { type: "number", min: 0 })}
         <label>Allowed answer models (comma, basic → advanced; empty = all)
           <input value={Array.isArray(p.allowed_models) ? p.allowed_models.join(", ") : p.allowed_models} onChange={set("allowed_models")}
                  placeholder={models.join(", ")} /></label>
@@ -311,7 +325,8 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
         {field("trial_days", "Free trial days", { type: "number", min: 0 })}
         {field("overage_price_per_1k", "Overage price per 1,000 tokens (₹)", { type: "number", min: 0, step: "0.01" })}
         {field("max_overage_tokens", "Overage cap in tokens (0 = none)", { type: "number", min: 0 })}
-        <label>Razorpay plan id<input value={p.rzp ?? p.external_ids?.razorpay ?? ""} onChange={set("rzp")} placeholder="plan_..." /></label>
+        {field("max_overage", "Overage cap per seat per period, ₹ before GST (₹ allowance plans; 0 = no overage)", { type: "number", min: 0, step: "0.01" })}
+        <label>Razorpay plan id<input value={p.rzp ?? p.external_ids?.razorpay ?? ""} onChange={set("rzp")} placeholder="plan_... (blank: created on first checkout)" /></label>
         {field("sort_order", "Display order", { type: "number" })}
         <label>Features (one per line)<textarea rows={4} value={Array.isArray(p.features) ? p.features.join("\n") : p.features} onChange={set("features")} /></label>
       </div>
@@ -327,8 +342,10 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
         <button className="btn btn-primary btn-sm" type="submit">Save plan</button>
         <button className="btn btn-ghost btn-sm" type="button" onClick={onCancel}>Cancel</button>
       </div>
-      <p className="hint">Changes apply to everyone on the plan from their next request. Overage is never charged automatically:
-        it becomes a due charge at the end of the period.</p>
+      <p className="hint">Changes apply to everyone on the plan from their next request. Prices are before GST. With a ₹ AI
+        allowance, each seat may use that much actual AI cost per period (users see a percentage, never rupees). Overage is
+        never charged automatically: it needs overage enabled in Settings, this plan's cap, and the seat's own opt-in, and it
+        becomes a due charge at the end of the period.</p>
     </form>
   );
 }
@@ -342,15 +359,16 @@ function Plans({ plans, models, reload }) {
         <div className="panel-head"><h2>Plans</h2><button className="btn btn-primary btn-sm" onClick={() => setEdit({})}>New plan</button></div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Plan</th><th className="num">Price</th><th className="num">Tokens</th><th>Limits</th><th>Overage</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Plan</th><th className="num">Price</th><th className="num">Allowance</th><th>Limits</th><th>Overage</th><th>Status</th><th /></tr></thead>
             <tbody>{plans.map((p) => (
               <tr key={p.id} className={p.is_active ? "" : "inactive"}>
                 <td><b>{p.name}</b>{p.is_default && <span className="tag">default</span>}<small className="block muted">{p.allowed_models.join(", ") || "all models"}</small></td>
                 <td className="num">{inr(p.price, 0)}<small className="block muted">/{p.billing_interval === "yearly" ? "year" : "month"}</small></td>
-                <td className="num">{compact(p.token_limit)}</td>
+                <td className="num">{p.ai_allowance ? <>{inr(p.ai_allowance)}<small className="block muted">per seat · {p.seats} seat{p.seats === 1 ? "" : "s"}</small></>
+                  : <>{compact(p.token_limit)}<small className="block muted">tokens</small></>}</td>
                 <td className="small muted">{p.requests_per_minute}/min · {p.max_concurrent} at once · answers ≤{compact(p.max_output_tokens)}
                   {p.trial_days ? ` · ${p.trial_days}-day trial` : ""}{p.rag_enabled ? "" : " · no RAG"}</td>
-                <td className="small">{p.allow_overage ? `${inr(p.overage_price_per_1k)}/1K` : "Blocked at limit"}</td>
+                <td className="small">{!p.allow_overage ? "Blocked at limit" : p.ai_allowance ? `cost × multiplier, cap ${inr(p.max_overage)}/seat` : `${inr(p.overage_price_per_1k)}/1K`}</td>
                 <td><span className={`tag ${p.is_active ? "ok" : "off"}`}>{p.is_active ? "Active" : "Hidden"}</span></td>
                 <td><button className="link small" onClick={() => setEdit(p)}>Edit</button></td>
               </tr>
@@ -364,13 +382,15 @@ function Plans({ plans, models, reload }) {
 
 function Prices() {
   const [data, error, load] = useLoad(api.billingPrices);
-  const [f, setF] = useState({ provider: "groq", model: "", input_per_1m: "", output_per_1m: "", currency: "USD" });
+  const [f, setF] = useState({ provider: "groq", model: "", input_per_1m: "", output_per_1m: "", cached_input_per_1m: "", per_call: "", currency: "USD" });
   const [msg, setMsg] = useState("");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   async function save(e) {
     e.preventDefault(); setMsg("");
     try {
-      await api.billingSetPrice({ ...f, input_per_1m: Number(f.input_per_1m), output_per_1m: Number(f.output_per_1m) });
+      await api.billingSetPrice({ ...f, input_per_1m: Number(f.input_per_1m), output_per_1m: Number(f.output_per_1m),
+        cached_input_per_1m: f.cached_input_per_1m === "" ? null : Number(f.cached_input_per_1m),
+        per_call: f.per_call === "" ? null : Number(f.per_call) });
       setMsg("Saved. The new price applies to calls from now on; earlier calls keep their recorded cost."); load();
     } catch (x) { setMsg(x.message); }
   }
@@ -383,6 +403,8 @@ function Prices() {
         <label>Model<input required value={f.model} onChange={set("model")} placeholder="openai/gpt-oss-120b" /></label>
         <label>Input per 1M<input required type="number" min="0" step="0.0001" value={f.input_per_1m} onChange={set("input_per_1m")} /></label>
         <label>Output per 1M<input required type="number" min="0" step="0.0001" value={f.output_per_1m} onChange={set("output_per_1m")} /></label>
+        <label>Cached input per 1M (optional)<input type="number" min="0" step="0.0001" value={f.cached_input_per_1m} onChange={set("cached_input_per_1m")} /></label>
+        <label>Per call (searches; optional)<input type="number" min="0" step="0.0001" value={f.per_call} onChange={set("per_call")} /></label>
         <label>Currency<input maxLength={3} value={f.currency} onChange={set("currency")} /></label>
         <label>&nbsp;<button className="btn btn-primary btn-sm" type="submit">Set price</button></label>
       </form>
@@ -390,10 +412,11 @@ function Prices() {
       {data && (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Provider</th><th>Model</th><th className="num">Input / 1M</th><th className="num">Output / 1M</th><th>From</th><th>Until</th></tr></thead>
+            <thead><tr><th>Provider</th><th>Model</th><th className="num">Input / 1M</th><th className="num">Cached / 1M</th><th className="num">Output / 1M</th><th className="num">Per call</th><th>From</th><th>Until</th></tr></thead>
             <tbody>{data.prices.map((p) => (
               <tr key={p.id} className={p.effective_to ? "inactive" : ""}><td>{p.provider}</td><td>{p.model}</td>
-                <td className="num">{p.input_per_1m} {p.currency}</td><td className="num">{p.output_per_1m} {p.currency}</td>
+                <td className="num">{p.input_per_1m} {p.currency}</td><td className="num">{p.cached_input_per_1m ?? "–"}</td>
+                <td className="num">{p.output_per_1m} {p.currency}</td><td className="num">{p.per_call ?? "–"}</td>
                 <td className="nowrap">{dateTime(p.effective_from)}</td><td className="nowrap">{p.effective_to ? dateTime(p.effective_to) : "current"}</td></tr>
             ))}</tbody>
           </table>
@@ -406,6 +429,7 @@ function Prices() {
 
 function Payments() {
   const [d, error, load] = useLoad(api.billingPayments);
+  const [err, setErr] = useState("");
   if (error) return <p className="err">{error}</p>;
   if (!d) return <p className="empty">Loading…</p>;
   return (
@@ -428,16 +452,23 @@ function Payments() {
       </section>
       <section className="panel">
         <h2>Overage charges</h2>
+        {err && <p className="err" role="alert">{err}</p>}
         {d.charges.length === 0 ? <p className="empty">No overage charges.</p> : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>User</th><th>Period</th><th className="num">Tokens</th><th className="num">Amount</th><th>Status</th></tr></thead>
-              <tbody>{d.charges.map((c) => (
+              <thead><tr><th>User</th><th>Period</th><th>Basis</th><th className="num">Amount (before GST)</th><th>Status</th><th /></tr></thead>
+              <tbody>{d.charges.map((c) => {
+                const det = c.detail ? JSON.parse(c.detail) : null;
+                return (
                 <tr key={c.id}><td>{c.name}<small className="block muted">{c.email}</small></td><td className="nowrap">{periodText(c.period_start, c.period_end)}</td>
-                  <td className="num">{tokens(c.tokens)}</td><td className="num">{inr(c.amount)}</td>
-                  <td><select value={c.status} aria-label="Charge status" onChange={(e) => api.billingChargeStatus(c.id, e.target.value).then(load)}>
-                    <option value="due">Due</option><option value="paid">Paid</option><option value="waived">Waived</option></select></td></tr>
-              ))}</tbody>
+                  <td className="small">{det ? `${det.seats.length} seat(s) · AI cost ${inr(det.seats.reduce((a, x) => a + x.eligible_cost_inr, 0))} × ${det.multiplier}` : `${tokens(c.tokens)} tokens`}</td>
+                  <td className="num">{inr(c.amount)}</td>
+                  <td>{["billed", "collecting"].includes(c.status) ? <span className="tag">{c.status}</span> : (
+                    <select value={c.status} aria-label="Charge status" onChange={(e) => api.billingChargeStatus(c.id, e.target.value).then(load).catch((x) => setErr(x.message))}>
+                      <option value="due">Due</option><option value="paid">Paid</option><option value="waived">Waived</option></select>)}</td>
+                  <td>{c.status === "due" && <button className="link small" onClick={() => api.billingCollectCharge(c.id).then(load).catch((x) => setErr(x.message))}>
+                    Collect via Razorpay</button>}</td></tr>);
+              })}</tbody>
             </table>
           </div>
         )}
@@ -514,6 +545,11 @@ function Settings({ data, reload }) {
         byok_daily_requests: Number(f.byok_daily_requests), byok_vision_fallback: f.byok_vision_fallback,
         llm_budget_enabled: !!f.llm_budget_enabled, llm_budget_monthly_inr: Number(f.llm_budget_monthly_inr),
         llm_budget_alerts: String(f.llm_budget_alerts).split(",").map((x) => Number(x.trim())).filter(Boolean),
+        gst_rate_pct: Number(f.gst_rate_pct), seller_legal_name: f.seller_legal_name, seller_gstin: f.seller_gstin,
+        seller_address: f.seller_address, seller_state: f.seller_state, sac_code: f.sac_code, invoice_prefix: f.invoice_prefix,
+        razorpay_fee_pct: Number(f.razorpay_fee_pct), fee_gst_pct: Number(f.fee_gst_pct),
+        fixed_costs_monthly_inr: Number(f.fixed_costs_monthly_inr), margin_target_pct: Number(f.margin_target_pct),
+        overage_enabled: !!f.overage_enabled, overage_multiplier: Number(f.overage_multiplier),
         byok_providers: Object.fromEntries(Object.entries(f.byok_providers).map(([n, c]) => [n, {
           enabled: !!c.enabled, models: listOf(c.models), ...(c.hosts !== undefined ? { hosts: listOf(c.hosts) } : {}) }])) });
       setMsg("Saved."); reload();
@@ -524,7 +560,7 @@ function Settings({ data, reload }) {
       <h2>Billing settings</h2>
       <form onSubmit={save}>
         <div className="form-grid">
-          <label>Warning thresholds (% of allowance)<input value={f.warn_thresholds} onChange={set("warn_thresholds")} placeholder="75, 90" /></label>
+          <label>Warning thresholds (% of allowance)<input value={f.warn_thresholds} onChange={set("warn_thresholds")} placeholder="70, 90" /></label>
           <label>Request that may not fit in what is left
             <select value={f.near_limit_policy} onChange={set("near_limit_policy")}>
               <option value="block">Block it (never go over the limit)</option>
@@ -544,6 +580,31 @@ function Settings({ data, reload }) {
             onChange={(e) => setF((x) => ({ ...x, llm_budget_enabled: e.target.checked }))} /> Enforce the budget</label>
           <label>Budget per month (₹)<input type="number" min="0" step="1000" value={f.llm_budget_monthly_inr} onChange={set("llm_budget_monthly_inr")} /></label>
           <label>Alerts at (% of the budget)<input value={f.llm_budget_alerts} onChange={set("llm_budget_alerts")} placeholder="70, 90" /></label>
+        </div>
+        <h3 className="sub-h">Profit, tax and invoices</h3>
+        <p className="hint">Plan prices are before GST; GST is added on top and shown separately on invoices. The GST set-up
+          (rate, SAC code, CGST/SGST or IGST) must be confirmed by your accountant.</p>
+        <div className="form-grid">
+          <label>Fixed costs per month (₹: hosting, backups, domain, support, tools)<input type="number" min="0" step="100" value={f.fixed_costs_monthly_inr} onChange={set("fixed_costs_monthly_inr")} /></label>
+          <label>Target gross margin (%; 66.7 = profit 2 × cost)<input type="number" min="0" max="95" step="0.1" value={f.margin_target_pct} onChange={set("margin_target_pct")} /></label>
+          <label>Payment provider fee (%)<input type="number" min="0" max="20" step="0.01" value={f.razorpay_fee_pct} onChange={set("razorpay_fee_pct")} /></label>
+          <label>GST on that fee (%)<input type="number" min="0" max="40" step="0.01" value={f.fee_gst_pct} onChange={set("fee_gst_pct")} /></label>
+          <label>GST rate on plans (%)<input type="number" min="0" max="40" step="0.01" value={f.gst_rate_pct} onChange={set("gst_rate_pct")} /></label>
+          <label>Legal name<input value={f.seller_legal_name} onChange={set("seller_legal_name")} maxLength={120} /></label>
+          <label>GSTIN<input value={f.seller_gstin} onChange={set("seller_gstin")} maxLength={15} placeholder="27ABCDE1234F1Z5" /></label>
+          <label>State<input value={f.seller_state} onChange={set("seller_state")} maxLength={60} /></label>
+          <label>SAC code<input value={f.sac_code} onChange={set("sac_code")} maxLength={10} /></label>
+          <label>Invoice number prefix<input value={f.invoice_prefix} onChange={set("invoice_prefix")} maxLength={10} /></label>
+          <label>Address<textarea rows={3} value={f.seller_address} onChange={set("seller_address")} maxLength={400} /></label>
+        </div>
+        <h3 className="sub-h">Paid usage beyond the allowance (overage)</h3>
+        <p className="hint">Off until approved. When on, a seat on a ₹-allowance plan with an overage cap may opt in; it is
+          then charged the actual AI cost of its extra usage × the multiplier, never above the plan's cap, as a due charge at
+          the end of the period. Users see the rule before opting in.</p>
+        <div className="form-grid">
+          <label className="check"><input type="checkbox" checked={!!f.overage_enabled}
+            onChange={(e) => setF((x) => ({ ...x, overage_enabled: e.target.checked }))} /> Offer overage</label>
+          <label>Multiplier on actual AI cost<input type="number" min="1" max="20" step="0.1" value={f.overage_multiplier} onChange={set("overage_multiplier")} /></label>
         </div>
         <h3 className="sub-h">Partners' own API keys</h3>
         <p className="hint">{data.byok?.enabled
@@ -586,6 +647,224 @@ function Settings({ data, reload }) {
   );
 }
 
+/** Admin: add to (or take from) one seat's AI allowance for its current period, with a reason (audited). */
+function SeatAdjust({ userId, onDone }) {
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  async function save(e) {
+    e.preventDefault(); setErr("");
+    try {
+      await api.billingAdjustSeat(userId, Number(amount), reason.trim());
+      setAmount(""); setReason("");
+      onDone("Allowance adjusted for this period. The change is in the audit log.");
+    } catch (x) { setErr(x.message); }
+  }
+  return (
+    <>
+      <h3 className="sub-h">Adjust this seat's allowance (this period)</h3>
+      <form className="row-gap" onSubmit={save}>
+        <input type="number" step="0.01" required placeholder="₹ (negative removes)" aria-label="Amount in rupees"
+               value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <input required minLength={3} maxLength={300} placeholder="Reason (kept in the audit log)" aria-label="Reason"
+               value={reason} onChange={(e) => setReason(e.target.value)} />
+        <button className="btn btn-primary btn-sm" disabled={!amount || reason.trim().length < 3}>Adjust</button>
+      </form>
+      {err && <p className="err" role="alert">{err}</p>}
+    </>
+  );
+}
+
+const pct = (v) => (v == null ? "–" : `${v}%`);
+
+/** Revenue (GST excluded), AI and fixed costs, profit and margin against the target, break-even and projection. */
+function Profit({ plans }) {
+  const [f, setF] = useState({ date_from: "", date_to: "", plan_id: "", org_id: "", provider: "", model: "" });
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [orgs, setOrgs] = useState([]);
+  const [sim, setSim] = useState(null);
+  const [seatsTotal, setSeatsTotal] = useState(50);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  useEffect(() => { api.billingOrgs().then((r) => setOrgs(r.orgs)).catch(() => {}); }, []);
+  useEffect(() => {
+    const t = setTimeout(() => api.billingProfit(f).then((r) => { setD(r); setErr(""); }).catch((x) => setErr(x.message)), 250);
+    return () => clearTimeout(t);
+  }, [f]);
+  useEffect(() => { api.billingSimulate(seatsTotal).then(setSim).catch(() => setSim(null)); }, [seatsTotal]);
+  return (
+    <>
+      <section className="panel">
+        <h2>Profit <span className="muted small">GST excluded from revenue; AI cost at the rate recorded on each call</span></h2>
+        <div className="form-grid">
+          <label>From<input type="date" value={f.date_from} onChange={set("date_from")} /></label>
+          <label>To<input type="date" value={f.date_to} onChange={set("date_to")} /></label>
+          <label>Plan<select value={f.plan_id} onChange={set("plan_id")}><option value="">All plans</option>
+            {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Organisation<select value={f.org_id} onChange={set("org_id")}><option value="">All</option>
+            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.members})</option>)}</select></label>
+          <label>Provider<input value={f.provider} onChange={set("provider")} placeholder="openai" /></label>
+          <label>Model<input value={f.model} onChange={set("model")} placeholder="gpt-5-2025-08-07" /></label>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+      </section>
+      {d && <>
+        {d.alerts.length > 0 && (
+          <section className="panel" aria-label="Alerts">
+            <h2>Alerts</h2>
+            <ul className="alerts">{d.alerts.map((a, i) => <li key={i} className={a.level === "bad" ? "err" : ""}>{a.text}</li>)}</ul>
+          </section>)}
+        <div className="stats">
+          <Stat label="Customers paid (incl. GST)" value={inr(d.revenue.gross_paid)} note={`GST ${inr(d.revenue.gst_collected)} · fees ${inr(d.revenue.payment_fees)}`} />
+          <Stat label="Net revenue" value={inr(d.revenue.net_revenue)} note={d.revenue.refunds_ex_gst ? `after ${inr(d.revenue.refunds_ex_gst)} refunds` : `${d.range.days} days`} />
+          <Stat label="AI cost" value={inr(d.costs.ai)} note={`${tokens(d.costs.ai_calls)} calls · ${d.costs.users} users`} />
+          <Stat label="Fixed costs (pro-rated)" value={inr(d.costs.fixed_prorated)} note={`${inr(d.settings.fixed_costs_monthly_inr)} / month`} />
+          <Stat label="Gross profit" value={inr(d.profit.gross)} note={`margin ${pct(d.profit.gross_margin_pct)} · target ${d.settings.margin_target_pct}%`} />
+          <Stat label="Net profit" value={inr(d.profit.net)} note={`profit ÷ cost ${d.profit.profit_to_cost ?? "–"} · target ${d.profit.target_profit_to_cost ?? "–"}`} />
+          <Stat label="MRR (before GST)" value={inr(d.subscriptions.mrr)} note={`${d.subscriptions.paying} paying · ${d.subscriptions.seats_in_use} seats`} />
+          <Stat label="Subscriptions" value={`${d.subscriptions.active} active`} note={`${d.subscriptions.trialing} trial · ${d.subscriptions.past_due} overdue · ${d.subscriptions.canceled_in_range} ended in range`} />
+          <Stat label="Next month (projected)" value={inr(d.projection_next_month.net_profit)} note={`net MRR ${inr(d.projection_next_month.net_mrr)} − AI ${inr(d.projection_next_month.ai_cost_run_rate)} − fixed`} />
+          <Stat label="Break-even" value={d.break_even_subscriptions != null ? `${d.break_even_subscriptions} subscriptions` : "–"} note="to cover fixed costs at current usage" />
+          <Stat label="Failed payments" value={tokens(d.revenue.failed_payments)} note={`${d.overage.due_count} charge(s) due · ${inr(d.overage.due_amount)}`} />
+          <Stat label="Overage" value={inr(d.overage.revenue)} note={`AI cost behind it ${inr(d.overage.ai_cost)}`} />
+        </div>
+        <section className="panel">
+          <h2>By plan <span className="muted small">paying subscriptions, AI cost of the last 30 days</span></h2>
+          {d.plans.length === 0 ? <p className="empty">No paying subscriptions.</p> : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Plan</th><th className="num">Subs</th><th className="num">Seats</th><th className="num">MRR</th><th className="num">Net</th>
+                  <th className="num">AI cost</th><th className="num">Margin</th><th className="num">Ceiling / seat</th><th className="num">Allowance / seat</th></tr></thead>
+                <tbody>{d.plans.map((p) => (
+                  <tr key={p.plan_id}><td>{p.plan}</td><td className="num">{p.subscriptions}</td><td className="num">{p.seats_in_use}</td>
+                    <td className="num">{inr(p.mrr)}</td><td className="num">{inr(p.net_revenue)}</td><td className="num">{inr(p.ai_cost_30d)}</td>
+                    <td className="num">{pct(p.gross_margin_pct)}</td><td className="num">{inr(p.cost_ceiling_per_seat)}</td>
+                    <td className="num">{inr(p.ai_allowance_per_seat)}<small className="block muted">fits {inr(p.fits_allowance_per_seat)}</small></td></tr>
+                ))}</tbody>
+              </table>
+            </div>)}
+        </section>
+        {d.seats.length > 0 && (
+          <section className="panel">
+            <h2>Seats this period <span className="muted small">most expensive first</span></h2>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Seat</th><th>Plan</th><th className="num">AI cost</th><th className="num">Allowance</th><th className="num">Ceiling</th><th className="num">Used</th></tr></thead>
+                <tbody>{d.seats.map((x) => (
+                  <tr key={x.user_id}><td>{x.name}<small className="block muted">{x.email}</small></td><td>{x.plan}</td>
+                    <td className="num">{inr(x.cost_inr)}</td><td className="num">{inr(x.allowance_inr)}</td><td className="num">{inr(x.ceiling_inr)}</td>
+                    <td className="num">{pct(x.percent_used)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </section>)}
+        <section className="panel">
+          <h2>Where the AI cost goes</h2>
+          <HBars rows={d.by_feature.map((x) => ({ key: x.k || "none", label: x.k || "none", value: x.cost_inr, extra: `₹ · ${tokens(x.calls)} calls` }))} />
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Provider / model</th><th className="num">Calls</th><th className="num">Cost</th></tr></thead>
+              <tbody>{d.by_model.map((m) => (
+                <tr key={m.provider + m.model}><td>{m.model}<small className="block muted">{m.provider}</small></td>
+                  <td className="num">{tokens(m.calls)}</td><td className="num">{inr(m.cost_inr)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+        <section className="panel">
+          <h2>Most expensive users and requests</h2>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>User</th><th className="num">Requests</th><th className="num">AI cost</th></tr></thead>
+              <tbody>{d.top_users.map((u) => (
+                <tr key={u.user_id ?? "none"}><td>{u.name || (u.user_id ? `#${u.user_id}` : "System / background")}<small className="block muted">{u.email}</small></td>
+                  <td className="num">{tokens(u.requests)}</td><td className="num">{inr(u.cost_inr)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Request</th><th>Type</th><th className="num">Calls</th><th className="num">AI cost</th></tr></thead>
+              <tbody>{d.top_requests.map((r) => (
+                <tr key={r.request_id}><td className="nowrap">{dateTime(r.created)}<small className="block muted">user #{r.user_id}</small></td>
+                  <td>{r.feature}</td><td className="num">{tokens(r.calls)}</td><td className="num">{inr(r.cost_inr)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+      </>}
+      <section className="panel">
+        <div className="panel-head"><h2>30-day simulation <span className="muted small">each paid plan, allowance that fits the target</span></h2>
+          <label className="small">Paying seats in total <input type="number" min="1" value={seatsTotal} style={{ width: 90 }}
+            onChange={(e) => setSeatsTotal(Math.max(1, Number(e.target.value) || 1))} /></label></div>
+        {sim && (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Plan</th><th>Usage</th><th className="num">Customer pays</th><th className="num">GST</th><th className="num">Fee</th>
+                <th className="num">Net revenue</th><th className="num">AI / seat</th><th className="num">Total cost</th><th className="num">Profit</th><th className="num">Margin</th><th>Target</th></tr></thead>
+              <tbody>{sim.rows.map((r) => (
+                <tr key={r.plan + r.usage}><td>{r.plan}<small className="block muted">{r.seats} seat{r.seats === 1 ? "" : "s"}</small></td><td>{r.usage}</td>
+                  <td className="num">{inr(r.customer_pays)}</td><td className="num">{inr(r.gst)}</td><td className="num">{inr(r.payment_fee)}</td>
+                  <td className="num">{inr(r.net_revenue)}</td><td className="num">{inr(r.ai_cost_per_seat)}</td><td className="num">{inr(r.total_cost)}</td>
+                  <td className="num">{inr(r.profit)}</td><td className="num">{pct(r.margin_pct)}</td>
+                  <td><span className={`tag ${r.meets_target ? "ok" : "off"}`}>{r.meets_target ? "meets" : "below"}</span></td></tr>
+              ))}</tbody>
+            </table>
+          </div>)}
+        <p className="hint">Fixed costs are shared over the paying seats you enter. "Full" is every seat using its whole
+          allowance: the hard limit means a seat can never cost more than this.</p>
+      </section>
+    </>
+  );
+}
+
+function InvoicesAdmin() {
+  const [d, error] = useLoad(api.billingInvoices);
+  if (error) return <p className="err">{error}</p>;
+  if (!d) return <p className="empty">Loading…</p>;
+  return (
+    <section className="panel">
+      <h2>Invoices and credit notes</h2>
+      {d.invoices.length === 0 ? <p className="empty">No invoices yet. One is issued for each captured payment.</p> : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Number</th><th>Date</th><th>Customer</th><th className="num">Taxable</th><th className="num">GST</th><th className="num">Total</th><th /></tr></thead>
+            <tbody>{d.invoices.map((i) => (
+              <tr key={i.id}><td>{i.number}<small className="block muted">{i.kind_label}</small></td><td className="nowrap">{dateTime(i.issued)}</td>
+                <td>{i.buyer.name}<small className="block muted">{i.buyer.email}</small></td>
+                <td className="num">{inr(i.taxable)}</td><td className="num">{inr(i.gst)}<small className="block muted">{i.gst_rate}%</small></td>
+                <td className="num"><b>{inr(i.total)}</b></td><td><a className="link small" href={api.billingInvoicePdfUrl(i.id)}>PDF</a></td></tr>
+            ))}</tbody>
+          </table>
+        </div>)}
+      <p className="hint">Numbers run in sequence per financial year (April–March). The tax treatment must be confirmed by your accountant.</p>
+    </section>
+  );
+}
+
+function Audit() {
+  const [d, error] = useLoad(api.billingAudit);
+  if (error) return <p className="err">{error}</p>;
+  if (!d) return <p className="empty">Loading…</p>;
+  const show = (v) => (v == null ? "–" : JSON.stringify(v));
+  return (
+    <section className="panel">
+      <h2>Billing audit log <span className="muted small">plan, seat, price and setting changes, adjustments, refunds, charges</span></h2>
+      {d.entries.length === 0 ? <p className="empty">Nothing recorded yet.</p> : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Before</th><th>After</th><th>Reason</th></tr></thead>
+            <tbody>{d.entries.map((a) => (
+              <tr key={a.id}><td className="nowrap">{dateTime(a.ts)}</td><td>{a.actor_email || (a.actor_user_id ? `#${a.actor_user_id}` : "system")}</td>
+                <td>{a.action}<small className="block muted">{a.target}</small></td>
+                <td className="small muted mono">{show(a.before)}</td><td className="small mono">{show(a.after)}</td><td className="small">{a.reason}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>)}
+    </section>
+  );
+}
+
 export default function AdminBilling() {
   const [section, setSection] = useState("overview");
   const [plans, , reloadPlans] = useLoad(api.billingPlans);
@@ -597,6 +876,9 @@ export default function AdminBilling() {
         {SECTIONS.map(([id, label]) => <button key={id} className={section === id ? "on" : ""} onClick={() => setSection(id)}>{label}</button>)}
       </nav>
       {section === "overview" && <Overview />}
+      {section === "profit" && <Profit plans={plans?.plans || []} />}
+      {section === "invoices" && <InvoicesAdmin />}
+      {section === "audit" && <Audit />}
       {section === "users" && <Users plans={plans?.plans || []} mockTools={mockTools} />}
       {section === "ledger" && <Ledger />}
       {section === "plans" && plans && <Plans plans={plans.plans} models={settings?.models || []} reload={reloadPlans} />}

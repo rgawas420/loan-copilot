@@ -395,13 +395,53 @@ development), `app/rag/metering.py` (records every LLM call), `app/api/billing.p
   logged, shown on the overview and posted to `SPEND_ALERT_WEBHOOK_URL` when set. A call already running at the
   cap is let finish, so a month can end over the budget by what the calls in flight then cost.
 
+### Teams, per-seat AI allowance, profit and invoices
+
+Modules: `app/services/teams.py` (organisations, seats, adjustments), `app/services/invoices.py` (GST invoices,
+credit notes, PDF), `app/services/profit.py` (profit report, plan economics, simulation).
+
+- **Teams and seats.** One subscription per organisation, on the owner's account; members use it (`billing.current`
+  follows the membership). A user who never joined a team is an organisation of one, created on first use. Roles:
+  owner (pays, changes the plan, roles), admin (adds / removes members), member. A plan's `seats` limits the members;
+  after a downgrade the extra members keep their history but cannot start AI requests until a seat is free.
+- **AI allowance in rupees per seat.** A plan with `ai_allowance_minor` > 0 gives every seat that much *actual* AI
+  cost per billing period (otherwise the plan keeps its token limit). The reservation reserves the request's
+  worst-case cost (highest configured model price, as the AI budget does) against the seat's allowance + admin
+  adjustments, under the same write lock, so concurrent requests, retries, other models or the fallback cannot overrun
+  it. Seat totals live in `seat_usage` (millionths of a rupee). Users see a percentage, the remaining share and
+  approximately how many answers are left; never rupees, tokens or model names (the API leaves them out). Warnings at
+  70% and 90%. A billing error refuses the request.
+- **Full cost per call.** Each ledger row stores the cached input tokens (priced at the model's cached rate), the
+  USD→INR rate used and the cost in rupees; web searches (Tavily) are ledger rows priced per call (`model_prices.per_call`).
+- **Overage** (off until `overage_enabled`): a seat on a plan with `allow_overage` and a cap (`max_overage_minor`)
+  may opt in; usage admitted after that is charged at actual AI cost × `overage_multiplier`, capped per seat, as one
+  due charge per subscription at period end. An admin sends it to Razorpay (a subscription add-on, GST added) with
+  *Collect*: due → collecting → billed, exactly once. A request admitted inside the allowance that ends slightly above
+  it is never charged.
+- **GST invoices.** Plan prices are before GST. Each captured payment gets one tax invoice (taxable + GST = paid,
+  numbered per financial year, e.g. `9P/2026-27/00001`); each refund a credit note (`9P/CN/...`). Revenue reports
+  exclude GST. Seller details, GST rate, SAC code: Admin > Billing & usage > Settings. **The tax set-up must be
+  reviewed by the business's accountant.**
+- **Profit report** (Admin > Billing & usage > Profit): customers paid, GST, payment fees, net revenue, AI cost by
+  provider / model / feature, fixed costs (monthly figure, pro-rated), gross and net profit, margin against the
+  target (66.7% = profit 2 × cost), break-even, next-month projection, per-plan and per-seat tables, top users and
+  requests, overage revenue vs its AI cost, alerts; filters by dates, plan, organisation, provider and model; and a
+  30-day simulation per plan at median and full use.
+- **Audit log** (`billing_audit`): plan, price and setting changes with before / after, seat changes, allowance
+  adjustments with their reason, charge status changes and collections, refunds.
+
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage/current` · `/history` · `/daily?range=7d\|30d\|period` · `/by-model` | The user's own usage |
+| GET | `/api/usage/current` · `/history` · `/daily?range=7d\|30d\|period` · `/by-model` | The user's own usage (percentages on a ₹-allowance plan) |
 | GET | `/api/plans` · `/api/subscription` | Plans on offer; the user's subscription, payments and charges |
-| POST | `/api/subscription/checkout` · `/upgrade` · `/trial` · `/verify` · `/downgrade` · `/cancel` | Subscription changes |
+| POST | `/api/subscription/checkout` · `/upgrade` · `/trial` · `/verify` · `/downgrade` · `/cancel` | Subscription changes (team owner only) |
+| GET · POST · PATCH · DELETE | `/api/team` · `/api/team/members` · `/api/team/members/{id}` | The team; add / change role / remove a member |
+| PUT | `/api/team/overage` | The user's own seat opts in or out of paid overage |
+| GET | `/api/invoices` · `/api/invoices/{id}/pdf` | Invoices and credit notes (team owner and admins) |
 | POST | `/api/webhooks/payment` | Signed payment-provider events |
 | GET/POST/PUT | `/api/admin/billing/...` | Overview, users, ledger, plans, prices, payments, settings (admin) |
+| GET | `/api/admin/billing/profit` · `/simulate` · `/invoices` · `/audit` · `/orgs` | Profit report, simulation, invoices, audit log, organisations |
+| POST | `/api/admin/billing/seats/{user_id}/adjust` · `/charges/{id}/collect` | Seat allowance adjustment (with reason); collect an overage charge |
 
 AI endpoints answer `402` (limit reached, with plan, limit and usage), `429` (rate or concurrency), `413`
 (request too large for the plan) or `503` (`ai_budget_reached`: the month's AI budget) with a JSON `detail.code`;

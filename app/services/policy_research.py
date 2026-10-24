@@ -140,6 +140,8 @@ def _search(lender: str, loan_type: str, criteria: List[str], domains: List[str]
     tool = TavilySearch(max_results=MAX_RESULTS, topic="general", search_depth="advanced", include_answer=False,
                         include_raw_content=True, include_domains=domains, tavily_api_key=get_settings().tavily_api_key)
     r = tool.invoke({"query": query(lender, loan_type, criteria)})
+    from app.services import usage
+    usage.record_search("search-advanced")
     pages = []
     for it in (r.get("results", []) if isinstance(r, dict) else []):
         url = (it.get("url") or "").strip()

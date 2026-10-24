@@ -5,14 +5,14 @@ never from the request. Token counts and costs are computed on the server from t
 """
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
 from app.rag import providers
 from app.rag.llm import model_for
-from app.services import accounts, billing, commercial, payments, usage
+from app.services import accounts, billing, commercial, invoices, payments, profit, teams, usage
 
 router = APIRouter(prefix="/api")
 
@@ -25,6 +25,8 @@ def _guard(fn, *args, **kwargs):
     except payments.PaymentError:              # e.g. the payment provider is not configured yet
         raise HTTPException(503, "Online payments are not available right now. Contact your administrator to "
                                  "change your plan.")
+    except teams.TeamError as e:
+        raise HTTPException(e.code, str(e))
 
 
 def billing_on():
@@ -53,12 +55,79 @@ def usage_history(limit: int = 50, offset: int = 0, date_from: Optional[str] = N
 
 @router.get("/usage/daily", dependencies=[Depends(billing_on)])
 def usage_daily(range: Range = "7d", user=Depends(current_user)):
+    if usage.is_ai_mode(user["id"]):            # a % of the seat's allowance per day: no tokens, models or rupees
+        return usage.seat_daily(user["id"], range)
     return usage.daily(user["id"], range)
 
 
 @router.get("/usage/by-model", dependencies=[Depends(billing_on)])
 def usage_by_model(range: Range = "period", user=Depends(current_user)):
+    if usage.is_ai_mode(user["id"]):            # by kind of work (chat, case matching, Document Chat), as a %
+        return {"models": [], **usage.seat_by_category(user["id"])}
     return usage.by_model(user["id"], range)
+
+
+# ------------------------------------------------------------------ team (seats) and invoices
+class MemberIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    role: Literal["admin", "member"] = "member"
+
+
+class RoleIn(BaseModel):
+    role: Literal["admin", "member"]
+
+
+class OverageIn(BaseModel):
+    opt_in: bool
+
+
+@router.get("/team", dependencies=[Depends(billing_on)])
+def team_get(user=Depends(current_user)):
+    return _guard(teams.team_view, user["id"])
+
+
+@router.post("/team/members", dependencies=[Depends(billing_on)])
+def team_add(body: MemberIn, user=Depends(current_user)):
+    out = _guard(teams.add_member, user["id"], str(body.email), body.role)
+    accounts.log(user["id"], "team_member_added", body.role)
+    return out
+
+
+@router.patch("/team/members/{member_id}", dependencies=[Depends(billing_on)])
+def team_role(member_id: int, body: RoleIn, user=Depends(current_user)):
+    return _guard(teams.set_role, user["id"], member_id, body.role)
+
+
+@router.delete("/team/members/{member_id}", dependencies=[Depends(billing_on)])
+def team_remove(member_id: int, user=Depends(current_user)):
+    out = _guard(teams.remove_member, user["id"], member_id)
+    accounts.log(user["id"], "team_member_removed")
+    return out
+
+
+@router.put("/team/overage", dependencies=[Depends(billing_on)])
+def team_overage(body: OverageIn, user=Depends(current_user)):
+    """The user's own seat agrees (or stops agreeing) to paid usage beyond its allowance."""
+    return _guard(teams.set_overage_opt_in, user["id"], body.opt_in)
+
+
+@router.get("/invoices", dependencies=[Depends(billing_on)])
+def invoices_list(user=Depends(current_user)):
+    return {"invoices": invoices.list_for(user["id"])}
+
+
+@router.get("/invoices/{invoice_id}/pdf", dependencies=[Depends(billing_on)])
+def invoice_pdf(invoice_id: int, user=Depends(current_user)):
+    inv = invoices.get_for(user["id"], invoice_id)
+    if inv is None:
+        raise HTTPException(404, "Invoice not found.")
+    return _pdf_response(inv)
+
+
+def _pdf_response(inv: dict) -> Response:
+    name = inv["number"].replace("/", "-") + ".pdf"
+    return Response(invoices.pdf(inv), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------ plans and subscription
@@ -181,11 +250,17 @@ class PlanIn(BaseModel):
     is_active: Optional[bool] = None
     sort_order: Optional[int] = None
     byok_allowed: Optional[bool] = None
+    seats: Optional[int] = Field(default=None, ge=1, le=1000)
+    ai_allowance: Optional[float] = Field(default=None, ge=0, le=10_000_000)   # rupees of AI cost per seat per period
+    max_overage: Optional[float] = Field(default=None, ge=0, le=10_000_000)    # most a seat pays for overage a period
 
     def values(self) -> dict:
         d = self.model_dump(exclude_none=True)
         if "price" in d:
             d["price_minor"] = round(d.pop("price") * 100)
+        for k in ("ai_allowance", "max_overage"):
+            if k in d:
+                d[f"{k}_minor"] = round(d.pop(k) * 100)
         if "overage_price_per_1k" in d:
             d["overage_price_per_1k_minor"] = round(d.pop("overage_price_per_1k") * 100)
         if "currency" in d:
@@ -199,6 +274,8 @@ class PriceIn(BaseModel):
     input_per_1m: float = Field(ge=0)
     output_per_1m: float = Field(ge=0)
     currency: str = Field(default="USD", max_length=3)
+    cached_input_per_1m: Optional[float] = Field(default=None, ge=0)
+    per_call: Optional[float] = Field(default=None, ge=0)
 
 
 class SettingsIn(BaseModel):
@@ -211,6 +288,22 @@ class SettingsIn(BaseModel):
     byok_providers: Optional[Dict[str, Dict]] = None
     byok_daily_requests: Optional[int] = None
     byok_vision_fallback: Optional[Literal["app", "ocr"]] = None
+    llm_budget_enabled: Optional[bool] = None
+    llm_budget_monthly_inr: Optional[float] = None
+    llm_budget_alerts: Optional[List[int]] = None
+    gst_rate_pct: Optional[float] = None
+    seller_legal_name: Optional[str] = None
+    seller_gstin: Optional[str] = None
+    seller_address: Optional[str] = None
+    seller_state: Optional[str] = None
+    sac_code: Optional[str] = None
+    invoice_prefix: Optional[str] = None
+    razorpay_fee_pct: Optional[float] = None
+    fee_gst_pct: Optional[float] = None
+    fixed_costs_monthly_inr: Optional[float] = None
+    margin_target_pct: Optional[float] = None
+    overage_enabled: Optional[bool] = None
+    overage_multiplier: Optional[float] = None
 
 
 class ChargePatch(BaseModel):
@@ -239,9 +332,17 @@ def admin_billing_user(user_id: int, _=Depends(admin_user)):
 
 @router.post("/admin/billing/users/{user_id}/plan")
 def admin_assign_plan(user_id: int, body: PlanChoice, admin=Depends(admin_user)):
+    before = usage.plan_for(user_id)["name"] if _user_exists(user_id) else None
     sub = _guard(billing.assign_plan, user_id, body.plan_id)
     accounts.log(admin["id"], "admin_assigned_plan", f"user {user_id}: {sub['plan']['name']}")
+    billing.audit_log(admin["id"], "plan_assigned", f"user {user_id}", {"plan": before}, {"plan": sub["plan"]["name"]})
     return {"subscription": sub}
+
+
+def _user_exists(user_id: int) -> bool:
+    from app.services.db import read
+    with read() as c:
+        return c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is not None
 
 
 @router.get("/admin/billing/ledger")
@@ -264,14 +365,23 @@ def admin_plans(_=Depends(admin_user)):
 def admin_plan_create(body: PlanIn, admin=Depends(admin_user)):
     plan = _guard(billing.save_plan, body.values())
     accounts.log(admin["id"], "admin_plan_saved", plan["name"])
+    billing.audit_log(admin["id"], "plan_created", f"plan {plan['id']}", None, _plan_audit(plan))
     return {"plan": plan}
 
 
 @router.put("/admin/billing/plans/{plan_id}")
 def admin_plan_update(plan_id: int, body: PlanIn, admin=Depends(admin_user)):
+    before = next((p for p in billing.list_plans(include_inactive=True, admin=True) if p["id"] == plan_id), None)
     plan = _guard(billing.save_plan, body.values(), plan_id)
     accounts.log(admin["id"], "admin_plan_saved", plan["name"])
+    billing.audit_log(admin["id"], "plan_changed", f"plan {plan_id}", _plan_audit(before) if before else None,
+                      _plan_audit(plan))
     return {"plan": plan}
+
+
+def _plan_audit(p: dict) -> dict:
+    return {k: p.get(k) for k in ("name", "price_minor", "seats", "ai_allowance_minor", "token_limit", "allow_overage",
+                                  "max_overage_minor", "is_active", "is_default", "external_ids")}
 
 
 @router.get("/admin/billing/prices")
@@ -281,7 +391,8 @@ def admin_prices(_=Depends(admin_user)):
 
 @router.post("/admin/billing/prices")
 def admin_price_set(body: PriceIn, admin=Depends(admin_user)):
-    p = _guard(usage.set_price, body.provider, body.model, body.input_per_1m, body.output_per_1m, body.currency)
+    p = _guard(usage.set_price, body.provider, body.model, body.input_per_1m, body.output_per_1m, body.currency,
+               body.cached_input_per_1m, body.per_call, admin["id"])
     accounts.log(admin["id"], "admin_price_set", f"{body.provider}/{body.model}")
     return {"price": p}
 
@@ -299,8 +410,13 @@ def admin_settings(_=Depends(admin_user)):
 
 @router.put("/admin/billing/settings")
 def admin_settings_update(body: SettingsIn, admin=Depends(admin_user)):
-    out = _guard(billing.update_settings, body.model_dump(exclude_none=True))
+    values = body.model_dump(exclude_none=True)
+    before = billing.get_settings_all()
+    out = _guard(billing.update_settings, values)
     accounts.log(admin["id"], "admin_billing_settings")
+    changed = {k: out[k] for k in values if before.get(k) != out.get(k)}
+    if changed:
+        billing.audit_log(admin["id"], "settings_changed", "billing settings", {k: before.get(k) for k in changed}, changed)
     return {"settings": out}
 
 
@@ -336,7 +452,7 @@ def admin_payments(_=Depends(admin_user)):
 
 @router.patch("/admin/billing/charges/{charge_id}")
 def admin_charge_update(charge_id: int, body: ChargePatch, admin=Depends(admin_user)):
-    ch = _guard(billing.set_charge_status, charge_id, body.status)
+    ch = _guard(billing.set_charge_status, charge_id, body.status, admin["id"])
     accounts.log(admin["id"], "admin_charge_updated", f"charge {charge_id}: {body.status}")
     return {"charge": ch}
 
@@ -358,3 +474,63 @@ def admin_mock_event(subscription_id: int, body: MockEventIn, _=Depends(admin_us
     if get_settings().app_env == "production":
         raise HTTPException(404, "Not found.")
     return {"results": _guard(billing.mock_event, subscription_id, body.kind)}
+
+
+# ------------------------------------------------------------------ admin: profit, seats, invoices, audit
+@router.get("/admin/billing/profit")
+def admin_profit(date_from: Optional[str] = None, date_to: Optional[str] = None, plan_id: Optional[int] = None,
+                 org_id: Optional[int] = None, provider: Optional[str] = None, model: Optional[str] = None,
+                 _=Depends(admin_user)):
+    return profit.report(date_from, date_to, plan_id, org_id, provider, model)
+
+
+@router.get("/admin/billing/simulate")
+def admin_simulate(seats_total: int = 50, _=Depends(admin_user)):
+    """30 days for every active paid plan at median (50%) and full use of the allowance that fits the target."""
+    plans = [{"name": p["name"], "price": p["price"], "seats": p["seats"]}
+             for p in billing.list_plans(admin=True) if p["price"] > 0]
+    return {"seats_total": seats_total,
+            "rows": profit.simulate(plans, max(1, min(seats_total, 100000)), {"median (50%)": 0.5, "full": 1.0})}
+
+
+class AdjustIn(BaseModel):
+    amount: float = Field(ge=-1_000_000, le=1_000_000)          # rupees; negative takes allowance away
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/admin/billing/seats/{user_id}/adjust")
+def admin_adjust_seat(user_id: int, body: AdjustIn, admin=Depends(admin_user)):
+    return _guard(teams.adjust_allowance, admin["id"], user_id, round(body.amount * 100), body.reason)
+
+
+@router.post("/admin/billing/charges/{charge_id}/collect")
+def admin_collect_charge(charge_id: int, admin=Depends(admin_user)):
+    return {"charge": _guard(billing.collect_charge, admin["id"], charge_id)}
+
+
+@router.get("/admin/billing/invoices")
+def admin_invoices(_=Depends(admin_user)):
+    return {"invoices": invoices.admin_list()}
+
+
+@router.get("/admin/billing/invoices/{invoice_id}/pdf")
+def admin_invoice_pdf(invoice_id: int, _=Depends(admin_user)):
+    inv = invoices.get_for(None, invoice_id, admin=True)
+    if inv is None:
+        raise HTTPException(404, "Invoice not found.")
+    return _pdf_response(inv)
+
+
+@router.get("/admin/billing/audit")
+def admin_audit(action: Optional[str] = None, limit: int = 200, _=Depends(admin_user)):
+    return {"entries": billing.audit_list(limit, action)}
+
+
+@router.get("/admin/billing/orgs")
+def admin_orgs(_=Depends(admin_user)):
+    from app.services.db import read
+    with read() as c:
+        rows = c.execute("""SELECT o.id, o.name, o.owner_user_id, u.email AS owner_email,
+                            (SELECT COUNT(*) FROM org_members m WHERE m.org_id=o.id AND m.status='active') members
+                            FROM organisations o LEFT JOIN users u ON u.id=o.owner_user_id ORDER BY o.name""").fetchall()
+    return {"orgs": [dict(r) for r in rows]}

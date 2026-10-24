@@ -20,6 +20,8 @@ Money is stored as integer minor units (paise). The API shows rupees.
 import calendar
 import json
 import logging
+import math
+import re
 import secrets
 from datetime import timedelta
 from typing import List, Optional
@@ -34,7 +36,7 @@ LIVE = ("trialing", "active", "past_due")
 INTERVALS = ("monthly", "yearly")
 
 DEFAULT_SETTINGS = {
-    "warn_thresholds": [75, 90],          # % of the token allowance at which users are warned; 100% = limit
+    "warn_thresholds": [70, 90],          # % of the allowance at which users are warned; 100% = limit
     "usd_to_inr": 88.0,                   # converts provider cost (USD) for reports
     "grace_days": 3,                      # past_due keeps access this long after the period ends unpaid
     "near_limit_policy": "block",         # block | allow: a request expected to need more than what is left
@@ -51,6 +53,19 @@ DEFAULT_SETTINGS = {
     "llm_budget_enabled": True,
     "llm_budget_monthly_inr": 50000,
     "llm_budget_alerts": [70, 90],
+    # Tax and invoices (app/services/invoices.py). Plan prices are BEFORE GST; GST is added on top and shown separately.
+    # The tax set-up must be reviewed by the business's accountant.
+    "gst_rate_pct": 18.0,
+    "seller_legal_name": "", "seller_gstin": "", "seller_address": "", "seller_state": "", "sac_code": "",
+    "invoice_prefix": "9P",
+    # Profit reports (app/services/profit.py): what the payment provider keeps, fixed monthly costs, the target margin
+    "razorpay_fee_pct": 2.0,              # % of each payment (confirm with Razorpay)
+    "fee_gst_pct": 18.0,                  # GST charged on that fee
+    "fixed_costs_monthly_inr": 10000,     # hosting, backups, domain, support, tools (placeholder: enter the real figure)
+    "margin_target_pct": 66.7,            # profit = 2 x cost
+    # Paid usage beyond a seat's AI allowance: off until the policy is approved; a seat must also opt in
+    "overage_enabled": False,
+    "overage_multiplier": 3.1,            # charge = eligible actual AI cost x this
 }
 
 PLAN_DEFAULTS = {
@@ -60,7 +75,15 @@ PLAN_DEFAULTS = {
     "max_files_per_month": 10, "allow_overage": False, "overage_price_per_1k_minor": 0, "max_overage_tokens": 0,
     "trial_days": 0, "features": [], "external_ids": {}, "is_default": False, "is_active": True, "sort_order": 0,
     "byok_allowed": True,                 # partners on this plan may use their own API key (when BYOK is enabled)
+    # Seats and the AI allowance (usage.py). ai_allowance_minor > 0: each seat may use this much ACTUAL AI cost (paise)
+    # per billing period, instead of token_limit; users see a percentage, never rupees.
+    "seats": 1,
+    "ai_allowance_minor": 0,
+    "max_overage_minor": 0,               # most a seat can be charged for overage in one period (paise; 0 = no overage)
 }
+# Columns added after the first release, with their SQL default
+_PLAN_ADDED = {"byok_allowed": "INTEGER NOT NULL DEFAULT 1", "seats": "INTEGER NOT NULL DEFAULT 1",
+               "ai_allowance_minor": "INTEGER NOT NULL DEFAULT 0", "max_overage_minor": "INTEGER NOT NULL DEFAULT 0"}
 JSON_FIELDS = ("allowed_models", "features", "external_ids")
 BOOL_FIELDS = ("rag_enabled", "allow_overage", "is_default", "is_active", "byok_allowed")
 
@@ -135,9 +158,19 @@ def init_db():
             event_id TEXT NOT NULL, event_type TEXT, raw_type TEXT, status TEXT, detail TEXT, received TEXT,
             UNIQUE(provider, event_id));
         CREATE TABLE IF NOT EXISTS billing_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS billing_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+            actor_user_id INTEGER, action TEXT NOT NULL, target TEXT, before TEXT, after TEXT, reason TEXT);
+        CREATE INDEX IF NOT EXISTS billing_audit_ts ON billing_audit(ts);
         """)
-        if "byok_allowed" not in {r["name"] for r in c.execute("PRAGMA table_info(plans)")}:
-            c.execute("ALTER TABLE plans ADD COLUMN byok_allowed INTEGER NOT NULL DEFAULT 1")
+        have = {r["name"] for r in c.execute("PRAGMA table_info(plans)")}
+        for col, sql in _PLAN_ADDED.items():
+            if col not in have:
+                c.execute(f"ALTER TABLE plans ADD COLUMN {col} {sql}")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(charges)")}
+        if "detail" not in cols:                       # per-seat breakdown of an overage charge, provider reference
+            c.execute("ALTER TABLE charges ADD COLUMN detail TEXT")
+        if "external_id" not in cols:
+            c.execute("ALTER TABLE charges ADD COLUMN external_id TEXT")
     with transaction() as c:
         if c.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0:
             for p in SEED_PLANS:
@@ -151,6 +184,12 @@ def get_settings_all(c=None) -> dict:
             return get_settings_all(c)
     stored = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM billing_settings")}
     return {**DEFAULT_SETTINGS, **stored}
+
+
+_PCT_SETTINGS = {"gst_rate_pct": 40, "razorpay_fee_pct": 20, "fee_gst_pct": 40, "margin_target_pct": 95}
+_TEXT_SETTINGS = {"seller_legal_name": 120, "seller_gstin": 15, "seller_address": 400, "seller_state": 60,
+                  "sac_code": 10, "invoice_prefix": 10}
+_GSTIN = re.compile(r"\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]")
 
 
 def update_settings(values: dict) -> dict:
@@ -178,6 +217,25 @@ def update_settings(values: dict) -> dict:
             raise BillingError("byok_vision_fallback must be app or ocr.")
         elif k == "byok_providers":
             v = _byok_providers(v)
+        elif k in _PCT_SETTINGS:
+            v = float(v)
+            if not 0 <= v <= _PCT_SETTINGS[k]:
+                raise BillingError(f"{k} must be between 0 and {_PCT_SETTINGS[k]:g}.")
+        elif k == "fixed_costs_monthly_inr":
+            v = float(v)
+            if not 0 <= v <= 1_000_000_000:
+                raise BillingError("Enter the fixed monthly costs in rupees.")
+        elif k == "overage_multiplier":
+            v = float(v)
+            if not 1 <= v <= 20:
+                raise BillingError("The overage multiplier must be between 1 and 20.")
+        elif k == "overage_enabled" and not isinstance(v, bool):
+            raise BillingError("overage_enabled must be true or false.")
+        elif k in _TEXT_SETTINGS:
+            v = str(v).strip()[:_TEXT_SETTINGS[k]]
+            if k == "seller_gstin" and v and not _GSTIN.fullmatch(v.upper()):
+                raise BillingError("Enter a valid 15-character GSTIN.")
+            v = v.upper() if k == "seller_gstin" else v
         clean[k] = v
     with transaction() as c:
         for k, v in clean.items():
@@ -212,8 +270,13 @@ def plan_view(r, admin: bool = False) -> dict:
         p[k] = bool(p[k])
     p["price"] = p["price_minor"] / 100
     p["overage_price_per_1k"] = p["overage_price_per_1k_minor"] / 100
-    if not admin:
-        p.pop("external_ids", None)
+    p["allowance_mode"] = "ai" if p.get("ai_allowance_minor") else "tokens"
+    if admin:
+        p["ai_allowance"] = (p.get("ai_allowance_minor") or 0) / 100
+        p["max_overage"] = (p.get("max_overage_minor") or 0) / 100
+    else:                       # users never see the rupee value of an AI allowance, only what it buys (list_plans)
+        for k in ("external_ids", "ai_allowance_minor", "max_overage_minor"):
+            p.pop(k, None)
     return p
 
 
@@ -235,9 +298,11 @@ def _validate_plan(p: dict):
         raise BillingError("Billing interval must be monthly or yearly.")
     for k in ("price_minor", "token_limit", "max_requests", "requests_per_minute", "max_concurrent", "max_context_tokens",
               "max_output_tokens", "max_file_mb", "max_files_per_month", "overage_price_per_1k_minor",
-              "max_overage_tokens", "trial_days"):
+              "max_overage_tokens", "trial_days", "ai_allowance_minor", "max_overage_minor"):
         if int(p[k]) < 0:
             raise BillingError(f"{k} cannot be negative.")
+    if not 1 <= int(p["seats"]) <= 1000:
+        raise BillingError("A plan has between 1 and 1,000 seats.")
     if p["requests_per_minute"] < 1 or p["max_concurrent"] < 1 or p["max_output_tokens"] < 50:
         raise BillingError("Requests per minute and concurrent requests must be at least 1, output tokens at least 50.")
     if p["is_default"] and (p["price_minor"] or not p["is_active"]):
@@ -245,10 +310,46 @@ def _validate_plan(p: dict):
 
 
 def list_plans(include_inactive: bool = False, admin: bool = False) -> List[dict]:
+    from app.services import usage
     with read() as c:
         rows = c.execute("SELECT * FROM plans" + ("" if include_inactive else " WHERE is_active=1")
                          + " ORDER BY sort_order, price_minor").fetchall()
-    return [plan_view(r, admin) for r in rows]
+        per_answer = usage.avg_answer_cost_inr(c)
+    out = []
+    for r in rows:
+        p = plan_view(r, admin)
+        if r["ai_allowance_minor"]:             # what a seat's allowance buys, at the app's recent cost per answer
+            p["approx_answers"] = usage.answers_for(r["ai_allowance_minor"] / 100, per_answer)
+        out.append(p)
+    return out
+
+
+# ------------------------------------------------------------------ audit log
+def audit(c, actor_id: Optional[int], action: str, target: str = "", before=None, after=None, reason: str = ""):
+    """One billing change, with the values before and after it (inside the caller's transaction)."""
+    c.execute("INSERT INTO billing_audit(ts, actor_user_id, action, target, before, after, reason) VALUES (?,?,?,?,?,?,?)",
+              (iso(now()), actor_id, action, target[:200],
+               json.dumps(before, default=str) if before is not None else None,
+               json.dumps(after, default=str) if after is not None else None, (reason or "")[:300]))
+
+
+def audit_log(actor_id: Optional[int], action: str, target: str = "", before=None, after=None, reason: str = ""):
+    with transaction() as c:
+        audit(c, actor_id, action, target, before, after, reason)
+
+
+def audit_list(limit: int = 200, action: Optional[str] = None) -> List[dict]:
+    with read() as c:
+        rows = c.execute("""SELECT a.*, u.email AS actor_email FROM billing_audit a LEFT JOIN users u ON u.id=a.actor_user_id"""
+                         + (" WHERE a.action=?" if action else "") + " ORDER BY a.id DESC LIMIT ?",
+                         ((action,) if action else ()) + (max(1, min(limit, 1000)),)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        for k in ("before", "after"):
+            d[k] = json.loads(d[k]) if d[k] else None
+        out.append(d)
+    return out
 
 
 def get_plan(c, plan_id: int) -> Optional[dict]:
@@ -338,6 +439,8 @@ def _end(c, sub: dict, status: str, at):
 
 def _close_period(c, sub: dict, plan: dict):
     """Turn the period's billable overage into a charge (due). Nothing is taken from the customer automatically."""
+    if plan.get("ai_allowance_minor"):
+        return _close_period_ai(c, sub, plan)
     if not plan["allow_overage"] or not plan["overage_price_per_1k_minor"]:
         return
     r = c.execute("SELECT overage_tokens FROM usage_totals WHERE subscription_id=? AND period_start=?",
@@ -350,6 +453,33 @@ def _close_period(c, sub: dict, plan: dict):
                      ON CONFLICT DO NOTHING""",
                   (sub["user_id"], sub["id"], "overage", sub["current_period_start"], sub["current_period_end"], tokens,
                    amount, plan["currency"], "due", iso(now()), iso(now())))
+
+
+def overage_charge_minor(overage_inr: float, multiplier: float, cap_minor: int) -> int:
+    """What one seat pays for overage: its eligible actual AI cost x the multiplier, rounded up to the paisa, never
+    above the plan's cap per seat (0 = no cap)."""
+    amount = math.ceil(round(overage_inr * multiplier * 100, 6))
+    return min(amount, cap_minor) if cap_minor else amount
+
+
+def _close_period_ai(c, sub: dict, plan: dict):
+    """AI-allowance plans: each seat's eligible overage (usage admitted beyond its allowance after it opted in, while
+    overage was enabled; usage.record) x the multiplier, capped per seat, as one charge for the subscription."""
+    rows = c.execute("""SELECT user_id, overage_uinr FROM seat_usage WHERE subscription_id=? AND period_start=?
+                        AND overage_uinr>0 ORDER BY user_id""", (sub["id"], sub["current_period_start"])).fetchall()
+    if not rows:
+        return
+    mult = float(get_settings_all(c)["overage_multiplier"])
+    seats = [{"user_id": r["user_id"], "eligible_cost_inr": round(r["overage_uinr"] / 1e6, 4),
+              "amount_minor": overage_charge_minor(r["overage_uinr"] / 1e6, mult, int(plan["max_overage_minor"]))}
+             for r in rows]
+    total = sum(s["amount_minor"] for s in seats)
+    if total <= 0:
+        return
+    c.execute("""INSERT INTO charges(user_id, subscription_id, kind, period_start, period_end, tokens, amount_minor,
+                 currency, status, created, updated, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+              (sub["user_id"], sub["id"], "overage", sub["current_period_start"], sub["current_period_end"], 0, total,
+               plan["currency"], "due", iso(now()), iso(now()), json.dumps({"multiplier": mult, "seats": seats})))
 
 
 def _roll(c, sub: dict, plan: dict, paid: bool = False) -> dict:
@@ -400,8 +530,11 @@ def _advance(c, sub: dict, t) -> dict:
 
 
 def current(c, user_id: int) -> dict:
-    """The user's current subscription with its plan, after applying any lifecycle change that is due.
-    Must run inside a write transaction (it may renew, expire or create the free subscription)."""
+    """The subscription the user's requests use, with its plan, after applying any lifecycle change that is due: a
+    team member's is the team owner's (app/services/teams.py). Must run inside a write transaction (it may renew,
+    expire or create the free subscription)."""
+    from app.services import teams
+    user_id = teams.payer_of(c, user_id)
     sub = _live(c, user_id)
     if sub is None:
         sub = _create(c, user_id, default_plan(c), now())
@@ -446,6 +579,13 @@ def _provider_name() -> str:
 
 
 # ------------------------------------------------------------------ user actions
+def _own_plan_only(c, user_id: int):
+    """Plan changes are the payer's: a team member cannot start, change or cancel the team's subscription."""
+    from app.services import teams
+    if teams.payer_of(c, user_id) != user_id:
+        raise BillingError("Only the team owner can change the plan.", 403)
+
+
 def _target_plan(c, plan_id: int) -> dict:
     plan = get_plan(c, plan_id)
     if plan is None or not plan["is_active"]:
@@ -455,6 +595,7 @@ def _target_plan(c, plan_id: int) -> dict:
 
 def start_trial(user: dict, plan_id: int) -> dict:
     with transaction() as c:
+        _own_plan_only(c, user["id"])
         sub, plan = current(c, user["id"]), _target_plan(c, plan_id)
         if plan["trial_days"] <= 0:
             raise BillingError("This plan has no free trial.")
@@ -471,6 +612,7 @@ def start_checkout(user: dict, plan_id: int, direction: Optional[str] = None) ->
     """Begin paying for a plan. The plan becomes active only after the payment is verified (webhook or a
     server-side check with the provider), never on the browser's word."""
     with transaction() as c:
+        _own_plan_only(c, user["id"])
         sub, plan = current(c, user["id"]), _target_plan(c, plan_id)
         if plan["price_minor"] <= 0:
             raise BillingError("Free plans need no checkout. Use downgrade to move to a free plan.")
@@ -479,9 +621,15 @@ def start_checkout(user: dict, plan_id: int, direction: Optional[str] = None) ->
             raise BillingError("You are already on this plan.")
         if direction == "upgrade" and plan["price_minor"] <= cur_price and not sub["is_trial"]:
             raise BillingError("Choose a plan priced above your current plan to upgrade.")
+        gross = round(plan["price_minor"] * (1 + float(get_settings_all(c)["gst_rate_pct"]) / 100))
     provider = payments.get_provider()
     checkout_id = secrets.token_hex(12)
     try:
+        ids = provider.ensure_plan(plan, gross)
+        if ids != plan["external_ids"]:
+            with transaction() as c:
+                c.execute("UPDATE plans SET external_ids=?, updated=? WHERE id=?", (json.dumps(ids), iso(now()), plan["id"]))
+            plan = {**plan, "external_ids": ids}
         out = provider.create_checkout(user, plan, checkout_id)
     except payments.PaymentError as e:
         raise BillingError(str(e), 502)
@@ -514,6 +662,7 @@ def verify_checkout(user: dict, checkout_id: str, payload: dict) -> dict:
 def downgrade(user: dict, plan_id: int) -> dict:
     """Move to a cheaper plan at the end of the paid period (no refunds for the rest of the period)."""
     with transaction() as c:
+        _own_plan_only(c, user["id"])
         sub, plan = current(c, user["id"]), _target_plan(c, plan_id)
         if plan["price_minor"] >= sub["plan"]["price_minor"] and not sub["is_trial"]:
             raise BillingError("Choose a plan priced below your current plan to downgrade.")
@@ -532,6 +681,7 @@ def downgrade(user: dict, plan_id: int) -> dict:
 
 def cancel(user: dict) -> dict:
     with transaction() as c:
+        _own_plan_only(c, user["id"])
         sub = current(c, user["id"])
         if sub["plan"]["price_minor"] == 0:
             raise BillingError("You are on the free plan; there is nothing to cancel.")
@@ -649,7 +799,9 @@ def _apply(c, provider: str, ev: payments.Event, after: list) -> str:
                 c.execute("UPDATE subscriptions SET paid_period_start=current_period_start, status='active', updated=? WHERE id=?",
                           (iso(now()), sub["id"]))
                 sub = _sub(c, sub["id"])
-        _record_payment(c, provider, ev, sub, "captured")
+        if _record_payment(c, provider, ev, sub, "captured") and ev.external_payment_id:
+            from app.services import invoices
+            invoices.issue_for_payment(c, provider, ev.external_payment_id)
         return f"payment recorded, subscription {sub['id']} paid to {sub['current_period_end']}"
     if ev.type == "payment.failed":
         _record_payment(c, provider, ev, sub, "failed")
@@ -663,6 +815,10 @@ def _apply(c, provider: str, ev: payments.Event, after: list) -> str:
         refunded = min(r["amount_minor"], r["refunded_minor"] + (ev.amount_minor or r["amount_minor"]))
         c.execute("UPDATE payments SET refunded_minor=?, status=?, updated=? WHERE id=?",
                   (refunded, "refunded" if refunded >= r["amount_minor"] else "partially_refunded", iso(now()), r["id"]))
+        from app.services import invoices
+        invoices.credit_note(c, dict(r), refunded - r["refunded_minor"], ev.id)
+        audit(c, None, "refund", f"payment {r['id']}", {"refunded_minor": r["refunded_minor"]},
+              {"refunded_minor": refunded}, f"provider event {ev.id}")
         return f"refund of {(ev.amount_minor or 0) / 100:.2f} recorded"
     if sub is None:
         return f"ignored: {ev.type} for an unknown subscription"
@@ -749,12 +905,50 @@ def admin_charges(status: Optional[str] = None) -> List[dict]:
     return [{**dict(r), "amount": r["amount_minor"] / 100} for r in rows]
 
 
-def set_charge_status(charge_id: int, status: str) -> dict:
+def set_charge_status(charge_id: int, status: str, admin_id: Optional[int] = None) -> dict:
     if status not in ("due", "paid", "waived"):
         raise BillingError("Status must be due, paid or waived.")
     with transaction() as c:
-        if c.execute("UPDATE charges SET status=?, updated=? WHERE id=?", (status, iso(now()), charge_id)).rowcount == 0:
+        before = c.execute("SELECT status FROM charges WHERE id=?", (charge_id,)).fetchone()
+        if before is None:
             raise BillingError("Charge not found.", 404)
+        if before["status"] == "collecting":
+            raise BillingError("This charge is being sent to the payment provider; wait for it to finish.", 409)
+        c.execute("UPDATE charges SET status=?, updated=? WHERE id=?", (status, iso(now()), charge_id))
+        audit(c, admin_id, "charge_status", f"charge {charge_id}", {"status": before["status"]}, {"status": status})
+        return dict(c.execute("SELECT * FROM charges WHERE id=?", (charge_id,)).fetchone())
+
+
+def collect_charge(admin_id: int, charge_id: int) -> dict:
+    """Admin: send a due overage charge to the payment provider, added to the subscription's next invoice (GST on
+    top). Exactly once: the charge moves due -> collecting atomically before the provider is called, and back to due
+    only if the provider refused it."""
+    with transaction() as c:
+        ch = c.execute("SELECT * FROM charges WHERE id=?", (charge_id,)).fetchone()
+        if ch is None:
+            raise BillingError("Charge not found.", 404)
+        if not get_settings_all(c).get("overage_enabled"):
+            raise BillingError("Overage billing is not enabled.", 409)
+        sub = _sub(c, ch["subscription_id"])
+        if not sub.get("external_subscription_id") or sub["payment_provider"] in ("none", "manual"):
+            raise BillingError("This subscription is not paid through the payment provider; record the payment instead.", 409)
+        if c.execute("UPDATE charges SET status='collecting', updated=? WHERE id=? AND status='due'",
+                     (iso(now()), charge_id)).rowcount == 0:
+            raise BillingError("Only a due charge can be collected (it may already be collecting or billed).", 409)
+        gross = round(ch["amount_minor"] * (1 + float(get_settings_all(c)["gst_rate_pct"]) / 100))
+        prov, ext = sub["payment_provider"], sub["external_subscription_id"]
+    key = f"charge-{charge_id}"
+    try:
+        out = payments.get_provider(prov).add_charge(ext, gross, f"AI usage beyond allowance {ch['period_start'][:10]}", key)
+    except Exception as e:
+        with transaction() as c:
+            c.execute("UPDATE charges SET status='due', updated=? WHERE id=? AND status='collecting'", (iso(now()), charge_id))
+        raise BillingError(f"The payment provider did not accept the charge: {e}", 502)
+    with transaction() as c:
+        c.execute("UPDATE charges SET status='billed', external_id=?, updated=? WHERE id=?",
+                  (out.get("id"), iso(now()), charge_id))
+        audit(c, admin_id, "charge_collected", f"charge {charge_id}", {"status": "due"},
+              {"status": "billed", "amount_with_gst_minor": gross, "external_id": out.get("id")})
         return dict(c.execute("SELECT * FROM charges WHERE id=?", (charge_id,)).fetchone())
 
 

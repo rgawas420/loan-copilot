@@ -17,14 +17,16 @@ from app.api.rag_admin import router as rag_admin_router
 from app.api.routes import router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
-from app.services import (accounts, ads, billing, commercial, doc_checklist, feedback, rag_debug, recommendations, spend,
-                          usage)
+from app.services import (accounts, ads, billing, commercial, doc_checklist, feedback, invoices, rag_debug, recommendations,
+                          spend, teams, usage)
 from app.services.audit import init_db
 
 setup_logging()
 init_db()
 accounts.init_db()
 billing.init_db()
+teams.init_db()                       # organisations, seats, allowance adjustments
+invoices.init_db()                    # GST invoices and credit notes
 commercial.init_db()
 doc_checklist.init_db()
 from app.services import fact_programs  # noqa: E402  (lender rules from approved facts)
