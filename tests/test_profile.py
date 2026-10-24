@@ -220,15 +220,18 @@ SCHOOL_Q = ("I have customer who has school business. he has annual turnover of 
             "navikas property, which bank or finace will pride loan. location Pune")
 
 
-def test_a_turnover_is_not_income_and_a_stated_margin_gives_the_surplus():
+def test_a_stated_margin_is_not_repayment_income():
     f = {"annual_income": "2.5 cr", "property_location": "Pune"}
     profile._fix_turnover(SCHOOL_Q, f)
     assert f == {"annual_turnover": "2.5 cr", "profit_margin": "50%", "property_location": "Pune"}
     c = profile.compute({**f, "loan_type": "LAP", "interest_rate": "13%"})
-    assert c["income_basis"] == "margin" and round(c["income"]) == 1041667          # 1.25 cr a year / 12
-    assert "income ₹10.42 lakh a month (the stated 50% margin on ₹2.50 crore turnover" in c["assumptions"]
+    assert not c["computed"] and "scenario_table" not in c                       # no eligibility on a stated margin
+    assert c["income_basis"] == "margin" and round(c["implied_income"]) == 1041667   # shown as stated: 1.25 cr / 12
+    assert "not verified repayment income" in c["reason"] and "audited accounts" in c["reason"]
     only = profile.compute({"annual_turnover": "2.5 cr"})                         # no margin: nothing assumed
     assert not only["computed"] and "turnover is not income" in only["reason"]
+    verified = profile.compute({**f, "annual_income": "90 lakh", "loan_type": "LAP"})    # a stated profit is used
+    assert verified["computed"] and round(verified["income"]) == 750000
 
 
 def test_a_school_takeover_is_a_balance_transfer_case_with_its_figures():
@@ -239,12 +242,33 @@ def test_a_school_takeover_is_a_balance_transfer_case_with_its_figures():
     assert p.balance_transfer and "School / educational institution" in p.case_topics()
     assert "balance transfer" in p.case_type() and "school" in p.search and "balance transfer" in p.search
     t = p.figures_table()
-    for row in ("| Calculated annual surplus | ₹1.25 crore |", "| Average monthly surplus | ₹10.42 lakh |",
-                "| Existing interest rate | 13% |", "| Property value stated | ₹13.00 crore |"):
+    for row in ("| Particular | As stated (not yet verified) |",
+                "| Surplus the stated margin implies (a year) | ₹1.25 crore |",
+                "| Surplus the stated margin implies (a month) | ₹10.42 lakh |",
+                "| Existing interest rate | 13% |", "| Property value (collateral, not the loan) | ₹13.00 crore |"):
         assert row in t, row
-    assert any("outstanding amount" in m for m in p.missing_for_eligibility())
+    missing = p.missing_for_eligibility()
+    assert any("outstanding amount, current EMI, remaining tenure" in m for m in missing)
+    assert any("who borrows" in m for m in missing) and any("property is in" in m for m in missing)
+    assert any("net profit" in m for m in missing)                               # the margin does not replace it
     names = [n for n, _ in p.sections()]
     assert names[0].startswith("CASE TYPE") and names[1].startswith("CASE FIGURES")
+    assert names[2].startswith("BALANCE TRANSFER CHECK") and names[3].startswith("CASE CHECKS")
+    assert "needs the outstanding amount" in p.transfer_check() and "foreclosure" in p.transfer_check()
+    checks = " ".join(p.case_checks())
+    assert "trust, society" in checks and "Charity Commissioner" in checks and "audited accounts" in checks
+
+
+def test_balance_transfer_saving_is_at_the_same_tenure_and_before_costs():
+    f = {"loan_type": "LAP", "existing_loans": "Avanse loan", "interest_rate": "13%", "existing_outstanding": "3 cr",
+         "remaining_tenure": "10 years", "borrower_constitution": "trust", "property_owner": "the trust"}
+    p = profile.Profile(question="transfer the Avanse loan to another lender", fields=f, calc=profile.compute(f))
+    t = p.transfer_check()
+    assert "| 13% (current) |" in t and "| 12% |" in t and "| 11% |" in t and "not a lender's offer" in t
+    old, new = profile.emi(3e7, 13, 10), profile.emi(3e7, 12, 10)
+    assert f"| 12% | {profile.rupees(new)} | {profile.rupees(old - new)} | {profile.lakh((old - new) * 120)} |" in t
+    assert "longer tenure is not a saving" in t
+    assert not any("who borrows" in m or "outstanding" in m for m in p.missing_for_eligibility())
 
 
 def test_a_plain_salaried_case_has_no_case_type():

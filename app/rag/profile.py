@@ -27,7 +27,7 @@ from app.rag import eligibility
 from app.rag.rules import rupees
 
 log = logging.getLogger(__name__)
-MAX_TOKENS = 2500     # room for the tables and the model's reasoning; the answer itself stays short (PROFILE_RULES)
+MAX_TOKENS = 3000     # room for the tables and the model's reasoning; the answer itself stays short (PROFILE_RULES)
 NOT_PROVIDED = "Not provided"
 TOP_SHOWN = 5                                    # bankers in the answer's table; the rest of the top go to "Also check"
 FOIR_SPREAD = 0.05                               # scenarios: the app's FOIR minus / plus this
@@ -95,6 +95,10 @@ class ExtractedProfile(BaseModel):
     loan_purpose: Optional[str] = None
     outstanding_dues: Optional[str] = None
     credit_history: Optional[str] = None
+    existing_outstanding: Optional[str] = None
+    remaining_tenure: Optional[str] = None
+    borrower_constitution: Optional[str] = None
+    property_owner: Optional[str] = None
     other: List[str] = Field(default_factory=list)
 
     @field_validator("other", mode="before")
@@ -122,7 +126,9 @@ EXTRA = [("customer_name", "Customer Name"), ("annual_income", "Annual Income"),
          ("interest_rate", "Interest Rate / ROI"), ("co_applicant_income", "Co-applicant Income"),
          ("business_details", "Business Details"), ("annual_turnover", "Annual Turnover"),
          ("profit_margin", "Profit Margin"), ("property_type", "Property Type"), ("loan_purpose", "Loan Purpose"),
-         ("outstanding_dues", "Outstanding Dues"), ("credit_history", "Credit History")]
+         ("outstanding_dues", "Outstanding Dues"), ("credit_history", "Credit History"),
+         ("existing_outstanding", "Existing Loan Outstanding"), ("remaining_tenure", "Remaining Tenure"),
+         ("borrower_constitution", "Borrower"), ("property_owner", "Property Owner")]
 
 # A case lenders fund only under a special program: each lender's best passage naming it is the lender fit
 # (survey.best_by_lender). Topic -> its spellings in the knowledge base.
@@ -225,26 +231,80 @@ class Profile:
         return " ".join(x for x in [*self.lenders, self.loan_type, *extra, self.city, "eligibility policy"] if x)
 
     def figures_table(self) -> str:
-        """The case's own figures (stated, and the surplus the app derived from them), "" when fewer than two."""
+        """The case's own figures as the partner stated them (none is verified yet), "" when fewer than two. A
+        surplus implied by a stated margin is shown as such, never as income."""
         f, c, rows = self.fields, self.calc, []
         if c.get("turnover"):
             rows.append(("Annual turnover", lakh(c["turnover"])))
         if c.get("margin"):
             rows.append(("Stated margin", _pct(c["margin"])))
         if c.get("income_basis") == "margin":
-            rows += [("Calculated annual surplus", lakh(c["income"] * 12)),
-                     ("Average monthly surplus", lakh(c["income"]))]
+            rows += [("Surplus the stated margin implies (a year)", lakh(c["implied_income"] * 12)),
+                     ("Surplus the stated margin implies (a month)", lakh(c["implied_income"]))]
         elif c.get("income"):
             rows.append(("Monthly income", rupees(c["income"])))
-        for k, name in (("interest_rate", "Existing interest rate" if self.balance_transfer else "Interest rate"),
-                        ("property_value", "Property value stated"), ("loan_amount", "Requested loan")):
+        for k, name in (("existing_outstanding", "Existing loan outstanding"),
+                        ("interest_rate", "Existing interest rate" if self.balance_transfer else "Interest rate"),
+                        ("existing_emi", "Existing EMI"), ("remaining_tenure", "Remaining tenure"),
+                        ("property_value", "Property value (collateral, not the loan)"),
+                        ("loan_amount", "Requested loan")):
             if f.get(k):
                 v = eligibility.num(f[k])
-                rows.append((name, lakh(v) if k in ("property_value", "loan_amount") and v else
+                rows.append((name, lakh(v) if k in ("existing_outstanding", "existing_emi", "property_value",
+                                                     "loan_amount") and v else
                              f"{_rate(f[k]):g}%" if k == "interest_rate" and _rate(f[k]) else _cell(f[k])))
         if len(rows) < 2:
             return ""
-        return "\n".join(["| Particular | Preliminary assessment |", "|---|---:|"] + [f"| {a} | {b} |" for a, b in rows])
+        return "\n".join(["| Particular | As stated (not yet verified) |", "|---|---:|"] +
+                         [f"| {a} | {b} |" for a, b in rows])
+
+    def transfer_check(self) -> str:
+        """A balance transfer's saving at the SAME remaining tenure, for rates 1 and 2 points below the current one
+        (illustrations, not lender offers), before the cost of moving; or the inputs it needs. "" when not a BT."""
+        if not self.balance_transfer:
+            return ""
+        f = self.fields
+        out, roi, years = eligibility.num(f.get("existing_outstanding")), _rate(f.get("interest_rate")), \
+            _years(f.get("remaining_tenure"))
+        costs = ("Before calling it a saving, subtract the cost of moving: foreclosure charges on the existing loan "
+                 "(as per its sanction letter; nil only on floating-rate loans to individuals), processing fee, legal, "
+                 "technical / valuation, stamp duty and mortgage registration. A lower EMI that comes from a longer "
+                 "tenure is not a saving.")
+        need = [n for n, v in (("the outstanding amount", out), ("the current interest rate", roi),
+                               ("the remaining tenure", years)) if not v]
+        if need:
+            return ("Saving = (current EMI − new EMI) × remaining months − cost of moving, at the same remaining tenure. "
+                    f"Not calculated yet: needs {', '.join(need)} of the existing loan.\n\n" + costs)
+        n = round(years * 12)
+        old = eligibility.emi(out, roi, years)
+        rows = [f"| Rate after transfer | EMI | Monthly saving | Saving over {years:g} years (before costs) |",
+                "|---|---:|---:|---:|", f"| {roi:g}% (current) | {rupees(old)} | – | – |"]
+        for cut in (1, 2):
+            if roi - cut <= 0:
+                continue
+            new = eligibility.emi(out, roi - cut, years)
+            rows.append(f"| {roi - cut:g}% | {rupees(new)} | {rupees(old - new)} | {lakh((old - new) * n)} |")
+        return (f"On {lakh(out)} outstanding over the remaining {years:g} years, same tenure (illustrative rates, not "
+                "a lender's offer):\n\n" + "\n".join(rows) + "\n\n" + costs)
+
+    def case_checks(self) -> List[str]:
+        """What lenders check for this kind of case before anything else, from what is (not) known."""
+        f, out = self.fields, []
+        if "School / educational institution" in self.case_topics():
+            if not f.get("borrower_constitution"):
+                out.append("Who borrows: a trust, society, Section 8 company, company or proprietor. Many lenders fund "
+                           "only some of these; check each lender's policy.")
+            if not f.get("property_owner"):
+                out.append("Whose name the property is in (the institution, the promoter or a family member), and "
+                           "who will be co-borrower or guarantor.")
+            out.append("If the property belongs to a public trust in Maharashtra, whether the Charity Commissioner's "
+                       "permission to mortgage it is needed and available.")
+            out.append("Recognition / affiliation, years of operation, student strength, and whether fees are "
+                       "collected through the bank.")
+        if self.calc.get("income_basis") == "margin":
+            out.append("Repayment income: the net profit in the last 2-3 years' audited accounts / ITR (the stated "
+                       "margin is not verified income).")
+        return out
 
     def profile_table(self) -> str:
         vals = {**self.fields, "location": self.fields.get("property_location") or ""}
@@ -266,11 +326,19 @@ class Profile:
         """Details the eligibility snapshot needed but was not given (none of them is assumed)."""
         f, out = self.fields, []
         if self.balance_transfer:
-            out.append("the existing loan's outstanding amount, current EMI and remaining tenure")
-        if not f.get("monthly_income") and not f.get("annual_income") and self.calc.get("income_basis") != "margin":
+            need = [n for k, n in (("existing_outstanding", "outstanding amount"), ("existing_emi", "current EMI"),
+                                   ("remaining_tenure", "remaining tenure")) if not f.get(k)]
+            if need:
+                out.append(f"the existing loan's {', '.join(need)}")
+        if "School / educational institution" in self.case_topics():
+            for k, n in (("borrower_constitution", "who borrows (trust / society / company / proprietor)"),
+                         ("property_owner", "whose name the property is in")):
+                if not f.get(k):
+                    out.append(n)
+        if not f.get("monthly_income") and not f.get("annual_income"):
             out.append("the business's net profit (ITR / audited accounts)" if f.get("annual_turnover") else
                        "the customer's monthly net income")
-        if not f.get("existing_emi"):
+        if not f.get("existing_emi") and not self.balance_transfer:      # a BT asks it with the loan's details
             out.append("the EMI of the existing loan(s), or 'none'" if f.get("existing_loans") else
                        "existing EMIs (or 'none')")
         if not f.get("cibil"):
@@ -331,7 +399,13 @@ class Profile:
         if self.case_type():               # a special case: its own figures too (a plain case has the profile table)
             out.append(("CASE TYPE (found by the app)", self.case_type()))
             if self.figures_table():
-                out.append(("CASE FIGURES (built by the app; copy exactly)", self.figures_table()))
+                out.append(("CASE FIGURES (as the partner stated them, none verified; built by the app; copy exactly)",
+                            self.figures_table()))
+            if self.transfer_check():
+                out.append(("BALANCE TRANSFER CHECK (calculated by the app; copy exactly)", self.transfer_check()))
+            if self.case_checks():
+                out.append(("CASE CHECKS (what lenders check first for this case; found by the app)",
+                            "\n".join(f"- {c}" for c in self.case_checks())))
         if self.fit:
             out.append(("FIT LENDERS (lenders whose material in the knowledge base mentions this case's program; "
                         "the passage marked \"Lender: <name>\" is each one's best passage)", ", ".join(self.fit)))
@@ -550,6 +624,10 @@ RULES
   margin or profit percentage is profit_margin (e.g. "50%").
 - property_type: what kind of property it is, as written (e.g. "school building", "sheti navikas", "NA plot").
 - loan_purpose: what the loan is for, as written (e.g. "transfer the Avanse loan for a lower rate").
+- existing_outstanding: the amount still owed on the loan to be transferred; remaining_tenure: the time left on
+  it (e.g. "8 years"). interest_rate is that loan's current rate when the message is about a transfer.
+- borrower_constitution: who borrows, as written (e.g. "trust", "society", "Pvt Ltd company", "proprietor");
+  property_owner: whose name the property is in, as written (e.g. "the trust", "promoter's father").
 - property_location: the city of the property / where the loan is needed (e.g. "Pune"); job_location: where the
   customer works, if stated separately. Only a place name: the property's area type or authority (municipal
   corporation, gram panchayat, R-zone, red zone, gunthewari, NA plot) goes in other.
@@ -642,11 +720,9 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
     if inc is None and eligibility.num(fields.get("annual_income")) is not None:
         inc = eligibility.num(fields.get("annual_income")) / 12
     turnover, margin = eligibility.num(fields.get("annual_turnover")), _percent(fields.get("profit_margin"))
-    basis = ""
-    if inc is None and turnover and margin:          # the surplus the partner's figures imply, labelled as such
-        inc = turnover * margin / 12
-        basis = (f"income {lakh(inc)} a month (the stated {_pct(margin)} margin on {lakh(turnover)} turnover; "
-                 "confirm against audited accounts), ")
+    # A stated margin is not verified repayment income: the surplus it implies is shown as stated (figures_table),
+    # and eligibility waits for the net profit from ITR / audited accounts.
+    implied = turnover * margin / 12 if inc is None and turnover and margin else None
     raw_emi = fields.get("existing_emi")
     existing = 0.0 if raw_emi and _NONE.search(raw_emi) else eligibility.num(raw_emi)
     emi_known = existing is not None
@@ -659,10 +735,13 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
         out["turnover"] = turnover
     if margin:
         out["margin"] = margin
-    if basis:
-        out["income_basis"] = "margin"
+    if implied is not None:
+        out.update(income_basis="margin", implied_income=implied)
     if inc is None:
-        out["reason"] = ("turnover given, but no profit or income (turnover is not income)" if turnover else
+        out["reason"] = (f"only a stated {_pct(margin)} margin on {lakh(turnover)} turnover was given; the surplus it "
+                         "implies is not verified repayment income, so eligibility needs the net profit from ITR or "
+                         "audited accounts" if implied is not None else
+                         "turnover given, but no profit or income (turnover is not income)" if turnover else
                          "monthly income not provided")
         return out
     c = eligibility.calculate(inc, existing, req, foir, roi, years, value)    # the one shared calculation
@@ -675,11 +754,9 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
             ("EMI Capacity" + ("" if emi_known else " (before existing EMIs)"), rupees(capacity))]
     out.update(computed=True, income=c["income"], existing_emi=c["existing_emi"], emi_capacity=capacity,
                max_loan=max_loan, warnings=c["warnings"])
-    sc = _scenarios(inc, existing, foir, roi, roi_src, years, yrs_src, fields.get("loan_type") or "")
-    sc["assumptions"] = sc["assumptions"].replace("Assumptions: ", "Assumptions: " + basis, 1)
-    out.update(sc)
+    out.update(_scenarios(inc, existing, foir, roi, roi_src, years, yrs_src, fields.get("loan_type") or ""))
     if value and fields.get("loan_type") == "Home Loan":
-        out["funding"] = _funding(inc, existing, roi, sc["tenures"], value, req)
+        out["funding"] = _funding(inc, existing, roi, out["tenures"], value, req)
     if req:
         rows += [("Requested Loan", rupees(req)), ("Requested Loan EMI", rupees(c["emi_requested"]))]
         out.update({k: c[k] for k in ("requested", "emi_requested", "covers", "foir_needed")})
@@ -719,14 +796,20 @@ colleague: the answer first, then the working. Markdown, in this order:
    requested loan above eligibility (REQUESTED LOAN RESULT), or the most important NOT PROVIDED detail.
    When CASE TYPE is given, open instead like an advisor: in bold, "**<2-3 lenders> are the first lenders I would
    approach for this <case in a few words>.**" (the FIT LENDERS whose passage says they fund this kind of case;
-   without such a lender, the first lenders of the BANKERS TABLE), then the biggest open risk in one sentence (an
-   unverified property type, a figure to confirm, a missing detail). The eligibility headline goes in item 2.
-1b. When CASE FIGURES is given: "Based on your figures:" then the CASE FIGURES table exactly, then 1-2 sentences on
-   what the figures still need checked (a margin before or after interest, depreciation and tax; a property value
-   is the collateral, not the loan amount).
+   without such a lender, the first lenders of the BANKERS TABLE). Then say plainly that these are tentative:
+   "No lender's acceptance of this case is confirmed yet" unless a passage states acceptance of every key point of
+   this case (the segment, the property type, the borrower type and the takeover). Then the biggest open risk in
+   one sentence (an unverified property type, a figure to confirm, a missing detail). The eligibility goes in item 2.
+1b. When CASE FIGURES is given: "Based on your figures (as stated, not yet verified):" then the CASE FIGURES table
+   exactly, then 1-2 sentences: a surplus implied by a stated margin is not verified repayment income (lenders use
+   the audited net profit, after interest, depreciation and tax); a property value is the collateral, not the
+   loan amount.
 2. "### Eligibility calculation" then the ASSUMPTIONS line exactly, then the ELIGIBILITY CALCULATION TABLE
    exactly. When REQUESTED LOAN RESULT is given, one sentence after it: "The requested loan is <the result>."
-   When CHECK is given, one sentence with it.
+   When CHECK is given, one sentence with it. When CASE TYPE is given and there is no ELIGIBILITY CALCULATION
+   TABLE: "### Eligibility" and one sentence with the ELIGIBILITY reason (never a figure of your own).
+2b. When BALANCE TRANSFER CHECK is given: "### Balance transfer check" then its text and table exactly.
+3b. When CASE CHECKS is given: "### Checks before approaching lenders" then its bullets exactly.
 3. When FUNDING ON THE PROPERTY is given: "### Funding on the property" then its text and table exactly.
 4. When CASE NOTES name a condition lenders check before funding (for example red zone, gaothan, unapproved
    layout, no OC, agricultural land, a dispute, bounced EMIs): "### <the condition> needs clarification" and 1-3
@@ -735,12 +818,14 @@ colleague: the answer first, then the working. Markdown, in this order:
    the place or its rules that you were not given. Leave this section out when there is no such condition.
    A property type that is not a plain residential or commercial property (for example agricultural, "sheti",
    school building, gaothan) is such a condition: say what the partner must confirm about it.
-4b. When FIT LENDERS is given: "### Lenders to approach" then a table | Lender | Why approach them | What remains
-   to be confirmed |, one row per FIT LENDER whose "Lender:" passage says it funds or accepts this kind of case
-   (at most 5): "Why" is what that passage says (product, limit, condition) with its [S#] in the cell; "What
-   remains" is this case's open points for that lender (RM coverage in the city, acceptance of the property type,
-   whether it takes over the existing loan, a rate below the existing one). Never write a lender's terms that its
-   passage does not state. A passage that only mentions the topic, or excludes it, gets no row: name such
+4b. When FIT LENDERS is given: "### Lenders to approach" then a table | Lender | Status | Why approach them | What
+   remains to be confirmed |, one row per FIT LENDER whose "Lender:" passage says it funds or accepts this kind of
+   case (at most 5). Status is "Tentative" unless that passage states acceptance of every key point of this case
+   (segment, property type, borrower type, takeover); then "Policy match". "Why" is what that passage says
+   (product, limit, condition) with its [S#] in the cell; "What remains" is this case's open points for that
+   lender (acceptance of the property type and of the borrower type, whether it takes over the existing loan, a
+   rate below the existing one, and "RM for <city>: not in the RM lists" when the BANKERS TABLE has no row for
+   that lender). Never write a lender's rate, LTV, limit or terms that its passage does not state. A passage that only mentions the topic, or excludes it, gets no row: name such
    lenders in one line under the table as "Unclear or excluded". Leave the section out when no passage qualifies.
 5. "### <location> bankers" (add " and 9paisa codes" when the table has a 9paisa code column) then the BANKERS
    TABLE exactly: same rows, order, names, numbers, codes, notes and [S#]. Never add, drop, reorder or change a
@@ -752,13 +837,16 @@ colleague: the answer first, then the working. Markdown, in this order:
      property papers its type needs (7/12, mutation entries, zone certificate, NA or other use permission,
      approved plan); for a business 3 years' ITR / audited financials and 12 months' banking; for an institution
      its registration / trust / society documents. Say "typically"; no [S#] unless a passage lists the document.
-   - "**My placement suggestion:**" 1-2 sentences: which lenders to approach in parallel and what to get cleared
-     before paying login or valuation charges; for a balance transfer, also ask the existing lender for a rate
-     reduction and compare the total cost of moving (charges, stamp duty, foreclosure).
+   - "**My placement suggestion:**" 1-2 sentences: which lenders to approach in parallel and what to get each RM to
+     confirm, in writing where possible (acceptance of the property type and the borrower type), before paying
+     login or valuation charges; for a balance transfer, first ask the existing lender for a rate reduction, and
+     move only if the saving at the same tenure is more than the cost of moving.
 6. "### Customer Profile" then the CUSTOMER PROFILE TABLE exactly.
 7. Closing (no heading, one sentence) starting "Please share": the NOT PROVIDED details and what item 4 needs.
    Leave it out when nothing is needed. When CASE TYPE is given, write it instead as one bold question asking for
-   the 1-2 details that decide the shortlist (e.g. "**What is the outstanding Avanse loan amount and current EMI?**").
+   the 2-3 NOT PROVIDED details that decide the shortlist, most decisive first (e.g. "**Who borrows, the trust or
+   the promoter, whose name is the property in, and what are the Avanse outstanding, EMI and remaining
+   tenure?**"), then, when item 4 applies, one line asking for the exact wording on the 7/12 / zone certificate.
 
 When these sections are given, also:
 - HYPOTHETICAL SCENARIO: start with the exact line it gives, before item 1.
@@ -770,7 +858,7 @@ When these sections are given, also:
 Use only figures from the tables and the profile; do not calculate anything. Never say approval is guaranteed.
 The calculations, tables and profile are the app's own: put no [S#] on them, and never after a table row (it
 breaks the table); [S#] appear only where the BANKERS TABLE already has them.
-Do not explain loans in general. Keep the whole answer short (about 400-800 tokens; up to 1,200 when CASE TYPE is
+Do not explain loans in general. Keep the whole answer short (about 400-800 tokens; up to 1,400 when CASE TYPE is
 given). No sources section."""
 
 
