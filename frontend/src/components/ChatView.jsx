@@ -12,7 +12,6 @@ const SUGGESTIONS = [
   { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
   { mode: "kb", label: "Explain a policy", text: "Explain the payout capping and clawback rules" },
   { mode: "describe", label: "Match lenders", text: "Salaried, 32, 85k in hand, wants 40 lakh for a resale flat in Pune, CIBIL 760, no EMIs" },
-  { mode: "attach", label: "Analyze a document", text: "Attach a sanction letter, statement or policy and ask about it" },
 ];
 const FOLLOW_UPS = ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Policy Match?"];
 const NEAR_BOTTOM = 80;
@@ -666,7 +665,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (
                 <button key={s.label} className="suggestion" disabled={!!busy}
-                        onClick={() => (s.mode === "attach" ? document.querySelector(".composer input[type=file]")?.click() : c.send(s.text, s.mode))}>
+                        onClick={() => c.send(s.text, s.mode)}>
                   <b>{s.label}</b><span>{s.text}</span>
                 </button>
               ))}
