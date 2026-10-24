@@ -254,7 +254,7 @@ export default function App() {
     setUser(null);
   }
 
-  if (user === undefined) return <div className="splash"><span className="logo xl" aria-hidden="true">₹</span></div>;
+  if (user === undefined) return <div className="splash"><span className="logo xl" aria-hidden="true"></span></div>;
   if (!user) return <AuthScreen onAuthed={setUser} />;
   return <Workspace key={user.id} user={user} onLogout={logout} />;
 }

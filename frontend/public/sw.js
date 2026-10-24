@@ -6,7 +6,7 @@
 //   pages (/)       network-first: a deploy is visible on the next load; offline -> offline.html
 //   /api/*          NEVER cached: answers, chats and account data are personal and live (and answers stream)
 // Bump VERSION to drop every cache on the next visit.
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `um-shell-${VERSION}`;
 const RUNTIME = `um-runtime-${VERSION}`;
 const PRECACHE = ["/offline.html", "/icons/icon-192.png", "/manifest.webmanifest"];

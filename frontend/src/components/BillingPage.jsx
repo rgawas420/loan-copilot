@@ -152,7 +152,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
       await loadScript("https://checkout.razorpay.com/v1/checkout.js");
       new window.Razorpay({
         key: checkout.key, subscription_id: checkout.subscription_id, name: checkout.name,
-        description: checkout.description, prefill: checkout.prefill, theme: { color: "#0e6b52" },
+        description: checkout.description, prefill: checkout.prefill, theme: { color: "#5b45e0" },
         handler: (resp) => run(() => api.verifyCheckout(checkout.checkout_id, resp),
           "Payment confirmed. Your new plan is active."),
         modal: { ondismiss: () => setBusy(false) },

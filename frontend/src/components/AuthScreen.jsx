@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import logo from "../assets/logo.png";
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
 let gsiLoading = null;
@@ -88,7 +89,7 @@ export default function AuthScreen({ onAuthed }) {
   return (
     <main className="auth">
       <div className="auth-card">
-        <span className="logo lg" aria-hidden="true">₹</span>
+        <img className="auth-logo" src={logo} alt="9paisa" width="120" height="120" />
         <h1>{register ? "Create your account" : "Welcome back"}</h1>
         <p className="auth-sub">9paisa Loan Copilot</p>
         {googleId && (

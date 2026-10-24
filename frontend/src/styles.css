@@ -1,9 +1,9 @@
-/* Urban Money Loan Copilot: chat-style UI. Light and dark themes follow the system setting. */
+/* 9paisa Loan Copilot: chat-style UI. Light and dark themes follow the system setting. */
 :root{
   color-scheme:light;
   --bg:#ffffff; --bg-side:#f9f9f9; --surface:#f4f4f4; --surface-2:#ffffff; --hover:#ececec; --line:#e3e3e3;
   --text:#0d0d0d; --muted:#5d5d5d; --faint:#8f8f8f;
-  --accent:#0e6b52; --accent-hover:#0a5641; --accent-soft:#e3f1ec; --accent-ink:#ffffff; --map-dim:0;
+  --accent:#5b45e0; --accent-hover:#4a35c9; --accent-soft:#efecfe; --accent-ink:#ffffff; --brand:linear-gradient(120deg,#5b45e0,#c8317e); --brand-hover:linear-gradient(120deg,#4a35c9,#b02a6e); --map-dim:0;
   --send:#0d0d0d; --send-ink:#ffffff;
   --danger:#c4352b; --danger-soft:#fbe9e7; --warn:#8a6212; --warn-soft:#fbf3df; --info:#2b5b84; --info-soft:#e4edf6;
   --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.06);
@@ -20,7 +20,7 @@
     color-scheme:dark;
     --bg:#212121; --bg-side:#171717; --surface:#2f2f2f; --surface-2:#303030; --hover:#2b2b2b; --line:#3b3b3b;
     --text:#ececec; --muted:#b4b4b4; --faint:#8a8a8a;
-    --accent:#3cb58c; --accent-hover:#52c49c; --accent-soft:#1f3a31; --accent-ink:#0d1f19; --map-dim:.35;
+    --accent:#a294ff; --accent-hover:#b6abff; --accent-soft:#2c2748; --accent-ink:#160f3a; --brand:linear-gradient(120deg,#6c5cf0,#d63a86); --brand-hover:linear-gradient(120deg,#7d6ef5,#e04b93); --map-dim:.35;
     --send:#ececec; --send-ink:#171717;
     --danger:#f07167; --danger-soft:#3a2321; --warn:#e2b860; --warn-soft:#3a3122; --info:#86b4e0; --info-soft:#22303d;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.3);
@@ -33,7 +33,7 @@
   color-scheme:dark;
   --bg:#212121; --bg-side:#171717; --surface:#2f2f2f; --surface-2:#303030; --hover:#2b2b2b; --line:#3b3b3b;
   --text:#ececec; --muted:#b4b4b4; --faint:#8a8a8a;
-  --accent:#3cb58c; --accent-hover:#52c49c; --accent-soft:#1f3a31; --accent-ink:#0d1f19; --map-dim:.35;
+  --accent:#a294ff; --accent-hover:#b6abff; --accent-soft:#2c2748; --accent-ink:#160f3a; --brand:linear-gradient(120deg,#6c5cf0,#d63a86); --brand-hover:linear-gradient(120deg,#7d6ef5,#e04b93); --map-dim:.35;
   --send:#ececec; --send-ink:#171717;
   --danger:#f07167; --danger-soft:#3a2321; --warn:#e2b860; --warn-soft:#3a3122; --info:#86b4e0; --info-soft:#22303d;
   --scroll-shadow:rgba(0,0,0,.6);
@@ -54,14 +54,15 @@ h1,h2,h3,h4{line-height:1.3}
 .muted{color:var(--muted)} .small{font-size:.85rem} .block{display:block} .nowrap{white-space:nowrap}
 
 /* ---------- shared controls ---------- */
-.logo{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:.95rem}
-.logo.lg{width:44px;height:44px;font-size:1.3rem}
-.logo.xl{width:52px;height:52px;font-size:1.5rem}
+.logo{display:inline-block;flex:none;width:28px;height:28px;border-radius:50%;background:#fff url(./assets/logo-mark.png) center/cover no-repeat;box-shadow:0 0 0 1px var(--line)}
+.logo.lg{width:44px;height:44px}
+.logo.xl{width:52px;height:52px}
+.auth-logo{display:block;width:120px;height:120px;margin:0 auto;border-radius:24px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:999px;padding:9px 18px;font-weight:500;border:1px solid transparent;min-height:40px;white-space:nowrap}
 .btn-sm{padding:5px 14px;min-height:34px;font-size:.9rem}
 .btn-block{width:100%}
-.btn-primary{background:var(--accent);color:var(--accent-ink)}
-.btn-primary:hover:not(:disabled){background:var(--accent-hover)}
+.btn-primary{background:var(--brand);color:#fff}
+.btn-primary:hover:not(:disabled){background:var(--brand-hover)}
 .btn-ghost{background:transparent;border-color:var(--line)}
 .btn-ghost:hover:not(:disabled){background:var(--hover)}
 .btn-ghost.on{background:var(--hover)}
@@ -442,8 +443,8 @@ h1,h2,h3,h4{line-height:1.3}
 .err{color:var(--danger);font-size:.9rem;margin:6px 0}
 .admin-section{display:flex;flex-direction:column;gap:18px}
 .admin-section .panel input[type=text],.admin-section .panel select{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
-.primary{display:inline-flex;align-items:center;padding:8px 18px;border-radius:99px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:500}
-.primary:hover:not(:disabled){background:var(--accent-hover)}
+.primary{display:inline-flex;align-items:center;padding:8px 18px;border-radius:99px;border:0;background:var(--brand);color:#fff;font-weight:500}
+.primary:hover:not(:disabled){background:var(--brand-hover)}
 .danger{padding:4px 12px;border-radius:99px;border:0;background:var(--danger);color:#fff;font-weight:500}
 .confirm{display:inline-flex;gap:10px;align-items:center}
 .flag{display:inline-block;margin:0 4px 3px 0;padding:0 8px;border-radius:99px;font-size:.72rem;font-weight:600}

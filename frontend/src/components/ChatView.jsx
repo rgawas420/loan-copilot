@@ -26,7 +26,7 @@ function useCopy() {
 function Thinking({ label, steps }) {
   return (
     <div className="msg assistant enter">
-      <span className="logo" aria-hidden="true">₹</span>
+      <span className="logo" aria-hidden="true"></span>
       <div className="msg-body">
         <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{label}</p>
         {steps?.length > 0 && (
@@ -378,7 +378,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.attachment || s.web || s.app || s.basis);
   return (
     <div className={`msg assistant kind-answer${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
-      <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true">₹</span>
+      <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true"></span>
       <div className="msg-body">
         {thinking && !m.stages?.length && <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>Thinking</p>}
         {thinking && m.stages?.length > 0 && <Stages stages={m.stages} />}
@@ -496,7 +496,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
   if (m.kind === "answer") return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} />;
   return (
     <div className={`msg assistant kind-${m.kind}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
-      <span className="logo" aria-hidden="true">₹</span>
+      <span className="logo" aria-hidden="true"></span>
       <div className="msg-body">
         {m.kind === "result" ? <ResultView result={m.result} /> :
          m.kind === "question" ? <p className="q-text">{m.text}</p> :
@@ -656,7 +656,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
         )}
         {empty && (
           <div className="hero">
-            <span className="logo xl" aria-hidden="true">₹</span>
+            <span className="logo xl" aria-hidden="true"></span>
             <h2>How can I help you?</h2>
             <UsageWarning usage={usage} onView={onViewUsage} />
             <div className="hero-composer">{composer}</div>

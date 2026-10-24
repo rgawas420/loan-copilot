@@ -157,7 +157,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       </div>
 
       <button className="side-new" onClick={onNew}>
-        <span className="logo" aria-hidden="true">₹</span><span>New chat</span><Icon name="compose" />
+        <span className="logo" aria-hidden="true"></span><span>New chat</span><Icon name="compose" />
       </button>
       {onDocs && (
         <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>

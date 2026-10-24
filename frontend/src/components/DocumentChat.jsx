@@ -110,7 +110,7 @@ function Answer({ m, sid, isLast, busy, onRegenerate, onRate }) {
   const openCite = useCallback((ref) => setSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
   return (
     <div className="msg assistant kind-answer">
-      <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true">₹</span>
+      <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true"></span>
       <div className="msg-body">
         {m.streaming && !m.text && (
           <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{m.stage || "Thinking"}</p>
@@ -435,7 +435,7 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
         )}
         {empty && (
           <div className="hero">
-            <span className="logo xl" aria-hidden="true">₹</span>
+            <span className="logo xl" aria-hidden="true"></span>
             <h2>Chat with your documents</h2>
             <p className="doc-intro">
               Upload a sanction letter, policy, bank statement or financials and ask anything, or have it explained,
