@@ -121,7 +121,7 @@ def test_profile_uses_the_app_bankers_and_a_focused_policy_query(monkeypatch):
     assert queries and all("Pune" in q and "Home Loan" in q and "1,45,000" not in q for q in queries)   # never the paragraph
     prompt = "\n".join(m.content for m in prep.messages)
     assert "| 1 | Axis Bank | Ajit [S1] | 8983240885 |" in prompt                    # the bankers' list is S1
-    assert "| Contact | 9paisa code |" not in prompt                                      # codes only when asked
+    assert "| Contact | UM code |" not in prompt                                      # codes only when asked
     assert "### Eligibility calculation" in prompt and "| Maximum total monthly EMIs | ₹72,500 | ₹87,000 |" in prompt
     assert "| Monthly Income | ₹1,45,000 |" in prompt and PROFILE_Q in prompt
     assert prep.refs[0]["source"] == AUG

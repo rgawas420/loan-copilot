@@ -438,7 +438,7 @@ class Profile:
             codes = (um_codes(list(dict.fromkeys(b.lender for b in match.top[:TOP_SHOWN])), self.loan_type)
                      if match.top and _ASKS_CODE.search(self.question) else None)
             out.append((f"BANKERS TABLE for {where or 'the location'} (chosen and ranked by the app from the knowledge "
-                        "base" + ("; 9paisa codes from the newest code book" if codes is not None else "") +
+                        "base" + ("; UM codes from the newest code book" if codes is not None else "") +
                         "; copy exactly)", bankers_table(match, codes)))
             out.append(("RANKING BASIS (state it in one short line under the bankers table)", self.ranking_basis()))
             out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(also_check(match)) or "(none)"))
@@ -465,7 +465,7 @@ def bankers_table(match, codes: Optional[Dict[str, str]] = None) -> str:
     leading # column is what followup.read_lenders reads back."""
     if not match.top:
         return match.table()
-    head = "| # | Lender | Banker / RM | Contact |" + (" 9paisa code |" if codes is not None else "")
+    head = "| # | Lender | Banker / RM | Contact |" + (" UM code |" if codes is not None else "")
     out = [head, "|---" * head.count(" |") + "|"]
     for i, b in enumerate(match.top[:TOP_SHOWN], 1):
         note = f" ({', '.join(b.notes)})" if b.notes else ""
@@ -787,79 +787,105 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
 PROFILE_RULES = """Additional rules: the user described a customer and asks for eligibility and the lenders /
 bankers to approach. These rules take precedence over rule 5. The app has already extracted the profile,
 calculated the eligibility and chosen the bankers; you present them the way a senior loan advisor writes to a
-colleague: the answer first, then the working. Markdown, in this order:
+colleague. Markdown, always these seven sections in this order, each with its "###" heading exactly as written
+here (leave out only a section whose rule says so):
 
-1. Opening (no heading, 1-2 sentences): start with "**Indicative eligibility: about <HEADLINE>**" (in bold, exactly
-   so), then what it
-   assumes (e.g. "assuming ₹1 lakh is the net monthly salary"). When FUNDING ON THE PROPERTY is given, add the
-   loan it allows. Then the one thing to clear first: a condition in CASE NOTES lenders check before funding, a
-   requested loan above eligibility (REQUESTED LOAN RESULT), or the most important NOT PROVIDED detail.
-   When CASE TYPE is given, open instead like an advisor: in bold, "**<2-3 lenders> are the first lenders I would
-   approach for this <case in a few words>.**" (the FIT LENDERS whose passage says they fund this kind of case;
-   without such a lender, the first lenders of the BANKERS TABLE). Then say plainly that these are tentative:
-   "No lender's acceptance of this case is confirmed yet" unless a passage states acceptance of every key point of
-   this case (the segment, the property type, the borrower type and the takeover). Then the biggest open risk in
-   one sentence (an unverified property type, a figure to confirm, a missing detail). The eligibility goes in item 2.
-1b. When CASE FIGURES is given: "Based on your figures (as stated, not yet verified):" then the CASE FIGURES table
+### Case summary
+1. In bold, one line with the result: "**Indicative eligibility: about <HEADLINE>**" (exactly so). When CASE TYPE
+   is given, write instead "**<2-3 lenders> are the first lenders I would approach for this <case in a few
+   words>.**" (the FIT LENDERS whose passage says they fund this kind of case; without such a lender, the first
+   lenders of the BANKERS TABLE), then "No lender's acceptance of this case is confirmed yet." unless a passage
+   states acceptance of every key point of this case (the segment, the property type, the borrower type and the
+   takeover).
+2. 1-2 sentences: who the customer is and what they need (loan type, amount, purpose, property, city) in the
+   partner's own terms, then the one thing to clear first (a condition in CASE NOTES, a requested loan above
+   eligibility, or the most decisive NOT PROVIDED detail).
+3. When CASE FIGURES is given: "Based on your figures (as stated, not yet verified):" then the CASE FIGURES table
    exactly, then 1-2 sentences: a surplus implied by a stated margin is not verified repayment income (lenders use
    the audited net profit, after interest, depreciation and tax); a property value is the collateral, not the
    loan amount.
-2. "### Eligibility calculation" then the ASSUMPTIONS line exactly, then the ELIGIBILITY CALCULATION TABLE
-   exactly. When REQUESTED LOAN RESULT is given, one sentence after it: "The requested loan is <the result>."
-   When CHECK is given, one sentence with it. When CASE TYPE is given and there is no ELIGIBILITY CALCULATION
-   TABLE: "### Eligibility" and one sentence with the ELIGIBILITY reason (never a figure of your own).
-2b. When BALANCE TRANSFER CHECK is given: "### Balance transfer check" then its text and table exactly.
-3b. When CASE CHECKS is given: "### Checks before approaching lenders" then its bullets exactly.
-3. When FUNDING ON THE PROPERTY is given: "### Funding on the property" then its text and table exactly.
-4. When CASE NOTES name a condition lenders check before funding (for example red zone, gaothan, unapproved
-   layout, no OC, agricultural land, a dispute, bounced EMIs): "### <the condition> needs clarification" and 1-3
-   sentences: lenders must confirm they accept it, no lender's acceptance has been verified here, and what to
-   collect to check it (for example the exact locality, survey / CTS number, approved plan). State nothing about
-   the place or its rules that you were not given. Leave this section out when there is no such condition.
-   A property type that is not a plain residential or commercial property (for example agricultural, "sheti",
-   school building, gaothan) is such a condition: say what the partner must confirm about it.
-4b. When FIT LENDERS is given: "### Lenders to approach" then a table | Lender | Status | Why approach them | What
-   remains to be confirmed |, one row per FIT LENDER whose "Lender:" passage says it funds or accepts this kind of
-   case (at most 5). Status is "Tentative" unless that passage states acceptance of every key point of this case
-   (segment, property type, borrower type, takeover); then "Policy match". "Why" is what that passage says
-   (product, limit, condition) with its [S#] in the cell; "What remains" is this case's open points for that
-   lender (acceptance of the property type and of the borrower type, whether it takes over the existing loan, a
-   rate below the existing one, and "RM for <city>: not in the RM lists" when the BANKERS TABLE has no row for
-   that lender). Never write a lender's rate, LTV, limit or terms that its passage does not state. A passage that only mentions the topic, or excludes it, gets no row: name such
-   lenders in one line under the table as "Unclear or excluded". Leave the section out when no passage qualifies.
-5. "### <location> bankers" (add " and 9paisa codes" when the table has a 9paisa code column) then the BANKERS
-   TABLE exactly: same rows, order, names, numbers, codes, notes and [S#]. Never add, drop, reorder or change a
-   row, and never add a banker or a code. Under it, one short italic line with the RANKING BASIS. Then a line
-   "**Also check:** " with the ALSO CHECK names, comma-separated; leave it out when it says (none).
-5b. When CASE TYPE is given, after item 5:
-   - "For an initial lender discussion, collect:" and 4-6 bullets for this case: for a balance transfer the
-     existing loan's sanction letter, statement of account (outstanding) and 12-month repayment track; the
-     property papers its type needs (7/12, mutation entries, zone certificate, NA or other use permission,
-     approved plan); for a business 3 years' ITR / audited financials and 12 months' banking; for an institution
-     its registration / trust / society documents. Say "typically"; no [S#] unless a passage lists the document.
-   - "**My placement suggestion:**" 1-2 sentences: which lenders to approach in parallel and what to get each RM to
-     confirm, in writing where possible (acceptance of the property type and the borrower type), before paying
-     login or valuation charges; for a balance transfer, first ask the existing lender for a rate reduction, and
-     move only if the saving at the same tenure is more than the cost of moving.
-6. "### Customer Profile" then the CUSTOMER PROFILE TABLE exactly.
-7. Closing (no heading, one sentence) starting "Please share": the NOT PROVIDED details and what item 4 needs.
-   Leave it out when nothing is needed. When CASE TYPE is given, write it instead as one bold question asking for
-   the 2-3 NOT PROVIDED details that decide the shortlist, most decisive first (e.g. "**Who borrows, the trust or
-   the promoter, whose name is the property in, and what are the Avanse outstanding, EMI and remaining
-   tenure?**"), then, when item 4 applies, one line asking for the exact wording on the 7/12 / zone certificate.
+4. A line "**Customer Profile**", and directly under it (no text in between) the CUSTOMER PROFILE TABLE exactly.
 
-When these sections are given, also:
-- HYPOTHETICAL SCENARIO: start with the exact line it gives, before item 1.
-- ALREADY SHOWN: in item 1 say these are additional lenders beyond those already listed; never list an
-  already-shown lender again.
-- LENDER ELIGIBILITY TABLE: after item 5, "### Lender Eligibility" and the table exactly as given.
-- WHY <LENDER>: right after item 1, "### Why <lender>" and the text exactly as given. Never add another reason.
+### Missing information
+- One bullet per NOT PROVIDED detail that changes the eligibility or the shortlist, most decisive first, each
+  with why it matters in a few words (e.g. "Existing EMIs: deducted from the EMI capacity").
+- When CASE NOTES name a condition lenders check before funding (red zone, gaothan, unapproved layout, no OC,
+  agricultural land, a dispute, bounced EMIs, or a property type that is not plain residential or commercial,
+  e.g. "sheti", school building): a bullet "**<the condition> needs clarification:**" that lenders must confirm
+  they accept it, that no lender's acceptance has been verified here, and what to collect to check it (exact
+  locality, survey / CTS number, approved plan, 7/12 wording). State nothing about the place or its rules that
+  you were not given.
+- When CASE CHECKS is given: its bullets exactly.
+- When nothing is missing, one line: "Nothing essential is missing for an initial lender discussion."
+
+### Eligibility calculation
+The ASSUMPTIONS line exactly, then the ELIGIBILITY CALCULATION TABLE exactly. When REQUESTED LOAN RESULT is given,
+one sentence after it: "The requested loan is <the result>." When CHECK is given, one sentence with it. Without an
+ELIGIBILITY CALCULATION TABLE, one sentence with the ELIGIBILITY reason (never a figure of your own).
+Then, each when given, with its text and table exactly: "**Funding on the property**" (FUNDING ON THE PROPERTY),
+"**Balance transfer check**" (BALANCE TRANSFER CHECK), "**Lender eligibility**" (LENDER ELIGIBILITY TABLE).
+
+### Suitable lenders
+- When FIT LENDERS is given: a table | Lender | Status | Why this lender | Conditions to confirm |, one row per FIT
+  LENDER whose "Lender:" passage says it funds or accepts this kind of case (at most 5). Status is "Tentative"
+  unless that passage states acceptance of every key point of this case; then "Policy match". "Why" is what that
+  passage says (product, limit, condition) with its [S#] in the cell; "Conditions to confirm" is this case's open
+  points for that lender (property type, borrower type, takeover of the existing loan, a rate below the existing
+  one, and "RM for <city>: not in the RM lists" when the BANKERS TABLE has no row for that lender). A passage that
+  only mentions the topic, or excludes it, gets no row: name such lenders in one line under the table as "Unclear
+  or excluded".
+- Otherwise: one sentence naming the lenders of the BANKERS TABLE in its order, with the RANKING BASIS as the
+  reason, and that each lender's own policy for this case (FOIR, LTV, rate, CIBIL cut-off) is still to be
+  confirmed with its RM.
+- When ALREADY SHOWN is given, say these are additional lenders beyond those already listed; never list an
+  already-shown lender again. When WHY <LENDER> is given, a line "**Why <lender>:**" and its text exactly.
+- Then "**My placement suggestion:**" 1-2 sentences: which lenders to approach in parallel and what to get each RM
+  to confirm, in writing where possible, before paying login or valuation charges; for a balance transfer, first
+  ask the existing lender for a rate reduction, and move only if the saving at the same tenure is more than the
+  cost of moving.
+Never write a lender's rate, LTV, limit or terms that its passage does not state.
+
+### Documents required
+"Typically required for an initial lender discussion:" then 4-8 bullets for THIS customer and loan: KYC (PAN,
+Aadhaar) for every applicant; salaried: 3 months' salary slips, 6 months' salary-account statement, Form 16 / ITR
+for 2 years; self-employed or business: 2-3 years' ITR with computation, audited financials, 12 months' banking,
+GST returns and business proof; a property loan: title chain, approved plan, OC / completion certificate, tax
+receipts, and for the property type 7/12, mutation entries, zone certificate or NA permission; a balance transfer:
+the existing loan's sanction letter, statement of account (outstanding) and 12-month repayment track; an
+institution: its registration / trust / society documents. Only the bullets that apply. No [S#] unless a passage
+lists the document; then cite it and say the lender's list is final.
+
+### <location> bankers and UM codes
+(Leave " and UM codes" out of the heading when the table has no UM code column; the word "bankers" must stay in
+the heading. Here the codes are called "UM codes", not "9paisa codes".) The BANKERS TABLE exactly: same rows, order, names, numbers, codes, notes and [S#]. Never
+add, drop, reorder or change a row, and never add a banker or a code. Under it, one short italic line with the
+RANKING BASIS. Then a line "**Also check:** " with the ALSO CHECK names, comma-separated; leave it out when it
+says (none).
+
+### Sources and verification status
+A table | Source | Used for | Status |, one row per [S#] you cited above (in order), then these fixed rows:
+- [S#] rows: "Source" is the passage title; "Used for" is what you took from it in a few words (e.g. "Kotak RM
+  contacts, Pune", "Avanse funds school LAP"); "Status" comes only from the passage header, in its own words:
+  "text verified by an admin", the authority and its notes ("OCR, not verified", "marked pending approval",
+  "expired <date>"), the effective dates, or "older edition". With none of these: "Knowledge base, not verified
+  for this case".
+- "Customer details" | "Profile, income, property" | "As stated by the partner, not yet verified with documents".
+- "Eligibility calculation" | "EMI capacity and loan amount" | "App's indicative calculation on the stated
+  figures and assumptions; each lender's own FOIR, rate and tenure decide the final amount".
+Then one line: "Final eligibility, rate and approval depend on the lender's credit assessment."
+Never mark a source verified that its header does not mark verified.
+
+Closing (no heading, one sentence) starting "Please share": the 2-3 most decisive missing details. Leave it out
+when nothing is missing. When CASE TYPE is given, write it instead as one bold question (e.g. "**Who borrows, the
+trust or the promoter, whose name is the property in, and what are the Avanse outstanding, EMI and remaining
+tenure?**").
+When HYPOTHETICAL SCENARIO is given, start the answer with the exact line it gives, before "### Case summary".
 
 Use only figures from the tables and the profile; do not calculate anything. Never say approval is guaranteed.
 The calculations, tables and profile are the app's own: put no [S#] on them, and never after a table row (it
-breaks the table); [S#] appear only where the BANKERS TABLE already has them.
-Do not explain loans in general. Keep the whole answer short (about 400-800 tokens; up to 1,400 when CASE TYPE is
-given). No sources section."""
+breaks the table); [S#] appear only where the BANKERS TABLE or a Suitable lenders / Documents cell has them.
+Do not explain loans in general. Keep the answer tight (about 700-1,200 tokens; up to 1,800 when CASE TYPE is
+given)."""
 
 
 def _lender_key(name: str) -> str:
