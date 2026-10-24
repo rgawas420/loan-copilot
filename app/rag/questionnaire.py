@@ -1,28 +1,18 @@
-"""Question-based input specification (from the Urban Money PDF)."""
+"""Question-based input specification (from the Urban Money PDF). Car loans have their own intake, in flowchart
+order: app/rag/car_intake.py."""
 import re
-from dataclasses import dataclass
-from typing import Callable, Optional, List, Dict, Any
+from typing import List
 
-@dataclass
-class Q:
-    key: str
-    text: str
-    options: Optional[List[str]] = None
-    when: Optional[Callable[[Dict[str, Any]], bool]] = None
+from app.rag import car_intake
+from app.rag.question_spec import Q, Qs, YND
 
-def Qs(pairs, when=None):
-    """Build questions from (key, text[, options]) tuples sharing one condition."""
-    out = []
-    for p in pairs:
-        key, text = p[0], p[1]
-        opts = p[2] if len(p) > 2 else None
-        out.append(Q(key, text, opts, when))
-    return out
-
-YND = ["Yes", "No", "Do Not Know"]
 LOAN_TYPES = ["Home Loan", "LAP", "Working Capital", "Business Loan", "Personal Loan",
               "Professional Loan", "Machinery Loan", "New Car", "Used Car", "Commercial Vehicle",
               "Construction Equipment", "Education Loan", "LRD", "Construction Finance", "Other"]
+# What the case questionnaire offers: one "Car Loan", whose intake asks new / used / refinance and then files the
+# case under New Car or Used Car (the products the lender policies use). LOAN_TYPES stays the product list.
+CASE_LOAN_TYPES = [t for t in LOAN_TYPES if t not in ("New Car", "Used Car")]
+CASE_LOAN_TYPES.insert(LOAN_TYPES.index("New Car"), "Car Loan")
 
 is_sal  = lambda c: c.get("profile") == "Salaried"
 is_self = lambda c: c.get("profile") in ("Self-Employed Professional", "Self-Employed Business")
@@ -30,7 +20,7 @@ lt      = lambda *names: (lambda c: c.get("loan_type") in names)
 
 # ---------- STEP 1: common to all loans ----------
 COMMON = [
-    Q("loan_type", "What type of loan does the customer require?", LOAN_TYPES),
+    Q("loan_type", "What type of loan does the customer require?", CASE_LOAN_TYPES),
     Q("loan_amount", "How much loan does the customer require?"),
     Q("name", "What is the customer's name?"),
     Q("mobile", "What is the customer's mobile number?"),
@@ -220,29 +210,6 @@ MACH = Qs([
     ("cmr", "What is the CMR? (score, or 'Do Not Know')"),
 ], when=lt("Machinery Loan"))
 
-NEWCAR_FIELDS = [
-    ("car_make", "What is the car make?"),
-    ("car_model", "What is the model/variant?"),
-    ("dealer", "What is the dealer name and location?"),
-    ("exshowroom", "What is the ex-showroom price?"),
-    ("onroad", "What is the on-road price?"),
-    ("down_payment", "How much down payment will the customer make?"),
-    ("income_amt", "What is the customer's monthly income?"),
-    ("rto", "At which RTO will the car be registered?"),
-]
-NEWCAR = Qs(NEWCAR_FIELDS, when=lt("New Car", "Used Car"))
-USEDCAR = Qs([
-    ("mfg_year", "What is the manufacturing year?"),
-    ("reg_year", "What is the registration year?"),
-    ("owner_no", "Which ownership number is current (1st/2nd/3rd etc.)?"),
-    ("rc_name", "In whose name is the RC?"),
-    ("seller_type", "Is the seller an Individual or Dealer?", ["Individual", "Dealer"]),
-    ("valuation", "What is the current vehicle valuation?"),
-    ("existing_hypo", "Is there existing finance/hypothecation?", ["Yes", "No"]),
-], when=lt("Used Car")) + [
-    Q("hypo_outstanding", "What is the outstanding?", when=lambda c: c.get("loan_type") == "Used Car" and c.get("existing_hypo") == "Yes"),
-    Q("km_run", "Approximately how many kilometres has the car run?", when=lt("Used Car"))]
-
 CV = Qs([
     ("veh_cond", "Is the vehicle New or Used?", ["New", "Used"]),
     ("veh_type", "What is the vehicle type?", ["LCV", "HCV", "Truck", "Bus", "Tipper", "Other"]),
@@ -370,8 +337,8 @@ OTHER_KIND = [Q("other_kind", "What kind of 'Other' loan is this?",
                 when=lt("Other"))]
 
 # Where two modules share a key, the first applicable one wins (see applicable())
-ALL_QUESTIONS = (COMMON + OTHER_KIND + HL + HL_BT + HL_PLOT + LAP + WC + BL + PL + PROF + MACH + NEWCAR +
-                 USEDCAR + CV + CE + EDU + LRD + CIP + CF + BT_STANDALONE)
+ALL_QUESTIONS = (COMMON + OTHER_KIND + HL + HL_BT + HL_PLOT + LAP + WC + BL + PL + PROF + MACH + CV + CE + EDU +
+                 LRD + CIP + CF + BT_STANDALONE)
 # Salaried/self-employed income questions for Professional / Education etc. are covered by their own modules.
 
 # ---------------------------------------------------------------------------
@@ -380,8 +347,8 @@ ALL_QUESTIONS = (COMMON + OTHER_KIND + HL + HL_BT + HL_PLOT + LAP + WC + BL + PL
 # ---------------------------------------------------------------------------
 PERSONAL_KEYS = {"name", "mobile", "prop_owner", "plot_owner", "rc_name", "coapplicant", "tenant", "employer",
                  "biz_name", "builder", "developer", "project_name", "dealer", "supplier", "supplier_loc",
-                 "mortgage_prop", "cip_property", "owner_relation"}
-KNOWN_KEYS = {q.key for q in ALL_QUESTIONS}
+                 "mortgage_prop", "cip_property", "owner_relation"} | car_intake.PERSONAL_KEYS
+KNOWN_KEYS = {q.key for q in ALL_QUESTIONS} | car_intake.KEYS | car_intake.DERIVED_KEYS
 
 
 def llm_safe_case(case):
@@ -400,12 +367,15 @@ _YEARS = {"business_years", "practice_years", "dev_years", "prop_age", "current_
 _COUNT = {"bl_running", "unsecured_running", "enquiries_3m", "fleet_total", "fleet_financed", "fleet_debtfree",
           "units_owned", "units_total", "units_sold", "proj_completed", "proj_ongoing", "bt_tenure_left", "km_run"}
 _PERCENT = {"bt_roi", "pct_complete", "rent_escalation"}
+_TEXT = {"salary_bank"}                         # names that look like amounts to _MONEY
 _NOT_CHECKED = re.compile(r"(?i)not\s*checked|na|n/?a|nh|no\s*history|-1")
 
 
 def kind_of(q: Q) -> str:
     k = q.key
     if q.options: return "choice"
+    if q.kind: return q.kind
+    if k in _TEXT: return "text"
     if k == "mobile": return "mobile"
     if k.endswith("pin"): return "pin"
     if k in ("cibil", "coapp_cibil"): return "cibil"
@@ -422,7 +392,7 @@ def kind_of(q: Q) -> str:
 PLACEHOLDER = {"money": "e.g. 12.5 lakh or 45,000", "money_list": "e.g. 40 lakh / 45 lakh / 52 lakh",
                "pin": "6-digit PIN code", "mobile": "10-digit mobile number", "cibil": "300-900, or Not Checked",
                "age": "Age in years", "years": "e.g. 3 or 2.5", "count": "A whole number", "percent": "e.g. 8.5",
-               "year": "e.g. 2021", "text": ""}
+               "year": "e.g. 2021", "date": "e.g. 15-03-2026", "months": "e.g. 60, or 5 years", "text": ""}
 
 
 def validate(q: Q, value):
@@ -435,7 +405,8 @@ def validate(q: Q, value):
     if len(v) > 300:
         return None, "Keep the answer under 300 characters."
     if kind == "choice":
-        match = next((o for o in q.options if o.lower() == v.lower()), None)
+        options = q.options + LOAN_TYPES if q.key == "loan_type" else q.options   # saved cases: New Car, Used Car
+        match = next((o for o in options if o.lower() == v.lower()), None)
         return (match, None) if match else (None, "Choose one of the options.")
     if kind == "mobile":
         d = re.sub(r"\D", "", v)
@@ -468,6 +439,12 @@ def validate(q: Q, value):
         if q.key == "loan_amount" and n <= 0:
             return None, "Loan amount must be more than zero."
         return v, None
+    if kind == "date":
+        d = car_intake.normalise_date(v)
+        return (d, None) if d else (None, "Enter a date, e.g. 15-03-2026 (or 03-2026 for a month).")
+    if kind == "months":
+        m = car_intake.months(v)
+        return (str(m), None) if m and 1 <= m <= 120 else (None, "Enter the tenure in months (1-120), e.g. 60.")
     if kind == "money_list":
         return (v, None) if num_list(v) else (None, "Enter amounts separated by /, e.g. 40 lakh / 45 lakh.")
     return v, None
@@ -486,8 +463,6 @@ MIN_BY_LOAN = {
     "Personal Loan": ["net_salary", "employer", "current_job_years", "salary_mode"],
     "Professional Loan": ["profession", "practice_years", "itr_income"],
     "Machinery Loan": ["machine", "invoice_amt", "business_years"],
-    "New Car": ["onroad", "income_amt"],
-    "Used Car": ["onroad", "valuation", "income_amt"],
     "Commercial Vehicle": ["veh_cost", "buyer_type", "biz_income"],
     "Construction Equipment": ["equip_cost", "business_years"],
     "Education Loan": ["course", "country", "course_cost", "coapp_income"],
@@ -497,6 +472,8 @@ MIN_BY_LOAN = {
 
 
 def critical_keys(case):
+    if car_intake.is_car(case):
+        return car_intake.required_keys(case)
     need = list(MIN_COMMON) + MIN_BY_LOAN.get(case.get("loan_type"), [])
     if case.get("loan_type") in ("Home Loan", "LAP") and case.get("profile"):
         need += ["net_salary"] if case.get("profile") == "Salaried" else ["itr_income"]
@@ -504,10 +481,14 @@ def critical_keys(case):
 
 
 def missing_critical(case):
+    if car_intake.is_car(case):
+        return car_intake.open_keys(case)
     return [k for k in critical_keys(case) if case.get(k) in (None, "")]
 
 
 def enough_info(case):
+    if car_intake.is_car(case):
+        return car_intake.ready(case), car_intake.status_message(case)
     m = missing_critical(case)
     if not m:
         return True, "We have enough information to find suitable lenders."
@@ -518,6 +499,8 @@ def enough_info(case):
 # Question flow
 # ---------------------------------------------------------------------------
 def applicable(case):
+    if car_intake.is_car(case):
+        return [COMMON[0]] + car_intake.applicable(case)          # loan_type, then the car intake
     seen, out = set(), []
     for q in ALL_QUESTIONS:
         if q.key in seen:
@@ -539,6 +522,8 @@ def next_question(case):
     """Critical questions first (so the partner reaches 'ready' quickly), then the optional ones.
     Skipped questions are not asked again."""
     qs = [q for q in applicable(case) if not _answered(case, q.key) and q.key not in skipped(case)]
+    if car_intake.is_car(case):
+        return qs[0] if qs else None                     # the car intake follows the flowchart's order
     crit = set(critical_keys(case))
     return next((q for q in qs if q.key in crit), None) or (qs[0] if qs else None)
 
@@ -553,13 +538,17 @@ def progress(case):
     return done, len(qs)
 
 
+_LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
+
+
 def label_of(key):
-    return key.replace("_", " ").capitalize()
+    return _LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
 def prune_case(case):
     """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys."""
-    keys = {q.key for q in applicable(case)}
+    case = car_intake.sync(case)
+    keys = {q.key for q in applicable(case)} | (car_intake.DERIVED_KEYS if car_intake.is_car(case) else set())
     out = {k: v for k, v in case.items() if k in keys and v not in (None, "")}
     sk = sorted(k for k in skipped(case) if k in keys and k not in out)
     if sk:
@@ -591,9 +580,11 @@ def answered_summary(case):
     out = []
     for q in applicable(case):
         if _answered(case, q.key):
-            out.append({"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False})
+            out.append({"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False,
+                        "section": q.section})
         elif q.key in skipped(case):
-            out.append({"key": q.key, "label": label_of(q.key), "value": "Skipped", "skipped": True})
+            out.append({"key": q.key, "label": label_of(q.key), "value": "Skipped", "skipped": True,
+                        "section": q.section})
     return out
 
 
@@ -601,8 +592,9 @@ def question_payload(q, case):
     if q is None:
         return None
     kind = kind_of(q)
-    return {"key": q.key, "text": q.text, "options": q.options, "kind": kind,
-            "placeholder": PLACEHOLDER.get(kind, ""), "required": q.key in critical_keys(case)}
+    return {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
+            "placeholder": PLACEHOLDER.get(kind, ""), "required": q.key in critical_keys(case),
+            "required_note": car_intake.required_note(q.key)}
 
 
 def next_payload(case):
@@ -615,13 +607,14 @@ def next_payload(case):
         "ready": ready, "message": msg,
         "missing": [] if ready else missing_critical(case),
         "summary": answered_summary(case),
+        "check": car_intake.check(case) if car_intake.is_car(case) else None,
     }
 
 
 def field_catalogue():
     """Compact list of every question for free-text intake extraction (personal fields excluded)."""
     seen, out = set(), []
-    for q in ALL_QUESTIONS:
+    for q in ALL_QUESTIONS + car_intake.FLOW:
         if q.key in seen or q.key in PERSONAL_KEYS:
             continue
         seen.add(q.key)

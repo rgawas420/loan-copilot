@@ -466,7 +466,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
 function QuestionActions({ question, canGoBack, onChoose, onSkip, onBack }) {
   return (
     <div className="q-actions">
-      {question.required && <span className="req">Needed to match lenders</span>}
+      {question.required && <span className="req">{question.required_note || "Needed to match lenders"}</span>}
       {question.options && (
         <div className="chips" role="group" aria-label="Options">
           {question.options.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
@@ -499,7 +499,10 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
       <span className="logo" aria-hidden="true"></span>
       <div className="msg-body">
         {m.kind === "result" ? <ResultView result={m.result} /> :
-         m.kind === "question" ? <p className="q-text">{m.text}</p> :
+         m.kind === "question" ? <>
+           <p className="q-text">{m.text}</p>
+           {m.detail?.length > 0 && <ul className="q-detail">{m.detail.map((d) => <li key={d}>{d}</li>)}</ul>}
+         </> :
          m.kind === "error" && m.limit ? (m.limit.code === "byok_failed" ? <OwnKeyFailCard fail={m.limit} /> : <LimitCard limit={m.limit} />) :
          m.kind === "error" ? (
            <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.text}</p></div></div>
@@ -688,7 +691,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
                        onSuggest={(s) => c.send(s, "ask")} isAdmin={isAdmin} actions={actions} />
             ))}
             {repeatQ && (
-              <Message m={{ id: "open-q", role: "assistant", kind: "question", text: view.question.text }} c={c} active
+              <Message m={{ id: "open-q", role: "assistant", kind: "question", text: view.question.text, detail: view.question.detail }} c={c} active
                        last={false} onSuggest={() => {}} isAdmin={isAdmin} actions={actions} />
             )}
             {busy === "recommend" && <Thinking label="Checking lender policies" steps={c.steps} />}
@@ -719,7 +722,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
       {sheetOpen && (
         <>
           <div className="scrim sheet-scrim" onClick={() => setSheetOpen(false)} />
-          <CaseSheet items={view.summary} answered={view.answered} total={view.total} disabled={!!busy}
+          <CaseSheet items={view.summary} answered={view.answered} total={view.total} check={view.check} disabled={!!busy}
                      onChange={(k) => { c.change(k); if (window.innerWidth < 1280) setSheetOpen(false); }}
                      onClose={() => setSheetOpen(false)} />
         </>

@@ -19,7 +19,7 @@ import { label } from "./format.js";
 // limit: the server refused the request for the plan's limits ({code, message, plan, limit, used, ...}).
 // moreBankers: {rows, next, remaining}: the bankers loaded with "Show more bankers" (state.more_bankers is the search).
 
-const EMPTY_VIEW = { question: null, answered: 0, total: 1, ready: false, message: "", summary: [] };
+const EMPTY_VIEW = { question: null, answered: 0, total: 1, ready: false, message: "", summary: [], check: null };
 const SAVE_DELAY_MS = 400;
 const FLUSH_MS = 33;                     // batch streamed tokens into ~30 renders a second
 
@@ -27,20 +27,28 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const emptyData = () => ({ case: {}, stack: [], messages: [], result: null, resultFor: null, autoTitle: true });
 const entryFor = (data) => ({ data, view: EMPTY_VIEW, busy: null, steps: [], status: "ready", error: "", abort: null });
 const viewOf = (r) => ({ question: r.question, answered: r.answered, total: r.total, ready: r.ready,
-                         message: r.message, summary: r.summary || [] });
+                         message: r.message, summary: r.summary || [], check: r.check || null });
 const caseKey = (c) => JSON.stringify(c || {});
 const answeredCount = (c) => Object.keys(c || {}).filter((k) => !k.startsWith("_")).length;
 
 const withMessages = (data, ...msgs) =>
   ({ ...data, messages: [...data.messages, ...msgs.filter(Boolean).map((m) => ({ id: uid(), ts: Date.now(), ...m }))] });
 const questionMsg = (view) =>
-  view.question && { role: "assistant", kind: "question", text: view.question.text, key: view.question.key };
+  view.question && { role: "assistant", kind: "question", text: view.question.text, key: view.question.key,
+                     detail: view.question.detail || [] };
+// check: the car-loan intake's completeness check (app/rag/car_intake.py); its note says what is ready or missing.
 const readyMsg = (before, after) =>
   after.ready && !before.ready && {
     role: "assistant", kind: "note",
-    text: `${after.message} Select **Find suitable banks** when you are ready` +
+    text: `${after.check?.note || after.message}
+
+Select **Find suitable banks** when you are ready` +
       (after.question ? ", or answer a few optional questions to sharpen the match." : "."),
   };
+// The car intake reached its end with gaps: say what is missing (the flowchart's "Not complete").
+const incompleteMsg = (before, after) =>
+  after.check?.status === "not_complete" && !after.question && before.question &&
+  { role: "assistant", kind: "note", text: after.check.note };
 const resultText = (r) =>
   [r.status, r.top_lender && `${r.top_lender}: ${r.program}`, r.summary || r.message].filter(Boolean).join(" · ");
 
@@ -289,14 +297,14 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
           : "I couldn't pick out any answers from that, so let's go question by question.") +
           (rejected.length ? `\n\nNot used: ${rejected.join("; ")}.` : "");
         patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case },
-          { role: "assistant", kind: "note", text: note }, readyMsg(x.view, v), questionMsg(v)) }));
+          { role: "assistant", kind: "note", text: note }, readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
       } else {
         const q = e.view.question;
         if (!q) throw new Error("There is no open question right now.");
         const r = await api.answer(e.data.case, q.key, text);
         const v = viewOf(r);
         patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, stack: [...x.data.stack, q.key] },
-          readyMsg(x.view, v), questionMsg(v)) }));
+          readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
       }
     } catch (err) { fail(key, err); }
     finally { end(key); }
@@ -367,7 +375,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       const r = await api.answer(get(key).data.case, q.key, value, skip);
       const v = viewOf(r);
       patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, stack: [...x.data.stack, q.key] },
-        readyMsg(x.view, v), questionMsg(v)) }));
+        readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
     } catch (err) { fail(key, err); }
     finally { end(key); }
   }, [patch, ensureId]);

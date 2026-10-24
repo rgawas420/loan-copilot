@@ -76,6 +76,15 @@ The React app is a chat workspace in the style of ChatGPT:
   Its steps stream into the chat, and the result (with the comparison table) appears as a reply. Follow-up
   questions about the result, or questions to the knowledge base, use the same composer (switch with the
   mode button).
+- **Car Loan intake.** Picking "Car Loan" starts a dedicated intake (`app/rag/car_intake.py`) that follows the car
+  loan flowcharts in order. It asks the basic details, then New / Used / Refinance-top-up, salaried or
+  self-employed (and ITR or no-ITR), the residence profile, personal or commercial use, credit history, and the
+  documents and consistency check. A skipped question is an open item: the case sheet shows **Not complete**
+  with what is missing, who will provide it and by when, and **Find suitable banks** stays off until the case is
+  complete. Documents still to come are recorded with an owner and date. Answers that do not add up (loan above
+  the on-road price, EMI above what the customer can afford, outstanding above the valuation, …) must be
+  reviewed with the customer before matching. The requirement files the case under the products the lender
+  policies use: New Car, or Used Car (used purchase and refinance).
 - **Streaming answers.** Questions ("Ask anything", or follow-ups about a result) go to `POST /api/chat/stream`
   (server-sent events). The chat shows the real retrieval steps as they happen (searching the knowledge base,
   reading N documents, preparing the answer), then the text arrives token by token from the model with a
@@ -495,6 +504,7 @@ app/core/ratelimit.py       per-IP rate limit             app/rag/policies.py   
 app/rag/llm.py              Groq models, retry            app/rag/rules.py          rules engine (checks, status, ranking)
 app/rag/state.py            graph state + LLM schemas     app/rag/workflow.py       LangGraph agent + streaming
 app/rag/vectorstore.py      embeddings, filtered search   app/rag/intake.py         free-text intake
+app/rag/car_intake.py       car loan intake flow + check  app/rag/question_spec.py  the question type
 app/rag/chat.py             follow-up questions           app/services/ingestion.py loaders + chunking
 app/services/audit.py       audit, saved cases, uploads   data/policies/            structured rules (YAML)
 data/sample_kb/             policy text (Markdown)        evals/                    golden cases + runner

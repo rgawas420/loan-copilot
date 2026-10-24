@@ -20,9 +20,13 @@ def test_conditional_logic_home_loan_salaried():
     assert "employer" in k and "itr_income" not in k and "hl_purpose" in k
 
 
-def test_used_car_includes_new_car_questions_but_not_home_loan():
-    k = keys({"loan_type": "Used Car"})
+def test_used_car_has_the_car_intake_not_home_loan_questions():
+    k = keys({"loan_type": "Car Loan", "car_txn": "Used car purchase"})
     assert "car_make" in k and "mfg_year" in k and "hl_purpose" not in k
+
+
+def test_salary_bank_is_a_name_not_an_amount():
+    assert apply_answer({"loan_type": "Home Loan", "profile": "Salaried"}, "salary_bank", "HDFC Bank")[1] is None
 
 
 def test_bt_module_loads_only_for_bt_purpose():

@@ -24,5 +24,5 @@ export const statusLabel = (status) => STATUS_LABEL[status] || status;
 export const CHECK_MARK = { pass: "✓", fail: "✗", deviation: "!", unknown: "?", warn: "i" };
 export const CHECK_LABEL = { pass: "Pass", fail: "Fails", deviation: "Deviation", unknown: "Not known", warn: "Note" };
 
-const NUMERIC_KINDS = new Set(["money", "pin", "mobile", "age", "years", "count", "percent", "year", "cibil"]);
+const NUMERIC_KINDS = new Set(["money", "pin", "mobile", "age", "years", "count", "percent", "year", "cibil", "months"]);
 export const inputModeFor = (kind) => (NUMERIC_KINDS.has(kind) ? "decimal" : "text");

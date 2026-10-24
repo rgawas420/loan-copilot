@@ -375,6 +375,20 @@ h1,h2,h3,h4{line-height:1.3}
 .ledger dt{font-size:.78rem;color:var(--muted)}
 .ledger dd{margin:2px 0 0;display:flex;justify-content:space-between;gap:10px;font-weight:500;font-size:.92rem;overflow-wrap:anywhere}
 .ledger .row.skipped dd span{color:var(--faint);font-style:italic;font-weight:400}
+.ledger dl{margin:0}
+.ledger-section{margin:18px 0 2px;font-size:.74rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+.case-check{margin:0 0 6px;padding:10px 12px;border-radius:12px;background:var(--warn-soft);font-size:.85rem}
+.case-check.ready{background:var(--accent-soft)}
+.case-check.in_progress{background:var(--surface)}
+.case-check-title{display:flex;align-items:center;gap:6px;margin:0;font-weight:600}
+.case-check.ready .case-check-title{color:var(--accent)}
+.case-check.not_complete .case-check-title,.case-check.gaps .case-check-title{color:var(--warn)}
+.case-check-title span{margin-left:auto;font-weight:400;color:var(--muted)}
+.case-check dl{margin:6px 0 0}
+.case-check dt{margin-top:6px;font-size:.76rem;color:var(--muted)}
+.case-check dd{margin:2px 0 0}
+.case-check ul{margin:0;padding-left:18px}
+.q-detail{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:.92rem}
 
 /* ---------- recommendation (inside an assistant message) ---------- */
 .result h2{font-size:1.35rem;margin:10px 0 6px;font-weight:600}
