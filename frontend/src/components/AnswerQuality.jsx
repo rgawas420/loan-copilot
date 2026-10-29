@@ -26,8 +26,8 @@ function Signals({ list }) {
 
 function OffNotice({ onSettings }) {
   return (
-    <p className="aq-off" role="status">Monitoring is off. Nothing is recorded until the partner notice is approved and
-      monitoring is switched on. <button className="link" onClick={onSettings}>Open settings</button></p>
+    <p className="aq-off" role="status">Monitoring is off. Nothing is recorded until it is switched on.{" "}
+      <button className="link" onClick={onSettings}>Open settings</button></p>
   );
 }
 
@@ -399,25 +399,21 @@ function Settings({ onChanged }) {
     <>
       {msg.text && <p className={msg.error ? "err" : "ok-note"} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
       <section className="panel">
-        <h2>1. Partner notice <span className={`tag ${s.notice_approved ? "ok" : "warn"}`}>{s.notice_approved ? `Version ${s.notice_version} approved` : `Version ${s.notice_version} not approved`}</span></h2>
-        <p className="hint">Partners see this before anything they ask is recorded, and acknowledge it. Changing the wording creates a
-          new version: monitoring pauses until it is approved again, and partners acknowledge it again. The Privacy Policy and terms
-          must say the same before launch.</p>
+        <h2>1. Partner notice <span className="tag">Version {s.notice_version}</span></h2>
+        <p className="hint">Partners see this while monitoring is on, and nothing they ask is recorded until they acknowledge it.
+          Changing the wording creates a new version that partners acknowledge again. Keep it in line with the Privacy Policy.</p>
         <label className="aq-field"><span className="sr-only">Notice text</span>
           <textarea rows={6} value={text} maxLength={3000} onChange={(e) => setText(e.target.value)} /></label>
         <div className="row-gap">
-          {edited && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => save({ notice_text: text.trim() }, "Notice saved as a new version. Approve it to use it.")}>Save wording</button>}
-          {!s.notice_approved && !edited && <button className="btn btn-primary btn-sm" disabled={busy}
-            onClick={async () => { setBusy(true); try { const x = await api.qualityApproveNotice(); setS(x); onChanged(x); setMsg({ text: "Notice approved.", error: false }); } catch (e) { setMsg({ text: e.message, error: true }); } finally { setBusy(false); } }}>
-            Approve this wording</button>}
-          {s.notice_approved && <span className="muted small">Approved by {s.notice_approved_by}, {when(s.notice_approved_at)}</span>}
+          {edited && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => save({ notice_text: text.trim() }, "Notice saved as a new version.")}>Save wording</button>}
+          {s.notice_approved && <span className="muted small">Last set by {s.notice_approved_by}, {when(s.notice_approved_at)}</span>}
         </div>
       </section>
       <section className="panel">
         <h2>2. Monitoring <span className={`tag ${s.active ? "ok" : "off"}`}>{s.active ? "On" : "Off"}</span></h2>
-        <label className="check"><input type="checkbox" checked={s.enabled} disabled={busy || (!s.enabled && !s.notice_approved)}
+        <label className="check"><input type="checkbox" checked={s.enabled} disabled={busy}
           onChange={(e) => save({ enabled: e.target.checked }, e.target.checked ? "Monitoring switched on." : "Monitoring switched off.")} />
-          Record New Chat answers {!s.notice_approved && <span className="muted small">(approve the notice first)</span>}</label>
+          Record New Chat answers</label>
         <label className="check"><input type="checkbox" checked={s.doc_chat} disabled={busy}
           onChange={(e) => save({ doc_chat: e.target.checked }, "Saved.")} />
           Include Document Chat answers (question, answer, cited file names, page labels and short redacted excerpts; never the documents)</label>

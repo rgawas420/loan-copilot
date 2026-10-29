@@ -68,12 +68,6 @@ def put_settings(body: SettingsIn, user=Depends(admin_user)):
     return _settings_view()
 
 
-@router.post("/admin/quality/notice/approve")
-def approve_notice(user=Depends(admin_user)):
-    al.approve_notice(user)
-    return _settings_view()
-
-
 # ------------------------------------------------------------------ admin: overview, list, detail
 @router.get("/admin/quality/overview")
 def overview(days: int = Query(default=30, ge=1, le=365), user=Depends(admin_user)):

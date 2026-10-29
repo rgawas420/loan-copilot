@@ -525,8 +525,8 @@ accounts. Add SSO or partner login before exposing the app beyond a trusted netw
 ### Answer monitoring (Admin › Answer quality)
 
 Admins can review partners' questions and AI answers from New Chat and Document Chat
-(`app/services/answer_log.py`). It is **off** until an admin approves the partner notice and switches it on, and a
-partner's answers are recorded only after that partner has acknowledged the current notice.
+(`app/services/answer_log.py`). It is **off** until an admin switches it on (Settings), and a partner's answers are
+recorded only after that partner has acknowledged the current notice.
 
 - Stored: the question and answer with phone numbers, emails, PAN, Aadhaar, GSTIN, IFSC, account numbers and the
   case's personal fields redacted; signals (not found, unchecked figures, confidence, errors, ratings); for
@@ -545,8 +545,7 @@ partner's answers are recorded only after that partner has acknowledged the curr
 > support; that Document Chat content may be reviewed when enabled; that access is restricted; the retention
 > period; and that the data is not used for unrelated purposes._
 
-The in-app notice (Settings › Partner notice) must match the approved Privacy Policy text before monitoring is
-switched on.
+Keep the in-app notice (Settings › Partner notice) in line with the Privacy Policy text.
 
 ## Docker
 

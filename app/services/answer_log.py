@@ -1,9 +1,9 @@
 """AI answer monitoring: a redacted record of each New Chat and Document Chat answer, for admins to review answer
 quality, find unanswered questions and turn mistakes into golden tests or knowledge-base tasks.
 
-Off until an admin approves the partner notice and switches it on (Admin › Answer quality › Settings). Even then a
-partner's answers are recorded only after that partner has acknowledged the current notice. Editing the notice
-creates a new version: monitoring pauses until it is approved again, and partners acknowledge it again.
+Off until an admin switches it on (Admin › Answer quality › Settings). Even then a partner's answers are recorded
+only after that partner has acknowledged the current notice. Editing the notice creates a new version that
+partners acknowledge again.
 
 What is stored: the question and answer with personal data redacted (phone numbers, emails, PAN, Aadhaar, GSTIN,
 IFSC, account numbers and the case's personal fields), signals (not found, unchecked figures, confidence, state,
@@ -136,9 +136,10 @@ def notice_approved(s: Optional[dict] = None) -> bool:
 
 
 def active(s: Optional[dict] = None) -> bool:
-    """Monitoring records answers: switched on, with the current notice approved."""
+    """Monitoring records answers: switched on (the admin who switches it on, or edits the notice, is recorded as
+    having approved the current wording)."""
     s = s or settings()
-    return bool(s["enabled"]) and notice_approved(s)
+    return bool(s["enabled"])
 
 
 def _save(c, changes: dict):
@@ -148,8 +149,8 @@ def _save(c, changes: dict):
 
 
 def update_settings(admin: dict, values: dict) -> dict:
-    """Change settings. Monitoring can only be switched on with the current notice approved; editing the notice
-    starts a new version that must be approved (monitoring pauses meanwhile); spot checks need the acknowledgement
+    """Change settings. Switching monitoring on, or editing the notice, records this admin as approving the current
+    wording; a new wording is a new version that partners acknowledge again. Spot checks need the acknowledgement
     that redacted text goes to the app's AI provider, and a sample rate above 0."""
     from app.services import accounts
     unknown = set(values) - set(EDITABLE)
@@ -169,11 +170,11 @@ def update_settings(admin: dict, values: dict) -> dict:
             if k == "notice_text" and not 40 <= len(v) <= 3000:
                 raise QualityError("Write the notice (40 to 3000 characters).")
         new[k] = v
-    if new["notice_text"] != s["notice_text"]:                      # a new wording: approve again
-        new.update({"notice_version": s["notice_version"] + 1, "notice_approved_by": "", "notice_approved_at": "",
-                    "enabled": False})
-    if new["enabled"] and not notice_approved(new):
-        raise QualityError("Approve the partner notice before switching monitoring on.", 409)
+    if new["notice_text"] != s["notice_text"]:                      # a new wording: partners acknowledge it again
+        new.update({"notice_version": s["notice_version"] + 1, "notice_approved_by": admin["name"],
+                    "notice_approved_at": _now()})
+    elif new["enabled"] and not notice_approved(new):                # switched on: this admin approves the wording
+        new.update({"notice_approved_by": admin["name"], "notice_approved_at": _now()})
     if new["judge_enabled"] and not new["judge_provider_ack"]:
         raise QualityError("Confirm that redacted questions and answers will be sent to the app's AI provider "
                            "before switching spot checks on.", 409)
@@ -186,19 +187,6 @@ def update_settings(admin: dict, values: dict) -> dict:
         _forget_cache()
         accounts.log(admin["id"], "monitoring_settings", "; ".join(
             f"{k}={'(new wording)' if k == 'notice_text' else v}" for k, v in changed.items())[:300])
-    return settings()
-
-
-def approve_notice(admin: dict) -> dict:
-    """The current notice wording is approved (by the admin who reviewed it): monitoring may now be switched on."""
-    from app.services import accounts
-    s = settings()
-    if notice_approved(s):
-        return s
-    with transaction() as c:
-        _save(c, {"notice_approved_by": admin["name"], "notice_approved_at": _now()})
-    _forget_cache()
-    accounts.log(admin["id"], "monitoring_notice_approved", f"version {s['notice_version']}")
     return settings()
 
 

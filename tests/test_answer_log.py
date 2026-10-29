@@ -44,7 +44,6 @@ def _admin():
 
 
 def _switch_on(admin_client, **extra):
-    assert admin_client.post("/api/admin/quality/notice/approve").status_code == 200
     r = admin_client.put("/api/admin/quality/settings", json={"enabled": True, **extra})
     assert r.status_code == 200, r.text
     return r.json()
@@ -82,36 +81,34 @@ def _ask(client, question="Axis home loan code?", conv="c1", msg="a1", **body):
 
 
 # ------------------------------------------------------------------ switched off until approved and acknowledged
-def test_nothing_is_recorded_until_the_notice_is_approved_switched_on_and_acknowledged(monkeypatch):
+def test_nothing_is_recorded_until_switched_on_and_acknowledged(monkeypatch):
     _fake_chat(monkeypatch)
     p, _ = _user()
     a, _ = _admin()
     _ask(p)
     assert _rows() == [] and p.get("/api/monitoring/notice").json() == {"active": False}
 
-    r = a.put("/api/admin/quality/settings", json={"enabled": True})
-    assert r.status_code == 409 and "notice" in r.json()["detail"]
-    s = _switch_on(a)
+    # switching on is enough: the admin who does it is recorded as setting the current wording
+    s = a.put("/api/admin/quality/settings", json={"enabled": True}).json()
     assert s["active"] and s["notice_text"] == al.PROPOSED_NOTICE and s["notice_approved_by"] == "Asha Admin"
     _ask(p)
-    assert _rows() == []                                             # not acknowledged yet
+    assert _rows() == []                                             # the partner has not acknowledged it yet
     _ack(p)
     _ask(p)
     assert len(_rows()) == 1
 
-    # a new wording: monitoring pauses until it is approved, and partners acknowledge it again
+    # a new wording: monitoring stays on, and partners acknowledge the new version before more is recorded
     s = a.put("/api/admin/quality/settings", json={"notice_text": al.PROPOSED_NOTICE + " Updated."}).json()
-    assert s["notice_version"] == 2 and not s["enabled"] and not s["notice_approved"]
-    assert p.get("/api/monitoring/notice").json() == {"active": False}
-    _switch_on(a)
+    assert s["notice_version"] == 2 and s["active"]
+    n = p.get("/api/monitoring/notice").json()
+    assert n["active"] and n["version"] == 2 and not n["acknowledged"]
     _ask(p, msg="a2")
     assert len(_rows()) == 1
     assert p.post("/api/monitoring/notice/ack", json={"version": 1}).status_code == 409
     _ack(p)
     _ask(p, msg="a3")
     assert len(_rows()) == 2
-    acts = [x["action"] for x in accounts.recent_activity(50)]
-    assert "monitoring_notice_approved" in acts and "monitoring_settings" in acts
+    assert "monitoring_settings" in [x["action"] for x in accounts.recent_activity(50)]
 
 
 def test_settings_are_validated():
@@ -347,7 +344,6 @@ def test_only_signed_in_admins_reach_the_monitoring_data():
         assert p.get(path).status_code == 403, path
         assert anon.get(path, headers={"X-Admin-Key": "test-admin-key"}).status_code == 401, path
     assert p.put("/api/admin/quality/settings", json={"enabled": True}).status_code == 403
-    assert p.post("/api/admin/quality/notice/approve").status_code == 403
 
 
 # ------------------------------------------------------------------ retention, account deletion
