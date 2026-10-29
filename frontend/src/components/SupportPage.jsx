@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadSupportFile } from "../api.js";
 import Icon from "./Icon.jsx";
-import SupportThread, { ContextBody, PendingFiles, StatusTag, fileProblem, useDrop, usePoll, when } from "./SupportThread.jsx";
+import SupportThread, { ContextBody, PendingFiles, StatusTag, fileProblem, listTime, useDrop, usePoll } from "./SupportThread.jsx";
 
 const BUCKETS = [["all", "All"], ["unread", "Unread replies"], ["open", "Open"], ["resolved", "Resolved"]];
 const OPEN_POLL_MS = 5000;
@@ -251,10 +251,16 @@ function ConversationList({ items, bucket, onBucket, activeId, onOpen, loading, 
           <li key={c.id}>
             <a href={`#/support/${c.id}`} className={`sup-item${c.id === activeId ? " active" : ""}${c.unread ? " unread" : ""}`}
                aria-current={c.id === activeId ? "page" : undefined} onClick={(e) => { e.preventDefault(); onOpen(c.id); }}>
-              <span className="sup-item-top"><b>{c.subject}</b>{c.unread > 0 && <span className="sup-count" aria-label={`${c.unread} unread`}>{c.unread}</span>}</span>
-              <span className="sup-item-preview">{c.last_sender === "user" ? "You: " : ""}{c.last_preview}</span>
-              <span className="sup-item-foot"><StatusTag conv={c} /><span className="muted">{c.number}</span>
-                <time className="muted" dateTime={c.last_message_at}>{when(c.last_message_at)}</time></span>
+              <span className="sup-avatar support" aria-hidden="true"><Icon name="chat" size={20} /></span>
+              <span className="sup-item-body">
+                <span className="sup-item-top"><b>{c.subject}</b>
+                  <time dateTime={c.last_message_at} className={c.unread ? "unread" : ""}>{listTime(c.last_message_at)}</time></span>
+                <span className="sup-item-bottom">
+                  <span className="sup-item-preview">{c.last_sender === "user" && <Icon name="check" size={15} className="sup-preview-tick" />}{c.last_preview}</span>
+                  {c.unread > 0 && <span className="sup-count" aria-label={`${c.unread} unread`}>{c.unread}</span>}
+                </span>
+                <span className="sup-item-foot"><StatusTag conv={c} /><span>{c.number}</span></span>
+              </span>
             </a>
           </li>
         ))}
@@ -334,13 +340,14 @@ export default function SupportPage({ route, sidebarOpen, onOpenSidebar, onUnrea
                              header={
                                <div className="sup-head">
                                  <button className="icon-btn sup-back" aria-label="Back to conversations" onClick={() => go("#/support")}><Icon name="back" size={18} /></button>
+                                 <span className="sup-avatar support" aria-hidden="true"><Icon name="chat" size={20} /></span>
                                  <div><h2>{conv.subject}</h2>
-                                   <p className="muted small">{conv.number} · {conv.category_label} · started {when(conv.created)}</p></div>
+                                   <p className="small">9paisa Support · {conv.number} · {conv.category_label}</p></div>
                                  <StatusTag conv={conv} />
                                </div>} />
           ) : (
             <div className="sup-blank">
-              <Icon name="users" size={28} />
+              <Icon name="chat" size={28} />
               <h2>Talk to the 9paisa support team</h2>
               <p className="hint">Ask about an answer, eligibility, a lender or a document, or report a problem with the app. You can send screenshots and documents.</p>
               <button className="btn btn-primary" onClick={() => go("#/support/new")}>Start a conversation</button>

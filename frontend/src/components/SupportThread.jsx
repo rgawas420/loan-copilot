@@ -22,6 +22,19 @@ export function when(iso) {
   return d.toLocaleString(undefined, sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** In a conversation list: the time today, "Yesterday", the weekday within a week, else the date. */
+export function listTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return "Yesterday";
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" });
+}
+
+export const initials = (name) => (name || "?").split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
+
 export function StatusTag({ conv }) {
   return <span className={`tag ${STATUS_TONE[conv.status] || ""}`}>{conv.status_label}</span>;
 }
@@ -138,35 +151,67 @@ function Attachment({ a }) {
   );
 }
 
+const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The day divider: Today, Yesterday, the weekday within a week, else the date. */
+function dayLabel(iso) {
+  const d = new Date(iso), now = new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+}
+
+/** Sent (one grey tick) or read by the other side (two blue ticks). Never "delivered": that cannot be verified. */
+function Ticks({ read, viewer }) {
+  const label = read ? (viewer === "user" ? "Read by support" : "Seen by the partner") : "Sent";
+  return <span className={`sup-ticks${read ? " read" : ""}`} role="img" aria-label={label} title={label}>
+    <Icon name={read ? "checks" : "check"} size={16} /></span>;
+}
+
+const GROUP_MS = 5 * 60 * 1000;       // messages from one sender this close together share one bubble tail and name
+
+// Messages like a messaging app: the viewer's own on the right, the other side on the left, a divider for each day,
+// consecutive messages from one sender grouped, the time and read ticks inside each bubble.
 function Messages({ conv, viewer }) {
   const mine = (m) => (viewer === "user" ? m.sender_role === "user" : m.sender_role === "admin");
-  const lastMine = [...conv.messages].reverse().find((m) => mine(m) && !m.internal);
   const readUpto = viewer === "user" ? conv.support_read_upto : conv.user_read_upto;
-  return (
-    <ol className="sup-msgs">
-      {conv.messages.map((m) => {
-        if (m.kind === "system_event") {
-          return <li key={m.id} className={`sup-event${m.internal ? " internal" : ""}`}>{m.text} · {when(m.created)}</li>;
-        }
-        const side = mine(m) ? "me" : "them";
-        return (
-          <li key={m.id} className={`sup-msg ${side}${m.internal ? " note" : ""}`}>
-            <div className="sup-meta">
-              <b>{m.internal ? `Internal note · ${m.sender_name}` : side === "me" && viewer === "user" ? "You" : m.sender_name || "Support"}</b>
-              <time dateTime={m.created}>{when(m.created)}</time>
-            </div>
-            <div className="sup-bubble">
-              {m.text && <p>{m.text}</p>}
-              {m.attachments.length > 0 && <div className="sup-atts">{m.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
-            </div>
-            {m === lastMine && (
-              <p className="sup-receipt">{readUpto >= m.id ? (viewer === "user" ? "Read by support" : "Seen by the partner") : "Sent"}</p>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
+  const out = [];
+  let prev = null, lastDay = "";
+  for (const m of conv.messages) {
+    const day = new Date(m.created).toDateString();
+    if (day !== lastDay) {
+      out.push(<li key={`day-${m.id}`} className="sup-day"><span>{dayLabel(m.created)}</span></li>);
+      lastDay = day;
+      prev = null;
+    }
+    if (m.kind === "system_event") {
+      out.push(<li key={m.id} className={`sup-event${m.internal ? " internal" : ""}`}><span>{m.text} · {clock(m.created)}</span></li>);
+      prev = null;
+      continue;
+    }
+    const side = mine(m) ? "me" : "them";
+    const first = !prev || prev.sender_id !== m.sender_id || prev.internal !== m.internal
+      || new Date(m.created) - new Date(prev.created) > GROUP_MS;
+    const name = m.internal ? `Internal note · ${m.sender_name}` : side === "them" || viewer === "admin" ? m.sender_name || "Support" : "";
+    const onlyImages = !m.text && m.attachments.length > 0 && m.attachments.every((a) => a.image && !a.removed);
+    out.push(
+      <li key={m.id} className={`sup-msg ${side}${m.internal ? " note" : ""}${first ? " first" : ""}`}>
+        <div className={`sup-bubble${onlyImages ? " media" : ""}`}>
+          {first && name && <b className="sup-name">{name}</b>}
+          {m.attachments.length > 0 && <div className="sup-atts">{m.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
+          {m.text && <p>{m.text}</p>}
+          <span className="sup-stamp">
+            <time dateTime={m.created} title={when(m.created)}>{clock(m.created)}</time>
+            {side === "me" && !m.internal && <Ticks read={readUpto >= m.id} viewer={viewer} />}
+          </span>
+        </div>
+      </li>,
+    );
+    prev = m;
+  }
+  return <ol className="sup-msgs">{out}</ol>;
 }
 
 /** Files picked for the next message: each uploads at once; cancel stops it, or removes it from the server. */
@@ -261,16 +306,16 @@ export function SupportComposer({ files, config, onSend, disabled, placeholder, 
       <PendingFiles files={files} />
       {error && <p className="err" role="alert">{error}</p>}
       <div className="sup-input">
-        <button type="button" className="icon-btn" aria-label="Attach files" title="Attach files" disabled={disabled}
-                onClick={() => input.current?.click()}><Icon name="plus" size={20} /></button>
+        <button type="button" className="icon-btn sup-attach" aria-label="Attach files" title="Attach files" disabled={disabled}
+                onClick={() => input.current?.click()}><Icon name="clip" size={22} /></button>
         <input ref={input} type="file" multiple hidden accept={config?.file_types.join(",")}
                onChange={(e) => { files.add(e.target.files); e.target.value = ""; }} />
         <label className="sr-only" htmlFor="sup-text">Message</label>
         <textarea id="sup-text" rows={1} value={text} maxLength={5000} disabled={disabled}
                   placeholder={placeholder || "Write a message"} onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
-        <button type="submit" className="send-btn" aria-label="Send" title={files.uploading ? "Wait for the upload to finish" : "Send"}
-                disabled={!canSend}><Icon name="send" size={18} /></button>
+        <button type="submit" className="send-btn sup-send" aria-label="Send" title={files.uploading ? "Wait for the upload to finish" : "Send"}
+                disabled={!canSend}><Icon name="navigate" size={20} /></button>
       </div>
       {note && <p className="sup-note">{note}</p>}
     </form>

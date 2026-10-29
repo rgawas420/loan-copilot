@@ -39,6 +39,8 @@ const PATHS = {
   image: "M4 5h16v14H4ZM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01",
   play: "M7 5v14l11-7Z",
   chat: "M4 5h16v11H9l-5 4ZM8 9h8M8 12h5",
+  checks: "m2 12.5 4.5 4.5L16 7.5m-5 9.5L21 7.5",
+  clip: "m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.4",
 };
 
 export default function Icon({ name, size = 18, className = "" }) {

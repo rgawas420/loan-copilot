@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
-import SupportThread, { StatusTag, usePoll, when } from "./SupportThread.jsx";
+import SupportThread, { StatusTag, initials, listTime, usePoll, when } from "./SupportThread.jsx";
 
 const BUCKETS = [["all", "All"], ["new", "New"], ["unassigned", "Unassigned"], ["mine", "Assigned to me"],
                  ["waiting_admin", "Waiting for support"], ["in_progress", "In progress"],
@@ -55,19 +55,22 @@ function Inbox({ items, total, activeId, onOpen, onMore, loading }) {
           <li key={c.id}>
             <a href={`#/admin`} className={`sup-item${c.id === activeId ? " active" : ""}${c.unread ? " unread" : ""}`}
                aria-current={c.id === activeId ? "true" : undefined} onClick={(e) => { e.preventDefault(); onOpen(c.id); }}>
-              <span className="sup-item-top">
-                <b>{c.user_name}</b><span className="muted small">{c.org_name || c.user_email}</span>
-                {c.unread > 0 && <span className="sup-count" aria-label={`${c.unread} unread`}>{c.unread}</span>}
-              </span>
-              <span className="sup-item-subject">{c.subject}</span>
-              <span className="sup-item-preview">{c.last_sender === "admin" ? "Support: " : ""}{c.last_preview}</span>
-              <span className="sup-item-foot">
-                <StatusTag conv={c} />
-                {c.priority !== "normal" && <span className={`tag ${PRIORITY_TONE[c.priority]}`}>{c.priority}</span>}
-                {c.source && <span className="tag info">{c.source === "doc" ? "Document Chat" : "New Chat"}</span>}
-                <span className="muted">{c.number}</span>
-                <span className="muted">{c.assignee_name || "Unassigned"}</span>
-                <time className="muted" dateTime={c.last_message_at}>{when(c.last_message_at)}</time>
+              <span className="sup-avatar" aria-hidden="true">{initials(c.user_name)}</span>
+              <span className="sup-item-body">
+                <span className="sup-item-top"><b>{c.user_name}</b>
+                  <time dateTime={c.last_message_at} className={c.unread ? "unread" : ""} title={when(c.last_message_at)}>{listTime(c.last_message_at)}</time></span>
+                <span className="sup-item-subject">{c.subject}</span>
+                <span className="sup-item-bottom">
+                  <span className="sup-item-preview">{c.last_sender === "admin" && <Icon name="check" size={15} className="sup-preview-tick" />}{c.last_preview}</span>
+                  {c.unread > 0 && <span className="sup-count" aria-label={`${c.unread} unread`}>{c.unread}</span>}
+                </span>
+                <span className="sup-item-foot">
+                  <StatusTag conv={c} />
+                  {c.priority !== "normal" && <span className={`tag ${PRIORITY_TONE[c.priority]}`}>{c.priority}</span>}
+                  {c.source && <span className="tag info">{c.source === "doc" ? "Document Chat" : "New Chat"}</span>}
+                  <span>{c.number}</span>
+                  <span>{c.assignee_name || "Unassigned"}</span>
+                </span>
               </span>
             </a>
           </li>
@@ -208,6 +211,7 @@ export default function AdminSupport({ me }) {
                          header={
                            <div className="sup-head admin">
                              <button className="icon-btn sup-back" aria-label="Back to the list" onClick={() => setOpenId(null)}><Icon name="back" size={18} /></button>
+                             <span className="sup-avatar" aria-hidden="true">{initials(conv.user_name)}</span>
                              <div>
                                <h2>{conv.subject}</h2>
                                <p className="muted small">{conv.number} · {conv.user_name} ({conv.user_email}){conv.org_name ? ` · ${conv.org_name}` : ""} · started {when(conv.created)}</p>
