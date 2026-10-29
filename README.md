@@ -522,6 +522,32 @@ How it behaves:
 **Not yet built:** partner login. The case token stops people from guessing case IDs, but there are no user
 accounts. Add SSO or partner login before exposing the app beyond a trusted network.
 
+### Answer monitoring (Admin › Answer quality)
+
+Admins can review partners' questions and AI answers from New Chat and Document Chat
+(`app/services/answer_log.py`). It is **off** until an admin approves the partner notice and switches it on, and a
+partner's answers are recorded only after that partner has acknowledged the current notice.
+
+- Stored: the question and answer with phone numbers, emails, PAN, Aadhaar, GSTIN, IFSC, account numbers and the
+  case's personal fields redacted; signals (not found, unchecked figures, confidence, errors, ratings); for
+  Document Chat only cited file names, page labels and short redacted excerpts, never the documents.
+- Kept for 90 days by default (Settings, 7–365), then deleted. Daily counts without users or text are kept.
+  Document Chat logging can be switched off. Deleting an account deletes its records.
+- Admin-only (a signed-in admin, never the admin API key). Opening an answer, exporting, reviewing and changing
+  settings are written to the activity log.
+- AI-graded spot checks are off by default. Switching them on needs an admin's confirmation that redacted text
+  goes to the app's AI provider; they use a sample rate and a monthly limit, count toward the AI budget, and never
+  include answers made with a partner's own key. Chat data is not used to train models.
+
+**Before launch — Privacy Policy / Terms (placeholder, wording to be reviewed and approved):**
+> _TODO: add the approved text stating that partners' questions and AI-generated responses may be stored for a
+> limited period and reviewed by authorized 9paisa administrators for quality assurance, troubleshooting and
+> support; that Document Chat content may be reviewed when enabled; that access is restricted; the retention
+> period; and that the data is not used for unrelated purposes._
+
+The in-app notice (Settings › Partner notice) must match the approved Privacy Policy text before monitoring is
+switched on.
+
 ## Docker
 
 ```bash

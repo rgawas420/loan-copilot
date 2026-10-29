@@ -27,6 +27,8 @@ async function request(path, { body, method, headers } = {}) {
 }
 
 const adminHeaders = (key) => (key ? { "X-Admin-Key": key } : {});
+/** A query string from the filters that are set (empty and null ones are left out). */
+const qs = (filters) => new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== "" && v != null)).toString();
 
 export const api = {
   health: () => request("/api/health"),
@@ -139,6 +141,27 @@ export const api = {
   adminSupportUpdate: (id, patch) =>
     request(`/api/admin/support/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: patch }),
   adminSupportRead: (id) => request(`/api/admin/support/conversations/${encodeURIComponent(id)}/read`, { method: "POST" }),
+
+  // answer monitoring: the partner notice, and the admins' Answer quality tab
+  monitoringNotice: () => request("/api/monitoring/notice"),
+  monitoringAck: (version) => request("/api/monitoring/notice/ack", { body: { version } }),
+  qualitySettings: () => request("/api/admin/quality/settings"),
+  qualitySaveSettings: (values) => request("/api/admin/quality/settings", { method: "PUT", body: values }),
+  qualityApproveNotice: () => request("/api/admin/quality/notice/approve", { method: "POST" }),
+  qualityOverview: (days = 30) => request(`/api/admin/quality/overview?days=${days}`),
+  qualityAnswers: (filters = {}) => request(`/api/admin/quality/answers?${qs(filters)}`),
+  qualityExportUrl: (filters = {}) => `/api/admin/quality/answers.csv?${qs(filters)}`,
+  qualityAnswer: (id) => request(`/api/admin/quality/answers/${id}`),
+  qualityReview: (ids, status, note = "", correctedAnswer = null) =>
+    request("/api/admin/quality/review", { body: { ids, status, note, corrected_answer: correctedAnswer } }),
+  qualityGolden: (id, item) => request(`/api/admin/quality/answers/${id}/golden`, { body: item }),
+  qualityTasks: (status = "", kind = "") => request(`/api/admin/quality/tasks?${qs({ status, kind })}`),
+  qualityCreateTask: (task) => request("/api/admin/quality/tasks", { body: task }),
+  qualitySetTask: (id, status) => request(`/api/admin/quality/tasks/${id}`, { method: "PATCH", body: { status } }),
+  qualityGroups: (kind, days = 30, showFixed = false) =>
+    request(`/api/admin/quality/groups?${qs({ kind, days, show_fixed: showFixed || "" })}`),
+  qualityMarkFixed: (groupKey, note = "", kbPath = "", fixed = true) =>
+    request("/api/admin/quality/groups/fixed", { body: { group_key: groupKey, note, kb_path: kbPath, fixed } }),
 
   // own AI provider keys (BYOK): a key is sent once, when it is added; the server never sends it back
   byok: () => request("/api/byok"),

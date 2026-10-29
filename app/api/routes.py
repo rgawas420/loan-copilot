@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import threading
+import time
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
@@ -243,11 +244,12 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str 
 
     def events():
         gen, status = metering.bind(metering.Meter(res), stream_recommendation(case)), "stopped"
+        result, t0 = None, time.monotonic()
         try:
             for kind, payload in gen:
                 if kind == "result":
                     _audit(body.case_id, case, payload, user)
-                    status = "completed"
+                    status, result = "completed", payload
                     yield _sse("usage", _usage_event(res, usage.settle(res, status)))
                 if kind == "result":
                     payload = source_policy.result_for(user, payload)
@@ -262,8 +264,26 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str 
         finally:
             gen.close()
             usage.settle(res, status)
+            if status != "stopped":
+                _monitor_result(user, body.case, result, res, t0)      # as sent: its personal fields are redacted
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+def _monitor_result(user, case: dict, result: Optional[dict], res, t0: float):
+    """Answer monitoring for a recommendation card (or its failure): what the card showed, never banker contacts."""
+    from app.services import answer_log
+    amount = case.get("loan_amount")
+    question = "Lender recommendation" + (f": {case.get('loan_type')}" if case.get("loan_type") else "") + \
+        (f", amount {amount}" if amount else "")
+    text = ""
+    if result:
+        text = " | ".join(str(x) for x in (
+            f"{result.get('top_lender')} - {result.get('program')}" if result.get("top_lender") else None,
+            result.get("status"), result.get("indicative_eligibility"), result.get("message")) if x)
+    answer_log.record(user, "chat", "result" if result else "error", question, text, mode="recommend", case=case,
+                      lenders=[result["top_lender"]] if result and result.get("top_lender") else [],
+                      provider=getattr(res, "billed_to", "plan"), latency_ms=int((time.monotonic() - t0) * 1000))
 
 
 @router.post("/chat", dependencies=[Depends(rate_limited)])
@@ -339,6 +359,7 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
 
     def events():
         wrote, status, answer, state = False, "stopped", [], ""
+        seen = {"sources": [], "unsupported": [], "confidence": None, "error_state": "", "t0": time.monotonic()}
         from app.services import rag_debug
         rag_debug.message_link.set((body.conversation_id, body.message_id))   # copied into the bound context below
         gen = metering.bind(metering.Meter(res), stream(
@@ -352,9 +373,14 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
                 if kind == "replace":             # the answer was rewritten after the source check
                     answer[:] = [payload]
                 if kind == "sources":             # internal documents: admins only (own uploads stay visible)
+                    seen["sources"] = payload
                     payload = source_policy.sources_for(user, payload)
                 if kind == "state":
                     state = payload.get("state", "")
+                if kind == "verification":
+                    seen["unsupported"] = payload.get("unsupported") or []
+                if kind == "confidence":
+                    seen["confidence"] = payload
                 yield _sse(kind, payload)
             status = "completed"
             ad = _sponsored(user, body, "".join(answer), state)
@@ -367,11 +393,13 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
         except ByokError as e:            # the user's own provider: named, never retried on the app's keys
             status = "failed"
             from app.rag import states
+            seen["error_state"] = states.for_error(e)
             yield _sse("error", {**e.payload(_can_use_plan(user)), "partial": wrote, "state": states.for_error(e)})
         except RuntimeError as e:         # (also the month's AI budget reached: SpendCapReached, its own message)
             status = "failed"
             from app.rag import states
             from app.services.spend import SpendCapReached
+            seen["error_state"] = states.for_error(e)
             code = {"code": SpendCapReached.code} if isinstance(e, SpendCapReached) else {}
             yield _sse("error", {"message": str(e), "partial": wrote, "state": states.for_error(e), **code})
         except Exception as e:
@@ -379,6 +407,7 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
             from app.rag import states
             from app.rag.llm import rate_limit_message
             st = states.for_error(e)          # never reported as "not found"
+            seen["error_state"] = st
             from app.rag.websearch import SearchFailed
             if isinstance(e, SearchFailed):           # the web search service, not the AI model
                 log.warning("Chat stream: web search %s", e.status)
@@ -393,6 +422,15 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
         finally:
             gen.close()                       # a stopped answer records its (estimated) usage before release
             usage.settle(res, status)
+            if status != "stopped":           # answer monitoring, when on (never affects the answer)
+                from app.services import answer_log
+                answer_log.record(user, "chat", "answer" if status == "completed" else "error", body.question,
+                                  "".join(answer), mode=body.mode, case=body.case, loan_type=body.loan_type or "",
+                                  conversation_id=body.conversation_id, message_id=body.message_id,
+                                  sources=seen["sources"], unsupported=seen["unsupported"],
+                                  confidence=seen["confidence"], state=state, error_state=seen["error_state"],
+                                  provider=getattr(res, "billed_to", "plan"),
+                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000))
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -49,6 +49,23 @@ const SUPPORT_POLL_MS = 30000;                   // unread replies (and, for adm
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
+
+/** While answer monitoring is on: its notice, until the partner acknowledges this version. Nothing they ask is
+ *  recorded for review before they do (app/services/answer_log.py). */
+function MonitoringNotice() {
+  const [n, setN] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api.monitoringNotice().then(setN).catch(() => {}); }, []);
+  if (!n?.active || n.acknowledged) return null;
+  return (
+    <div className="monitor-notice" role="region" aria-label="How your chats are used">
+      <p><b>How your chats are used.</b> {n.text}</p>
+      {error && <p className="err">{error}</p>}
+      <button className="btn btn-primary btn-sm" onClick={() => api.monitoringAck(n.version).then(setN)
+        .catch((e) => setError(e.message))}>I understand</button>
+    </div>
+  );
+}
 const byUpdated = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updated || "").localeCompare(a.updated || "");
 
 function Workspace({ user, onLogout }) {
@@ -253,6 +270,7 @@ function Workspace({ user, onLogout }) {
         </>
       )}
       <div className="main-slot" inert={drawer || undefined}>
+      <MonitoringNotice />
       <Suspense fallback={<PageLoading />}>
       {route.page === "admin" && user.role === "admin"
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}

@@ -3,6 +3,7 @@
 Every route needs a signed-in user and acts only on that user's chats and files (the store filters by owner);
 an unknown or someone else's id is "not found". The whole user API answers 404 when Document Chat is switched off
 (DOC_CHAT_ENABLED, or the admin console's switch); the admin routes keep working, so cleanup and metrics do too."""
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, UploadFile
@@ -125,7 +126,10 @@ def messages(sid: str, user=Depends(current_user)):
 
 @router.post("/sessions/{sid}/messages/{mid}/feedback", dependencies=[Depends(enabled)])
 def rate(sid: str, mid: int, body: RateIn, user=Depends(current_user)):
-    return _call(store.rate_message, user["id"], sid, mid, body.rating)
+    out = _call(store.rate_message, user["id"], sid, mid, body.rating)
+    from app.services import answer_log
+    answer_log.rate(user["id"], body.rating, doc_session_id=sid, doc_message_id=mid)
+    return out
 
 
 @router.get("/sessions/{sid}/files/{fid}/page", dependencies=[Depends(enabled)])
@@ -163,11 +167,22 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
 
     def events():
         status, wrote = "stopped", False
+        seen = {"text": [], "sources": [], "unsupported": [], "mid": None, "t0": time.monotonic()}
         gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget,
                                                                    replace_last=body.replace_last))
         try:
             for kind, payload in gen:
                 wrote = wrote or kind == "token"
+                if kind == "token":
+                    seen["text"].append(payload)
+                elif kind == "replace":
+                    seen["text"][:] = [payload]
+                elif kind == "sources":
+                    seen["sources"] = payload
+                elif kind == "verification":
+                    seen["unsupported"] = payload.get("unsupported") or []
+                elif kind == "message":
+                    seen["mid"] = payload.get("id")
                 yield _sse(kind, payload)
             status = "completed"
             yield _sse("usage", _usage_event(res, usage.settle(res, status)))
@@ -193,6 +208,13 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
         finally:
             gen.close()
             usage.settle(res, status)
+            if status != "stopped":           # answer monitoring, when on and Document Chat is included
+                from app.services import answer_log
+                answer_log.record(user, "doc", "answer" if status == "completed" else "error", body.question.strip(),
+                                  "".join(seen["text"]), mode="doc", doc_session_id=sid, doc_message_id=seen["mid"],
+                                  sources=seen["sources"], unsupported=seen["unsupported"],
+                                  regenerated=body.replace_last, provider=getattr(res, "billed_to", "plan"),
+                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000))
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

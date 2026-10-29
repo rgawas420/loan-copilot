@@ -8,6 +8,7 @@ import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import AdminSupport from "./AdminSupport.jsx";
+import AnswerQuality from "./AnswerQuality.jsx";
 import Icon from "./Icon.jsx";
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   { id: "users", label: "Users", icon: "users" },
   { id: "billing", label: "Billing & usage", icon: "card" },
   { id: "kb", label: "Knowledge base", icon: "book" },
+  { id: "quality", label: "Answer quality", icon: "check" },
   { id: "rag", label: "RAG quality", icon: "shield" },
   { id: "data", label: "Data quality", icon: "sheet" },
   { id: "docchat", label: "Document Chat", icon: "file" },
@@ -41,6 +43,11 @@ const ACTIONS = {
   admin_doc_chat_settings: "Changed Document Chat settings", admin_doc_chat_cleanup: "Ran the Document Chat cleanup",
   support_new: "Opened a support conversation", support_reply: "Replied to a support conversation",
   support_note: "Added a support note", support_update: "Changed a support conversation",
+  monitoring_settings: "Changed answer monitoring settings", monitoring_notice_approved: "Approved the monitoring notice",
+  answer_log_view: "Opened a monitored answer", answer_log_export: "Exported monitored answers",
+  answer_review: "Reviewed answers", answer_golden: "Added a golden test from an answer",
+  quality_task_created: "Created a quality task", quality_task_updated: "Updated a quality task",
+  answer_gap_fixed: "Marked a question group fixed", answer_gap_reopened: "Reopened a question group",
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -282,6 +289,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
           {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); setTab("activity"); }} />}
           {tab === "billing" && <AdminBilling />}
           {tab === "kb" && <KnowledgeBase />}
+          {tab === "quality" && <AnswerQuality />}
           {tab === "rag" && <RagQuality />}
           {tab === "data" && <DataQuality />}
           {tab === "docchat" && <DocChatAdmin />}

@@ -199,6 +199,9 @@ def feedback(body: FeedbackIn, user=Depends(current_user)):
         fb.save(user["id"], conv, body.message_id, body.rating, body.reason, body.comment)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    from app.services import answer_log
+    answer_log.rate(user["id"], body.rating, body.reason, conversation_id=body.conversation_id,
+                    message_id=body.message_id)
     accounts.log(user["id"], "feedback", f"{body.rating or 'cleared'}{' ' + body.reason if body.reason else ''} "
                                          f"{body.conversation_id}/{body.message_id}")
     return {"ok": True}

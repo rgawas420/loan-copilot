@@ -16,10 +16,11 @@ from app.api.kb_admin import router as kb_admin_router
 from app.api.rag_admin import router as rag_admin_router
 from app.api.routes import router
 from app.api.support import router as support_router
+from app.api.answer_quality import router as answer_quality_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
-from app.services import (accounts, ads, billing, commercial, doc_checklist, feedback, invoices, rag_debug, recommendations,
-                          spend, support, teams, usage)
+from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, rag_debug,
+                          recommendations, spend, support, teams, usage)
 from app.services.audit import init_db
 
 setup_logging()
@@ -39,6 +40,7 @@ feedback.init_db()
 ads.init_db()
 recommendations.init_db()
 support.init_db()                     # Help & Support conversations (after accounts and teams: it joins their tables)
+answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
 byok.init_db()
 byok.check_startup()
@@ -63,6 +65,10 @@ def _warmup():
         support.ensure_sweeper()                           # unsent support uploads, and files past their retention
     except Exception:
         log.exception("Could not start the support file cleanup")
+    try:
+        answer_log.ensure_sweeper()                        # monitored answers past their retention period
+    except Exception:
+        log.exception("Could not start the answer log purge")
     if get_settings().doc_chat_enabled:
         try:
             from app.services import doc_chat_store
@@ -137,6 +143,7 @@ app.include_router(ads_router)
 app.include_router(byok_router)
 app.include_router(doc_chat_router)
 app.include_router(support_router)
+app.include_router(answer_quality_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

@@ -126,6 +126,34 @@ h1,h2,h3,h4{line-height:1.3}
 .side-link .sup-count{flex:none}
 .seg button .sup-count{margin-left:2px}
 .support-note{margin:6px 0 0}
+/* answer monitoring notice: a card over the page until the partner acknowledges it */
+.monitor-notice{position:fixed;right:20px;bottom:20px;z-index:60;max-width:min(520px,calc(100vw - 32px));padding:14px 16px;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface-2);box-shadow:var(--menu-shadow);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.monitor-notice p{margin:0;font-size:.88rem;line-height:1.5}
+@media (max-width:900px){.monitor-notice{left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));max-width:none}}
+/* Admin › Answer quality */
+.aq .aq-off{margin:0;padding:8px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.9rem}
+.aq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.aq-break{padding:12px 14px}
+.aq-break h3{margin:0 0 6px;font-size:.95rem}
+.aq-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
+.aq-tags .tag{margin:0}
+.aq-table td{vertical-align:top}
+.aq-table tr.on td{background:var(--accent-soft)}
+.aq-qlink{text-align:left;font-weight:400;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.aq-qlink:hover{color:var(--accent)}
+.aq-small{flex:0 1 140px}
+.aq-bulk{padding:6px 10px;border-radius:10px;background:var(--surface)}
+.aq-detail h3{margin:12px 0 4px;font-size:.92rem}
+.aq-q{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.aq-answer{padding:10px 12px;border-radius:10px;background:var(--surface);overflow-wrap:anywhere;font-size:.92rem}
+.aq-field{display:flex;flex-direction:column;gap:5px;font-size:.85rem;color:var(--muted);margin:6px 0 10px}
+.aq-field textarea{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font:inherit;resize:vertical}
+.aq-fix{margin-top:10px;padding-top:6px;border-top:1px dashed var(--line)}
+.aq-fixrow{margin-top:6px}
+.aq-fixrow input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text)}
+.aq-pre{white-space:pre-wrap}
+.aq .filters input[type=date]{padding:7px 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);margin-left:4px}
 .side-new .icon{color:var(--muted)}
 .side-search{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:0 10px;border-radius:10px;background:var(--hover);color:var(--muted)}
 .side-search input{flex:1;min-width:0;border:0;background:transparent;padding:8px 0;outline:none}
