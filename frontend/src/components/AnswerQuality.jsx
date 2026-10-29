@@ -459,8 +459,14 @@ export default function AnswerQuality() {
   const [labels, setLabels] = useState(null);
   const [active, setActive] = useState(false);
   const [preset, setPreset] = useState({});
-  useEffect(() => { api.qualityOverview(7).then((o) => { setLabels(o.labels); setActive(o.active); }).catch(() => {}); }, []);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.qualityOverview(7).then((o) => { setLabels(o.labels); setActive(o.active); })
+      .catch((e) => setError(e.status === 404 ? "The server does not have answer monitoring yet: restart it to load the update."
+                                              : `Could not load answer quality: ${e.message}`));
+  }, []);
   const go = (s) => () => setSec(s);
+  if (error) return <p className="err" role="alert">{error}</p>;
   if (!labels) return <p className="empty">Loading…</p>;
   return (
     <div className="admin-section aq">
