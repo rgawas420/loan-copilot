@@ -1,0 +1,169 @@
+"""Help & Support API: a partner's conversations with the support team, and the admins' support inbox
+(app/services/support.py).
+
+Partner routes act only on the caller's own conversations (another user's id is "not found"); admin routes need a
+signed-in admin, never the shared ADMIN_API_KEY, so every reply, note and change is someone's. Messages and uploads
+are rate limited per user."""
+from typing import List, Literal, Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from app.api.deps import admin_user, current_user
+from app.core.config import get_settings
+from app.core.ratelimit import _hit
+from app.services import accounts, support
+
+router = APIRouter(prefix="/api")
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except support.SupportError as e:
+        raise HTTPException(e.code, str(e))
+
+
+def _limited(user: dict):
+    _hit(f"support:{user['id']}", get_settings().support_messages_per_min,
+         message="You are sending messages too quickly. Wait a minute and try again.")
+
+
+class ConversationIn(BaseModel):
+    category: str = Field(max_length=40)
+    text: str = Field(min_length=1, max_length=support.MAX_TEXT)
+    subject: str = Field(default="", max_length=support.MAX_SUBJECT)
+    ai_conversation_id: str = Field(default="", max_length=80)       # "Ask support about this answer"
+    ai_message_id: str = Field(default="", max_length=80)
+    doc_session_id: str = Field(default="", max_length=40)
+
+
+class MessageIn(BaseModel):
+    text: str = Field(default="", max_length=support.MAX_TEXT)
+    attachment_ids: List[str] = Field(default_factory=list, max_length=support.MAX_FILES_PER_MESSAGE)
+
+
+class AdminMessageIn(MessageIn):
+    internal: bool = False                                           # a note only support staff see
+
+
+class ConversationPatch(BaseModel):
+    status: Optional[Literal[tuple(support.STATUSES)]] = None
+    priority: Optional[Literal[support.PRIORITIES]] = None
+    category: Optional[Literal[tuple(support.CATEGORIES)]] = None
+    assigned_admin_id: Optional[int] = None                         # sent as null: unassign
+
+
+# ------------------------------------------------------------------ partner
+@router.get("/support/config")
+def config(user=Depends(current_user)):
+    s = get_settings()
+    return {"categories": support.CATEGORIES, "statuses": support.STATUSES, "max_file_mb": s.support_max_file_mb,
+            "file_types": support.file_types(), "max_files_per_message": support.MAX_FILES_PER_MESSAGE}
+
+
+@router.get("/support/conversations")
+def conversations(bucket: str = "all", user=Depends(current_user)):
+    return {"conversations": _call(support.list_for_user, user["id"], bucket)}
+
+
+@router.get("/support/unread")
+def unread(user=Depends(current_user)):
+    """For the badge: unread replies from support (polled; nothing about their content)."""
+    return {"unread": support.unread_for_user(user["id"])}
+
+
+@router.post("/support/conversations")
+def create(body: ConversationIn, user=Depends(current_user)):
+    _limited(user)
+    _hit(f"support-new:{user['id']}", 5, message="You have started several conversations just now. Wait a minute.")
+    conv = _call(support.create, user, body.category, body.text, body.subject, body.ai_conversation_id,
+                 body.ai_message_id, body.doc_session_id)
+    accounts.log(user["id"], "support_new", f"{conv['number']} {body.category}"
+                                            f"{' about ' + body.ai_conversation_id + '/' + body.ai_message_id if body.ai_message_id else ''}")
+    return conv
+
+
+@router.get("/support/conversations/{cid}")
+def conversation(cid: int, user=Depends(current_user)):
+    return _call(support.get_for_user, user["id"], cid)
+
+
+@router.post("/support/conversations/{cid}/messages")
+def send(cid: int, body: MessageIn, user=Depends(current_user)):
+    _limited(user)
+    return _call(support.send, cid, user, body.text, body.attachment_ids)
+
+
+@router.post("/support/conversations/{cid}/attachments")
+def upload(cid: int, file: UploadFile = File(...), user=Depends(current_user)):
+    """A file for the next message: checked and stored now, part of the conversation once a message names it."""
+    _limited(user)
+    return _call(support.upload, cid, user, file.filename or "", file.file)
+
+
+@router.post("/support/conversations/{cid}/read")
+def read(cid: int, user=Depends(current_user)):
+    return _call(support.mark_read, cid, user["id"])
+
+
+@router.delete("/support/attachments/{aid}")
+def discard(aid: str, user=Depends(current_user)):
+    """Remove an attached file before the message is sent."""
+    return _call(support.discard, aid, user["id"])
+
+
+@router.get("/support/attachments/{aid}/download")
+def download(aid: str, inline: bool = False, user=Depends(current_user)):
+    """The file, to its conversation's owner or an admin. Images may be shown inline (the chat preview); everything
+    else is always a download, and never interpreted by the browser."""
+    path, name, mime = _call(support.file_for, aid, user)
+    show = inline and mime.startswith("image/")
+    return FileResponse(path, media_type=mime, filename=name, content_disposition_type="inline" if show else "attachment",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+# ------------------------------------------------------------------ admin inbox
+@router.get("/admin/support/summary")
+def admin_summary(user=Depends(admin_user)):
+    return {**support.admin_summary(user["id"]), "categories": support.CATEGORIES,
+            "statuses": support.ADMIN_STATUS_LABELS, "priorities": support.PRIORITIES}
+
+
+@router.get("/admin/support/conversations")
+def admin_conversations(bucket: str = "all", status: str = "", priority: str = "", category: str = "",
+                        assignee: Optional[int] = Query(default=None, description="admin id; 0 = unassigned"),
+                        q: str = Query(default="", max_length=200), date_from: str = "", date_to: str = "",
+                        sort: str = "recent", offset: int = Query(default=0, ge=0),
+                        limit: int = Query(default=50, ge=1, le=200), user=Depends(admin_user)):
+    return _call(support.list_for_admin, user["id"], bucket, status, priority, category, assignee, q, date_from,
+                 date_to, sort, offset, limit)
+
+
+@router.get("/admin/support/conversations/{cid}")
+def admin_conversation(cid: int, user=Depends(admin_user)):
+    return _call(support.get_for_admin, user["id"], cid)
+
+
+@router.post("/admin/support/conversations/{cid}/messages")
+def admin_send(cid: int, body: AdminMessageIn, user=Depends(admin_user)):
+    m = _call(support.send, cid, user, body.text, body.attachment_ids, as_admin=True, internal=body.internal)
+    accounts.log(user["id"], "support_note" if body.internal else "support_reply", support.number(cid))
+    return m
+
+
+@router.post("/admin/support/conversations/{cid}/attachments")
+def admin_upload(cid: int, file: UploadFile = File(...), user=Depends(admin_user)):
+    return _call(support.upload, cid, user, file.filename or "", file.file, as_admin=True)
+
+
+@router.patch("/admin/support/conversations/{cid}")
+def admin_update(cid: int, body: ConversationPatch, user=Depends(admin_user)):
+    return _call(support.update, cid, user, body.model_dump(include=body.model_fields_set))
+
+
+@router.post("/admin/support/conversations/{cid}/read")
+def admin_read(cid: int, user=Depends(admin_user)):
+    return _call(support.mark_read, cid, user["id"], as_admin=True)

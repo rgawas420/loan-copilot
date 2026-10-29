@@ -250,6 +250,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
             raise AccountError("Keep at least one active admin.")
         from app.services import byok
         byok.forget_user(user_id)                                   # own API keys: overwritten, then removed
+        from app.services import support
+        support.forget_user(user_id)                                # support conversations and their files
         c.execute("DELETE FROM users WHERE id=?", (user_id,))      # sessions and conversations cascade
         c.commit()
     return public_user(row)

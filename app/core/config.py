@@ -156,6 +156,12 @@ class Settings(BaseSettings):
     attachment_dir: Path = BASE_DIR / "var" / "attachments"  # text extracted from files attached to chats
     attachment_max_mb: int = 15
     attachment_retention_days: int = 30                  # an upload is deleted this long after it was last used
+    # Help & Support chat with the admins (app/services/support.py): files shared both ways, outside any public folder
+    support_dir: Path = BASE_DIR / "var" / "support"
+    support_max_file_mb: int = 15
+    support_file_types: str = "pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv"   # comma-separated, from these only
+    support_retention_days: int = 180                    # a resolved / closed conversation's files are deleted after this
+    support_messages_per_min: int = 20                   # per user: messages and uploads
     # Document Chat (app/services/doc_chat_store.py): temporary by default, retained only by the user's choice
     doc_chat_enabled: bool = True
     doc_chat_dir: Path = BASE_DIR / "var" / "doc_chat"   # tmp/ (deleted with the session) and retained/

@@ -33,11 +33,11 @@ BATCH = 1000
 def create_main_schema(url: str):
     """The main database's tables, by the same code the app runs at startup (app/main.py)."""
     from app.services import (accounts, ads, audit, billing, byok, commercial, doc_checklist, feedback, invoices,
-                              rag_debug, recommendations, spend, teams, usage)
+                              rag_debug, recommendations, spend, support, teams, usage)
     s = get_settings()
     s.database_url = url
     for module in (audit, accounts, billing, teams, invoices, commercial, doc_checklist, usage, spend, rag_debug,
-                   feedback, ads, recommendations, byok):
+                   feedback, ads, recommendations, support, byok):
         module.init_db()
 
 
