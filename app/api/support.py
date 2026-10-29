@@ -36,7 +36,10 @@ class ConversationIn(BaseModel):
     subject: str = Field(default="", max_length=support.MAX_SUBJECT)
     ai_conversation_id: str = Field(default="", max_length=80)       # "Ask support about this answer"
     ai_message_id: str = Field(default="", max_length=80)
-    doc_session_id: str = Field(default="", max_length=40)
+    include_case: bool = False                                       # the chat's case details (no personal data)
+    doc_session_id: str = Field(default="", max_length=40)           # Document Chat: "Ask support about this answer"
+    doc_message_id: Optional[int] = Field(default=None, ge=1)
+    doc_file_ids: List[str] = Field(default_factory=list, max_length=support.MAX_DOC_FILES)   # explicit opt-in
 
 
 class MessageIn(BaseModel):
@@ -79,10 +82,26 @@ def create(body: ConversationIn, user=Depends(current_user)):
     _limited(user)
     _hit(f"support-new:{user['id']}", 5, message="You have started several conversations just now. Wait a minute.")
     conv = _call(support.create, user, body.category, body.text, body.subject, body.ai_conversation_id,
-                 body.ai_message_id, body.doc_session_id)
-    accounts.log(user["id"], "support_new", f"{conv['number']} {body.category}"
-                                            f"{' about ' + body.ai_conversation_id + '/' + body.ai_message_id if body.ai_message_id else ''}")
+                 body.ai_message_id, body.doc_session_id, body.doc_message_id, body.include_case, body.doc_file_ids)
+    about = (f" about chat {body.ai_conversation_id}/{body.ai_message_id}" if body.ai_message_id else
+             f" about doc {body.doc_session_id}/{body.doc_message_id}" if body.doc_message_id else "")
+    files = f" +{len(body.doc_file_ids)} doc files" if body.doc_file_ids else ""
+    accounts.log(user["id"], "support_new", f"{conv['number']} {body.category}{about}{files}"
+                                            f"{' (added to open conversation)' if conv['existing'] else ''}")
     return conv
+
+
+@router.get("/support/links")
+def links(conversation_id: str = Query(default="", max_length=80), doc_session_id: str = Query(default="", max_length=40),
+          user=Depends(current_user)):
+    """For one chat: the caller's support conversations by message id ("Sent to support · SUP-…")."""
+    return {"links": _call(support.links, user["id"], conversation_id, doc_session_id)}
+
+
+@router.get("/support/case-preview")
+def case_preview(conversation_id: str = Query(max_length=80), user=Depends(current_user)):
+    """The case fields "Include the case details" would share from this chat (personal data never included)."""
+    return {"fields": _call(support.case_preview, user["id"], conversation_id)}
 
 
 @router.get("/support/conversations/{cid}")
@@ -129,7 +148,7 @@ def download(aid: str, inline: bool = False, user=Depends(current_user)):
 @router.get("/admin/support/summary")
 def admin_summary(user=Depends(admin_user)):
     return {**support.admin_summary(user["id"]), "categories": support.CATEGORIES,
-            "statuses": support.ADMIN_STATUS_LABELS, "priorities": support.PRIORITIES}
+            "statuses": support.ADMIN_STATUS_LABELS, "priorities": support.PRIORITIES, "sources": support.SOURCES}
 
 
 @router.get("/admin/support/conversations")
@@ -137,9 +156,10 @@ def admin_conversations(bucket: str = "all", status: str = "", priority: str = "
                         assignee: Optional[int] = Query(default=None, description="admin id; 0 = unassigned"),
                         q: str = Query(default="", max_length=200), date_from: str = "", date_to: str = "",
                         sort: str = "recent", offset: int = Query(default=0, ge=0),
-                        limit: int = Query(default=50, ge=1, le=200), user=Depends(admin_user)):
+                        limit: int = Query(default=50, ge=1, le=200),
+                        source: str = Query(default="", description="chat, doc or none"), user=Depends(admin_user)):
     return _call(support.list_for_admin, user["id"], bucket, status, priority, category, assignee, q, date_from,
-                 date_to, sort, offset, limit)
+                 date_to, sort, offset, limit, source)
 
 
 @router.get("/admin/support/conversations/{cid}")

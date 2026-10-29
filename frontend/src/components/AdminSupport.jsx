@@ -13,7 +13,8 @@ const TILES = [["total", "All conversations", "all"], ["new", "New", "new"], ["u
                ["waiting_admin", "Waiting for support", "waiting_admin"], ["waiting_user", "Waiting for user", "waiting_user"],
                ["resolved", "Resolved", "resolved"], ["unread", "Unread conversations", "unread"]];
 const PRIORITY_TONE = { urgent: "bad", high: "warn", normal: "", low: "" };
-const EMPTY = { bucket: "all", q: "", status: "", priority: "", category: "", assignee: "", date_from: "", date_to: "", sort: "recent" };
+const EMPTY = { bucket: "all", q: "", status: "", priority: "", category: "", assignee: "", source: "", date_from: "",
+                date_to: "", sort: "recent" };
 const PAGE = 50;
 
 function Controls({ conv, meta, me, onChange, busy }) {
@@ -63,7 +64,7 @@ function Inbox({ items, total, activeId, onOpen, onMore, loading }) {
               <span className="sup-item-foot">
                 <StatusTag conv={c} />
                 {c.priority !== "normal" && <span className={`tag ${PRIORITY_TONE[c.priority]}`}>{c.priority}</span>}
-                {c.has_ai_context && <span className="tag info">AI answer</span>}
+                {c.source && <span className="tag info">{c.source === "doc" ? "Document Chat" : "New Chat"}</span>}
                 <span className="muted">{c.number}</span>
                 <span className="muted">{c.assignee_name || "Unassigned"}</span>
                 <time className="muted" dateTime={c.last_message_at}>{when(c.last_message_at)}</time>
@@ -171,6 +172,11 @@ export default function AdminSupport({ me }) {
         <select value={f.assignee} aria-label="Assigned admin" onChange={set("assignee")}>
           <option value="">Anyone</option><option value="0">Unassigned</option>
           {meta?.admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <select value={f.source} aria-label="Raised from" onChange={set("source")}>
+          <option value="">Any source</option>
+          {meta && Object.entries(meta.sources).map(([k, v]) => <option key={k} value={k}>From {v}</option>)}
+          <option value="none">Not about a response</option>
         </select>
         <label className="small muted">From <input type="date" value={f.date_from} onChange={set("date_from")} /></label>
         <label className="small muted">To <input type="date" value={f.date_to} onChange={set("date_to")} /></label>

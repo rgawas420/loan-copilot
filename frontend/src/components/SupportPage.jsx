@@ -1,14 +1,20 @@
-// Help & Support (#/support): the partner's conversations with the 9paisa support team. A new conversation can
-// carry one AI answer ("Ask support about this answer": #/support/new?conv=<chat id>&msg=<answer id>); the server
-// attaches it from the partner's own saved chat. Replies are fetched every few seconds while a conversation is open.
+// Help & Support (#/support): the partner's conversations with the 9paisa support team. A new conversation can be
+// about one response: a New Chat answer, recommendation or error (#/support/new?conv=<chat id>&msg=<message id>) or a
+// Document Chat answer (#/support/new?doc=<doc chat id>&dmsg=<answer id>). The server copies that response from the
+// partner's own chat; the preview here only shows what will be attached. Replies are fetched every few seconds.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadSupportFile } from "../api.js";
 import Icon from "./Icon.jsx";
-import SupportThread, { PendingFiles, StatusTag, fileProblem, useDrop, usePoll, when } from "./SupportThread.jsx";
+import SupportThread, { ContextBody, PendingFiles, StatusTag, fileProblem, useDrop, usePoll, when } from "./SupportThread.jsx";
 
 const BUCKETS = [["all", "All"], ["unread", "Unread replies"], ["open", "Open"], ["resolved", "Resolved"]];
 const OPEN_POLL_MS = 5000;
 const LIST_POLL_MS = 20000;
+const ACTIVE = ["open", "in_progress", "waiting_user"];
+// Quick reasons: they fill the subject. "doc" ones only for Document Chat, "chat" ones only for New Chat.
+const REASONS = [["Wrong figure"], ["Wrong lender or product", "chat"], ["Calculation looks wrong", "chat"],
+                 ["Incomplete answer"], ["Document read incorrectly", "doc"], ["App error"], ["Other"]];
+const CATEGORY_FOR = { answer: "ai_answer", result: "eligibility", error: "technical", doc_answer: "documents" };
 
 function useOnline() {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -20,32 +26,105 @@ function useOnline() {
   return online;
 }
 
-/** The chosen AI answer and the question before it, from the partner's own chat (only to show what is attached). */
-function useAnswerPreview(ai) {
+const before = (msgs, i) => [...msgs.slice(0, i)].reverse().find((m) => m.role === "user")?.text || "";
+
+/** What will be attached, read from the partner's own chat in the same shape as the saved context (ContextBody),
+ *  plus the Document Chat's files (for the opt-in), whether the chat has case details, and an open support
+ *  conversation already about this response. */
+function useAboutPreview(about) {
   const [preview, setPreview] = useState(null);
   useEffect(() => {
-    if (!ai) { setPreview(null); return; }
-    api.conversation(ai.conv).then((c) => {
-      const msgs = c.data?.messages || [];
-      const i = msgs.findIndex((m) => String(m.id) === ai.msg);
-      if (i < 0) { setPreview({ missing: true }); return; }
-      const q = [...msgs.slice(0, i)].reverse().find((m) => m.role === "user");
-      setPreview({ title: c.title, question: q?.text || "", answer: msgs[i].text || "" });
-    }).catch(() => setPreview({ missing: true }));
-  }, [ai?.conv, ai?.msg]);   // eslint-disable-line react-hooks/exhaustive-deps
+    setPreview(null);
+    if (!about) return undefined;
+    let live = true;
+    const done = (p) => live && setPreview(p);
+    const openLink = (links, id) => { const l = links[String(id)]; return l && ACTIVE.includes(l.status) ? l : null; };
+    if (about.kind === "chat") {
+      Promise.all([api.conversation(about.conv), api.supportLinks({ conversation_id: about.conv }).catch(() => ({ links: {} }))])
+        .then(([c, l]) => {
+          const msgs = c.data?.messages || [];
+          const i = msgs.findIndex((m) => String(m.id) === about.msg);
+          const m = msgs[i];
+          if (!m || m.role !== "assistant" || !["answer", "result", "error"].includes(m.kind || "answer")) { done({ missing: true }); return; }
+          const kind = m.kind || "answer";
+          const r = m.result || {};
+          done({ kind, open: openLink(l.links, about.msg), hasCase: Object.keys(c.data?.case || {}).length > 0,
+                 ctx: { source: "chat", kind, conversation_title: c.title,
+                        question: kind === "result" ? "Lender recommendation for this case" : before(msgs, i),
+                        answer: m.text || "",
+                        result_summary: kind === "result" ? { status: r.status, top_lender: r.top_lender, program: r.program,
+                          indicative_eligibility: r.indicative_eligibility, message: r.message,
+                          comparison: (r.comparison || []).map(({ lender, program, status, max_loan }) => ({ lender, program, status, max_loan })) }
+                          : undefined } });
+        }).catch(() => done({ missing: true }));
+    } else {
+      Promise.all([api.docSession(about.doc), api.docMessages(about.doc),
+                   api.supportLinks({ doc_session_id: about.doc }).catch(() => ({ links: {} }))])
+        .then(([s, d, l]) => {
+          const msgs = d.messages;
+          const i = msgs.findIndex((m) => m.id === about.dmsg);
+          if (i < 0 || msgs[i].role !== "assistant") { done({ missing: true }); return; }
+          done({ kind: "doc_answer", open: openLink(l.links, about.dmsg), files: s.files,
+                 ctx: { source: "doc", kind: "doc_answer", doc_session_title: s.title || "Document Chat",
+                        question: before(msgs, i), answer: msgs[i].text,
+                        doc_sources: (msgs[i].sources || []).map((x) => ({ ref: x.ref, file: x.file, label: x.label, excerpt: (x.excerpt || "").slice(0, 400) })),
+                        doc_files: s.files.map((f) => f.name) } });
+        }).catch(() => done({ missing: true }));
+    }
+    return () => { live = false; };
+  }, [about?.kind, about?.conv, about?.msg, about?.doc, about?.dmsg]);   // eslint-disable-line react-hooks/exhaustive-deps
   return preview;
 }
 
-function NewConversation({ config, ai, onCreated, onCancel }) {
-  const [category, setCategory] = useState(ai ? "ai_answer" : "");
+function CaseOption({ conv, on, onChange }) {
+  const [fields, setFields] = useState(null);
+  useEffect(() => {
+    if (on && !fields) api.supportCasePreview(conv).then((r) => setFields(r.fields)).catch(() => setFields([]));
+  }, [on, conv, fields]);
+  return (
+    <div className="sup-option">
+      <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+        Include the case details</label>
+      <p className="muted small">Loan and income details only. Names, phone numbers, PAN, Aadhaar and addresses are never shared.</p>
+      {on && (!fields ? <p className="muted small">Loading the case…</p>
+        : !fields.length ? <p className="muted small">This chat has no case details to share.</p>
+        : <dl className="sup-case">{fields.map((f) => <div key={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>)}
+    </div>
+  );
+}
+
+function DocFilesOption({ files, chosen, onChange }) {
+  if (!files?.length) return null;
+  const toggle = (id) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  return (
+    <fieldset className="sup-option">
+      <legend className="small"><b>Also send these files to support</b> (optional)</legend>
+      <p className="muted small">They may contain KYC and bank details. Only the files you tick are copied; support can then open them.</p>
+      {files.map((f) => (
+        <label key={f.id} className="check"><input type="checkbox" checked={chosen.includes(f.id)} onChange={() => toggle(f.id)} />
+          {f.name}</label>
+      ))}
+    </fieldset>
+  );
+}
+
+function NewConversation({ config, about, onCreated, onCancel }) {
+  const [category, setCategory] = useState("");
+  const [touched, setTouched] = useState(false);       // the partner picked a category: no longer preselected
   const [subject, setSubject] = useState("");
   const [text, setText] = useState("");
-  const [attach, setAttach] = useState(!!ai);
+  const [attach, setAttach] = useState(!!about);
+  const [includeCase, setIncludeCase] = useState(false);
+  const [docFiles, setDocFiles] = useState([]);
   const [queued, setQueued] = useState([]);           // files sent once the conversation exists
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const preview = useAnswerPreview(attach ? ai : null);
+  const [done, setDone] = useState(null);             // created, with problems to show before leaving the form
+  const preview = useAboutPreview(about);
   const input = useRef(null);
+  useEffect(() => {
+    if (!touched && preview?.kind) setCategory(attach ? CATEGORY_FOR[preview.kind] : "");
+  }, [preview?.kind, attach, touched]);
   const add = (list) => {
     // copied now: the input is cleared right after, and the FileList with it
     const picked = [...list].map((file) => ({ key: `${file.name}-${Math.random()}`, file,
@@ -54,50 +133,77 @@ function NewConversation({ config, ai, onCreated, onCancel }) {
   };
   const drop = useDrop(add);
   const view = { items: queued, remove: (x) => setQueued((q) => q.filter((y) => y.key !== x.key)) };
+  const sending = attach && about && preview && !preview.missing;
+  const reasons = REASONS.filter(([, only]) => !only || (about && only === about.kind));
 
   async function submit(e) {
     e.preventDefault();
     if (!category) { setError("Choose what your question is about."); return; }
     if (!text.trim()) { setError("Write your question or describe the problem."); return; }
     setError(""); setBusy("Sending…");
+    const target = !sending ? {} : about.kind === "chat"
+      ? { ai_conversation_id: about.conv, ai_message_id: about.msg, include_case: includeCase }
+      : { doc_session_id: about.doc, doc_message_id: about.dmsg, doc_file_ids: docFiles };
     let conv;
     try {
-      conv = await api.supportCreate({ category, subject: subject.trim(), text: text.trim(),
-                                       ...(attach && ai ? { ai_conversation_id: ai.conv, ai_message_id: ai.msg } : {}) });
+      conv = await api.supportCreate({ category, subject: subject.trim(), text: text.trim(), ...target });
     } catch (err) { setError(err.message); setBusy(""); return; }
+    const problems = [...(conv.file_errors || [])];
     const files = queued.filter((x) => x.status === "queued");
     const ids = [];
     for (const [i, x] of files.entries()) {
       setBusy(`Uploading ${i + 1} of ${files.length}: ${x.file.name}`);
       try {
         ids.push((await uploadSupportFile(`/api/support/conversations/${conv.id}/attachments`, x.file).promise).id);
-      } catch (err) { setError(`${x.file.name}: ${err.message} Attach it again in the conversation.`); }
+      } catch (err) { problems.push(`${x.file.name}: ${err.message} Attach it again in the conversation.`); }
     }
-    if (ids.length) await api.supportSend(conv.id, "", ids).catch((err) => setError(err.message));
+    if (ids.length) await api.supportSend(conv.id, "", ids).catch((err) => problems.push(err.message));
     setBusy("");
-    onCreated(conv.id);
+    if (problems.length) setDone({ conv, problems });
+    else onCreated(conv.id);
+  }
+
+  if (done) {
+    return (
+      <div className="sup-new">
+        <h2>{done.conv.existing ? `Added to ${done.conv.number}` : `Sent as ${done.conv.number}`}</h2>
+        <p className="err" role="alert">Some files were not sent:</p>
+        <ul className="err">{done.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+        <div className="row-gap"><button className="btn btn-primary" onClick={() => onCreated(done.conv.id)}>Open the conversation</button></div>
+      </div>
+    );
   }
 
   return (
     <form className={`sup-new${drop.over ? " drop-over" : ""}`} onSubmit={submit} {...drop.props}>
       <h2>New conversation</h2>
       <p className="hint">The 9paisa support team answers here. You will see a badge on Help &amp; Support when they reply.</p>
-      {ai && (
+      {about && (
         attach ? (
           <section className="sup-context">
-            <h3><Icon name="spark" size={15} />AI answer attached{preview?.title && <span className="muted small"> · from “{preview.title}”</span>}</h3>
-            {!preview ? <p className="muted small">Loading the answer…</p>
-              : preview.missing ? <p className="err">This answer could not be found. It may not be saved yet: wait a moment and try again, or remove it.</p>
-              : <>{preview.question && <p className="sup-q"><b>Question:</b> {preview.question}</p>}
-                  <div className="sup-answer">{preview.answer}</div></>}
-            <p className="muted small">Only this question and answer are shared with support, not the rest of the chat.</p>
-            <button type="button" className="link small" onClick={() => setAttach(false)}>Don’t attach this answer</button>
+            {!preview ? <p className="muted small">Loading what you are asking about…</p>
+              : preview.missing ? <p className="err">This response could not be found. It may not be saved yet, or the chat has expired: wait a moment and try again, or remove it.</p>
+              : <ContextBody ctx={preview.ctx} />}
+            {preview?.open && (
+              <p className="sup-open-note small">You already have an open conversation about this:{" "}
+                <a href={`#/support/${preview.open.id}`}>{preview.open.number} · {preview.open.status_label}</a>. Your message will be added to it.</p>
+            )}
+            <p className="muted small">Only this response{about.kind === "doc" ? ", the passages it cites and the file names are" : " and its question are"} shared with support, not the rest of the chat.</p>
+            {sending && about.kind === "chat" && preview.hasCase && <CaseOption conv={about.conv} on={includeCase} onChange={setIncludeCase} />}
+            {sending && about.kind === "doc" && <DocFilesOption files={preview.files} chosen={docFiles} onChange={setDocFiles} />}
+            <button type="button" className="link small" onClick={() => setAttach(false)}>Don’t attach this response</button>
           </section>
-        ) : <button type="button" className="link small" onClick={() => setAttach(true)}>Attach the AI answer again</button>
+        ) : <button type="button" className="link small" onClick={() => setAttach(true)}>Attach the response again</button>
       )}
+      <div className="chips sup-reasons" role="group" aria-label="What is wrong?">
+        {reasons.map(([r]) => (
+          <button key={r} type="button" className={`chip${subject === r ? " on" : ""}`} aria-pressed={subject === r}
+                  onClick={() => setSubject((s) => (s === r ? "" : r))}>{r}</button>
+        ))}
+      </div>
       <div className="form-grid">
         <label>What is it about?
-          <select value={category} onChange={(e) => setCategory(e.target.value)} required>
+          <select value={category} onChange={(e) => { setTouched(true); setCategory(e.target.value); }} required>
             <option value="">Choose…</option>
             {config && Object.entries(config.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
@@ -119,7 +225,7 @@ function NewConversation({ config, ai, onCreated, onCancel }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="row-gap">
-        <button className="btn btn-primary" disabled={!!busy}>{busy || "Send to support"}</button>
+        <button className="btn btn-primary" disabled={!!busy}>{busy || (preview?.open && sending ? "Add to the open conversation" : "Send to support")}</button>
         <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -165,6 +271,7 @@ export default function SupportPage({ route, sidebarOpen, onOpenSidebar, onUnrea
   const [convError, setConvError] = useState("");
   const online = useOnline();
   const openId = route.id && route.id !== "new" ? Number(route.id) : null;
+  const about = route.about;
 
   useEffect(() => { api.supportConfig().then(setConfig).catch(() => {}); }, []);
 
@@ -198,6 +305,7 @@ export default function SupportPage({ route, sidebarOpen, onOpenSidebar, onUnrea
 
   const showPane = openId || route.id === "new";
   const closed = conv?.status === "closed";
+  const aboutKey = about ? [about.kind, about.conv, about.msg, about.doc, about.dmsg].join("-") : "none";
   return (
     <main className="chat-main sup-page">
       <header className="topbar">
@@ -213,7 +321,7 @@ export default function SupportPage({ route, sidebarOpen, onOpenSidebar, onUnrea
           {route.id === "new" ? (
             <div className="sup-scroll">
               <button className="side-back sup-back" onClick={() => go("#/support")}><Icon name="back" size={16} />Conversations</button>
-              <NewConversation key={`${route.ai?.conv}-${route.ai?.msg}`} config={config} ai={route.ai}
+              <NewConversation key={aboutKey} config={config} about={about}
                                onCreated={(id) => { loadList(); go(`#/support/${id}`); }} onCancel={() => go("#/support")} />
             </div>
           ) : openId ? (

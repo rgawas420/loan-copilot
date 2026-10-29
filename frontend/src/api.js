@@ -121,6 +121,10 @@ export const api = {
     request(`/api/support/conversations/${encodeURIComponent(id)}/messages`, { body: { text, attachment_ids: attachmentIds } }),
   supportRead: (id) => request(`/api/support/conversations/${encodeURIComponent(id)}/read`, { method: "POST" }),
   supportDiscard: (aid) => request(`/api/support/attachments/${encodeURIComponent(aid)}`, { method: "DELETE" }),
+  // chat: { conversation_id } (New Chat) or { doc_session_id } (Document Chat)
+  supportLinks: (chat) => request(`/api/support/links?${new URLSearchParams(chat)}`),
+  supportCasePreview: (conversationId) =>
+    request(`/api/support/case-preview?conversation_id=${encodeURIComponent(conversationId)}`),
   supportFileUrl: (aid, inline = false) => `/api/support/attachments/${encodeURIComponent(aid)}/download${inline ? "?inline=true" : ""}`,
   // the admins' support inbox
   adminSupportSummary: () => request("/api/admin/support/summary"),

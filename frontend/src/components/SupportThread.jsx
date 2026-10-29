@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, uploadSupportFile } from "../api.js";
 import Icon from "./Icon.jsx";
+import Markdown from "./Markdown.jsx";
 import "./support.css";
 
 export const STATUS_TONE = { open: "info", in_progress: "info", waiting_user: "warn", resolved: "ok", closed: "" };
@@ -51,23 +52,75 @@ export function fileProblem(file, config) {
   return "";
 }
 
-function ContextCard({ ctx, viewer }) {
-  const [open, setOpen] = useState(false);
-  if (!ctx) return null;
-  const long = (ctx.answer || "").length > 400;
+const KIND_TITLE = { answer: "About this AI answer", result: "About this lender recommendation", error: "About this error",
+                     doc_answer: "About this Document Chat answer" };
+const money = (n) => (typeof n === "number" ? `Rs ${n.toLocaleString("en-IN")}` : n || "—");
+
+function ResultSummary({ s }) {
   return (
-    <section className="sup-context" aria-label="What this conversation is about">
-      {ctx.answer && <>
-        <h3><Icon name="spark" size={15} />About this AI answer
-          {ctx.conversation_title && <span className="muted small"> · from “{ctx.conversation_title}”</span>}</h3>
-        {ctx.question && <p className="sup-q"><b>Question:</b> {ctx.question}</p>}
-        <div className={`sup-answer${open || !long ? " open" : ""}`}>{ctx.answer}</div>
-        {long && <button className="link small" onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show the whole answer"}</button>}
-        {viewer === "admin" && ctx.trace_id && <p className="muted small">Answer trace: {ctx.trace_id} (Admin console › RAG quality)</p>}
-      </>}
-      {ctx.doc_session_title && <p className="small"><Icon name="file" size={14} /> Document Chat: {ctx.doc_session_title}</p>}
-    </section>
+    <div className="sup-result">
+      <p className="small">
+        {s.top_lender ? <><b>{s.top_lender}</b>{s.program ? ` · ${s.program}` : ""} · {s.status}</> : <b>{s.status}</b>}
+        {s.indicative_eligibility && <span className="block muted">{s.indicative_eligibility}</span>}
+        {s.message && <span className="block muted">{s.message}</span>}
+      </p>
+      {s.comparison?.length > 0 && (
+        <div className="table-wrap"><table className="table sup-table">
+          <thead><tr><th>Lender</th><th>Program</th><th>Status</th><th>Max loan</th></tr></thead>
+          <tbody>{s.comparison.map((r, i) => (
+            <tr key={i}><td>{r.lender}</td><td>{r.program}</td><td>{r.status}</td><td className="nowrap">{money(r.max_loan)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {s.concerns_or_deviations?.length > 0 && <p className="small muted">Concerns: {s.concerns_or_deviations.join("; ")}</p>}
+    </div>
   );
+}
+
+/** What a conversation is about: the response (answer, recommendation, error or Document Chat answer) and what
+ *  came with it. Used for the saved context and, before sending, for the preview built from the same fields. */
+export function ContextBody({ ctx, viewer = "user" }) {
+  const [open, setOpen] = useState(false);
+  const long = (ctx.answer || "").length > 400;
+  const from = ctx.conversation_title || ctx.doc_session_title;
+  return (
+    <>
+      <h3><Icon name={ctx.source === "doc" ? "file" : "spark"} size={15} />{KIND_TITLE[ctx.kind] || "About this AI answer"}
+        {from && <span className="muted small"> · {ctx.source === "doc" ? "Document Chat" : "from"} “{from}”</span>}</h3>
+      {ctx.question && <p className="sup-q"><b>Question:</b> {ctx.question}</p>}
+      {ctx.result_summary ? <ResultSummary s={ctx.result_summary} /> : ctx.answer && <>
+        <div className={`sup-answer${open || !long ? " open" : ""}`}><Markdown text={ctx.answer} /></div>
+        {long && <button type="button" className="link small" onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show the whole answer"}</button>}
+      </>}
+      {ctx.doc_sources?.length > 0 && (
+        <details className="sup-details"><summary className="small">Passages the answer cites ({ctx.doc_sources.length})</summary>
+          <ul className="sup-sources">{ctx.doc_sources.map((s, i) => (
+            <li key={i}><b>{s.ref ? `[${s.ref}] ` : ""}{s.file}</b>{s.label ? ` · ${s.label}` : ""}{s.excerpt && <span className="block muted">{s.excerpt}</span>}</li>
+          ))}</ul>
+        </details>
+      )}
+      {ctx.doc_files?.length > 0 && <p className="small muted">Files in that chat: {ctx.doc_files.join(", ")}</p>}
+      {ctx.case?.length > 0 && (
+        <details className="sup-details"><summary className="small">Case details shared ({ctx.case.length})</summary>
+          <dl className="sup-case">{ctx.case.map((f) => <div key={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
+        </details>
+      )}
+      {viewer === "admin" && (ctx.trace_id || ctx.doc_message_id) && (
+        <p className="muted small">
+          {ctx.trace_id && <>Answer trace: {ctx.trace_id} (Admin console › RAG quality). </>}
+          {ctx.doc_message_id && <>Document Chat answer #{ctx.doc_message_id}.</>}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ContextCard({ ctx, viewer }) {
+  if (!ctx) return null;
+  if (!ctx.answer && !ctx.result_summary && ctx.doc_session_title) {            // a Document Chat named, no answer
+    return <section className="sup-context"><p className="small"><Icon name="file" size={14} /> Document Chat: {ctx.doc_session_title}</p></section>;
+  }
+  return <section className="sup-context" aria-label="What this conversation is about"><ContextBody ctx={ctx} viewer={viewer} /></section>;
 }
 
 function Attachment({ a }) {

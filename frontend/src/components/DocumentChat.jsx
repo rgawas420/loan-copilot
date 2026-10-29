@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, streamDocChat } from "../api.js";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
+import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import "./document-chat.css";
 
 // Document Chat: questions about the user's own uploaded documents, answered only from them, with citations to
@@ -104,7 +105,8 @@ function Sources({ sources, onOpen }) {
   );
 }
 
-function Answer({ m, sid, isLast, busy, onRegenerate, onRate }) {
+function Answer({ m, sid, isLast, busy, onRegenerate, onRate, supportLink, onAskSupport }) {
+  const canAsk = m.id && !m.error && !m.streaming;
   const [src, setSrc] = useState(null);
   const [copied, copy] = useCopy();
   const openCite = useCallback((ref) => setSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
@@ -141,8 +143,13 @@ function Answer({ m, sid, isLast, busy, onRegenerate, onRate }) {
               <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy (without the [D#] markers)"}
                       onClick={() => copy(plain(m.text))}><Icon name={copied ? "check" : "copy"} size={16} /></button>
             )}
+            {canAsk && (
+              <button className="icon-btn subtle" aria-label="Ask support about this answer" title="Ask support about this answer"
+                      onClick={() => onAskSupport(m.id)}><Icon name="chat" size={16} /></button>
+            )}
           </div>
         )}
+        {canAsk && <SupportNote link={supportLink} offer={m.feedback === "down"} onAsk={() => onAskSupport(m.id)} />}
         {src && <PassageDialog src={src} sid={sid} onClose={() => setSrc(null)} />}
       </div>
     </div>
@@ -240,6 +247,11 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   sidRef.current = sid;
 
   useEffect(() => { api.docConfig().then(setCfg).catch(() => {}); }, []);
+  const supportLinks = useSupportLinks({ doc_session_id: sid || "" });
+  // "Ask support about this answer": the server copies the answer (and only what the user then picks) from this chat
+  const askSupport = useCallback((mid) => {
+    window.location.hash = `#/support/new?doc=${encodeURIComponent(sidRef.current)}&dmsg=${encodeURIComponent(mid)}`;
+  }, []);
 
   const refresh = useCallback(async (id = sidRef.current) => {
     if (!id) return;
@@ -461,7 +473,8 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
             {messages.map((m, i) => {
               const isLast = i === messages.length - 1;
               if (m.role !== "user") {
-                return <Answer key={m.key} m={m} sid={sid} isLast={isLast} busy={streaming} onRegenerate={regenerate} onRate={rate} />;
+                return <Answer key={m.key} m={m} sid={sid} isLast={isLast} busy={streaming} onRegenerate={regenerate} onRate={rate}
+                               supportLink={m.id ? supportLinks[String(m.id)] : null} onAskSupport={askSupport} />;
               }
               const editable = m === lastUser && !streaming;
               return (

@@ -6,6 +6,7 @@ import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
+import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
 
 const SUGGESTIONS = [
@@ -364,7 +365,7 @@ function MoreBankers({ search, loaded, onMore }) {
   );
 }
 
-const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions }) {
+const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions, supportLink }) {
   const [copied, copy] = useCopy();
   const [askWhy, setAskWhy] = useState(false);
   const rateDown = () => { setAskWhy(m.feedback !== "down"); actions.rate(m.id, "down"); };
@@ -459,8 +460,9 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         )}
         {m.feedbackReason && m.feedback === "down" && !askWhy && (
           <p className="ad-note">Thanks. An admin will check this answer against its sources.
-            {actions.askSupport && <> Need a reply? <button className="link small" onClick={() => actions.askSupport(m.id)}>Ask support about this answer</button></>}</p>
+            {actions.askSupport && !supportLink && <> Need a reply? <button className="link small" onClick={() => actions.askSupport(m.id)}>Ask support about this answer</button></>}</p>
         )}
+        {!m.streaming && <SupportNote link={supportLink} />}
         {!m.streaming && !m.error && m.ad && <SponsoredCard ad={m.ad} />}
       </div>
     </div>
@@ -486,7 +488,7 @@ function QuestionActions({ question, canGoBack, onChoose, onSkip, onBack }) {
   );
 }
 
-function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
+function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink }) {
   if (m.role === "user") {
     return (
       <div className={`msg user${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
@@ -497,7 +499,11 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
       </div>
     );
   }
-  if (m.kind === "answer") return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} />;
+  if (m.kind === "answer") {
+    return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} supportLink={supportLink} />;
+  }
+  // A recommendation card or an error (not a plan-limit card) can be sent to support too.
+  const askable = m.id && actions.askSupport && (m.kind === "result" || (m.kind === "error" && !m.limit));
   return (
     <div className={`msg assistant kind-${m.kind}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className="logo" aria-hidden="true"></span>
@@ -518,6 +524,12 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions }) {
             {FOLLOW_UPS.map((s) => <button key={s} className="chip" onClick={() => onSuggest(s)}>{s}</button>)}
           </div>
         )}
+        {askable && (supportLink ? <SupportNote link={supportLink} /> : (
+          <div className="msg-actions show">
+            <button className="btn btn-ghost btn-sm" onClick={() => actions.askSupport(m.id)}>
+              <Icon name="chat" size={15} />{m.kind === "result" ? "Ask support about this result" : "Report this error to support"}</button>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -612,6 +624,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const send = c.send;
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);
+  const supportLinks = useSupportLinks({ conversation_id: c.id || "" });     // "Sent to support" under responses
   const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
                                     rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest,
                                     askSupport: c.id ? onAskSupport : null }),
@@ -693,7 +706,8 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
           <div className="thread">
             {messages.map((m, i) => (
               <Message key={m.id} m={m} c={c} active={i === activeQ} last={i === messages.length - 1}
-                       onSuggest={(s) => c.send(s, "ask")} isAdmin={isAdmin} actions={actions} />
+                       onSuggest={(s) => c.send(s, "ask")} isAdmin={isAdmin} actions={actions}
+                       supportLink={supportLinks[m.id]} />
             ))}
             {repeatQ && (
               <Message m={{ id: "open-q", role: "assistant", kind: "question", text: view.question.text, detail: view.question.detail }} c={c} active

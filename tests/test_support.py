@@ -321,3 +321,140 @@ def test_schema_upgrade_keeps_existing_rows():
     conv = _new(p)
     support.init_db()                      # every start runs it again: nothing is dropped or reset
     assert p.get(f"/api/support/conversations/{conv['id']}").json()["subject"] == conv["subject"]
+
+
+# ------------------------------------------------------------------ raised from New Chat and Document Chat
+RESULT = {"status": "Strong Match", "top_lender": "Axis Bank", "program": "Home Loan Salaried",
+          "indicative_eligibility": "Up to Rs 35 lakh (FOIR 50%)", "banker_rm": "Mr RM", "mobile": "9876543210",
+          "urban_money_code": "6159MUM", "concerns_or_deviations": ["CIBIL not checked"],
+          "comparison": [{"lender": "Axis Bank", "program": "Home Loan Salaried", "status": "Strong Match",
+                          "max_loan": 3500000, "checks": [{"x": 1}], "sample": False}]}
+CASE = {"loan_type": "Home Loan", "loan_amount": "4000000", "net_salary": "60000", "city": "Pune",
+        "name": "Ramesh Kumar", "mobile": "9876543210"}
+
+
+def _chat_with_result(p):
+    data = {"case": CASE, "messages": [
+        {"id": "q1", "role": "user", "text": "Home loan 40 lakh, salary 60k"},
+        {"id": "r1", "role": "assistant", "kind": "result", "result": RESULT, "text": "Axis Bank - Strong Match"},
+        {"id": "e1", "role": "assistant", "kind": "error", "text": "Something went wrong."},
+        {"id": "k1", "role": "assistant", "kind": "question", "text": "What is the age of the customer?"}]}
+    return p.post("/api/conversations", json={"title": "Case", "data": data}).json()
+
+
+def test_a_recommendation_card_is_sent_with_its_summary_and_the_case_only_when_chosen():
+    p, _ = _user()
+    chat = _chat_with_result(p)
+    conv = _new(p, "Axis said 40 lakh is fine", "eligibility", ai_conversation_id=chat["id"], ai_message_id="r1")
+    ctx = conv["context"]
+    assert ctx["source"] == "chat" and ctx["kind"] == "result" and conv["source"] == "chat"
+    s = ctx["result_summary"]
+    assert s["top_lender"] == "Axis Bank" and s["comparison"][0]["max_loan"] == 3500000
+    assert "banker_rm" not in s and "9876543210" not in str(s) and "6159MUM" not in str(s) and "checks" not in str(s)
+    assert "case" not in ctx                                                     # not chosen
+
+    fields = p.get(f"/api/support/case-preview?conversation_id={chat['id']}").json()["fields"]
+    keys = {f["key"] for f in fields}
+    assert {"loan_type", "net_salary"} <= keys and not keys & {"name", "mobile"}
+    p2 = _new(p, "Please check the case", "eligibility", ai_conversation_id=chat["id"], ai_message_id="e1",
+              include_case=True)
+    assert p2["context"]["kind"] == "error" and {f["key"] for f in p2["context"]["case"]} == keys
+    assert "Ramesh" not in str(p2["context"]) and "9876543210" not in str(p2["context"])
+    # an intake question is not an AI response to send
+    assert p.post("/api/support/conversations", json={"category": "other", "text": "?", "ai_conversation_id": chat["id"],
+                                                      "ai_message_id": "k1"}).status_code == 404
+    other, _ = _user("Other")
+    assert other.get(f"/api/support/case-preview?conversation_id={chat['id']}").status_code == 404
+
+
+def _doc_chat(owner_id):
+    from app.services import doc_chat_store as store
+    s = store.create_session(owner_id, "Salary slips")
+    f = store.add_file(owner_id, s["id"], "slip.pdf", io.BytesIO(PDF))
+    t = store.add_file(owner_id, s["id"], "notes.txt", io.BytesIO(b"plain notes"))
+    store.add_message(owner_id, s["id"], "user", "What is the net salary?")
+    mid = store.add_message(owner_id, s["id"], "assistant", "Net salary is Rs 58,000 [D1].",
+                            sources=[{"ref": "D1", "file": "slip.pdf", "file_id": f["id"], "label": "page 1",
+                                      "order": 0, "excerpt": "Net pay 58,000 " + "x" * 900}])
+    return s, mid, f, t
+
+
+def test_a_document_chat_answer_is_copied_and_outlives_the_chat():
+    from app.services import doc_chat_store as store
+    p, pu = _user()
+    s, mid, f, _ = _doc_chat(pu["id"])
+    conv = _new(p, "Salary is 62,000 on the slip", "documents", doc_session_id=s["id"], doc_message_id=mid)
+    ctx = conv["context"]
+    assert conv["source"] == "doc" and ctx["kind"] == "doc_answer"
+    assert ctx["question"] == "What is the net salary?" and "58,000" in ctx["answer"]
+    assert ctx["doc_sources"][0]["file"] == "slip.pdf" and len(ctx["doc_sources"][0]["excerpt"]) <= 400
+    assert ctx["doc_files"] == ["slip.pdf", "notes.txt"] and ctx["doc_session_title"] == "Salary slips"
+    assert "doc_message_id" not in ctx and "doc_session_id" not in conv                  # staff only
+    assert conv["messages"][0]["attachments"] == []                                      # no files without opt-in
+    a, _ = _admin()
+    full = a.get(f"/api/admin/support/conversations/{conv['id']}").json()
+    assert full["context"]["doc_message_id"] == mid and full["doc_session_id"] == s["id"]
+    assert conv["id"] in [x["id"] for x in a.get("/api/admin/support/conversations?source=doc").json()["items"]]
+    assert conv["id"] not in [x["id"] for x in a.get("/api/admin/support/conversations?source=chat").json()["items"]]
+    assert a.get("/api/admin/support/conversations?source=web").status_code == 400
+
+    store.delete_session(pu["id"], s["id"])
+    assert "58,000" in p.get(f"/api/support/conversations/{conv['id']}").json()["context"]["answer"]
+    assert p.post("/api/support/conversations", json={"category": "documents", "text": "?", "doc_session_id": s["id"],
+                                                      "doc_message_id": mid}).status_code == 404
+
+
+def test_document_chat_ownership_and_message_checks():
+    p, pu = _user()
+    s, mid, _, _ = _doc_chat(pu["id"])
+    other, _ = _user("Other")
+    body = {"category": "documents", "text": "?", "doc_session_id": s["id"], "doc_message_id": mid}
+    assert other.post("/api/support/conversations", json=body).status_code == 404
+    assert other.get(f"/api/support/links?doc_session_id={s['id']}").json()["links"] == {}
+    assert p.post("/api/support/conversations", json={**body, "doc_message_id": mid - 1}).status_code == 404   # question
+    assert p.post("/api/support/conversations", json={**body, "doc_message_id": 999999}).status_code == 404
+    assert p.post("/api/support/conversations", json={"category": "other", "text": "?",
+                                                      "doc_file_ids": ["x"]}).status_code == 400
+
+
+def test_document_files_are_sent_only_when_chosen_and_only_if_support_takes_them():
+    p, pu = _user()
+    s, mid, f, t = _doc_chat(pu["id"])
+    conv = _new(p, "See the slip", "documents", doc_session_id=s["id"], doc_message_id=mid,
+                doc_file_ids=[f["id"], t["id"], "0" * 24])
+    files = [a for m in conv["messages"] for a in m["attachments"]]
+    assert [x["name"] for x in files] == ["slip.pdf"]                                      # .txt is not a support type
+    assert len(conv["file_errors"]) == 2 and any("notes.txt" in e for e in conv["file_errors"])
+    assert p.get(f"/api/support/attachments/{files[0]['id']}/download").content == PDF
+
+
+def test_one_open_conversation_per_response_and_the_sent_to_support_note():
+    p, _ = _user()
+    data = {"messages": [{"id": "q1", "role": "user", "text": "Axis code?"},
+                         {"id": "a1", "role": "assistant", "text": "6159MUM"}]}
+    chat = p.post("/api/conversations", json={"title": "Codes", "data": data}).json()
+    first = _new(p, "Is this current?", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a1")
+    assert not first["existing"]
+    again = _new(p, "Any update?", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a1")
+    assert again["existing"] and again["id"] == first["id"]
+    assert [m["text"] for m in again["messages"] if m["sender_role"] == "user"] == ["Is this current?", "Any update?"]
+    note = p.get(f"/api/support/links?conversation_id={chat['id']}").json()["links"]
+    assert note == {"a1": {"id": first["id"], "number": first["number"], "status": "open", "status_label": "Open"}}
+
+    a, _ = _admin()
+    a.patch(f"/api/admin/support/conversations/{first['id']}", json={"status": "resolved"})
+    third = _new(p, "Changed again", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a1")
+    assert not third["existing"] and third["id"] != first["id"]
+    assert p.get(f"/api/support/links?conversation_id={chat['id']}").json()["links"]["a1"]["id"] == third["id"]
+    other, _ = _user("Other")
+    assert other.get(f"/api/support/links?conversation_id={chat['id']}").json()["links"] == {}
+    assert p.get("/api/support/links").status_code == 400
+
+
+def test_the_new_columns_are_on_the_table():
+    from contextlib import closing
+    from app.services import db
+    with closing(db.connect()) as c:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(support_conversations)")}
+    assert {"source", "doc_message_id"} <= cols
+    support.init_db()                                       # again: nothing added twice, nothing lost

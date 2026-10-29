@@ -8,7 +8,8 @@ import Sidebar from "./components/Sidebar.jsx";
 
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
-// #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<answer id>] (Help & Support).
+// #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<message id> | ?doc=<doc chat id>&dmsg=<answer id>]
+// (Help & Support).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
@@ -16,9 +17,13 @@ function parseRoute(hash = window.location.hash) {
   if (d) return { page: "docs", id: d[1] || null };
   const s = hash.match(/^#\/support(?:\/(new|\d+))?(?:\?(.*))?$/);
   if (s) {
+    // about: the response the new conversation is about (New Chat: conv + msg; Document Chat: doc + dmsg)
     const q = new URLSearchParams(s[2] || "");
-    const ai = s[1] === "new" && q.get("conv") && q.get("msg") ? { conv: q.get("conv"), msg: q.get("msg") } : null;
-    return { page: "support", id: s[1] || null, ai };
+    const about = s[1] !== "new" ? null
+      : q.get("conv") && q.get("msg") ? { kind: "chat", conv: q.get("conv"), msg: q.get("msg") }
+      : q.get("doc") && /^\d+$/.test(q.get("dmsg") || "") ? { kind: "doc", doc: q.get("doc"), dmsg: Number(q.get("dmsg")) }
+      : null;
+    return { page: "support", id: s[1] || null, about };
   }
   if (hash === "#/admin/support") return { page: "admin", tab: "support" };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
