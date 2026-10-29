@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
 import { BarChart } from "./Usage.jsx";
@@ -242,12 +242,14 @@ function Answers({ labels, active, onSettings, preset }) {
           <thead><tr><th><span className="sr-only">Select</span></th><th>When</th><th>Partner</th><th>Source</th><th>Question</th>
             <th>Signals</th><th>Review</th></tr></thead>
           <tbody>{data.items.map((r) => (
-            <tr key={r.id} className={open === r.id ? "on" : ""}>
-              <td><input type="checkbox" aria-label={`Select answer ${r.id}`} checked={sel.includes(r.id)} onChange={() => toggle(r.id)} /></td>
+            <tr key={r.id} className={`aq-row${open === r.id ? " on" : ""}`} onClick={() => setOpen(r.id)}>
+              <td onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" aria-label={`Select answer ${r.id}`} checked={sel.includes(r.id)} onChange={() => toggle(r.id)} /></td>
               <td className="nowrap small">{when(r.ts)}</td>
               <td className="small">{r.user_name || <span className="muted">Deleted user</span>}</td>
               <td className="small nowrap">{SOURCE[r.source]}{r.kind !== "answer" ? ` · ${KIND[r.kind]}` : ""}</td>
-              <td><button className="link aq-qlink" onClick={() => setOpen(r.id)}>{r.question || "(no question)"}</button></td>
+              <td><button className="link aq-qlink" title="Open the full question and answer"
+                          onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{r.question || "(no question)"}</button></td>
               <td><Signals list={r.signals} /></td>
               <td><span className={`tag ${REVIEW_TONE[r.review_status]}`}>{labels.review[r.review_status]}</span></td>
             </tr>
@@ -261,7 +263,43 @@ function Answers({ labels, active, onSettings, preset }) {
           <button className="btn btn-ghost btn-sm" disabled={offset + PAGE >= data.total} onClick={() => setOffset((o) => o + PAGE)}>Older</button>
         </div>
       )}
-      {open && <Detail id={open} labels={labels} onChanged={load} onClose={() => setOpen(null)} />}
+      {open && (() => {
+        const ids = data?.items.map((r) => r.id) || [];
+        const i = ids.indexOf(open);
+        return (
+          <Drawer onClose={() => setOpen(null)} label={`Answer ${open}`}
+                  onPrev={i > 0 ? () => setOpen(ids[i - 1]) : null} onNext={i >= 0 && i < ids.length - 1 ? () => setOpen(ids[i + 1]) : null}>
+            <Detail key={open} id={open} labels={labels} onChanged={load} onClose={() => setOpen(null)} />
+          </Drawer>
+        );
+      })()}
+    </>
+  );
+}
+
+/** A panel from the right over the list (full screen on a phone): Escape or the backdrop closes it; ‹ › step
+ *  through the answers in the list. */
+function Drawer({ children, onClose, onPrev, onNext, label }) {
+  const ref = useRef(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {                        // once per opening: focus moves in, and back to where it was on close
+    const prev = document.activeElement;
+    ref.current?.focus();
+    const onKey = (e) => { if (e.key === "Escape") close.current(); };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); prev?.focus?.({ preventScroll: true }); };
+  }, []);
+  return (
+    <>
+      <div className="aq-scrim" onClick={onClose} aria-hidden="true" />
+      <aside className="aq-drawer" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
+        <div className="aq-drawer-nav">
+          <button className="btn btn-ghost btn-sm" disabled={!onPrev} onClick={onPrev}>‹ Newer</button>
+          <button className="btn btn-ghost btn-sm" disabled={!onNext} onClick={onNext}>Older ›</button>
+        </div>
+        {children}
+      </aside>
     </>
   );
 }
