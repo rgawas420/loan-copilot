@@ -7,12 +7,20 @@ import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
-// #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console).
+// #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
+// #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<answer id>] (Help & Support).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
   const d = hash.match(/^#\/docs(?:\/([a-f0-9]{24}))?$/);
   if (d) return { page: "docs", id: d[1] || null };
+  const s = hash.match(/^#\/support(?:\/(new|\d+))?(?:\?(.*))?$/);
+  if (s) {
+    const q = new URLSearchParams(s[2] || "");
+    const ai = s[1] === "new" && q.get("conv") && q.get("msg") ? { conv: q.get("conv"), msg: q.get("msg") } : null;
+    return { page: "support", id: s[1] || null, ai };
+  }
+  if (hash === "#/admin/support") return { page: "admin", tab: "support" };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
@@ -31,6 +39,8 @@ const AdminConsole = lazy(() => import("./components/AdminConsole.jsx"));
 const BillingPage = lazy(() => import("./components/BillingPage.jsx"));
 const ApiKeys = lazy(() => import("./components/ApiKeys.jsx"));
 const DocumentChat = lazy(() => import("./components/DocumentChat.jsx"));
+const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
+const SUPPORT_POLL_MS = 30000;                   // unread replies (and, for admins, the support inbox) for the badges
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
@@ -68,6 +78,19 @@ function Workspace({ user, onLogout }) {
     api.docSessions().then((r) => { setDocsOn(true); setDocSessions(r.sessions); }).catch(() => setDocsOn(false));
   }, []);
   useEffect(() => { refreshDocs(); }, [refreshDocs]);
+  const [supportUnread, setSupportUnread] = useState(0);   // replies from support the user has not read
+  const [inboxUnread, setInboxUnread] = useState(0);       // admins: support conversations with unread messages
+  const refreshSupport = useCallback(() => {
+    if (document.visibilityState !== "visible") return;
+    api.supportUnread().then((r) => setSupportUnread(r.unread)).catch(() => {});
+    if (user.role === "admin") api.adminSupportSummary().then((r) => setInboxUnread(r.counts.unread)).catch(() => {});
+  }, [user.role]);
+  useEffect(() => {
+    refreshSupport();
+    const t = setInterval(refreshSupport, SUPPORT_POLL_MS);
+    document.addEventListener("visibilitychange", refreshSupport);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", refreshSupport); };
+  }, [refreshSupport]);
   const queryRef = useRef(query);
   queryRef.current = query;
   const archivedRef = useRef(archivedView);
@@ -95,6 +118,14 @@ function Workspace({ user, onLogout }) {
 
   const conv = useConversation({ onCreated, onSaved: upsert, onUsage: refreshUsage });
   const { open, newChat } = conv;
+  // "Ask support about this answer": stable, so streaming an answer does not re-render the others.
+  const convIdRef = useRef(conv.id);
+  convIdRef.current = conv.id;
+  const askSupport = useCallback((mid) => {
+    if (convIdRef.current) {
+      window.location.hash = `#/support/new?conv=${encodeURIComponent(convIdRef.current)}&msg=${encodeURIComponent(mid)}`;
+    }
+  }, []);
 
   // Route changes (sidebar clicks, back/forward) open the matching chat.
   const handleRoute = useCallback(async (r) => {
@@ -209,6 +240,8 @@ function Workspace({ user, onLogout }) {
                    onAdmin={() => go("#/admin")} onBilling={billingOn ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys ? () => go("#/keys") : null}
                    onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
+                   onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
+                   onInbox={() => go("#/admin/support")}
                    activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
                    onPassword={() => setPwOpen(true)}
                    onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
@@ -217,7 +250,11 @@ function Workspace({ user, onLogout }) {
       <div className="main-slot" inert={drawer || undefined}>
       <Suspense fallback={<PageLoading />}>
       {route.page === "admin" && user.role === "admin"
-        ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+        ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
+                        initialTab={route.tab || "overview"} supportUnread={inboxUnread} />
+        : route.page === "support"
+        ? <SupportPage route={route} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
+                       onUnreadChanged={refreshSupport} go={go} />
         : route.page === "billing" && billingOn
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
         : route.page === "keys"
@@ -229,6 +266,7 @@ function Workspace({ user, onLogout }) {
                         onChanged={refreshDocs} onNew={() => go("#/docs")} onUsage={refreshUsage}
                         onDeleted={() => { refreshDocs(); go("#/docs"); }} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
+                    onAskSupport={askSupport}
                     usage={usage} onViewUsage={() => go("#/billing")}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}
                     onRename={(t) => rename(conv.id, t)} onPin={(p) => pin(conv.id, p)}

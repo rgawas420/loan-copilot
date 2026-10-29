@@ -7,10 +7,12 @@ import RagQuality from "./RagQuality.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
+import AdminSupport from "./AdminSupport.jsx";
 import Icon from "./Icon.jsx";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: "pulse" },
+  { id: "support", label: "Support", icon: "chat" },
   { id: "users", label: "Users", icon: "users" },
   { id: "billing", label: "Billing & usage", icon: "card" },
   { id: "kb", label: "Knowledge base", icon: "book" },
@@ -37,6 +39,8 @@ const ACTIONS = {
   admin_price_set: "Set a model price", admin_billing_settings: "Changed billing settings", admin_charge_updated: "Updated a charge",
   admin_rebuilt_usage_totals: "Recomputed usage counters", attachment: "Attached a file",
   admin_doc_chat_settings: "Changed Document Chat settings", admin_doc_chat_cleanup: "Ran the Document Chat cleanup",
+  support_new: "Opened a support conversation", support_reply: "Replied to a support conversation",
+  support_note: "Added a support note", support_update: "Changed a support conversation",
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -244,8 +248,9 @@ function Activity({ user, onClear }) {
   );
 }
 
-export default function AdminConsole({ me, sidebarOpen, onOpenSidebar }) {
-  const [tab, setTab] = useState("overview");
+export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0 }) {
+  const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [activityUser, setActivityUser] = useState(null);
   const nav = useRef(null);
   useEffect(() => {                       // on a phone the tabs scroll sideways: keep the open one in view
@@ -268,10 +273,12 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar }) {
           <nav className="seg" aria-label="Admin sections" ref={nav}>
             {TABS.map((t) => (
               <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
-                      onClick={() => setTab(t.id)}><Icon name={t.icon} size={16} />{t.label}</button>
+                      onClick={() => setTab(t.id)}><Icon name={t.icon} size={16} />{t.label}
+                {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}</button>
             ))}
           </nav>
           {tab === "overview" && <Overview />}
+          {tab === "support" && <AdminSupport me={me} />}
           {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); setTab("activity"); }} />}
           {tab === "billing" && <AdminBilling />}
           {tab === "kb" && <KnowledgeBase />}

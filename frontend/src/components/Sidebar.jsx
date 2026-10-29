@@ -138,7 +138,8 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
 export default function Sidebar({ user, page, conversations, loading, activeId, query, onQuery, onNew, onOpen, onRename,
                                   onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
                                   onLogout, onCollapse, onBilling, onKeys, usage,
-                                  onDocs, docSessions = [], activeDocId, onOpenDoc }) {
+                                  onDocs, docSessions = [], activeDocId, onOpenDoc,
+                                  onSupport, supportUnread = 0, inboxUnread = 0, onInbox }) {
   const docsPage = page === "docs";
   const groups = [];
   for (const c of conversations) {
@@ -164,9 +165,18 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
           <Icon name="file" /><span>Document Chat</span>
         </button>
       )}
+      {onSupport && (
+        <button className={`side-link${page === "support" ? " active" : ""}`} onClick={onSupport}
+                aria-label={supportUnread ? `Help & Support, ${supportUnread} unread` : undefined}>
+          <Icon name="chat" /><span>Help &amp; Support</span>
+          {supportUnread > 0 && <span className="sup-count" aria-hidden="true">{supportUnread}</span>}
+        </button>
+      )}
       {user.role === "admin" && (
-        <button className={`side-link${page === "admin" ? " active" : ""}`} onClick={onAdmin}>
+        <button className={`side-link${page === "admin" ? " active" : ""}`} onClick={inboxUnread ? onInbox : onAdmin}
+                aria-label={inboxUnread ? `Admin console, ${inboxUnread} support conversations unread` : undefined}>
           <Icon name="shield" /><span>Admin console</span>
+          {inboxUnread > 0 && <span className="sup-count" aria-hidden="true" title="Unread support conversations">{inboxUnread}</span>}
         </button>
       )}
 

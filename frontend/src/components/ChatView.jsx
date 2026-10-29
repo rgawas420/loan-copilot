@@ -447,6 +447,10 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
             )}
             <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"}
                     onClick={() => copy(text)}><Icon name={copied ? "check" : "copy"} size={16} /></button>
+            {actions.askSupport && (
+              <button className="icon-btn subtle" aria-label="Ask support about this answer" title="Ask support about this answer"
+                      onClick={() => actions.askSupport(m.id)}><Icon name="chat" size={16} /></button>
+            )}
           </div>
         )}
         {askWhy && m.feedback === "down" && (
@@ -454,7 +458,8 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
                            onSend={(reason, comment) => { setAskWhy(false); actions.explain(m.id, reason, comment); }} />
         )}
         {m.feedbackReason && m.feedback === "down" && !askWhy && (
-          <p className="ad-note">Thanks. An admin will check this answer against its sources.</p>
+          <p className="ad-note">Thanks. An admin will check this answer against its sources.
+            {actions.askSupport && <> Need a reply? <button className="link small" onClick={() => actions.askSupport(m.id)}>Ask support about this answer</button></>}</p>
         )}
         {!m.streaming && !m.error && m.ad && <SponsoredCard ad={m.ad} />}
       </div>
@@ -553,7 +558,7 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
 }
 
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
-                                   onRename, onPin, onArchive, onDelete, usage, onViewUsage }) {
+                                   onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [mode, setMode] = useState(c.defaultMode);
   const [renaming, setRenaming] = useState(false);
@@ -608,8 +613,9 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);
   const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
-                                    rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest }),
-    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest]);
+                                    rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest,
+                                    askSupport: c.id ? onAskSupport : null }),
+    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport]);
 
   const composer = c.status === "ready" && (
     <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}

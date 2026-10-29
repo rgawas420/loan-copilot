@@ -1,0 +1,263 @@
+// Help & Support: one conversation (messages, the AI answer it is about, files) and its composer, shared by the
+// partner's page (SupportPage.jsx) and the admins' inbox (AdminSupport.jsx). viewer: "user" | "admin".
+// Files upload as soon as they are picked (with progress, and cancel); a message names the ones that finished.
+import { useEffect, useRef, useState } from "react";
+import { api, uploadSupportFile } from "../api.js";
+import Icon from "./Icon.jsx";
+import "./support.css";
+
+export const STATUS_TONE = { open: "info", in_progress: "info", waiting_user: "warn", resolved: "ok", closed: "" };
+
+export function fileSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function when(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return d.toLocaleString(undefined, sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function StatusTag({ conv }) {
+  return <span className={`tag ${STATUS_TONE[conv.status] || ""}`}>{conv.status_label}</span>;
+}
+
+/** Runs fn every ms while the page is visible, and again when it becomes visible (replies arrive by polling). */
+export function usePoll(fn, ms, active = true) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!active) return undefined;
+    const tick = () => { if (document.visibilityState === "visible") ref.current(); };
+    const t = setInterval(tick, ms);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, [ms, active]);
+}
+
+const ext = (name) => (name.match(/\.[^.]+$/)?.[0] || "").toLowerCase();
+
+/** Checks done in the browser first (the server checks again, by content): type and size. */
+export function fileProblem(file, config) {
+  if (!config) return "";
+  if (!config.file_types.includes(ext(file.name))) {
+    return `This file type cannot be sent. Use ${config.file_types.map((t) => t.slice(1).toUpperCase()).join(", ")}.`;
+  }
+  if (file.size > config.max_file_mb * 1024 * 1024) return `Larger than ${config.max_file_mb} MB.`;
+  if (!file.size) return "The file is empty.";
+  return "";
+}
+
+function ContextCard({ ctx, viewer }) {
+  const [open, setOpen] = useState(false);
+  if (!ctx) return null;
+  const long = (ctx.answer || "").length > 400;
+  return (
+    <section className="sup-context" aria-label="What this conversation is about">
+      {ctx.answer && <>
+        <h3><Icon name="spark" size={15} />About this AI answer
+          {ctx.conversation_title && <span className="muted small"> · from “{ctx.conversation_title}”</span>}</h3>
+        {ctx.question && <p className="sup-q"><b>Question:</b> {ctx.question}</p>}
+        <div className={`sup-answer${open || !long ? " open" : ""}`}>{ctx.answer}</div>
+        {long && <button className="link small" onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show the whole answer"}</button>}
+        {viewer === "admin" && ctx.trace_id && <p className="muted small">Answer trace: {ctx.trace_id} (Admin console › RAG quality)</p>}
+      </>}
+      {ctx.doc_session_title && <p className="small"><Icon name="file" size={14} /> Document Chat: {ctx.doc_session_title}</p>}
+    </section>
+  );
+}
+
+function Attachment({ a }) {
+  if (a.removed) return <span className="sup-file removed"><Icon name="file" size={15} />{a.name} <small>(removed)</small></span>;
+  const url = api.supportFileUrl(a.id);
+  return (
+    <span className="sup-att">
+      {a.image && <a href={api.supportFileUrl(a.id, true)} target="_blank" rel="noopener noreferrer" className="sup-thumb">
+        <img src={api.supportFileUrl(a.id, true)} alt={a.name} loading="lazy" /></a>}
+      <a className="sup-file" href={url} download={a.name} title={`Download ${a.name}`}>
+        <Icon name={a.image ? "image" : "file"} size={15} /><span className="sup-file-name">{a.name}</span>
+        <small>{fileSize(a.size)}</small><Icon name="download" size={14} />
+      </a>
+    </span>
+  );
+}
+
+function Messages({ conv, viewer }) {
+  const mine = (m) => (viewer === "user" ? m.sender_role === "user" : m.sender_role === "admin");
+  const lastMine = [...conv.messages].reverse().find((m) => mine(m) && !m.internal);
+  const readUpto = viewer === "user" ? conv.support_read_upto : conv.user_read_upto;
+  return (
+    <ol className="sup-msgs">
+      {conv.messages.map((m) => {
+        if (m.kind === "system_event") {
+          return <li key={m.id} className={`sup-event${m.internal ? " internal" : ""}`}>{m.text} · {when(m.created)}</li>;
+        }
+        const side = mine(m) ? "me" : "them";
+        return (
+          <li key={m.id} className={`sup-msg ${side}${m.internal ? " note" : ""}`}>
+            <div className="sup-meta">
+              <b>{m.internal ? `Internal note · ${m.sender_name}` : side === "me" && viewer === "user" ? "You" : m.sender_name || "Support"}</b>
+              <time dateTime={m.created}>{when(m.created)}</time>
+            </div>
+            <div className="sup-bubble">
+              {m.text && <p>{m.text}</p>}
+              {m.attachments.length > 0 && <div className="sup-atts">{m.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
+            </div>
+            {m === lastMine && (
+              <p className="sup-receipt">{readUpto >= m.id ? (viewer === "user" ? "Read by support" : "Seen by the partner") : "Sent"}</p>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Files picked for the next message: each uploads at once; cancel stops it, or removes it from the server. */
+export function usePendingFiles(uploadPath, config) {
+  const [items, setItems] = useState([]);
+  const items$ = useRef(items);
+  items$.current = items;
+  const patch = (key, p) => setItems((list) => list.map((x) => (x.key === key ? { ...x, ...p } : x)));
+
+  function add(files) {
+    const room = (config?.max_files_per_message || 5) - items$.current.length;
+    [...files].slice(0, Math.max(room, 0)).forEach((file) => {
+      const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
+      const problem = fileProblem(file, config);
+      if (problem || !uploadPath) {
+        setItems((list) => [...list, { key, file, status: "error", error: problem || "Send the first message, then attach files." }]);
+        return;
+      }
+      const up = uploadSupportFile(uploadPath, file, (p) => patch(key, { progress: p }));
+      setItems((list) => [...list, { key, file, status: "uploading", progress: 0, abort: up.abort }]);
+      up.promise.then((att) => patch(key, { status: "done", att, progress: 1 }))
+        .catch((e) => (e.name === "AbortError" ? setItems((list) => list.filter((x) => x.key !== key))
+                                                : patch(key, { status: "error", error: e.message })));
+    });
+  }
+
+  function remove(item) {
+    if (item.status === "uploading") item.abort();
+    else {
+      if (item.status === "done") api.supportDiscard(item.att.id).catch(() => {});   // unsent: removed after a day anyway
+      setItems((list) => list.filter((x) => x.key !== item.key));
+    }
+  }
+
+  const uploading = items.some((x) => x.status === "uploading");
+  const ready = items.filter((x) => x.status === "done").map((x) => x.att.id);
+  // clear(ids): the files a message took (ones picked meanwhile stay)
+  const clear = (ids) => setItems((list) => list.filter((x) => !(x.status === "done" && ids.includes(x.att.id))));
+  return { items, add, remove, uploading, ready, clear };
+}
+
+export function PendingFiles({ files }) {
+  if (!files.items.length) return null;
+  return (
+    <ul className="sup-pending" aria-label="Files to send">
+      {files.items.map((x) => (
+        <li key={x.key} className={x.status}>
+          <Icon name={/\.(png|jpe?g)$/i.test(x.file.name) ? "image" : "file"} size={15} />
+          <span className="sup-file-name" title={x.file.name}>{x.file.name}</span>
+          <small>{ext(x.file.name).slice(1).toUpperCase()} · {fileSize(x.file.size)}</small>
+          {x.status === "uploading" && (
+            <span className="sup-progress" role="progressbar" aria-label={`Uploading ${x.file.name}`} aria-valuemin={0}
+                  aria-valuemax={100} aria-valuenow={Math.round((x.progress || 0) * 100)}>
+              <i style={{ width: `${Math.round((x.progress || 0) * 100)}%` }} /></span>
+          )}
+          {x.status === "error" && <span className="sup-file-err" role="alert">{x.error}</span>}
+          <button type="button" className="icon-btn subtle" onClick={() => files.remove(x)}
+                  aria-label={x.status === "uploading" ? `Cancel upload of ${x.file.name}` : `Remove ${x.file.name}`}
+                  title={x.status === "uploading" ? "Cancel upload" : "Remove"}><Icon name="x" size={14} /></button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Text box with attach and send: Enter sends, Shift+Enter starts a new line. */
+export function SupportComposer({ files, config, onSend, disabled, placeholder, note, toolbar }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef(null);
+  const canSend = !busy && !disabled && !files.uploading && (text.trim() || files.ready.length);
+
+  async function send(e) {
+    e?.preventDefault();
+    if (!canSend) return;
+    // The box empties at once, so what is typed while this message is sending is kept; it comes back on failure.
+    const sent = text.trim(), ids = files.ready;
+    setBusy(true); setError(""); setText("");
+    try {
+      await onSend(sent, ids);
+      files.clear(ids);
+    } catch (err) {
+      setError(err.message);
+      setText((t) => t || sent);
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <form className="sup-composer" onSubmit={send}>
+      {toolbar}
+      <PendingFiles files={files} />
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="sup-input">
+        <button type="button" className="icon-btn" aria-label="Attach files" title="Attach files" disabled={disabled}
+                onClick={() => input.current?.click()}><Icon name="plus" size={20} /></button>
+        <input ref={input} type="file" multiple hidden accept={config?.file_types.join(",")}
+               onChange={(e) => { files.add(e.target.files); e.target.value = ""; }} />
+        <label className="sr-only" htmlFor="sup-text">Message</label>
+        <textarea id="sup-text" rows={1} value={text} maxLength={5000} disabled={disabled}
+                  placeholder={placeholder || "Write a message"} onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
+        <button type="submit" className="send-btn" aria-label="Send" title={files.uploading ? "Wait for the upload to finish" : "Send"}
+                disabled={!canSend}><Icon name="send" size={18} /></button>
+      </div>
+      {note && <p className="sup-note">{note}</p>}
+    </form>
+  );
+}
+
+/** Files dropped anywhere on el go to add (a highlight shows while dragging over it). */
+export function useDrop(add, enabled = true) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const props = enabled ? {
+    onDragEnter: (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); depth.current += 1; setOver(true); } },
+    onDragOver: (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); },
+    onDragLeave: () => { depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false); },
+    onDrop: (e) => { e.preventDefault(); depth.current = 0; setOver(false); if (e.dataTransfer.files.length) add(e.dataTransfer.files); },
+  } : {};
+  return { over, props };
+}
+
+/** The conversation itself: header (given), the AI answer it is about, the messages and the composer. */
+export default function SupportThread({ conv, viewer, config, uploadPath, onSend, header, toolbar, composerNote,
+                                        placeholder, closed }) {
+  const files = usePendingFiles(uploadPath, config);
+  const drop = useDrop(files.add, !closed);
+  const scroller = useRef(null);
+  const count = conv.messages.length;
+  useEffect(() => {                 // the newest message in view (this pane only, never the page around it)
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [conv.id, count]);
+  return (
+    <div className={`sup-thread${drop.over ? " drop-over" : ""}`} {...drop.props}>
+      {header}
+      <div className="sup-scroll" ref={scroller}>
+        <ContextCard ctx={conv.context} viewer={viewer} />
+        <Messages conv={conv} viewer={viewer} />
+      </div>
+      {drop.over && <div className="sup-drop" aria-hidden="true"><Icon name="download" size={22} />Drop files to attach</div>}
+      <SupportComposer files={files} config={config} onSend={onSend} disabled={closed} toolbar={toolbar}
+                       placeholder={placeholder} note={composerNote} />
+    </div>
+  );
+}

@@ -38,6 +38,7 @@ const PATHS = {
   file: "M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6",
   image: "M4 5h16v14H4ZM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01",
   play: "M7 5v14l11-7Z",
+  chat: "M4 5h16v11H9l-5 4ZM8 9h8M8 12h5",
 };
 
 export default function Icon({ name, size = 18, className = "" }) {

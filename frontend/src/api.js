@@ -111,6 +111,31 @@ export const api = {
   },
   deleteAttachment: (id) => request(`/api/attachments/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
+  // Help & Support (the server only ever returns the logged-in user's own conversations; never internal notes)
+  supportConfig: () => request("/api/support/config"),
+  supportList: (bucket = "all") => request(`/api/support/conversations?bucket=${encodeURIComponent(bucket)}`),
+  supportUnread: () => request("/api/support/unread"),
+  supportCreate: (body) => request("/api/support/conversations", { body }),
+  supportGet: (id) => request(`/api/support/conversations/${encodeURIComponent(id)}`),
+  supportSend: (id, text, attachmentIds = []) =>
+    request(`/api/support/conversations/${encodeURIComponent(id)}/messages`, { body: { text, attachment_ids: attachmentIds } }),
+  supportRead: (id) => request(`/api/support/conversations/${encodeURIComponent(id)}/read`, { method: "POST" }),
+  supportDiscard: (aid) => request(`/api/support/attachments/${encodeURIComponent(aid)}`, { method: "DELETE" }),
+  supportFileUrl: (aid, inline = false) => `/api/support/attachments/${encodeURIComponent(aid)}/download${inline ? "?inline=true" : ""}`,
+  // the admins' support inbox
+  adminSupportSummary: () => request("/api/admin/support/summary"),
+  adminSupportList: (filters = {}) => {
+    const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== "" && v != null)).toString();
+    return request(`/api/admin/support/conversations${qs ? `?${qs}` : ""}`);
+  },
+  adminSupportGet: (id) => request(`/api/admin/support/conversations/${encodeURIComponent(id)}`),
+  adminSupportSend: (id, text, attachmentIds = [], internal = false) =>
+    request(`/api/admin/support/conversations/${encodeURIComponent(id)}/messages`,
+            { body: { text, attachment_ids: attachmentIds, internal } }),
+  adminSupportUpdate: (id, patch) =>
+    request(`/api/admin/support/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: patch }),
+  adminSupportRead: (id) => request(`/api/admin/support/conversations/${encodeURIComponent(id)}/read`, { method: "POST" }),
+
   // own AI provider keys (BYOK): a key is sent once, when it is added; the server never sends it back
   byok: () => request("/api/byok"),
   byokAdd: (key) => request("/api/byok/keys", { body: key }),
@@ -318,6 +343,30 @@ export function uploadKbFiles(files, folder, target, onProgress) {
     xhr.onerror = () => reject(new Error("Upload failed: the connection was interrupted."));
     xhr.send(fd);
   });
+}
+
+/** One file for a support message, with progress (0..1) and a way to cancel it: { promise, abort }.
+ *  path: the conversation's attachments endpoint (partner or admin). Resolves with the stored file. */
+export function uploadSupportFile(path, file, onProgress) {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    xhr.open("POST", path);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status === 401) onUnauthorized();
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(typeof data.detail === "string" ? data.detail : `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("Upload failed: the connection was interrupted."));
+    xhr.onabort = () => { const e = new Error("Upload canceled."); e.name = "AbortError"; reject(e); };
+    xhr.send(fd);
+  });
+  return { promise, abort: () => xhr.abort() };
 }
 
 /** Read a server-sent-event stream from a POST; calls onEvent(kind, data) for each event. */

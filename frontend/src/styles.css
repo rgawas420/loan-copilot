@@ -121,6 +121,10 @@ h1,h2,h3,h4{line-height:1.3}
 .side-new span:nth-child(2),.side-link span{flex:1}
 .side-new .logo{width:24px;height:24px;font-size:.8rem}
 .side-new:hover,.side-link:hover,.side-link.active{background:var(--hover)}
+/* unread count (Help & Support, the admins' support inbox) */
+.sup-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-size:.72rem;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+.side-link .sup-count{flex:none}
+.seg button .sup-count{margin-left:2px}
 .side-new .icon{color:var(--muted)}
 .side-search{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:0 10px;border-radius:10px;background:var(--hover);color:var(--muted)}
 .side-search input{flex:1;min-width:0;border:0;background:transparent;padding:8px 0;outline:none}

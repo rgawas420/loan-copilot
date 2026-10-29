@@ -1,0 +1,215 @@
+// Admin console > Support: the support inbox. Counts, lists (new, unassigned, mine, waiting...), filters and search;
+// a conversation opens beside the list with its AI answer, replies, internal notes (never shown to the partner),
+// files both ways, and status / priority / category / assignee. New messages arrive by polling.
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api.js";
+import Icon from "./Icon.jsx";
+import SupportThread, { StatusTag, usePoll, when } from "./SupportThread.jsx";
+
+const BUCKETS = [["all", "All"], ["new", "New"], ["unassigned", "Unassigned"], ["mine", "Assigned to me"],
+                 ["waiting_admin", "Waiting for support"], ["in_progress", "In progress"],
+                 ["waiting_user", "Waiting for user"], ["resolved", "Resolved"], ["unread", "Unread"]];
+const TILES = [["total", "All conversations", "all"], ["new", "New", "new"], ["unassigned", "Unassigned", "unassigned"],
+               ["waiting_admin", "Waiting for support", "waiting_admin"], ["waiting_user", "Waiting for user", "waiting_user"],
+               ["resolved", "Resolved", "resolved"], ["unread", "Unread conversations", "unread"]];
+const PRIORITY_TONE = { urgent: "bad", high: "warn", normal: "", low: "" };
+const EMPTY = { bucket: "all", q: "", status: "", priority: "", category: "", assignee: "", date_from: "", date_to: "", sort: "recent" };
+const PAGE = 50;
+
+function Controls({ conv, meta, me, onChange, busy }) {
+  const set = (k) => (e) => onChange({ [k]: k === "assigned_admin_id" ? (e.target.value ? Number(e.target.value) : null) : e.target.value });
+  return (
+    <div className="sup-controls">
+      <label>Status
+        <select value={conv.status} disabled={busy} onChange={set("status")}>
+          {Object.entries(meta.statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select></label>
+      <label>Priority
+        <select value={conv.priority} disabled={busy} onChange={set("priority")}>
+          {meta.priorities.map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
+        </select></label>
+      <label>Category
+        <select value={conv.category} disabled={busy} onChange={set("category")}>
+          {Object.entries(meta.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select></label>
+      <label>Assigned to
+        <select value={conv.assigned_admin_id || ""} disabled={busy} onChange={set("assigned_admin_id")}>
+          <option value="">Unassigned</option>
+          {meta.admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select></label>
+      {conv.assigned_admin_id !== me.id && (
+        <button className="link small" disabled={busy} onClick={() => onChange({ assigned_admin_id: me.id })}>Assign to me</button>
+      )}
+    </div>
+  );
+}
+
+function Inbox({ items, total, activeId, onOpen, onMore, loading }) {
+  if (loading && !items.length) return <p className="empty">Loading…</p>;
+  if (!items.length) return <p className="empty">No conversations match.</p>;
+  return (
+    <>
+      <ul className="sup-inbox">
+        {items.map((c) => (
+          <li key={c.id}>
+            <a href={`#/admin`} className={`sup-item${c.id === activeId ? " active" : ""}${c.unread ? " unread" : ""}`}
+               aria-current={c.id === activeId ? "true" : undefined} onClick={(e) => { e.preventDefault(); onOpen(c.id); }}>
+              <span className="sup-item-top">
+                <b>{c.user_name}</b><span className="muted small">{c.org_name || c.user_email}</span>
+                {c.unread > 0 && <span className="sup-count" aria-label={`${c.unread} unread`}>{c.unread}</span>}
+              </span>
+              <span className="sup-item-subject">{c.subject}</span>
+              <span className="sup-item-preview">{c.last_sender === "admin" ? "Support: " : ""}{c.last_preview}</span>
+              <span className="sup-item-foot">
+                <StatusTag conv={c} />
+                {c.priority !== "normal" && <span className={`tag ${PRIORITY_TONE[c.priority]}`}>{c.priority}</span>}
+                {c.has_ai_context && <span className="tag info">AI answer</span>}
+                <span className="muted">{c.number}</span>
+                <span className="muted">{c.assignee_name || "Unassigned"}</span>
+                <time className="muted" dateTime={c.last_message_at}>{when(c.last_message_at)}</time>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {items.length < total && <button className="btn btn-ghost btn-sm" onClick={onMore}>Show more ({total - items.length} more)</button>}
+    </>
+  );
+}
+
+export default function AdminSupport({ me }) {
+  const [meta, setMeta] = useState(null);                 // counts, admins, labels
+  const [config, setConfig] = useState(null);
+  const [f, setF] = useState(EMPTY);
+  const [limit, setLimit] = useState(PAGE);
+  const [list, setList] = useState({ items: [], total: 0, loading: true });
+  const [openId, setOpenId] = useState(null);
+  const [conv, setConv] = useState(null);
+  const [internal, setInternal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadMeta = useCallback(() => api.adminSupportSummary().then(setMeta).catch((e) => setError(e.message)), []);
+  useEffect(() => { loadMeta(); api.supportConfig().then(setConfig).catch(() => {}); }, [loadMeta]);
+  usePoll(loadMeta, 30000);
+
+  const loadList = useCallback(() => api.adminSupportList({ ...f, limit })
+    .then((r) => { setList({ items: r.items, total: r.total, loading: false }); setError(""); })
+    .catch((e) => { setList((l) => ({ ...l, loading: false })); setError(e.message); }), [f, limit]);
+  useEffect(() => {
+    setList((l) => ({ ...l, loading: true }));
+    const t = setTimeout(loadList, f.q ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [loadList, f.q]);
+  usePoll(loadList, 15000);
+
+  const loadConv = useCallback(async () => {
+    if (!openId) return;
+    try {
+      let c = await api.adminSupportGet(openId);
+      if (c.unread > 0 && document.visibilityState === "visible") {
+        await api.adminSupportRead(openId);
+        c = { ...c, unread: 0 };
+        setList((l) => ({ ...l, items: l.items.map((x) => (x.id === openId ? { ...x, unread: 0 } : x)) }));
+        loadMeta();
+      }
+      setConv(c);
+    } catch (e) { setError(e.message); }
+  }, [openId, loadMeta]);
+  useEffect(() => { setConv(null); setInternal(false); loadConv(); }, [loadConv]);
+  usePoll(loadConv, 5000, !!openId);
+
+  async function change(patch) {
+    setBusy(true); setError("");
+    try { setConv(await api.adminSupportUpdate(openId, patch)); loadList(); loadMeta(); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function send(text, ids) {
+    await api.adminSupportSend(openId, text, ids, internal);
+    await loadConv();
+    loadList(); loadMeta();
+  }
+
+  const set = (k) => (e) => { setLimit(PAGE); setF((x) => ({ ...x, [k]: e.target.value })); };
+  const filtered = Object.entries(f).some(([k, v]) => v !== EMPTY[k]);
+
+  return (
+    <section className="sup-admin-wrap">
+      {meta && (
+        <div className="stats">
+          {TILES.map(([k, label, bucket]) => (
+            <button key={k} className={`stat sup-tile${f.bucket === bucket ? " on" : ""}`}
+                    onClick={() => { setLimit(PAGE); setF({ ...EMPTY, bucket }); }}>
+              <span>{label}</span><b>{meta.counts[k]}</b>
+            </button>
+          ))}
+        </div>
+      )}
+      <nav className="seg small-seg" aria-label="Support lists">
+        {BUCKETS.map(([k, l]) => (
+          <button key={k} className={f.bucket === k ? "on" : ""} onClick={() => { setLimit(PAGE); setF((x) => ({ ...x, bucket: k })); }}>
+            {l}{k === "mine" && meta?.counts.mine ? ` (${meta.counts.mine})` : ""}</button>
+        ))}
+      </nav>
+      <div className="filters">
+        <input type="search" className="search" placeholder="Search SUP number, partner, team or subject" aria-label="Search conversations"
+               value={f.q} onChange={set("q")} />
+        <select value={f.status} aria-label="Status" onChange={set("status")}>
+          <option value="">Any status</option>
+          {meta && Object.entries(meta.statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select value={f.priority} aria-label="Priority" onChange={set("priority")}>
+          <option value="">Any priority</option>
+          {meta?.priorities.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <select value={f.category} aria-label="Category" onChange={set("category")}>
+          <option value="">Any category</option>
+          {meta && Object.entries(meta.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select value={f.assignee} aria-label="Assigned admin" onChange={set("assignee")}>
+          <option value="">Anyone</option><option value="0">Unassigned</option>
+          {meta?.admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <label className="small muted">From <input type="date" value={f.date_from} onChange={set("date_from")} /></label>
+        <label className="small muted">To <input type="date" value={f.date_to} onChange={set("date_to")} /></label>
+        <select value={f.sort} aria-label="Sort" onChange={set("sort")}>
+          <option value="recent">Latest activity</option><option value="oldest">Oldest activity</option>
+          <option value="priority">Priority</option>
+        </select>
+        {filtered && <button className="link small" onClick={() => { setLimit(PAGE); setF(EMPTY); }}>Clear</button>}
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+
+      <div className={`sup-admin${openId ? " has-open" : ""}`}>
+        <div className="sup-admin-list">
+          <Inbox items={list.items} total={list.total} activeId={openId} loading={list.loading}
+                 onOpen={setOpenId} onMore={() => setLimit((n) => n + PAGE)} />
+        </div>
+        <div className="sup-pane sup-admin-pane">
+          {!openId ? <p className="empty sup-pad">Choose a conversation to read and reply.</p>
+            : !conv ? <p className="empty sup-pad">Loading…</p>
+            : meta && <SupportThread key={conv.id} conv={conv} viewer="admin" config={config} onSend={send}
+                         uploadPath={`/api/admin/support/conversations/${conv.id}/attachments`}
+                         placeholder={internal ? "Internal note: only support staff see this" : "Reply to the partner"}
+                         composerNote={internal ? "Internal notes and their files are never shown to the partner." : ""}
+                         toolbar={
+                           <div className="seg small-seg sup-mode" role="group" aria-label="Message type">
+                             <button type="button" className={!internal ? "on" : ""} aria-pressed={!internal} onClick={() => setInternal(false)}>Reply</button>
+                             <button type="button" className={internal ? "on" : ""} aria-pressed={internal} onClick={() => setInternal(true)}>Internal note</button>
+                           </div>}
+                         header={
+                           <div className="sup-head admin">
+                             <button className="icon-btn sup-back" aria-label="Back to the list" onClick={() => setOpenId(null)}><Icon name="back" size={18} /></button>
+                             <div>
+                               <h2>{conv.subject}</h2>
+                               <p className="muted small">{conv.number} · {conv.user_name} ({conv.user_email}){conv.org_name ? ` · ${conv.org_name}` : ""} · started {when(conv.created)}</p>
+                               <Controls conv={conv} meta={meta} me={me} onChange={change} busy={busy} />
+                             </div>
+                           </div>} />}
+        </div>
+      </div>
+    </section>
+  );
+}
