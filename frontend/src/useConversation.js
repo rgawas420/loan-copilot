@@ -416,8 +416,12 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     try {
       const id = await ensureId(key, "New case");
       const c = get(key).data.case;
-      const result = await streamRecommend(c, id, (line) => patch(key, (e) => ({ steps: [...e.steps, line] })), ctrl.signal,
-                                           (u) => onUsage?.(u.usage));
+      const raw = await streamRecommend(c, id, (line) => patch(key, (e) => ({ steps: [...e.steps, line] })), ctrl.signal,
+                                        (u) => onUsage?.(u.usage));
+      // the case sheet as it was for this result: the answer's "Case summary" shows it (skipped questions left out)
+      const profile = (get(key)?.view.summary || []).filter((it) => !it.skipped && it.value)
+        .map(({ label, value }) => ({ label, value: String(value) }));
+      const result = { ...raw, profile };
       patch(key, (e) => ({ data: withMessages({ ...e.data, result, resultFor: caseKey(c) },
         { role: "assistant", kind: "result", result, text: resultText(result) }) }));
       const e = get(key);

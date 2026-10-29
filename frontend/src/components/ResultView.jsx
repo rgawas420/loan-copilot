@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "../format.js";
 
-// The recommendation, written like a chat answer: the verdict in one line, a short explanation, then short
-// sections (why it fits, what to check, who to contact, other options). The full comparison and the agent's
-// steps are folded away underneath, one click from view.
+// The recommendation, in the same seven sections as a typed customer case (app/rag/profile.py PROFILE_RULES): case
+// summary, missing information, eligibility calculation, suitable lenders, documents required, banker contacts and
+// UM codes, sources and verification status. The full comparison and the agent's steps are folded away underneath.
 
 const NOT_IN_KB = "Not available in KB";
 const TEXT_ONLY = /^Matched from policy text only/i;
@@ -94,20 +94,48 @@ export function Trace({ steps }) {
   return <ol className="res-steps">{steps.map((t, i) => <li key={i}>{t}</li>)}</ol>;
 }
 
+function Table({ head, rows }) {
+  return (
+    <div className="md-table">
+      <table>
+        <thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{rows.map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+const pct = (v) => (typeof v === "number" ? `${Math.round(v * 1000) / 10}%` : null);
+
+// C. Eligibility calculation: the inputs and assumptions the app used, then the result against the request.
 function Eligibility({ r }) {
   const e = r.eligibility_calc || {};
   const max = e.indicative_max_loan, asked = e.requested;
-  if (typeof max === "number" && typeof asked === "number") {
-    const covered = max >= asked;
-    return (
-      <p>
-        The indicative maximum is <strong>{money(max)}</strong>, which {covered ? "covers" : "falls short of"} the{" "}
-        <strong>{money(asked)}</strong> requested{covered ? "." : ` by ${money(asked - max)}.`}
-        {e.method && <span className="muted"> Calculated with the {e.method} method, using the lender's assumptions.</span>}
-      </p>
-    );
-  }
-  return r.indicative_eligibility ? <p>{r.indicative_eligibility}</p> : null;
+  const rows = [
+    ["Monthly income used", typeof e.monthly_income_used === "number"
+      ? <>{money(e.monthly_income_used)}{e.income_field && <span className="muted"> ({label(e.income_field)})</span>}</>
+      : "Not captured"],
+    ["Existing EMIs", e.existing_emi_known ? money(e.existing_emi) : "Not provided, none deducted"],
+    pct(e.assumed_FOIR) && ["FOIR", pct(e.assumed_FOIR)],
+    e["assumed_ROI_%"] != null && ["Rate of interest", `${e["assumed_ROI_%"]}%`],
+    e.assumed_tenure_yrs != null && ["Tenure", `${e.assumed_tenure_yrs} years`],
+    ["Indicative maximum loan", <strong>{money(max)}</strong>],
+    asked ? ["Requested loan", money(asked)] : null,
+  ].filter(Boolean);
+  if (!e.method && !r.indicative_eligibility) return <p>Eligibility was not computed for this case.</p>;
+  return (
+    <>
+      <p className="muted">Assumptions: {e.method || "FOIR"} method{r.evidence_source === "structured_policy"
+        ? ", with the lender's FOIR, rate and tenure from its loaded rules" : ", with the app's standard FOIR, rate and tenure for this loan type"}.</p>
+      {e.method ? <Table head={["Item", "Value"]} rows={rows} /> : <p>{r.indicative_eligibility}</p>}
+      {typeof max === "number" && typeof asked === "number" && asked > 0 && (
+        <p>The requested loan is <strong>{max >= asked ? "within" : `above by ${money(asked - max)}`}</strong> the
+          indicative eligibility.</p>
+      )}
+      {(e.warnings || []).map((w) => <p key={w}>Check: {w}.</p>)}
+      {e.note && <p className="muted small">{e.note}</p>}
+    </>
+  );
 }
 
 // E. Commercial details: the payout row as written in the grid, and net revenue only where the app could compute it.
@@ -115,7 +143,7 @@ function Commercial({ c }) {
   if (!c) return null;
   return (
     <>
-      <h3 className="md-h">Commercial details</h3>
+      <p><strong>Commercial details</strong></p>
       {c.payout_rows.length > 0 ? (
         <ul>{c.payout_rows.map((p, i) => (
           <li key={i}>Payout{p.product ? ` (${p.product})` : ""}: <strong>{p.value}</strong>
@@ -136,80 +164,146 @@ function Commercial({ c }) {
   );
 }
 
-// F. Documents: the standard checklist for the case, and the lender's own list when one is approved.
+// E. Documents: the lender's own list when one is approved, and the standard checklist for the case.
 function Documents({ d }) {
-  if (!d) return null;
-  const groups = Object.entries(d.standard || {});
-  if (!groups.length && !d.lender_specific?.length) return null;
+  const groups = Object.entries(d?.standard || {});
   return (
     <>
-      <h3 className="md-h">Documents to collect</h3>
-      {d.lender_specific?.length > 0 ? (
+      <h3 className="md-h">Documents required</h3>
+      {d?.lender_specific?.length > 0 ? (
         <>
           <p><strong>{d.lender}</strong>'s own list:</p>
           <ul>{d.lender_specific.map((x, i) => <li key={i}>{x.value} <span className="muted">· {x.source}{x.page ? `, ${x.page}` : ""}</span></li>)}</ul>
         </>
-      ) : d.lender && <p className="muted">No approved document list for {d.lender} yet: confirm the list with the RM.</p>}
-      {groups.length > 0 && (
-        <Fold title="Standard checklist for this case">
+      ) : d?.lender && <p className="muted">No approved document list for {d.lender} yet: confirm the list with the RM.</p>}
+      {groups.length > 0 ? (
+        <>
+          <p>Typically required for an initial lender discussion:</p>
           {groups.map(([g, items]) => (
             <div key={g}><b>{g}</b><ul>{items.map((x) => <li key={x}>{x}</li>)}</ul></div>
           ))}
-        </Fold>
-      )}
+        </>
+      ) : !d?.lender_specific?.length && <p>No document checklist is loaded for this loan type yet: confirm the list with the RM.</p>}
     </>
   );
 }
 
-function Contact({ r }) {
-  const bits = [
-    known(r.banker_rm) && <>RM <strong>{r.banker_rm}</strong></>,
-    known(r.mobile) && <>mobile <strong>{telHref(r.mobile) ? <a href={telHref(r.mobile)}>{r.mobile}</a> : r.mobile}</strong></>,
-    known(r.urban_money_code) && <>9paisa code <strong>{r.urban_money_code}</strong></>,
-  ].filter(Boolean);
+// F. Banker contacts and UM codes: copied from the knowledge base only, never guessed.
+function Bankers({ r }) {
+  const has = known(r.banker_rm) || known(r.mobile) || known(r.urban_money_code);
+  const phone = known(r.mobile) ? (telHref(r.mobile) ? <a href={telHref(r.mobile)}>{r.mobile}</a> : r.mobile) : "Not in KB";
   return (
     <>
-      <h3 className="md-h">Who to contact</h3>
-      {bits.length ? (
-        <p>{bits.map((b, i) => <span key={i}>{i > 0 && (i === bits.length - 1 ? " and " : ", ")}{b}</span>)}.
-          {known(r.policy_last_verified) && <span className="muted"> Policy last verified {r.policy_last_verified}.</span>}</p>
+      <h3 className="md-h">Banker contacts and UM codes</h3>
+      {has ? (
+        <Table head={["Lender", "Banker / RM", "Mobile", "UM code"]}
+               rows={[[<strong>{r.top_lender}</strong>, known(r.banker_rm) ? r.banker_rm : "Not in KB", phone,
+                       known(r.urban_money_code) ? r.urban_money_code : "Not in KB"]]} />
       ) : (
-        <p>The knowledge base has no RM, mobile number or 9paisa code for this lender yet. Ask your manager or the
+        <p>The knowledge base has no RM, mobile number or UM code for {r.top_lender} yet. Ask your manager or the
           product team before logging the file.</p>
       )}
     </>
   );
 }
 
+const fileName = (s) => String(s || "").split(/[\\/]/).pop();
+
+// G. Sources and verification status: what each source was used for, and how far it is verified.
+function Sources({ r }) {
+  const seen = new Set();
+  const rows = [];
+  const sampleOf = (c) => (r.comparison || []).some((x) => x.lender === c.lender && x.program === c.program && x.sample);
+  (r.citations || []).forEach((c, i) => {
+    const name = fileName(c.source);
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    const rules = r.evidence_source === "structured_policy" && i < Math.min(3, r.comparison?.length || 0);
+    const used = [c.lender, c.program].filter(Boolean).join(" · ") || (rules ? "Lender rules" : "Policy text");
+    const status = r.evidence_source === "web_general" ? "Public web, not verified"
+      : rules ? (sampleOf(c) ? "Sample policy, not a real lender rule"
+        : `Loaded lender rules${c.lender === r.top_lender && known(r.policy_last_verified) ? `, last verified ${r.policy_last_verified}` : ""}`)
+      : r.evidence_source === "private_kb" ? "Policy text read by the AI; confirm the criteria with the RM"
+      : "Knowledge base text, not verified for this case";
+    rows.push([name, used, status]);
+  });
+  rows.push(["Customer details", "Case summary, eligibility", "As stated by the partner, not yet verified with documents"]);
+  rows.push(["Eligibility calculation", "Indicative maximum loan", "App's indicative calculation; the lender's own FOIR, rate and tenure decide the final amount"]);
+  return (
+    <>
+      <h3 className="md-h">Sources and verification status</h3>
+      <Table head={["Source", "Used for", "Status"]} rows={rows} />
+    </>
+  );
+}
+
+// The checks of one program from the rules engine (structured path), or null on the text-only path.
+const rowFor = (r, lender, program) => (r.comparison || []).find((x) => x.lender === lender && x.program === program);
+const checkText = (c) => `${c.criterion}: ${c.detail}`;
+
+function lenderRows(r, concerns) {
+  const rows = [];
+  if (r.top_lender) {
+    const top = rowFor(r, r.top_lender, r.program);
+    const open = top ? top.checks.filter((c) => ["fail", "deviation", "warn"].includes(c.result)).map(checkText) : concerns;
+    rows.push([<><strong>{r.top_lender}</strong>{r.program && <><br /><span className="muted">{r.program}</span></>}</>,
+      statusLabel(r.status), (r.why_suitable || []).join("; ") || "—", open.join("; ") || "None from the loaded rules"]);
+  }
+  for (const a of (r.alternative_lenders || []).filter((x) => x.status !== "Not Suitable")) {
+    const row = rowFor(r, a.lender, a.program);
+    const pass = row ? row.checks.filter((c) => c.result === "pass").map((c) => c.criterion) : [];
+    const open = row ? row.checks.filter((c) => c.result !== "pass").map(checkText) : [];
+    rows.push([<><strong>{a.lender}</strong>{a.program && <><br /><span className="muted">{a.program}</span></>}</>,
+      statusLabel(a.status), pass.length ? `Meets: ${pass.join(", ")}` : "Listed as another qualifying program",
+      open.join("; ") || "Confirm the criteria with the RM"]);
+  }
+  return rows;
+}
+
 export default function ResultView({ result: r }) {
   const textOnly = r.evidence_source === "private_kb";
   const concerns = (r.concerns_or_deviations || []).filter((c) => !TEXT_ONLY.test(c));
-  const others = r.alternative_lenders || [];
-  const viable = others.filter((a) => a.status !== "Not Suitable");
-  const ruledOut = others.filter((a) => a.status === "Not Suitable");
+  const ruledOut = (r.alternative_lenders || []).filter((a) => a.status === "Not Suitable");
   const statusText = STATUS_TEXT[r.status] || r.status;
+  const top = r.top_lender ? rowFor(r, r.top_lender, r.program) : null;
+  // missing: what the engine asked for, and the top program's checks it could not decide for lack of a detail
+  const missing = [...(r.missing_fields || []).map(label),
+                   ...(top ? top.checks.filter((c) => c.result === "unknown").map(checkText) : [])];
+  const lenders = lenderRows(r, concerns);
 
   return (
     <section className="result md" aria-label="Recommendation">
       <p className="res-status"><span className={`res-dot ${badgeClass(r.status)}`} aria-hidden="true" />{statusText}</p>
 
+      <h3 className="md-h">Case summary</h3>
       {r.top_lender ? (
         <p className="res-lead">
           <strong>{r.top_lender}</strong>{r.program && <> — {r.program}</>} is the best fit for this case
-          {r.status === "Strong Match" ? "." : ", subject to the checks below."}
+          {r.status === "Strong Match" ? "." : ", subject to the conditions below."}
         </p>
       ) : r.message && <p className="res-lead">{r.message}</p>}
       {r.summary && <p>{r.summary}</p>}
-      {r.missing_fields?.length > 0 && <p>Still needed: <strong>{r.missing_fields.map(label).join(", ")}</strong>.</p>}
-
       {textOnly && (
         <blockquote>
           This lender was matched from its policy text only (it has no structured rules yet), so treat the criteria as
           indicative and confirm them with the RM.
         </blockquote>
       )}
+      {r.profile?.length > 0 && (
+        <Fold title={`Customer profile (${r.profile.length} details)`}>
+          <Table head={["Detail", "Value"]} rows={r.profile.map((p) => [p.label, p.value])} />
+        </Fold>
+      )}
 
-      {r.evidence_source === "web_general" && (
+      <h3 className="md-h">Missing information</h3>
+      {missing.length ? <ul>{missing.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        : <p>Nothing essential is missing for an initial lender discussion.</p>}
+
+      <h3 className="md-h">Eligibility calculation</h3>
+      <Eligibility r={r} />
+
+      <h3 className="md-h">Suitable lenders</h3>
+      {r.evidence_source === "web_general" ? (
         <>
           <blockquote>
             General guidance from public web results. No lender is recommended because none in the knowledge base covers
@@ -218,29 +312,26 @@ export default function ResultView({ result: r }) {
           {r.web_summary && <p>{r.web_summary}</p>}
           <Section title="Typical criteria" items={r.general_criteria} />
         </>
-      )}
-
-      {r.top_lender && (
+      ) : lenders.length ? (
+        <Table head={["Lender", "Status", "Why this lender", "Conditions to confirm"]} rows={lenders} />
+      ) : (
         <>
-          <h3 className="md-h">Eligibility</h3>
-          <Eligibility r={r} />
+          <p>No lender in the knowledge base fits this case yet.</p>
+          {concerns.length > 0 && <ul>{concerns.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         </>
       )}
-      {r.top_lender && <Section title="Why it fits" items={r.why_suitable} />}
-      <Section title={r.top_lender ? "Check before you log the file" : "Concerns"} items={concerns} />
-      <Section title="Next steps" items={r.next_steps} />
-      {r.top_lender && <Contact r={r} />}
+      {ruledOut.length > 0 && <p className="muted">Not suitable: {ruledOut.map((a) => `${a.lender} (${a.program})`).join(", ")}.</p>}
+      {r.next_steps?.length > 0 && (
+        <>
+          <p><strong>Next steps:</strong></p>
+          <ul>{r.next_steps.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </>
+      )}
       {r.top_lender && <Commercial c={r.commercial} />}
+
       <Documents d={r.documents} />
-      {r.top_lender && (viable.length > 0 || ruledOut.length > 0) && (
-        <>
-          <h3 className="md-h">Other options</h3>
-          <ul>
-            {viable.map((a, i) => <li key={`v${i}`}><strong>{a.lender}</strong> — {a.program}{a.status && <span className="muted"> ({statusLabel(a.status)})</span>}</li>)}
-            {ruledOut.map((a, i) => <li key={`n${i}`}><span className="muted">{a.lender} — {a.program}: not suitable for this case</span></li>)}
-          </ul>
-        </>
-      )}
+      {r.top_lender && <Bankers r={r} />}
+      <Sources r={r} />
 
       {(r.comparison?.length > 0 || r.trace?.length > 0) && (
         <div className="res-folds">
