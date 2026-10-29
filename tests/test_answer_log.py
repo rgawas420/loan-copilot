@@ -346,6 +346,38 @@ def test_only_signed_in_admins_reach_the_monitoring_data():
     assert p.put("/api/admin/quality/settings", json={"enabled": True}).status_code == 403
 
 
+def test_saved_new_chat_answers_can_be_imported_once_redacted(monkeypatch):
+    import time as _time
+    p, pu = _user()
+    a, au = _admin()
+    recent, ancient = int(_time.time() * 1000), int((_time.time() - 200 * 86400) * 1000)
+    data = {"case": {"name": "Ramesh Kumar", "loan_type": "Home Loan", "loan_amount": "4000000"}, "messages": [
+        {"id": "q1", "role": "user", "text": "Axis code for Ramesh Kumar, 9876543210?", "ts": recent},
+        {"id": "a1", "role": "assistant", "kind": "answer", "text": "Axis code is 6159MUM.", "ts": recent,
+         "feedback": "down", "feedbackReason": "wrong_figure", "sources": [{"ref": "S1", "title": "Code Book.xlsx"}]},
+        {"id": "r1", "role": "assistant", "kind": "result", "text": "Axis Bank - Strong Match", "ts": recent,
+         "result": {"top_lender": "Axis Bank"}},
+        {"id": "k1", "role": "assistant", "kind": "question", "text": "Age?", "ts": recent},
+        {"id": "q0", "role": "user", "text": "Old question", "ts": ancient},
+        {"id": "a0", "role": "assistant", "kind": "answer", "text": "Old answer", "ts": ancient}]}
+    p.post("/api/conversations", json={"title": "Saved", "data": data})
+    assert p.post("/api/admin/quality/import-saved").status_code == 403
+    r = a.post("/api/admin/quality/import-saved").json()               # (other tests' chats are in this DB too)
+    assert r["imported"] >= 2 and r["too_old"] >= 1
+    rows = [x for x in _rows() if x["user_id"] == pu["id"]]
+    assert {x["message_id"] for x in rows} == {"a1", "r1"}             # not the question card, not the 200-day-old one
+    ans = next(x for x in rows if x["message_id"] == "a1")
+    assert "Ramesh" not in ans["question"] and "9876543210" not in ans["question"]
+    assert ans["rating"] == "down" and ans["rating_reason"] == "wrong_figure" and ans["loan_type"] == "Home Loan"
+    res = next(x for x in rows if x["message_id"] == "r1")
+    assert res["kind"] == "result" and res["question"].startswith("Lender recommendation: Home Loan")
+    with read() as c:
+        assert c.execute("SELECT SUM(thumbs_down) FROM answer_daily").fetchone()[0] >= 1
+    assert a.post("/api/admin/quality/import-saved").json()["imported"] == 0     # run again: nothing twice
+    assert len([x for x in _rows() if x["user_id"] == pu["id"]]) == 2
+    assert any(x["action"] == "answer_log_import" for x in accounts.recent_activity(20, au["id"]))
+
+
 # ------------------------------------------------------------------ retention, account deletion
 def test_retention_purge_keeps_only_the_daily_counts_and_account_deletion(monkeypatch):
     p, pu = _user()

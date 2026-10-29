@@ -423,6 +423,17 @@ function Settings({ onChanged }) {
                    onBlur={(e) => Number(e.target.value) !== s.retention_days && save({ retention_days: Number(e.target.value) }, "Retention saved.")} /></label>
         </div>
         <p className="hint">After this, answers are deleted. Only daily counts without any user or text are kept.</p>
+        <h3>Earlier chats</h3>
+        <p className="hint">Copy the answers in partners' saved New Chat conversations from before monitoring was on, redacted the
+          same way and within the retention period. Answers already in the list are skipped. Document Chat history cannot be
+          imported: those chats are deleted after a day.</p>
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={async () => {
+          setBusy(true); setMsg({ text: "", error: false });
+          try {
+            const r = await api.qualityImportSaved();
+            setMsg({ text: `Imported ${r.imported} answers from ${r.conversations} conversations (${r.skipped} already there, ${r.too_old} older than ${s.retention_days} days).`, error: false });
+          } catch (e) { setMsg({ text: e.message, error: true }); } finally { setBusy(false); }
+        }}>Import saved New Chat answers</button>
       </section>
       <section className="panel">
         <h2>3. AI-graded spot checks <span className={`tag ${s.judge_enabled ? "ok" : ""}`}>{s.judge_enabled ? "On" : "Off"}</span></h2>

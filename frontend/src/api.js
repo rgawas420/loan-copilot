@@ -147,6 +147,7 @@ export const api = {
   monitoringAck: (version) => request("/api/monitoring/notice/ack", { body: { version } }),
   qualitySettings: () => request("/api/admin/quality/settings"),
   qualitySaveSettings: (values) => request("/api/admin/quality/settings", { method: "PUT", body: values }),
+  qualityImportSaved: () => request("/api/admin/quality/import-saved", { method: "POST" }),
   qualityOverview: (days = 30) => request(`/api/admin/quality/overview?days=${days}`),
   qualityAnswers: (filters = {}) => request(`/api/admin/quality/answers?${qs(filters)}`),
   qualityExportUrl: (filters = {}) => `/api/admin/quality/answers.csv?${qs(filters)}`,

@@ -288,39 +288,109 @@ def record(user: Optional[dict], source: str, kind: str, question: str, answer: 
         uid = (user or {}).get("id")
         if not should_log(uid, source):
             return None
-        from app.rag import entities, grounding, language, states
-        personal = personal_values(case)
-        q = redact(question, personal)[:TEXT_CHARS]
-        a = redact(answer, personal)[:TEXT_CHARS]
-        loan_type = (loan_type or (case or {}).get("loan_type") or "")[:60]
-        named = list(dict.fromkeys([*lenders, *entities.find_banks(question or "")]))[:8]
-        not_found = bool(answer) and kind == "answer" and (
-            state in (states.KNOWLEDGE_BASE_GAP, states.RETRIEVAL_FAILURE) or grounding.is_not_found(answer))
-        unsupported = [redact(u, personal)[:120] for u in unsupported][:20]
-        conf = (confidence.get("level") if isinstance(confidence, dict) else confidence) or ""
-        kept_sources = [_source_view(s_, personal, source) for s_ in (sources or [])[:12]]
-        t = now()
         with transaction() as c:
             if conversation_id and message_id and not regenerated:      # the same chat message answered again
                 regenerated = c.execute("SELECT 1 FROM answer_log WHERE user_id=? AND conversation_id=? AND message_id=?",
                                         (uid, conversation_id, message_id)).fetchone() is not None
-            rid = c.execute(
-                "INSERT INTO answer_log(ts, user_id, source, kind, mode, question, answer, group_key, loan_type, lenders, "
-                "language, conversation_id, message_id, doc_session_id, doc_message_id, sources, not_found, flagged, "
-                "unsupported, confidence, state, error_state, regenerated, provider, latency_ms) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
-                (iso(t), uid, source, kind, mode, q, a, group_key(q), loan_type, ", ".join(named),
-                 language.detect(question or "") or "en", conversation_id, message_id, doc_session_id, doc_message_id,
-                 json.dumps(kept_sources, ensure_ascii=False), int(not_found), int(bool(unsupported)),
-                 "; ".join(unsupported), str(conf)[:20], state or "", error_state or "", int(bool(regenerated)),
-                 provider or "plan", latency_ms)).fetchone()[0]
-            _bump(c, t.date().isoformat(), source, kind, loan_type, answers=1, not_found=int(not_found),
-                  flagged=int(bool(unsupported)), errors=int(kind == "error"), regenerated=int(bool(regenerated)))
+            rid = _insert(c, uid, now(), source, kind, question, answer, mode=mode, case=case, loan_type=loan_type,
+                          lenders=lenders, conversation_id=conversation_id, message_id=message_id,
+                          doc_session_id=doc_session_id, doc_message_id=doc_message_id, sources=sources,
+                          unsupported=unsupported, confidence=confidence, state=state, error_state=error_state,
+                          regenerated=regenerated, provider=provider, latency_ms=latency_ms)
         _maybe_judge(rid, source, provider)
         return rid
     except Exception:
         log.exception("Could not record the answer for monitoring")
         return None
+
+
+def _insert(c, uid, t, source, kind, question, answer, *, mode="", case=None, loan_type="", lenders=(),
+            conversation_id=None, message_id=None, doc_session_id=None, doc_message_id=None, sources=None,
+            unsupported=(), confidence=None, state="", error_state="", regenerated=False, provider="plan",
+            latency_ms=None, rating=None, rating_reason=None) -> int:
+    """Redact and store one answer at time t, and add it to that day's counts (inside the caller's transaction)."""
+    from app.rag import entities, grounding, language, states
+    personal = personal_values(case)
+    q = redact(question, personal)[:TEXT_CHARS]
+    a = redact(answer, personal)[:TEXT_CHARS]
+    loan_type = (loan_type or (case or {}).get("loan_type") or "")[:60]
+    named = list(dict.fromkeys([*lenders, *entities.find_banks(question or "")]))[:8]
+    not_found = bool(answer) and kind == "answer" and (
+        state in (states.KNOWLEDGE_BASE_GAP, states.RETRIEVAL_FAILURE) or grounding.is_not_found(answer))
+    unsupported = [redact(u, personal)[:120] for u in unsupported][:20]
+    conf = (confidence.get("level") if isinstance(confidence, dict) else confidence) or ""
+    kept_sources = [_source_view(s_, personal, source) for s_ in (sources or [])[:12] if isinstance(s_, dict)]
+    rating = rating if rating in ("up", "down") else None
+    rid = c.execute(
+        "INSERT INTO answer_log(ts, user_id, source, kind, mode, question, answer, group_key, loan_type, lenders, "
+        "language, conversation_id, message_id, doc_session_id, doc_message_id, sources, not_found, flagged, "
+        "unsupported, confidence, state, error_state, regenerated, provider, latency_ms, rating, rating_reason) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+        (iso(t), uid, source, kind, mode, q, a, group_key(q), loan_type, ", ".join(named),
+         language.detect(question or "") or "en", conversation_id, message_id, doc_session_id, doc_message_id,
+         json.dumps(kept_sources, ensure_ascii=False), int(not_found), int(bool(unsupported)),
+         "; ".join(unsupported), str(conf)[:20], state or "", error_state or "", int(bool(regenerated)),
+         provider or "plan", latency_ms, rating, rating_reason if rating else None)).fetchone()[0]
+    _bump(c, t.date().isoformat(), source, kind, loan_type, answers=1, not_found=int(not_found),
+          flagged=int(bool(unsupported)), errors=int(kind == "error"), regenerated=int(bool(regenerated)),
+          thumbs_up=int(rating == "up"), thumbs_down=int(rating == "down"))
+    return rid
+
+
+def import_saved_chats(admin: dict) -> dict:
+    """Copy the answers in partners' saved New Chat conversations into the log (redacted like new ones), dated by
+    when they were given; older than the retention period are left out, and answers already in the log are
+    skipped, so it can be run again. Document Chat history cannot be imported: those chats are deleted after a day."""
+    from datetime import datetime, timezone
+    from app.services import accounts
+    cutoff = now() - timedelta(days=settings()["retention_days"])
+    imported = skipped = old = 0
+    with read() as c:
+        convs = [dict(r) for r in c.execute("SELECT id, user_id, title, data, updated FROM conversations")]
+    for conv in convs:
+        try:
+            data = json.loads(conv["data"] or "{}")
+        except ValueError:
+            continue
+        msgs = data.get("messages") or []
+        case = data.get("case") or {}
+        fallback = datetime.fromisoformat(conv["updated"]) if conv["updated"] else now()
+        if fallback.tzinfo is None:
+            fallback = fallback.replace(tzinfo=timezone.utc)
+        with transaction() as c:
+            have = {r["message_id"] for r in c.execute(
+                "SELECT message_id FROM answer_log WHERE user_id=? AND conversation_id=?", (conv["user_id"], conv["id"]))}
+            for i, m in enumerate(msgs):
+                kind = m.get("kind") or "answer"
+                if m.get("role") != "assistant" or kind not in KINDS or not m.get("id"):
+                    continue
+                if (m.get("streaming") or m.get("stopped")) and not m.get("text"):
+                    continue
+                if str(m["id"]) in have:
+                    skipped += 1
+                    continue
+                ts = (datetime.fromtimestamp(m["ts"] / 1000, timezone.utc).replace(microsecond=0)
+                      if isinstance(m.get("ts"), (int, float)) and m["ts"] > 0 else fallback)
+                if ts < cutoff:
+                    old += 1
+                    continue
+                question = next((x.get("text") or "" for x in reversed(msgs[:i]) if x.get("role") == "user"), "")
+                result = m.get("result") or {}
+                if kind == "result":
+                    amount = case.get("loan_amount")
+                    question = "Lender recommendation" + (f": {case.get('loan_type')}" if case.get("loan_type") else "") + \
+                        (f", amount {amount}" if amount else "")
+                state = (m.get("state") or {}).get("state", "") if isinstance(m.get("state"), dict) else ""
+                _insert(c, conv["user_id"], ts, "chat", kind, question, m.get("text") or m.get("error") or "",
+                        mode=m.get("mode") or ("recommend" if kind == "result" else ""), case=case,
+                        lenders=[result["top_lender"]] if result.get("top_lender") else [],
+                        conversation_id=conv["id"], message_id=str(m["id"]), sources=m.get("sources") or [],
+                        unsupported=(m.get("verification") or {}).get("unsupported") or [],
+                        confidence=m.get("confidence"), state=state, error_state=m.get("errorState") or "",
+                        rating=m.get("feedback"), rating_reason=m.get("feedbackReason"))
+                imported += 1
+    accounts.log(admin["id"], "answer_log_import", f"{imported} imported, {skipped} already there, {old} too old")
+    return {"imported": imported, "skipped": skipped, "too_old": old, "conversations": len(convs)}
 
 
 def _source_view(s_: dict, personal, source: str) -> dict:

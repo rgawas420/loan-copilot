@@ -68,6 +68,12 @@ def put_settings(body: SettingsIn, user=Depends(admin_user)):
     return _settings_view()
 
 
+@router.post("/admin/quality/import-saved")
+def import_saved(user=Depends(admin_user)):
+    """Partners' saved New Chat answers from before monitoring was on (redacted; within the retention period)."""
+    return al.import_saved_chats(user)
+
+
 # ------------------------------------------------------------------ admin: overview, list, detail
 @router.get("/admin/quality/overview")
 def overview(days: int = Query(default=30, ge=1, le=365), user=Depends(admin_user)):
