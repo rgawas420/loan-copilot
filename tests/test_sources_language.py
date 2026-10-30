@@ -61,16 +61,23 @@ def test_search_falls_back_to_the_web_and_puts_official_first(monkeypatch):
     assert "[W1] (Official)" in ws.context(r) and ws.refs(r)[1]["label"] == "Public"
 
 
-def test_non_admins_see_that_the_knowledge_base_was_used_but_not_its_files():
+def test_only_admins_get_sources_except_public_web_pages():
     srcs = [{"ref": "S1", "label": "Internal", "source": "02 - Payouts/Slab Book.xlsx", "excerpt": "secret rows"},
-            {"ref": "W1", "web": True, "label": "Public", "url": "https://x.com"},
+            {"ref": "W1", "web": True, "label": "Official", "url": "https://x.com"},
+            {"ref": "W2", "web": True, "url": "file:///etc/passwd"},
+            {"ref": "A1", "attachment": True, "source": "mine.png"},
+            {"ref": "D1", "file": "statement.pdf", "excerpt": "closing balance"},
             {"app": True, "label": "Estimated", "title": "Calculated by the app"}]
-    seen = source_policy.sources_for(USER, srcs)
-    assert seen[0] == source_policy.INTERNAL_BASIS and "Slab Book" not in str(seen) and "secret" not in str(seen)
-    assert [s["label"] for s in seen] == ["Internal", "Public", "Estimated"]
+    assert [s["ref"] for s in source_policy.sources_for(USER, srcs)] == ["W1"]
     assert source_policy.sources_for(ADMIN, srcs) == srcs
-    uncited = [{"ref": "S1", "label": "Internal", "uncited": True}]
-    assert source_policy.sources_for(USER, uncited) == []
+    assert source_policy.sources_for(USER, None) is None and source_policy.sources_for(USER, []) == []
+    assert source_policy.sources_for(None, srcs[:1]) == [] and source_policy.sources_for({"role": "member"}, srcs[:1]) == []
+
+
+def test_citation_markers_are_hidden_from_non_admins_only():
+    text = "ABB is ₹3,96,648 [D1]. Code 6159 [S1, S2]; see [Source: W1] and 【A1】. Table [Note] stays."
+    assert source_policy.text_for(USER, text) == "ABB is ₹3,96,648. Code 6159; see [Source: W1] and. Table [Note] stays."
+    assert source_policy.text_for(ADMIN, text) == text
 
 
 def _prep(monkeypatch, question, calc=None):

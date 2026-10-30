@@ -13,7 +13,7 @@ from app.api.deps import admin_user, current_user
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import doc_chat_search
-from app.services import doc_chat_process as process, doc_chat_store as store
+from app.services import doc_chat_process as process, doc_chat_store as store, source_policy
 from app.services.spend import SpendCapReached
 
 router = APIRouter(prefix="/api/doc-chat")
@@ -119,7 +119,8 @@ class RateIn(BaseModel):
 
 @router.get("/sessions/{sid}/messages", dependencies=[Depends(enabled)])
 def messages(sid: str, user=Depends(current_user)):
-    return {"messages": [{**{k: m[k] for k in ("id", "role", "text", "sources", "created")},
+    return {"messages": [{**{k: m[k] for k in ("id", "role", "text", "created")},
+                          "sources": source_policy.sources_for(user, m["sources"]),      # admins only
                           "feedback": m["meta"].get("feedback"), "unsupported": m["meta"].get("unsupported") or []}
                          for m in _call(store.messages, user["id"], sid)]}
 
@@ -130,6 +131,24 @@ def rate(sid: str, mid: int, body: RateIn, user=Depends(current_user)):
     from app.services import answer_log
     answer_log.rate(user["id"], body.rating, doc_session_id=sid, doc_message_id=mid)
     return out
+
+
+@router.get("/sessions/{sid}/messages/{mid}/pdf", dependencies=[Depends(enabled)])
+def answer_pdf(sid: str, mid: int, sources: bool = True, user=Depends(current_user)):
+    """One answer as a branded PDF report: the question before it and the answer (app/services/doc_chat_report.py).
+    Built from what is stored; no AI call. Its sources and document trail are for admins only (source_policy), and
+    ?sources=false leaves them out for an admin too; for anyone else the parameter changes nothing."""
+    from fastapi.responses import Response
+    from app.services import doc_chat_report
+    msgs = _call(store.messages, user["id"], sid)
+    i = next((i for i, m in enumerate(msgs) if m["id"] == mid and m["role"] == "assistant"), None)
+    if i is None:
+        raise HTTPException(404, "That answer is not in this chat.")
+    question = next((m["text"] for m in reversed(msgs[:i]) if m["role"] == "user"), "")
+    pdf, name = doc_chat_report.build(question, msgs[i], _call(store.get_session, user["id"], sid), user,
+                                      with_sources=sources and source_policy.is_admin(user))
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/sessions/{sid}/files/{fid}/page", dependencies=[Depends(enabled)])
@@ -178,7 +197,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
                 elif kind == "replace":
                     seen["text"][:] = [payload]
                 elif kind == "sources":
-                    seen["sources"] = payload
+                    seen["sources"] = payload                  # stored and logged in full; sent to admins only
+                    payload = source_policy.sources_for(user, payload)
                 elif kind == "verification":
                     seen["unsupported"] = payload.get("unsupported") or []
                 elif kind == "message":

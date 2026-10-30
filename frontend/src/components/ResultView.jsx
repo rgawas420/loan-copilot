@@ -209,8 +209,10 @@ function Bankers({ r }) {
 
 const fileName = (s) => String(s || "").split(/[\\/]/).pop();
 
-// G. Sources and verification status: what each source was used for, and how far it is verified.
-function Sources({ r }) {
+// G. Sources and verification status: what each source was used for, and how far it is verified. Non-admins get
+// no document citations (source_policy), so for them this is the verification status of the case details and the
+// calculation, without a Sources heading.
+function Sources({ r, isAdmin }) {
   const seen = new Set();
   const rows = [];
   const sampleOf = (c) => (r.comparison || []).some((x) => x.lender === c.lender && x.program === c.program && x.sample);
@@ -231,8 +233,8 @@ function Sources({ r }) {
   rows.push(["Eligibility calculation", "Indicative maximum loan", "App's indicative calculation; the lender's own FOIR, rate and tenure decide the final amount"]);
   return (
     <>
-      <h3 className="md-h">Sources and verification status</h3>
-      <Table head={["Source", "Used for", "Status"]} rows={rows} />
+      <h3 className="md-h">{isAdmin ? "Sources and verification status" : "Verification status"}</h3>
+      <Table head={[isAdmin ? "Source" : "Item", "Used for", "Status"]} rows={rows} />
     </>
   );
 }
@@ -260,7 +262,7 @@ function lenderRows(r, concerns) {
   return rows;
 }
 
-export default function ResultView({ result: r }) {
+export default function ResultView({ result: r, isAdmin = false }) {
   const textOnly = r.evidence_source === "private_kb";
   const concerns = (r.concerns_or_deviations || []).filter((c) => !TEXT_ONLY.test(c));
   const ruledOut = (r.alternative_lenders || []).filter((a) => a.status === "Not Suitable");
@@ -331,7 +333,7 @@ export default function ResultView({ result: r }) {
 
       <Documents d={r.documents} />
       {r.top_lender && <Bankers r={r} />}
-      <Sources r={r} />
+      <Sources r={r} isAdmin={isAdmin} />
 
       {(r.comparison?.length > 0 || r.trace?.length > 0) && (
         <div className="res-folds">

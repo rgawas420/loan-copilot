@@ -68,6 +68,18 @@ export const api = {
   docMessages: (sid) => request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages`),
   docFeedback: (sid, mid, rating) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages/${encodeURIComponent(mid)}/feedback`, { body: { rating } }),
+  // one answer as a branded PDF report: { blob, name }
+  docAnswerPdf: async (sid, mid) => {
+    const res = await fetch(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/messages/${encodeURIComponent(mid)}/pdf`,
+                            { credentials: "same-origin" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) onUnauthorized();
+      throw httpError(res.status, data.detail);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-report.pdf";
+    return { blob: await res.blob(), name };
+  },
   docPage: (sid, fid, order) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {

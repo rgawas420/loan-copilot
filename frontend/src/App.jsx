@@ -283,7 +283,7 @@ function Workspace({ user, onLogout }) {
         : route.page === "keys"
         ? <ApiKeys sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
         : route.page === "docs"
-        ? <DocumentChat sid={route.id} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
+        ? <DocumentChat sid={route.id} isAdmin={user.role === "admin"} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                         onSid={(id) => { window.history.replaceState(null, "", `${window.location.pathname}#/docs/${id}`);
                                          setRoute({ page: "docs", id }); refreshDocs(); }}
                         onChanged={refreshDocs} onNew={() => go("#/docs")} onUsage={refreshUsage}

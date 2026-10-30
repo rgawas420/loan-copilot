@@ -156,7 +156,7 @@ def _png(text_free=True):
 def test_image_is_read_by_the_vision_model_kept_and_shown_to_its_owner_only(monkeypatch):
     from app.services import vision
     monkeypatch.setattr(vision, "read_image", lambda data: "| | Salary > ₹75K |\n|---|---|\n| FOIR | 70% |\n\n## What this image shows\nA rate card.")
-    c, _ = _user()
+    c, me = _user()
     att = c.post("/api/attachments", files={"file": ("rates.png", _png())}).json()
     assert att["kind"] == "image" and att["read_with"] == "vision"
     img = c.get(f"/api/attachments/{att['id']}/file")
@@ -172,8 +172,9 @@ def test_image_is_read_by_the_vision_model_kept_and_shown_to_its_owner_only(monk
                                                   "attachment_ids": [att["id"]]}).text)
     assert called == []                                        # a question about the upload does not search the KB
     assert [p["text"] for k, p in ev if k == "status"][0] == "Looking at your upload"
-    src = dict(ev)["sources"]
-    assert [(s["ref"], s["title"], s["kind"], s["attachment_id"]) for s in src] == [("A1", "rates.png", "image", att["id"])]
+    src = dict(ev)["sources"]                                  # source cards are for admins only (source_policy)
+    assert [(s["ref"], s["title"], s["kind"], s["attachment_id"]) for s in src] == (
+        [("A1", "rates.png", "image", att["id"])] if me["role"] == "admin" else [])
     assert "verification" not in dict(ev)                      # 70% and ₹75K are in the transcription
     assert "[A1] rates.png (image, transcribed)" in llm.prompts[0]
 
@@ -193,8 +194,8 @@ def test_image_falls_back_to_ocr_and_rejects_unreadable(monkeypatch):
     assert r.status_code == 422 and "no readable text" in r.json()["detail"]
 
 
-def test_users_never_receive_knowledge_base_sources(monkeypatch):
-    """File names and passages are internal: only admins get them, in answers, replies and saved chats."""
+def test_users_never_receive_sources(monkeypatch):
+    """Sources are for admins only: never sent to anyone else, in answers, replies and saved chats."""
     from app.services import source_policy
     llm = FakeLLM(("Axis HL code is 6159MUM [S1].",))
     monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
@@ -203,8 +204,8 @@ def test_users_never_receive_knowledge_base_sources(monkeypatch):
     c, u = _user()
     assert u["role"] == "user"
     r = c.post("/api/chat/stream", json={"mode": "kb", "question": "Axis home loan code?"})
-    # only that the knowledge base was used (label Internal), never which file or what it says
-    assert dict(_events(r.text))["sources"] == [source_policy.INTERNAL_BASIS]
+    assert dict(_events(r.text))["sources"] == []
+    assert "6159MUM" in r.text                                            # the answer itself is untouched
     assert "Code Book-5.xlsx" not in r.text and "BANK NAME" not in r.text
 
     msg = {"role": "assistant", "kind": "answer", "text": "x [S1]",
@@ -213,7 +214,7 @@ def test_users_never_receive_knowledge_base_sources(monkeypatch):
     res = {"role": "assistant", "kind": "result", "result": {"status": "Strong Match", "citations": [{"source": "x.md"}]}}
     conv = c.post("/api/conversations", json={"title": "t", "data": {"messages": [msg, res]}}).json()
     saved = c.get(f"/api/conversations/{conv['id']}").json()["data"]["messages"]
-    assert [s["ref"] for s in saved[0]["sources"]] == ["A1"]              # own upload kept, documents removed
+    assert saved[0]["sources"] == [] and saved[0]["text"] == "x [S1]"     # sources removed, answer kept as saved
     assert "citations" not in saved[1]["result"]
 
     admin = {"role": "admin"}

@@ -1,18 +1,82 @@
-/* Document Chat: the main chat's layout and colours, plus file status, expiry and the privacy note. */
+/* Document Chat: the main chat's layout and colours, plus attached files (chips and the Files panel), expiry and
+   the privacy note. Phones (<=600px) get a one-line composer, a "..." header menu and bottom sheets. */
 .doc-chat .doc-intro{max-width:560px;text-align:center;color:var(--muted);margin:-.25rem auto 1rem;line-height:1.6}
 .doc-chat .doc-privacy{display:flex;gap:6px;align-items:flex-start;max-width:640px;margin:.75rem auto 0;font-size:.8rem;color:var(--muted);line-height:1.5}
 .doc-chat .doc-privacy svg{flex:none;margin-top:3px}
-.doc-expiry{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;color:var(--muted);white-space:nowrap;margin-left:auto}
-.doc-chat .topbar .doc-expiry + .icon-btn{margin-left:0}
-.doc-file{max-width:320px}
-.doc-file .att-text small{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.doc-file.failed{border-color:var(--danger)}
-.doc-file.failed .att-text small{color:var(--danger)}
+
+/* header: the title with the expiry under it; New and Delete as icons (a "..." menu on phones) */
+.doc-titles{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:6px 0}
+.doc-titles .top-title{flex:none}
+.doc-expiry{display:inline-flex;align-items:center;gap:4px;font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-top-acts{display:flex;align-items:center;gap:2px;flex:none}
+.doc-more{position:relative;display:none;flex:none}
+.doc-more .menu{right:0;top:calc(100% + 4px);min-width:230px}
+.doc-more .menu-note{padding-left:10px}
+
+/* the chip row: one line that scrolls sideways, never taller than one chip */
+.doc-chips{list-style:none;margin:0 -6px 8px -10px;padding:2px 6px 4px 4px;display:flex;gap:8px;overflow-x:auto;
+  scroll-snap-type:x proximity;scrollbar-width:thin;overscroll-behavior-x:contain}
+.doc-chip{position:relative;flex:none;scroll-snap-align:start}
+.doc-chip-main{display:flex;align-items:center;gap:8px;max-width:250px;padding:5px 30px 5px 5px;border:1px solid var(--line);
+  border-radius:12px;background:var(--surface);color:var(--text);text-align:left;font:inherit;cursor:pointer}
+.doc-chip-main:hover{background:var(--hover)}
+.doc-chip-text{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.doc-chip-text b{font-size:.8rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-chip-text small{font-size:.7rem;color:var(--muted);white-space:nowrap}
+.doc-chip.failed .doc-chip-main{border-color:var(--danger);background:var(--danger-soft)}
+.doc-chip.failed small{color:var(--danger);font-weight:500}
+.doc-chip-x{position:absolute;top:50%;right:4px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;
+  border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.doc-chip-x:hover{background:var(--line);color:var(--text)}
+
+/* the file's type: PDF, XLS, IMG... in its colour; a spinner while read, an alert when failed, a pin when saved */
+.doc-type{position:relative;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:none;font-size:.58rem;
+  font-weight:700;letter-spacing:.03em;color:#fff;background:var(--accent)}
+.doc-type.t-pdf{background:#d9453c} .doc-type.t-xls,.doc-type.t-csv{background:#1f8f4e} .doc-type.t-doc{background:#2f6fde}
+.doc-type.t-img{background:#8e4ec6} .doc-type.t-txt{background:#6b7280}
+.uploading > * > .doc-type,.uploaded > * > .doc-type,.processing > * > .doc-type,
+.doc-row.uploading > .doc-type,.doc-row.uploaded > .doc-type,.doc-row.processing > .doc-type{background:var(--hover)}
+.failed > * > .doc-type,.doc-row.failed > .doc-type{background:var(--danger)}
+.doc-saved-mark{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;
+  background:var(--accent);color:var(--accent-ink);border:2px solid var(--surface)}
+.doc-hint{margin:0 0 6px}
+
+/* the Files panel (a dialog; a bottom sheet on phones) */
+.doc-sheet .dialog-head h2{display:flex;align-items:center;gap:8px;min-width:0}
+.doc-sheet .dialog-head h2 svg{flex:none}
+.doc-files-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+.doc-files-tools .hint{margin:0 0 0 auto}
+.doc-rows{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.doc-row{display:flex;align-items:flex-start;gap:10px;padding:9px 8px 9px 10px;border:1px solid var(--line);border-radius:12px}
+.doc-row.focused{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.doc-row.failed{border-color:var(--danger);background:var(--danger-soft)}
+.doc-row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.doc-row-text b{font-size:.88rem;font-weight:500;overflow-wrap:anywhere}
+.doc-row-text small{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:.76rem;color:var(--muted)}
+.doc-row-error{font-size:.8rem;color:var(--danger);line-height:1.4}
+.doc-row-acts{display:flex;align-items:center;gap:2px;flex:none}
+.doc-row-acts .icon-btn.on{color:var(--accent)}
 .doc-badge{font-size:.68rem;padding:1px 6px;border-radius:99px;background:var(--surface);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .doc-badge.retained{background:var(--accent-soft);color:var(--accent);border-color:transparent}
-.att-act{border:0;background:transparent;color:var(--muted);width:24px;height:24px;border-radius:6px;display:grid;place-items:center;cursor:pointer;flex:none}
-.att-act:hover{background:var(--surface);color:var(--text)}
-.att-act.on{color:var(--accent)}
+
+/* the "+" menu */
+.doc-add{position:relative}
+.doc-add .menu{left:0;bottom:calc(100% + 8px);min-width:220px}
+.doc-add .menu button:disabled{opacity:.45}
+.doc-add .menu-note{padding-left:10px;margin:4px 0 0}
+
+/* "Removed X - Undo", just above the composer */
+.doc-toast{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:10px;
+  max-width:calc(100% - 16px);padding:4px 4px 4px 14px;border-radius:99px;background:var(--send);color:var(--send-ink);
+  font-size:.86rem;box-shadow:var(--menu-shadow);white-space:nowrap}
+.doc-toast span{overflow:hidden;text-overflow:ellipsis}
+.doc-toast .btn{color:inherit;font-weight:600}
+
+/* dropping files anywhere on the chat */
+.doc-drop{position:absolute;inset:8px;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  border:2px dashed var(--accent);border-radius:18px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);
+  font-weight:500;pointer-events:none}
+
 .saved-list{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .saved-list li{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .saved-list li > span{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -24,7 +88,53 @@
 .excerpt.page-text p{margin:0 0 .6em;padding:2px 4px;border-radius:6px}
 .excerpt.page-text p.cited{background:var(--accent-soft);outline:1px solid var(--accent)}
 .doc-chat .msg.user .msg-actions{margin:0 -6px 0 0}
+.doc-chat .msg-actions{flex-wrap:wrap}
 .doc-edit{width:min(560px,100%);display:flex;flex-direction:column;gap:6px}
 .doc-edit textarea{width:100%;resize:vertical;padding:10px 14px;border:1px solid var(--accent);border-radius:16px;background:var(--surface);color:var(--text);font:inherit}
 .doc-edit-bar{display:flex;justify-content:flex-end;gap:6px}
-@media (max-width:600px){.doc-expiry span{display:none}.doc-file{max-width:100%}}
+
+/* touch: bigger remove buttons on the chips */
+@media (hover:none),(pointer:coarse){
+  .doc-chip-main{padding-right:38px;min-height:44px}
+  .doc-chip-x{width:34px;height:34px;right:2px}
+}
+
+/* tablets and small laptops: room for fewer, narrower chips */
+
+/* phones */
+@media (max-width:600px){
+  .doc-top-acts{display:none}
+  .doc-more{display:block}
+  .doc-wide-only{display:none!important}
+  .doc-expiry{font-size:.7rem}
+
+  /* one line: "+" | text | send, with the chips (and any note) above */
+  .doc-chat .doc-composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"toast toast toast" "chips chips chips" "hint hint hint" "add input send";align-items:end;column-gap:6px;
+    padding:6px;border-radius:24px}
+  .doc-composer .composer-bar,.doc-composer .composer-tools{display:contents}
+  .doc-composer .doc-chips{grid-area:chips;margin:0 -6px 6px;padding:0 6px 2px}
+  .doc-composer .doc-hint{grid-area:hint;padding:0 6px}
+  .doc-composer .doc-add{grid-area:add}
+  .doc-composer textarea{grid-area:input;align-self:center;padding:8px 2px;max-height:160px}
+  .doc-composer .send-btn{grid-area:send}
+  .doc-chip-main{max-width:190px;gap:7px}
+  .doc-chip-text b{font-size:.78rem}
+  .doc-type{width:28px;height:28px}
+
+  /* dialogs become bottom sheets */
+  .dialog.doc-sheet{width:100%;max-width:100%;margin:auto 0 0;border-radius:18px 18px 0 0;border-bottom:0;
+    padding-bottom:env(safe-area-inset-bottom,0px)}
+  .dialog.doc-sheet .dialog-body{padding:10px 16px 18px}
+  .dialog.doc-sheet .dialog-body::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+  .doc-row{padding:8px 4px 8px 8px}
+  .doc-row-acts{gap:0}
+
+  /* the empty chat: all four suggestions, two by two */
+  .doc-chat .suggestion:nth-child(n+3){display:flex}
+  .doc-chat .suggestion span{-webkit-line-clamp:1}
+  .doc-chat .doc-privacy{font-size:.74rem}
+}
+@supports (height:100dvh){
+  @media (max-width:600px){ .dialog.doc-sheet .dialog-body{max-height:88dvh} }
+}

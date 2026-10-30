@@ -372,7 +372,7 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
                     answer.append(payload)
                 if kind == "replace":             # the answer was rewritten after the source check
                     answer[:] = [payload]
-                if kind == "sources":             # internal documents: admins only (own uploads stay visible)
+                if kind == "sources":             # admins only (source_policy); the log keeps them all
                     seen["sources"] = payload
                     payload = source_policy.sources_for(user, payload)
                 if kind == "state":
@@ -542,7 +542,7 @@ class AskIn(BaseModel):
 
 @router.post("/kb/ask", dependencies=[Depends(rate_limited)])
 def kb_ask(body: AskIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
-    """Answer a question from the Urban Money knowledge base, with the source files used."""
+    """Answer a question from the Urban Money knowledge base, with the source files used (admins only)."""
     from app.rag.chat import ask_kb
     res = _reserve(user, "chat", _size(body.question, body.history), needs_rag=True, session=um_session,
                    use_plan=body.use_plan)

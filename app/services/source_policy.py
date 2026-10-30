@@ -1,31 +1,42 @@
-"""Who may see where an answer came from.
+"""Who may see where an answer came from: one rule for New Chat, Document Chat and the PDF reports.
 
-Knowledge-base sources (file names, sheets, pages and the passages themselves: RM lists, payout sheets, code
-books) are internal documents, so only admins see them. Everyone else gets the answer without its sources.
-A user always sees the files they attached themselves. Applied on the server, to everything that leaves it:
-streamed answers, API replies, recommendation results and saved chats (old chats are cleaned when read).
+Sources (knowledge-base files, sheets, pages and passages; the passages of the user's own uploads; Document Chat
+passages; the app's calculation notes) are shown to admins only. Everyone else (customers and partners: role
+"user") gets the answer without them; the only cards they keep are public web pages (the lender's official site
+and other public pages an answer came from), which are not internal and let them check the answer at its source
+(decided 2026-10-30). Applied on the server to everything that leaves it: streamed answers, API
+replies, recommendation results, saved chats (old chats are cleaned when read), Document Chat's history and its PDF
+reports. The role comes from the signed-in session, never from the request.
+
+Hiding is only on the way out: retrieval, citations, answer checks, answer monitoring and support hand-offs keep
+the full sources on the server.
 """
 import copy
+import re
 from typing import Optional
+
+# [S1] knowledge base, [A1] the user's attachment, [D1] Document Chat passage, also as [S1, S2], [Source: S1] and
+# 【S1】: markers that point to sources a non-admin does not get. [W1] stays: its web card is shown.
+CITE_MARKERS = re.compile(r"\s?(?:\[\s*(?:sources?\s*:\s*)?[SAD]\d+(?:\s*(?:[,;&]|and)?\s*[SAD]?\d+)*\s*\]|【\s*[SAD]\d+[^】]{0,20}】)",
+                          re.I)
 
 
 def is_admin(user: Optional[dict]) -> bool:
     return bool(user) and user.get("role") == "admin"
 
 
-INTERNAL_BASIS = {"basis": True, "label": "Internal", "title": "9paisa knowledge base",
-                  "location": "Internal documents (details visible to admins)"}
-
-
 def sources_for(user: Optional[dict], sources):
-    """The answer's sources this user may see: all for admins; otherwise their own attachments, public web pages and
-    the app's own calculations, plus one generic "Internal" card (no file, sheet or passage) when the answer used
-    the knowledge base, so every user can tell where the answer came from."""
+    """The answer's sources this user may see: all of them for admins; public web pages only for anyone else."""
     if is_admin(user) or not sources:
         return sources
-    keep = [s for s in sources if isinstance(s, dict) and (s.get("attachment") or s.get("web") or s.get("app"))]
-    internal = any(isinstance(s, dict) and s.get("label") == "Internal" and not s.get("uncited") for s in sources)
-    return ([dict(INTERNAL_BASIS)] if internal else []) + keep
+    return [s for s in sources if isinstance(s, dict) and s.get("web") and not s.get("attachment")
+            and str(s.get("url") or "").startswith(("http://", "https://"))]
+
+
+def text_for(user: Optional[dict], text: str) -> str:
+    """The answer as shown to this user: for non-admins without the citation markers of sources they do not get
+    (the stored answer is not changed)."""
+    return text if is_admin(user) or not text else CITE_MARKERS.sub("", text)
 
 
 def result_for(user: Optional[dict], result: dict) -> dict:
@@ -36,7 +47,7 @@ def result_for(user: Optional[dict], result: dict) -> dict:
 
 
 def conversation_for(user: Optional[dict], data):
-    """A saved chat with document sources removed from every message (for non-admins)."""
+    """A saved chat with sources removed from every message (for non-admins)."""
     if is_admin(user) or not isinstance(data, dict) or not isinstance(data.get("messages"), list):
         return data
     out = copy.copy(data)

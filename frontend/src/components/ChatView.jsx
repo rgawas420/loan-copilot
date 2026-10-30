@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
+import { withoutCites } from "../sources.js";
 import CaseSheet from "./CaseSheet.jsx";
 import Composer from "./Composer.jsx";
 import Icon from "./Icon.jsx";
@@ -299,9 +300,8 @@ function FeedbackReasons({ onSend, onSkip }) {
   );
 }
 
-// Knowledge-base sources are internal: only admins see them. Users keep the answer (and their own uploads).
-const KB_CITE = /\s?(?:\[\s*(?:sources?:\s*)?S\d+(?:\s*(?:[,;&]|and)?\s*S?\d+)*\s*\]|【\s*S\d+[^】]{0,20}】)/gi;
-const userText = (t) => (t || "").replace(KB_CITE, "");
+// Sources and their markers are for admins only, except public web pages (../sources.js)
+const userText = withoutCites;
 
 const ERROR_TITLES = {
   RATE_LIMITED: "The AI service is busy right now.",
@@ -375,7 +375,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   const openCite = useCallback((ref) => setCiteSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
   const thinking = m.streaming && !m.text;
   const text = isAdmin ? m.text : userText(m.text);
-  const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.attachment || s.web || s.app || s.basis);
+  const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.web && !s.attachment);   // public pages only
   return (
     <div className={`msg assistant kind-answer${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true"></span>
@@ -508,7 +508,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink 
     <div className={`msg assistant kind-${m.kind}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className="logo" aria-hidden="true"></span>
       <div className="msg-body">
-        {m.kind === "result" ? <ResultView result={m.result} /> :
+        {m.kind === "result" ? <ResultView result={m.result} isAdmin={isAdmin} /> :
          m.kind === "question" ? <>
            <p className="q-text">{m.text}</p>
            {m.detail?.length > 0 && <ul className="q-detail">{m.detail.map((d) => <li key={d}>{d}</li>)}</ul>}

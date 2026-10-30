@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, streamDocChat } from "../api.js";
+import { withoutCites } from "../sources.js";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
@@ -43,7 +44,7 @@ function PassageDialog({ src, sid, onClose }) {
     finally { setLoading(false); }
   }
   return (
-    <dialog ref={ref} className="dialog wide" onClose={onClose} onCancel={onClose} aria-labelledby="dsrc-title">
+    <dialog ref={ref} className="dialog wide doc-sheet" onClose={onClose} onCancel={onClose} aria-labelledby="dsrc-title">
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="dsrc-title"><Icon name="file" size={18} /> {src.file}</h2>
@@ -105,11 +106,13 @@ function Sources({ sources, onOpen }) {
   );
 }
 
-function Answer({ m, sid, isLast, busy, onRegenerate, onRate, supportLink, onAskSupport }) {
+function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownload, supportLink, onAskSupport }) {
   const canAsk = m.id && !m.error && !m.streaming;
   const [src, setSrc] = useState(null);
   const [copied, copy] = useCopy();
+  const [saving, setSaving] = useState(false);
   const openCite = useCallback((ref) => setSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
+  const text = isAdmin ? m.text : withoutCites(m.text);   // sources and their [D#] markers: admins only
   return (
     <div className="msg assistant kind-answer">
       <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true"></span>
@@ -117,14 +120,14 @@ function Answer({ m, sid, isLast, busy, onRegenerate, onRate, supportLink, onAsk
         {m.streaming && !m.text && (
           <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{m.stage || "Thinking"}</p>
         )}
-        {m.text && <Markdown text={m.text} streaming={m.streaming} onCite={m.streaming ? null : openCite} />}
+        {text && <Markdown text={text} streaming={m.streaming} onCite={m.streaming || !isAdmin ? null : openCite} />}
         {m.unsupported?.length > 0 && (
           <p className="msg-flag">Check these figures against the document: {m.unsupported.join(", ")}</p>
         )}
         {m.error && (
           <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.error}</p></div></div>
         )}
-        {!m.streaming && <Sources sources={m.sources} onOpen={setSrc} />}
+        {!m.streaming && isAdmin && <Sources sources={m.sources} onOpen={setSrc} />}
         {!m.streaming && (m.text || m.error) && (
           <div className={`msg-actions${isLast ? " show" : ""}`}>
             {m.id && !m.error && (
@@ -144,6 +147,12 @@ function Answer({ m, sid, isLast, busy, onRegenerate, onRate, supportLink, onAsk
                       onClick={() => copy(plain(m.text))}><Icon name={copied ? "check" : "copy"} size={16} /></button>
             )}
             {canAsk && (
+              <button className="icon-btn subtle" aria-label={saving ? "Preparing PDF" : "Download as PDF report"}
+                      title={saving ? "Preparing PDF…" : "Download as PDF report"} disabled={saving}
+                      onClick={async () => { setSaving(true); try { await onDownload(m); } finally { setSaving(false); } }}>
+                <Icon name="download" size={16} /></button>
+            )}
+            {canAsk && (
               <button className="icon-btn subtle" aria-label="Ask support about this answer" title="Ask support about this answer"
                       onClick={() => onAskSupport(m.id)}><Icon name="chat" size={16} /></button>
             )}
@@ -156,42 +165,147 @@ function Answer({ m, sid, isLast, busy, onRegenerate, onRate, supportLink, onAsk
   );
 }
 
-function FileChip({ f, onRemove, onRetain, onRetry, expires, canSave = true }) {
-  const status = STATUS[f.status] || f.status;
-  const busy = f.status === "uploading" || f.status === "uploaded" || f.status === "processing";
+// Attached files, like the ChatGPT app: a single row of compact chips above the text box (type, a shortened name and
+// one word of status), and a Files panel (a bottom sheet on a phone) with everything else: full name, size, pages,
+// temporary or saved, the error of a failed file, retry, save and remove.
+const BUSY = new Set(["uploading", "uploaded", "processing"]);
+const TYPES = { pdf: "PDF", doc: "DOC", docx: "DOC", xls: "XLS", xlsx: "XLS", xlsb: "XLS", xlsm: "XLS", csv: "CSV",
+                txt: "TXT", md: "TXT", png: "IMG", jpg: "IMG", jpeg: "IMG", webp: "IMG", gif: "IMG", tif: "IMG", tiff: "IMG", bmp: "IMG" };
+
+function fileType(name) {
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  return TYPES[ext] || (ext ? ext.slice(0, 4).toUpperCase() : "FILE");
+}
+
+// "9paisa_Professional_GSTR3B_Credit_Appraisal.pdf" -> "9paisa_Profess…praisal.pdf": the start and the extension stay
+function shortName(name, max = 24) {
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 6 ? name.slice(dot) : "";
+  const base = ext ? name.slice(0, dot) : name;
+  const keep = Math.max(max - ext.length - 1, 6);
+  const tail = Math.floor(keep * 0.45);                 // the end often tells similar files apart (…_GSTR3B, …_Report)
+  return `${base.slice(0, keep - tail)}…${tail ? base.slice(-tail) : ""}${ext}`;
+}
+
+function TypeIcon({ f }) {
+  const t = fileType(f.name);
   return (
-    <li className={`att doc-file ${f.status}`} title={f.error || f.name}>
-      <span className="att-icon">{busy ? <span className="spinner" /> : <Icon name={f.status === "failed" ? "alert" : "file"} size={16} />}</span>
-      <span className="att-text">
-        <b>{f.name}</b>
-        <small>
-          {size(f.size)}{f.pages ? ` · ${f.pages} pages` : ""} · {f.status === "failed" ? (f.error || status) : status}
-          {f.id && f.status !== "failed" && (
-            <span className={`doc-badge ${f.mode}`}>{f.mode === "retained" ? "Saved" : `Temporary · ${timeLeft(expires)}`}</span>
-          )}
-        </small>
-      </span>
-      {f.id && f.status === "failed" && (
-        <button type="button" className="att-act" aria-label={`Retry ${f.name}`} title="Retry" onClick={() => onRetry(f)}>
-          <Icon name="refresh" size={13} />
-        </button>
-      )}
-      {f.id && f.status === "ready" && (canSave || f.mode === "retained") && (
-        <button type="button" className={`att-act${f.mode === "retained" ? " on" : ""}`} aria-pressed={f.mode === "retained"}
-                title={f.mode === "retained" ? "Saved for future chats (click to make temporary)" : "Save for future chats"}
-                aria-label={f.mode === "retained" ? `Make ${f.name} temporary` : `Save ${f.name} for future chats`}
-                onClick={() => onRetain(f, f.mode !== "retained")}>
-          <Icon name="pin" size={13} />
-        </button>
-      )}
-      {(f.id || f.status === "failed") && (
-        <button type="button" className="att-remove" aria-label={`Remove ${f.name} from this chat`} onClick={() => onRemove(f)}>
+    <span className={`doc-type t-${t.toLowerCase()}`} aria-hidden="true">
+      {BUSY.has(f.status) ? <span className="spinner" /> : f.status === "failed" ? <Icon name="alert" size={15} /> : t}
+      {f.mode === "retained" && f.status === "ready" && <span className="doc-saved-mark"><Icon name="pin" size={9} /></span>}
+    </span>
+  );
+}
+
+// A phone's chips are narrower: their names are shortened more, so CSS never cuts them a second time.
+const NARROW = "(max-width:600px)";
+const watchNarrow = (cb) => { const m = window.matchMedia(NARROW); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
+const useNarrow = () => useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false);
+
+function Chip({ f, onOpen, onRemove }) {
+  const narrow = useNarrow();
+  const failed = f.status === "failed";
+  const state = failed ? "Failed" : BUSY.has(f.status) ? STATUS[f.status] : f.pages ? `${f.pages} pages` : size(f.size);
+  return (
+    <li className={`doc-chip ${f.status}`}>
+      <button type="button" className="doc-chip-main" title={f.name} onClick={() => onOpen(f)}
+              aria-label={`${f.name}, ${failed ? "failed" : (STATUS[f.status] || f.status).toLowerCase()}${f.mode === "retained" ? ", saved" : ""}: show details`}>
+        <TypeIcon f={f} />
+        <span className="doc-chip-text"><b>{shortName(f.name, narrow ? 15 : 22)}</b><small>{state}</small></span>
+      </button>
+      {(f.id || failed) && (
+        <button type="button" className="doc-chip-x" aria-label={`Remove ${f.name} from this chat`} title="Remove" onClick={() => onRemove(f)}>
           <Icon name="x" size={12} />
         </button>
       )}
     </li>
   );
 }
+
+function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry }) {
+  const ref = useRef(null);
+  useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: "nearest" }); }, [focused]);
+  const failed = f.status === "failed";
+  return (
+    <li ref={ref} className={`doc-row ${f.status}${focused ? " focused" : ""}`}>
+      <TypeIcon f={f} />
+      <span className="doc-row-text">
+        <b>{f.name}</b>
+        <small>
+          {[size(f.size), f.pages ? `${f.pages} pages` : "", STATUS[f.status] || f.status].filter(Boolean).join(" · ")}
+          {f.id && !failed && (
+            <span className={`doc-badge ${f.mode}`}>{f.mode === "retained" ? "Saved" : `Temporary · ${timeLeft(expires)}`}</span>
+          )}
+        </small>
+        {failed && <span className="doc-row-error">{f.error || "This file could not be read."}</span>}
+      </span>
+      <span className="doc-row-acts">
+        {f.id && failed && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRetry(f)}><Icon name="refresh" size={14} />Retry</button>
+        )}
+        {f.id && f.status === "ready" && (canSave || f.mode === "retained") && (
+          <button type="button" className={`icon-btn subtle${f.mode === "retained" ? " on" : ""}`} aria-pressed={f.mode === "retained"}
+                  title={f.mode === "retained" ? "Saved for future chats (click to make temporary)" : "Save for future chats"}
+                  aria-label={f.mode === "retained" ? `Make ${f.name} temporary` : `Save ${f.name} for future chats`}
+                  onClick={() => onRetain(f, f.mode !== "retained")}><Icon name="pin" size={16} /></button>
+        )}
+        {(f.id || failed) && (
+          <button type="button" className="icon-btn subtle" aria-label={`Remove ${f.name} from this chat`} title="Remove from this chat"
+                  onClick={() => onRemove(f)}><Icon name="x" size={16} /></button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+function FilesDialog({ files, focus, expires, canSave, canAdd, max, onClose, onAdd, onSaved, ...acts }) {
+  const ref = useRef(null);
+  useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  const temporary = files.some((f) => f.id && f.mode !== "retained");
+  return (
+    <dialog ref={ref} className="dialog wide doc-sheet" onClose={onClose} onCancel={onClose} aria-labelledby="dfiles-title">
+      <div className="dialog-body">
+        <div className="dialog-head">
+          <h2 id="dfiles-title"><Icon name="file" size={18} /> Files in this chat ({files.length})</h2>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        </div>
+        <div className="doc-files-tools">
+          <button type="button" className="btn btn-sm" disabled={!canAdd} onClick={onAdd}><Icon name="plus" size={15} />Add files</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onSaved}><Icon name="folder" size={15} />Saved documents</button>
+          <span className="hint">{files.length} of {max}</span>
+        </div>
+        {temporary && expires && (
+          <p className="hint">Temporary files and this chat are deleted {timeLeft(expires)} after its last use. Pin a file to keep it for future chats.</p>
+        )}
+        {files.length ? (
+          <ul className="doc-rows">
+            {files.map((f) => <FileRow key={f.id || f.key} f={f} expires={expires} canSave={canSave}
+                                       focused={focus != null && (f.id || f.key) === focus} {...acts} />)}
+          </ul>
+        ) : <p className="hint">No files in this chat yet.</p>}
+      </div>
+    </dialog>
+  );
+}
+
+// Closes a menu on a click or tap outside it, or on Escape.
+function useDismiss(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const out = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc); };
+  }, [open, setOpen]);
+  return ref;
+}
+
+const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer:coarse)").matches;
+const UNDO_MS = 5000;
 
 function SavedDialog({ onClose, onAttach, attachedIds }) {
   const ref = useRef(null);
@@ -204,7 +318,7 @@ function SavedDialog({ onClose, onAttach, attachedIds }) {
     try { await api.docDeleteSaved(f.id); load(); } catch (e) { setError(e.message); }
   }
   return (
-    <dialog ref={ref} className="dialog wide" onClose={onClose} onCancel={onClose} aria-labelledby="saved-title">
+    <dialog ref={ref} className="dialog wide doc-sheet" onClose={onClose} onCancel={onClose} aria-labelledby="saved-title">
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="saved-title"><Icon name="folder" size={18} /> Saved documents</h2>
@@ -229,7 +343,7 @@ function SavedDialog({ onClose, onAttach, attachedIds }) {
   );
 }
 
-export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, sidebarOpen, onOpenSidebar, onUsage }) {
+export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, onNew, onDeleted, sidebarOpen, onOpenSidebar, onUsage }) {
   const [cfg, setCfg] = useState(null);
   const [session, setSession] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -240,7 +354,18 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   const [error, setError] = useState("");
   const [savedOpen, setSavedOpen] = useState(false);
   const [editing, setEditing] = useState(null);         // the last question's text while it is being edited
+  const [filesOpen, setFilesOpen] = useState(false);    // the Files panel: true, or the file (id or key) to show
+  const [addOpen, setAddOpen] = useState(false);        // the "+" menu
+  const [moreOpen, setMoreOpen] = useState(false);      // the header's "..." menu (phones)
+  const [hidden, setHidden] = useState([]);             // files removed a moment ago: gone here, removed after Undo time
+  const [undo, setUndo] = useState(null);               // the last of them: { id, name }
+  const [dragging, setDragging] = useState(false);
+  const removals = useRef(new Map());                   // file id -> { timer, sid }
+  const addRef = useDismiss(addOpen, setAddOpen);
+  const moreRef = useDismiss(moreOpen, setMoreOpen);
   const fileRef = useRef(null);
+  const cameraRef = useRef(null);
+  const inputRef = useRef(null);
   const abortRef = useRef(null);
   const scroller = useRef(null);
   const sidRef = useRef(sid);
@@ -273,6 +398,12 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
 
   const files = session?.files || [];
   const reading = files.some((f) => f.status === "uploaded" || f.status === "processing");
+  const shown = files.filter((f) => !hidden.includes(f.id));
+  const chips = [...pending, ...shown];                 // uploads on their way first: they appear at once
+  const maxFiles = cfg?.max_files || 10;
+  const readyCount = shown.filter((f) => f.status === "ready").length;
+  const stillReading = chips.filter((f) => BUSY.has(f.status));
+  const waitForFiles = stillReading.length > 0 && readyCount === 0;   // nothing readable yet: Send waits
   useEffect(() => {                                     // poll while files are being read
     if (!reading) return undefined;
     const t = setTimeout(() => refresh(), 1500);
@@ -284,6 +415,47 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  useLayoutEffect(() => {                               // the text box grows with the text, up to the CSS max-height
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
+  // Removing a file: it leaves the chat here at once, and on the server after the Undo time (or at once before a
+  // question is sent, or when the chat is left), so Undo needs nothing from the server.
+  const commitRemove = useCallback(async (fid) => {
+    const r = removals.current.get(fid);
+    if (!r) return;
+    clearTimeout(r.timer);
+    removals.current.delete(fid);
+    try { await api.docRemoveFile(r.sid, fid); } catch (e) { setError(e.message); }
+    if (r.sid === sidRef.current) await refresh(r.sid);
+    setHidden((h) => h.filter((x) => x !== fid));
+    setUndo((u) => (u?.id === fid ? null : u));
+  }, [refresh]);
+  const flushRemovals = useCallback(() => Promise.all([...removals.current.keys()].map(commitRemove)), [commitRemove]);
+  useEffect(() => () => { flushRemovals(); }, [sid, flushRemovals]);
+
+  function removeFile(f) {
+    if (!f.id) { setPending((c) => c.filter((p) => p.key !== f.key)); return; }   // an upload that never arrived
+    removals.current.set(f.id, { sid: sidRef.current, timer: setTimeout(() => commitRemove(f.id), UNDO_MS) });
+    setHidden((h) => [...h, f.id]);
+    setUndo({ id: f.id, name: f.name });
+  }
+
+  function undoRemove() {
+    const r = undo && removals.current.get(undo.id);
+    if (r) { clearTimeout(r.timer); removals.current.delete(undo.id); }
+    setHidden((h) => h.filter((x) => x !== undo?.id));
+    setUndo(null);
+  }
+  useEffect(() => {                                     // the Undo offer goes with its timer
+    if (!undo) return undefined;
+    const t = setTimeout(() => setUndo((u) => (u === undo ? null : u)), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo]);
+
   async function ensureSession() {
     if (sidRef.current) return sidRef.current;
     const s = await api.docCreate();
@@ -294,9 +466,16 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   }
 
   async function attach(list) {
-    const picked = [...(list || [])];
+    let picked = [...(list || [])];
     if (!picked.length) return;
     setError("");
+    const room = maxFiles - chips.length;
+    if (picked.length > room) {
+      setError(room > 0 ? `A chat holds up to ${maxFiles} files: ${picked.length - room} of these were not added.`
+                        : `This chat already has ${maxFiles} files. Remove one to add another.`);
+      picked = picked.slice(0, Math.max(room, 0));
+      if (!picked.length) return;
+    }
     let id;
     try { id = await ensureSession(); } catch (e) { setError(e.message); return; }
     const added = picked.map((f) => ({ key: Math.random().toString(36).slice(2), name: f.name, size: f.size, status: "uploading" }));
@@ -322,12 +501,13 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   // replaceLast: regenerate or edit - the chat's last question and its answer are replaced (here and on the server).
   async function send(q, { replaceLast = false } = {}) {
     const question = (q ?? text).trim();
-    if (!question || streaming) return;
+    if (!question || streaming || waitForFiles) return;
     if (q == null) setText("");
     setError("");
     setEditing(null);
     let id;
     try { id = await ensureSession(); } catch (e) { setError(e.message); return; }
+    await flushRemovals();                              // a file just removed is not read for this question
     const key = Math.random().toString(36).slice(2);
     setMessages((m) => {
       let cut = m.length;
@@ -369,6 +549,18 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
     try { await api.docFeedback(sid, m.id, next); } catch (e) { set(m.feedback); setError(e.message); }
   }
 
+  async function downloadPdf(m) {
+    setError("");
+    try {
+      const { blob, name } = await api.docAnswerPdf(sid, m.id);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { setError(e.message); }
+  }
+
   const lastUser = [...messages].reverse().find((x) => x.role === "user");
   const regenerate = () => lastUser && send(lastUser.text, { replaceLast: true });
 
@@ -380,64 +572,121 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
   const accept = (cfg?.extensions || []).join(",");
   const hours = cfg?.retention_hours ?? session?.retention_hours ?? 24;
   const empty = status === "ready" && !messages.length;
-  const chips = [...files, ...pending];
+  const full = chips.length >= maxFiles;
+  const camera = TOUCH && (cfg?.extensions || []).some((x) => /^\.(jpe?g|png)$/i.test(x));
+  const expiring = session?.expires_at && shown.some((f) => f.mode !== "retained");
+  const openFiles = (f) => { setAddOpen(false); setMoreOpen(false); setFilesOpen(f ? (f.id || f.key) : true); };
+  const openSaved = () => { setAddOpen(false); setMoreOpen(false); setFilesOpen(false); setSavedOpen(true); };
+  const pickFiles = (ref) => { setAddOpen(false); ref.current?.click(); };
+  const hint = waitForFiles ? `Reading ${stillReading.length === 1 ? "your document" : `${stillReading.length} documents`}… you can ask once one is ready.`
+    : stillReading.length ? `Still reading ${stillReading.map((f) => shortName(f.name, 28)).join(", ")}: this answer will not use ${stillReading.length === 1 ? "it" : "them"}.`
+    : "";
   const composer = (
-    <form className="composer doc-composer" onSubmit={(e) => { e.preventDefault(); send(); }}
-          onDragOver={(e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); }}
-          onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); attach(e.dataTransfer.files); } }}>
+    <form className={`composer doc-composer${chips.length ? " has-files" : ""}`} onSubmit={(e) => { e.preventDefault(); send(); }}
+          onClick={(e) => { if (e.target === e.currentTarget) inputRef.current?.focus(); }}>
+      {undo && (
+        <div className="doc-toast" role="status">
+          <span>Removed {shortName(undo.name, 30)}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={undoRemove}>Undo</button>
+        </div>
+      )}
       {chips.length > 0 && (
-        <ul className="attachments" aria-label="Documents in this chat">
-          {chips.map((f) => (
-            <FileChip key={f.id || f.key} f={f} expires={session?.expires_at} canSave={cfg?.save_enabled !== false}
-                      onRemove={(x) => (x.id ? act(() => api.docRemoveFile(sid, x.id)) : setPending((c) => c.filter((p) => p.key !== x.key)))}
-                      onRetain={(x, keep) => act(() => api.docRetain(sid, x.id, keep))}
-                      onRetry={(x) => act(() => api.docRetry(sid, x.id))} />
-          ))}
+        <ul className="doc-chips" aria-label={`Documents in this chat (${chips.length})`}>
+          {chips.map((f) => <Chip key={f.id || f.key} f={f} onOpen={openFiles} onRemove={removeFile} />)}
         </ul>
       )}
+      {hint && <p className="composer-hint doc-hint">{hint}</p>}
       <label htmlFor="doc-input" className="sr-only">Ask about your documents</label>
-      <textarea id="doc-input" rows={1} value={text} maxLength={4000} enterKeyHint="send"
-                placeholder={chips.length ? "Ask anything about these documents" : "Attach a document, then ask about it"}
+      <textarea id="doc-input" ref={inputRef} rows={1} value={text} maxLength={4000} enterKeyHint="send"
+                placeholder={chips.length ? "Ask about these documents" : "Attach a document, then ask"}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
       <div className="composer-bar">
         <div className="composer-tools">
-          <button type="button" className="tool-btn" aria-label="Attach files" title="Attach PDF, Word, Excel, CSV, text or images"
-                  disabled={files.length + pending.length >= (cfg?.max_files || 10)} onClick={() => fileRef.current?.click()}>
-            <Icon name="plus" size={18} />
-          </button>
+          <div className="doc-add" ref={addRef}>
+            <button type="button" className="tool-btn" aria-label="Add files" title="Add PDF, Word, Excel, CSV, text or images"
+                    aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)}>
+              <Icon name="plus" size={18} />
+            </button>
+            {addOpen && (
+              <div className="menu up" role="menu">
+                <button type="button" role="menuitem" disabled={full} onClick={() => pickFiles(fileRef)}>
+                  <Icon name="file" />{TOUCH ? "Upload from device" : "Upload files"}</button>
+                {camera && (
+                  <button type="button" role="menuitem" disabled={full} onClick={() => pickFiles(cameraRef)}><Icon name="image" />Take a photo</button>
+                )}
+                <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />Saved documents</button>
+                {full && <p className="menu-note">This chat has {maxFiles} files, the most it can hold.</p>}
+              </div>
+            )}
+          </div>
           <input ref={fileRef} type="file" multiple hidden accept={accept}
                  onChange={(e) => { attach(e.target.files); e.target.value = ""; }} />
-          <button type="button" className="mode-btn" onClick={() => setSavedOpen(true)}>
+          {camera && <input ref={cameraRef} type="file" hidden accept="image/*" capture="environment"
+                            onChange={(e) => { attach(e.target.files); e.target.value = ""; }} />}
+          <button type="button" className="mode-btn doc-wide-only" onClick={openSaved}>
             <Icon name="folder" size={15} />Saved documents
           </button>
+          {chips.length > 0 && (
+            <button type="button" className="mode-btn doc-wide-only" onClick={() => openFiles()}>
+              <Icon name="file" size={15} />Files ({chips.length})
+            </button>
+          )}
         </div>
         {streaming ? (
           <button type="button" className="send-btn stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
             <span className="stop-square" />
           </button>
         ) : (
-          <button type="submit" className="send-btn" aria-label="Send" disabled={!text.trim()}><Icon name="send" size={18} /></button>
+          <button type="submit" className="send-btn" aria-label="Send" disabled={!text.trim() || waitForFiles}><Icon name="send" size={18} /></button>
         )}
       </div>
     </form>
   );
 
+  const dragFiles = (e) => e.dataTransfer?.types?.includes("Files");
   return (
-    <div className={`chat-main doc-chat${empty ? " is-empty" : ""}`}>
-      <header className="topbar">
+    <div className={`chat-main doc-chat${empty ? " is-empty" : ""}`}
+         onDragEnter={(e) => { if (dragFiles(e)) { e.preventDefault(); setDragging(true); } }}
+         onDragOver={(e) => { if (dragFiles(e)) e.preventDefault(); }}
+         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
+         onDrop={(e) => { setDragging(false); if (e.dataTransfer?.files?.length) { e.preventDefault(); attach(e.dataTransfer.files); } }}>
+      <header className="topbar doc-top">
         {!sidebarOpen && (
           <button className="icon-btn" aria-label="Open sidebar" onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
         )}
-        <h1 className="top-title" title={session?.title || "Document Chat"}>{session?.title || "Document Chat"}</h1>
-        {session?.expires_at && files.some((f) => f.mode !== "retained") && (
-          <span className="doc-expiry" title="Temporary files and this chat are deleted after this much inactivity">
-            <Icon name="pulse" size={14} />Deleted in {timeLeft(session.expires_at)} if unused
-          </span>
-        )}
-        <button className="icon-btn" aria-label="New document chat" title="New document chat" onClick={onNew}><Icon name="compose" size={20} /></button>
-        {sid && <button className="icon-btn" aria-label="Delete this chat" title="Delete this chat" onClick={deleteChat}><Icon name="trash" size={18} /></button>}
+        <div className="doc-titles">
+          <h1 className="top-title" title={session?.title || "Document Chat"}>{session?.title || "Document Chat"}</h1>
+          {expiring && (
+            <small className="doc-expiry" title="Temporary files and this chat are deleted after this much inactivity">
+              <Icon name="pulse" size={12} />Deleted in {timeLeft(session.expires_at)} if unused
+            </small>
+          )}
+        </div>
+        <span className="doc-top-acts">
+          <button className="icon-btn" aria-label="New document chat" title="New document chat" onClick={onNew}><Icon name="compose" size={20} /></button>
+          {sid && <button className="icon-btn" aria-label="Delete this chat" title="Delete this chat" onClick={deleteChat}><Icon name="trash" size={18} /></button>}
+        </span>
+        <div className="doc-more" ref={moreRef}>
+          <button className="icon-btn" aria-label="Chat options" aria-haspopup="menu" aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((o) => !o)}><Icon name="more" size={20} /></button>
+          {moreOpen && (
+            <div className="menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onNew(); }}><Icon name="compose" />New document chat</button>
+              {chips.length > 0 && (
+                <button type="button" role="menuitem" onClick={() => openFiles()}><Icon name="file" />Files ({chips.length})</button>
+              )}
+              <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />Saved documents</button>
+              {expiring && <p className="menu-note">Deleted in {timeLeft(session.expires_at)} if unused, except saved files.</p>}
+              {sid && (
+                <button type="button" role="menuitem" className="danger-text" onClick={() => { setMoreOpen(false); deleteChat(); }}>
+                  <Icon name="trash" />Delete chat</button>
+              )}
+            </div>
+          )}
+        </div>
       </header>
+      {dragging && <div className="doc-drop" aria-hidden="true"><Icon name="file" size={28} />Drop files to add them to this chat</div>}
 
       <div className="thread-scroll" ref={scroller}>
         {status === "loading" && <div className="thread"><p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>Loading chat</p></div>}
@@ -461,7 +710,7 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
             </p>
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (
-                <button key={s.label} className="suggestion" disabled={!files.some((f) => f.status === "ready") || streaming}
+                <button key={s.label} className="suggestion" disabled={!readyCount || streaming}
                         onClick={() => send(s.text)}><b>{s.label}</b><span>{s.text}</span></button>
               ))}
             </div>
@@ -473,8 +722,8 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
             {messages.map((m, i) => {
               const isLast = i === messages.length - 1;
               if (m.role !== "user") {
-                return <Answer key={m.key} m={m} sid={sid} isLast={isLast} busy={streaming} onRegenerate={regenerate} onRate={rate}
-                               supportLink={m.id ? supportLinks[String(m.id)] : null} onAskSupport={askSupport} />;
+                return <Answer key={m.key} m={m} sid={sid} isAdmin={isAdmin} isLast={isLast} busy={streaming} onRegenerate={regenerate} onRate={rate}
+                               onDownload={downloadPdf} supportLink={m.id ? supportLinks[String(m.id)] : null} onAskSupport={askSupport} />;
               }
               const editable = m === lastUser && !streaming;
               return (
@@ -520,8 +769,15 @@ export default function DocumentChat({ sid, onSid, onChanged, onNew, onDeleted, 
           <p className="fineprint">Facts come from your documents (general explanations are marked) and can still be wrong: check the cited page.</p>
         </div>
       )}
+      {filesOpen && (
+        <FilesDialog files={chips} focus={filesOpen === true ? null : filesOpen} expires={session?.expires_at}
+                     canSave={cfg?.save_enabled !== false} canAdd={!full} max={maxFiles}
+                     onClose={() => setFilesOpen(false)} onAdd={() => fileRef.current?.click()} onSaved={openSaved}
+                     onRemove={removeFile} onRetain={(x, keep) => act(() => api.docRetain(sid, x.id, keep))}
+                     onRetry={(x) => act(() => api.docRetry(sid, x.id))} />
+      )}
       {savedOpen && (
-        <SavedDialog attachedIds={files.map((f) => f.id)} onClose={() => setSavedOpen(false)}
+        <SavedDialog attachedIds={shown.map((f) => f.id)} onClose={() => setSavedOpen(false)}
                      onAttach={async (f) => {
                        try { const id = await ensureSession(); await api.docAttachSaved(id, f.id); refresh(id); onChanged?.(); }
                        catch (e) { setError(e.message); }

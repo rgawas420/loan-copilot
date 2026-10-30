@@ -176,6 +176,17 @@ Cost per question is about $0.0003–0.0005 of input at that price (1.8k–3.4k 
   100% in every setup (300 pages was 90%); paraphrased questions keyword 67% (was 33%), hybrid 33% (was 0%).
 - **Conversation.** The last 12 messages go with each question: the last two exchanges nearly whole (1,500
   characters each), older ones shortened to 300. Answers can be up to 4,000 tokens long.
+- **PDF report.** The download button under an answer (`GET /api/doc-chat/sessions/{sid}/messages/{mid}/pdf`,
+  `app/services/doc_chat_report.py`) turns the stored answer into a branded A4 report, with no AI call: report
+  details, the question, the answer's own top headings as numbered sections, and any figures the check could not
+  find. Admins also get the documents table, the [D#] markers and the sources with their passages (`?sources=false`
+  leaves them out); nobody else ever does, whatever the request says (`app/services/source_policy.py`, which also
+  keeps sources out of the chat's streamed answers and history for non-admins). Every report has the same header (logo,
+  report ID, date) and footer (confidential line, page X of Y). Only the title follows the document type (bank
+  statement, GST, ITR, financials, bureau report, salary, loan papers, or "Document Analysis"), worked out from the
+  file names, the question and the answer. Fonts and logo are in `app/assets/report` (Noto Sans, OFL, because the
+  PDF base fonts have no ₹). Cell and box shading is painted by the module, not by CSS: pymupdf's Story repaints
+  earlier pages' CSS backgrounds on every later page.
 
 ## 7. Known limits
 

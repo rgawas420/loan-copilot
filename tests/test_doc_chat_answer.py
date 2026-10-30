@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 from app.rag import doc_chat_answer, rerank, retrieval, vectorstore
-from app.services import doc_chat_process as process, doc_chat_store as store
+from app.services import accounts, doc_chat_process as process, doc_chat_store as store
 from tests.test_attachment_search import FakeEmbeddings
 from tests.test_chat_stream import _events
 from tests.test_doc_chat_process import FILLER, _pdf, _policy
@@ -52,12 +52,17 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(retrieval, "keyword_hits", no_kb)
 
 
-def _setup(monkeypatch, llm=None, files=(("hdfc-lap.pdf", None),)):
+def _setup(monkeypatch, llm=None, files=(("hdfc-lap.pdf", None), ), admin=True):
+    """admin: these tests check the citations themselves, which only admins receive (source_policy)."""
     llm = llm or FakeLLM()
     monkeypatch.setattr(doc_chat_answer, "get_llm", lambda kind="fast", max_tokens=None: llm)
     c = TestClient(app)
     u = c.post("/api/auth/register", json={"email": f"da-{uuid.uuid4().hex[:8]}@example.com", "name": "A",
                                            "password": "correct-horse"}).json()["user"]
+    if admin != (u["role"] == "admin"):
+        if not admin:                                     # the very first account is an admin: take another one
+            return _setup(monkeypatch, llm, files, admin)
+        accounts.update_user(u["id"], -1, role="admin")
     sid = c.post("/api/doc-chat/sessions", json={}).json()["id"]
     for name, data in files:
         f = c.post(f"/api/doc-chat/sessions/{sid}/files", files={"file": (name, io.BytesIO(data or _policy()))}).json()
@@ -70,6 +75,19 @@ def _ask(c, sid, q):
     assert r.status_code == 200, r.text
     ev = _events(r.text)
     return ev, "".join(p for k, p in ev if k == "token"), next((p for k, p in ev if k == "sources"), None)
+
+
+def test_non_admins_get_the_answer_but_never_its_sources(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, admin=False)
+    assert u["role"] == "user"
+    ev, text, sources = _ask(c, sid, "What is the processing fee?")
+    assert sources == [] and "1% of the loan amount plus GST" in text and "hdfc-lap.pdf" not in str(ev)
+    msgs = c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"]
+    assert msgs[1]["sources"] == [] and msgs[1]["text"] == llm.answer               # the answer itself unchanged
+    stored = store.messages(u["id"], sid)[1]["sources"]                              # kept on the server
+    assert stored and stored[0]["file"] == "hdfc-lap.pdf"
+    _, again, sources = _ask(c, sid, "what is the  processing fee?")                 # a reused answer too
+    assert sources == [] and again == text
 
 
 def test_an_answer_from_page_30_cited_by_file_and_page(monkeypatch):
