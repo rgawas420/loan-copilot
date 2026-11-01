@@ -51,6 +51,20 @@ def test_the_planner_sees_a_relevant_catalogue_not_all_160_formulas():
     assert doc_calc.relevant("now with 48 months", previous=prev)[0] == "education.max_loan"
 
 
+def test_code_routes_a_named_product_even_when_the_planner_picks_plain_foir():
+    plain = Plan(calculate=True, items=[Item(formula="loan.foir", inputs=_user(monthly_income="1,00,000")
+                                             + [Pick(input="existing_emis", source="user", value="20,000")])])
+    p = doc_calc.route_eligibility(plain, "How much home loan can he get?", "", None)
+    assert [i.formula for i in p.items] == ["eligibility.hl"]
+    assert {x.input for x in p.items[0].inputs} == {"monthly_income", "existing_emi"}
+    vague = doc_calc.route_eligibility(plain, "How much loan can he get?", "", None)
+    assert vague.ask_product and not vague.items
+    later = doc_calc.route_eligibility(plain, "How much loan can he get?", "we discussed his car loan", None)
+    assert [i.formula for i in later.items] == ["eligibility.car"]                     # named earlier in the chat
+    asked = Plan(calculate=True, items=[Item(formula="loan.foir")])
+    assert doc_calc.route_eligibility(asked, "calculate FOIR", "", None) is asked       # not an eligibility question
+
+
 # ------------------------------------------------------------------ through Document Chat
 def test_an_unclear_product_is_asked_for_not_guessed(monkeypatch):
     c, u, sid, llm = _setup(monkeypatch, files=(("statement.txt", _statement()),))

@@ -370,9 +370,17 @@ CONVERSATION (context only):
 
 QUESTION: {question}
 
-Return JSON only: {{"calculate": true, "uses_previous": false, "items": [{{"formula": "loan.foir", "inputs":
+Return JSON only, in this shape (every "user" or "passage" pick carries "value", the figure exactly as written):
+{{"calculate": true, "uses_previous": false, "items": [{{"formula": "loan.foir", "inputs":
 [{{"input": "monthly_income", "source": "fact", "fact": "F12"}}, {{"input": "existing_emis", "source": "fact",
-"fact": "F14", "label": "HDFC"}}]}}], "exclude": [], "ask_product": false}}"""
+"fact": "F14", "label": "HDFC"}}]}}], "exclude": [], "ask_product": false}}
+Another example, for "How much home loan can he get? Income 1,00,000, EMI 20,000, property 48 lakh, ICICI":
+{{"calculate": true, "uses_previous": false, "items": [{{"formula": "eligibility.hl", "inputs":
+[{{"input": "monthly_income", "source": "user", "value": "1,00,000"}}, {{"input": "existing_emi", "source": "user",
+"value": "20,000"}}, {{"input": "value", "source": "user", "value": "48 lakh"}}, {{"input": "lender", "source":
+"user", "value": "ICICI"}}]}}], "exclude": [], "ask_product": false}}
+And for "How much loan can he get?" with no product named anywhere: {{"calculate": false, "items": [],
+"ask_product": true}}"""
 
 
 def wanted(question: str, previous: Optional[list]) -> bool:
@@ -840,6 +848,29 @@ class Outcome:
         return ("CALCULATION (computed by the app with the formula library; copy every figure exactly)", "\n\n".join(blocks))
 
 
+def route_eligibility(plan: Optional[Plan], question: str, history_text: str, previous: Optional[list]) -> Optional[Plan]:
+    """The planner's choice checked by code for an eligibility question (a live model once answered "How much home
+    loan can he get?" with a plain FOIR, and "How much loan can he get?" without asking the product):
+      - a product named in the question (or the conversation) gets that product's eligibility formula, keeping the
+        planner's picks for its inputs;
+      - no product named, nothing previous and no eligibility formula chosen: ask for the product."""
+    if plan is None or not ELIGIBILITY.search(question or "") or plan.uses_previous:
+        return plan
+    if any(i.formula.startswith("eligibility.") for i in plan.items):
+        return plan
+    pid = product_named(question) or product_named(history_text or "")
+    if pid:
+        f = formulas.get(f"eligibility.{pid}")
+        names = {i.name for i in f.inputs}
+        picks = [p for i in plan.items for p in i.inputs if p.input in names]
+        picks += [p.model_copy(update={"input": "existing_emi"}) for i in plan.items for p in i.inputs
+                  if p.input == "existing_emis" and p.source == "user"]
+        return Plan(calculate=True, items=[Item(formula=f.id, inputs=picks)], exclude=plan.exclude)
+    if not previous:
+        return Plan(calculate=False, items=[], ask_product=True)
+    return plan
+
+
 def previous_calc(history: List[dict]) -> Optional[list]:
     for m in reversed(history):
         if m["role"] == "assistant":
@@ -857,6 +888,7 @@ def run(question: str, files: List[dict], answer_passages, history: List[dict], 
     size = sum(len(p.text) for p in answer_passages)
     passages = answer_passages if size <= MAX_PASSAGE_CHARS else doc_chat_search.search(question, files, PLAN_BUDGET)
     plan = _plan(question, fs, passages, previous, history_text)
+    plan = route_eligibility(plan, question, history_text, previous)
     if plan is not None and plan.ask_product and not plan.items and ELIGIBILITY.search(question):
         return Outcome([], [], [], ask=PRODUCT_QUESTION)
     if plan is None or not plan.calculate or not plan.items:
