@@ -32,7 +32,8 @@ STANDARD, REGULATOR, COMMITTEE, PRACTICE = "standard", "regulator", "committee",
 @dataclass(frozen=True)
 class Input:
     name: str
-    unit: str                         # "₹", "₹ per month", "% p.a.", "years", "fraction", "₹ by month", "text"
+    unit: str                         # "₹", "₹ per month", "% p.a.", "years", "months", "fraction", "times", "days",
+                                      # "₹ by month", "₹ by name", "₹ by period", "yes/no", "text"
     description: str
     required: bool = True
 
@@ -362,6 +363,15 @@ def _max_by_foir(v: dict) -> calc.Result:
     if not room:
         r.warnings.append("existing EMIs already use the whole FOIR: no room for a new EMI")
     return r
+
+
+# The 9paisa formula masters (2026-11-01): app/rag/formula_masters.py, arithmetic in app/rag/calc_masters.py.
+from app.rag import formula_masters as _masters  # noqa: E402  (needs the classes above)
+
+for _f in _masters.build():
+    if _f.id in FORMULAS:
+        raise ValueError(f"duplicate formula id {_f.id}")
+    FORMULAS[_f.id] = _f
 
 
 def get(fid: str) -> Optional[Formula]:

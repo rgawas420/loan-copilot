@@ -420,6 +420,23 @@ def _parse(raw: Optional[str], unit: str) -> Optional[float]:
             return None
         v = float(m.group())
         return v / 12 if re.search(r"month|\bmo\b|\bm\b", s, re.I) else v
+    if unit == "months":
+        m = re.search(r"\d+(?:\.\d+)?", s.replace(",", ""))
+        if not m:
+            return None
+        v = float(m.group())
+        return v * 12 if re.search(r"year|\byrs?\b|\by\b", s, re.I) else v
+    if unit == "yes/no":                                   # a "no" wins: "not acceptable" is a no
+        if re.search(r"\b(no|n|false|not|rejected|unacceptable|0)\b", s, re.I):
+            return False
+        if re.search(r"\b(yes|y|true|accepted|acceptable|clear|approved|1)\b", s, re.I):
+            return True
+        return None
+    if unit == "text":
+        return s.strip().lower() or None
+    if unit in ("times", "days", "count", "km", "hours", "sq ft"):
+        m = re.search(r"-?\d+(?:\.\d+)?", s.replace(",", ""))
+        return float(m.group()) if m else None
     return num(s)
 
 
@@ -557,9 +574,9 @@ def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passa
             if unit.endswith("by name") and not isinstance(x.value, dict):
                 named[p.input][p.label or x.label] = v
                 continue
-            if isinstance(x.value, dict) != (unit.endswith("by month") or unit.endswith("by name")):
+            if isinstance(x.value, dict) != unit.endswith(("by month", "by name", "by period")):
                 rejected.append(f"{p.input}: {x.id} ({x.label}) is {'month by month' if isinstance(x.value, dict) else 'one figure'}, "
-                                f"but the input needs {'figures by month' if unit.endswith('by month') else 'one figure'}")
+                                f"but the input needs {'figures by period' if unit.endswith(('by month', 'by period')) else 'one figure'}")
                 continue
         elif p.source == "passage":
             try:
@@ -576,7 +593,7 @@ def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passa
                 rejected.append(f"{p.input}: \"{raw}\" is not a figure")
                 continue
             ocr = "OCR" in (ps.label or "")
-            if unit.endswith("by month"):
+            if unit.endswith(("by month", "by period")):
                 rejected.append(f"{p.input}: needs figures by month, not one quoted figure")
                 continue
             v = Value(val, raw, f"{ps.file} · {ps.label}: “{quote[:160]}”",
@@ -591,7 +608,7 @@ def resolve(picks: List[Pick], units: Dict[str, str], fs: Dict[str, Fact], passa
             if val is None:
                 rejected.append(f"{p.input}: \"{raw}\" is not a figure")
                 continue
-            if unit.endswith("by month"):
+            if unit.endswith(("by month", "by period")):
                 rejected.append(f"{p.input}: needs figures by month, not one figure")
                 continue
             v = Value(val, raw, "your message", "given by you", hypothetical=p.hypothetical)
