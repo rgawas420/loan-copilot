@@ -120,10 +120,17 @@ Every new formula gets at least one hand-worked test case. The workbooks' own QA
 
 All workbook EXAMPLE and illustrative values (FOIR 0.35–1.0, LTV 0.4–1.0, DSCR 1.25, card factor 5%, multipliers, haircuts) are stored as ILLUSTRATIVE. Whenever one is used, the answer says so.
 
-## 7. Next (Stage 1, after your answers)
+## 7. Implementation status (2026-11-02)
 
-1. Add the new formulas and calculators to the registry, each with hand-worked tests.
-2. Port the workbook QA sheets and worked examples as tests.
-3. Run the unit suite.
+| Stage | Commit | What |
+|---|---|---|
+| 1 | 07bbfa7 | 121 formulas with hand-worked cases; the workbooks' QA sheets and default calculators as tests |
+| 2 | 873cc57 | 17 product profiles (`eligibility.<product>`), lender parameter sets with admin approval |
+| 3 | c7a4945 | Document Chat routing, the ask-for-product question, the answer layout, the app-table fallback |
+| 4 | this commit | `DOCUMENT_CHAT.md` §8 |
 
-Golden tests will not be run without your OK. Nothing will be deployed.
+All four stages are on the `byok` branch. Still open:
+- deploy
+- a browser check with the live model
+- a golden run (each needs your OK)
+- admin approval of formulas and lender sets

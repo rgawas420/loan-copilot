@@ -251,7 +251,66 @@ one-formula calculation stays with it; banking questions — ABB, BTO, bounces �
   loan amount and existing principal repayments replace them) and the verdict, 6 credit concerns and the
   documents to ask for. Up to 7,000 answer tokens.
 
-**Cost.** Only questions that look like a calculation, an eligibility check or a question about requirements call the fast model (one call to plan; for a policy, one more per file, once). Arithmetic adds no model cost.
+**Formula masters (added 2026-11-02).** The 9paisa formula workbooks (17 eligibility masters: PL, BL, HL, LAP, LRD, working capital, MSME/CGTMSE, RECHECKED, machinery, machinery refinance, construction equipment, medical equipment, CV, car, education, construction finance, builder project finance) are in the library as tested code, never as executable Excel. The workbook-by-workbook inventory, the 18 workbook mistakes that were *not* copied, and the four decisions are in `FORMULA_MASTERS_AUDIT.md`.
+- *Formulas* (`app/rag/formula_masters.py`, arithmetic in `app/rag/calc_masters.py`): 121 more:
+  - amortisation (EMI factor, reverse EMI, tenure and rate from an EMI, outstanding, part-prepayment, balloon, stress, flat-to-reducing, APR, schedule, NPV / IRR);
+  - income programs (salaried, joint, variable pay, ITR net profit with optional add-backs, GST margin / multiplier, banking surrogate, professional receipts, EBITDA, rent, operating surplus, education);
+  - obligations, FOIR and its variants, and LTV / LTC / DSCR caps;
+  - the lowest-cap rule (`loan.indicative`), LRD, margins and asset / age gates;
+  - BT, top-up, fees, net disbursal and refinance;
+  - about 40 ratios, working-capital days, MPBF variants, drawing power (both creditor methods), CGTMSE screening, construction and project metrics, and education moratorium maths.
+
+  Each formula has a hand-worked case, and the workbooks' QA sheets and default calculators are tests (`tests/test_formula_masters.py`). All are *Pending approval* or *Lender-configurable* until an admin approves them.
+- *Products* (`app/rag/products.py`, formulas `eligibility.<product>`): 17 profiles. Each lists the caps whose minimum is the indicative loan, its gates and its illustrative defaults. Every cap within ₹1 of the lowest is named as binding.
+
+  | Rule | How it works |
+  |---|---|
+  | Unsecured loans | LTV is never applied (PL, BL, unsecured professional) |
+  | LTC | Only for self-construction and builder loans |
+  | Builder funding need | Caps the loan |
+  | Promoter shortfall | A funding gap; it never raises the loan |
+  | Education | FOIR is tested on the EMI after moratorium interest is added to the loan |
+  | Working capital | Drawing power, MPBF and the turnover method are shown side by side |
+  | LRD | 90% of the mortgaged property's rent; existing EMIs are not subtracted |
+  | DSCR | Cash = PAT + depreciation + interest, unless the documents or the user give CFADS |
+
+  Gates: a minimum ticket, security not legally acceptable, and asset age at maturity or residual life. A missing input gives "To calculate this I need: …" with where it is usually found.
+- *Lender parameters* (`app/rag/lender_params.py`; Admin console → Document Chat → Lender parameters): the FOIR, LTV, LTV bands by loan size, LTV by property type, LTC, minimum DSCR, caps and tenure used for a named lender.
+  - They are seeded from the masters' lender evidence: 24 PENDING sets (HL, LAP, BL and machinery lenders) and 2 ILLUSTRATIVE CV samples.
+  - An admin adds a set (a source is required) and approves the exact version they checked. An edit is a new version and goes back to PENDING. An illustrative set can never be verified.
+  - Every lender number in an answer is labelled:
+
+  | Label | Meaning |
+  |---|---|
+  | given | from the user or the documents |
+  | lender policy (verified) | from a set an admin approved |
+  | lender evidence, pending verification | from a set nobody has approved yet |
+  | illustrative default, not a lender rule | from the workbook's example values |
+
+  Nothing illustrative or pending is ever called a lender's policy.
+- *Status* of an eligibility result:
+
+  | Status | When |
+  |---|---|
+  | Unverified | Any lender number used is not from a verified set (an indicative figure is never a match), or a gate fails on unverified numbers |
+  | Conditional Match | Every lender number used is from a verified set, and the request is within the limit. Credit, bureau, legal and document checks are still pending |
+  | Not Suitable | Every lender number used is from a verified set, and the request exceeds the limit, there is no capacity, or a gate fails |
+
+  A workbook's NUMERIC_PASS / "PASS - NUMERIC ONLY" is never shown.
+- *Routing* (`app/rag/doc_calc.py`):
+  - The planner sees at most 45 relevant formulas: the previous calculation's, those whose keywords the question uses, every product's eligibility formula for an eligibility question, and a core set.
+  - An eligibility question goes to the named product's eligibility formula. If no product is named, the answer asks which loan it is.
+  - A named product's eligibility ("machinery loan on these financials") is calculated even beside financial statements, whose line items are its facts. Other questions on financials keep the full analysis.
+  - Lender numbers come only from the user, a passage or a fact. The AI never supplies them from its own knowledge.
+  - Answers add **Binding constraint**, **Parameters**, **Status** and **Please provide**, and end with "Indicative calculation only…".
+- *Number check:* a calculation answer that still has a figure the app did not compute, after one correction, is replaced by the app's own table (`meta.calc_template`).
+- *To approve:*
+  1. Formulas → check a formula's source, method and cases, then Approve.
+  2. Lender parameters → check the source (circular, sanction terms, product page and date), then Approve.
+
+  Neither approval makes an answer a sanction.
+
+**Cost.** Only questions that look like a calculation, an eligibility check or a question about requirements call the fast model (one call to plan; for a policy, one more per file, once). Arithmetic adds no model cost. The planning prompt carries at most 45 formulas, however large the library grows.
 
 ## 9. GST analysis
 
