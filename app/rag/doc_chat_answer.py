@@ -379,7 +379,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # ABB, BTO, cheque counts and loan EMI" is the analysis: a formula plan read "loan EMI" as an EMI to compute from
     # a principal). A formula (FOIR, DSCR, eligibility) or a what-if still gets the calculation.
     plain_period = period_data and not (_FORMULA.search(question) or doc_calc.previous_calc(history))
-    if use_llm and not no_gst and not fin and not gst_an and not plain_period and \
+    # A named product's eligibility ("machinery loan on these financials") is the product calculation even beside
+    # financial statements (their line items are its facts); other questions on financials keep the analysis.
+    if use_llm and not no_gst and (not fin or doc_calc.product_eligibility(question)) and not gst_an and not plain_period and \
             doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
             not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
@@ -520,6 +522,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                 yield "replace", answer
         except Exception as e:
             log.warning("Answer correction failed: %s", type(e).__name__)
+    # A calculation answer may carry only the app's figures: one it did not compute survives the correction, so the
+    # app's own table replaces the model's text.
+    template_used = False
+    if calc and figures:
+        answer, figures, template_used = calc.template(cite), [], True
+        yield "replace", answer
     sources = _sources(answer, passages)
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
@@ -530,7 +538,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
                 {"condition": c.condition.label, "threshold": c.condition.shown, "outcome": c.outcome,
                  "customer": c.customer.shown if c.customer else None} for c in policy.checks]}} if checked else {}),
-            "context_chars": len(context) + len(extra), "unsupported": figures,
+            "context_chars": len(context) + len(extra), "unsupported": figures, "calc_template": template_used,
+            **({"calc_ask": "product"} if calc and calc.ask else {}),
             "seconds": round(time.perf_counter() - t0, 2), "search_s": round(t_search, 3),
             "first_token_s": round(t_first, 2) if t_first else None,
             # the answer's input tokens, and how many of them the provider served from its prompt cache
