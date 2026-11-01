@@ -1117,4 +1117,108 @@ def build() -> List[Formula]:
                        "existing_emi": 25000}, 2456642, 2,
                       "room 47,000 ÷ (0.0137750 × 1.388879) = 24,56,642 (vs 34,11,978 ignoring the moratorium)"),),
                 lender_configurable=True, effective=DATE, keywords=("education eligibility", "education loan amount")))
+    F += _eligibility_formulas()
     return F
+
+
+# ================================================================ product eligibility (app/rag/products.py)
+_POOL = {
+    "lender": ("text", "lender name (uses its parameter set when one exists)"),
+    "segment": ("text", "lender segment / program (salaried, BT, GST program …)"),
+    "monthly_income": ("₹ per month", "eligible monthly income"),
+    "coapplicant_income": ("₹ per month", "accepted co-applicant income"),
+    "annual_income": ("₹ per year", "annual cash available for debt service (project)"),
+    "existing_emi": ("₹ per month", "existing EMIs"), "card_outstanding": ("₹", "credit card outstanding"),
+    "other_obligations": ("₹ per month", "other counted obligations"),
+    "bt_emi_removed": ("₹ per month", "EMI closed by a verified BT"),
+    "foir": ("fraction", "FOIR"), "roi": ("% p.a.", "interest rate"), "years": ("years", "tenure"),
+    "requested": ("₹", "loan amount asked"), "product_cap": ("₹", "product / lender cap"), "min_ticket": ("₹", "minimum ticket"),
+    "pat": ("₹ per year", "profit after tax"), "depreciation": ("₹ per year", "depreciation added back"),
+    "interest": ("₹ per year", "interest added back"), "recognition": ("fraction", "income recognition share"),
+    "abb": ("₹", "eligible average bank balance"), "abb_multiplier": ("times", "lender's ABB multiplier"),
+    "value": ("₹", "lender-accepted collateral value"), "ltv": ("fraction", "LTV"),
+    "haircut": ("fraction", "valuation haircut"), "prior_lien": ("₹", "existing senior charge"),
+    "legal_ok": ("yes/no", "security legally acceptable"), "property_type": ("text", "property type (residential, commercial …)"),
+    "min_dscr": ("times", "minimum DSCR"), "cfads": ("₹ per year", "cash flow available for debt service"),
+    "existing_debt_service": ("₹ per year", "existing annual principal + interest"),
+    "invoice_ex_gst": ("₹", "invoice before GST"), "gst_rate": ("fraction", "GST rate"),
+    "gst_financed": ("fraction", "share of GST financed"), "other_costs": ("₹", "eligible other costs"),
+    "valuation": ("₹", "market valuation (used / refinance)"), "valuation_haircut": ("fraction", "valuation haircut"),
+    "asset_age": ("years", "asset age now"), "max_age_at_maturity": ("years", "maximum asset age at maturity"),
+    "residual_life_years": ("years", "residual useful life"), "cost": ("₹", "project / construction cost"),
+    "ltc": ("fraction", "LTC / cost-funding share"), "existing_debt": ("₹", "existing project debt"),
+    "equity": ("₹", "promoter equity"), "collections": ("₹", "usable customer collections"),
+    "course_cost": ("₹", "course cost"), "scholarship": ("₹", "scholarship"), "own_contribution": ("₹", "own contribution"),
+    "moratorium_months": ("months", "moratorium months"), "monthly_rent": ("₹ per month", "rent of the mortgaged property"),
+    "rent_haircut": ("fraction", "rent haircut"), "lease_years_left": ("years", "years left on the lease"),
+    "stock": ("₹", "eligible stock"), "debtors": ("₹", "eligible debtors"), "creditors": ("₹", "creditors to deduct"),
+    "stock_margin": ("fraction", "stock margin"), "debtor_margin": ("fraction", "debtor margin"),
+    "sanctioned_limit": ("₹", "sanctioned CC / OD limit"), "current_assets": ("₹", "current assets"),
+    "other_current_liabilities": ("₹", "current liabilities other than bank borrowings"),
+    "projected_turnover": ("₹ per year", "projected turnover"),
+}
+
+_ELIG_CASES = {
+    "pl": ({"monthly_income": 1e5, "existing_emi": 20000, "foir": 0.6, "roi": 12, "years": 5, "product_cap": 1e7},
+           1798202, "FOIR room 40,000 ÷ 0.02224445 = 17,98,201.5 (PL Live Calculator B9)"),
+    "bl": ({"monthly_income": 1.5e5, "existing_emi": 35000, "foir": 0.65, "roi": 15, "years": 4, "product_cap": 5e6,
+            "requested": 3e6}, 2245718, "room 62,500 ÷ factor(15%, 48) 0.0278307 = 22,45,717.6 (BL Calculator B12)"),
+    "professional": ({"pat": 12e5, "depreciation": 1.2e5, "interest": 1.8e5, "recognition": 0.8, "existing_emi": 20000,
+                      "foir": 0.6, "roi": 12, "years": 5, "product_cap": 2.5e6, "requested": 2e6}, 1798202,
+                     "income 1,00,000; room 40,000 → 17,98,201.5 (RECHECKED Professional B23)"),
+    "hl": ({"monthly_income": 1e5, "existing_emi": 20000, "foir": 0.6, "roi": 8.5, "years": 20, "value": 48e5, "ltv": 0.8,
+            "product_cap": 1e7}, 3840000, "LTV 48 lakh × 80% = 38.4 lakh below FOIR 46.1 lakh (HL Live Calculator B9)"),
+    "lap": ({"monthly_income": 2e5, "existing_emi": 35000, "other_obligations": 5000, "foir": 0.6, "roi": 11.5, "years": 15,
+             "value": 1e7, "ltv": 0.7, "product_cap": 1e8}, 6848202, "room 80,000 → 68,48,202 below LTV 70 lakh (LAP B16)"),
+    "lrd": ({"monthly_rent": 5e5, "roi": 10, "years": 10, "value": 1e7, "ltv": 0.65, "product_cap": 1e8, "legal_ok": True},
+            6500000, "LTV 1 cr × 65% = 65 lakh below rent PV 3.41 cr (LRD B15)"),
+    "wc": ({"stock": 170e5, "debtors": 120e5, "creditors": 40e5, "stock_margin": 0.25, "debtor_margin": 0.25,
+            "sanctioned_limit": 200e5}, 17750000, "170 × 0.75 + 120 × 0.75 − 40 = 177.5 lakh (WC040-WC041)"),
+    "msme": ({"monthly_income": 2e5, "existing_emi": 35000, "foir": 0.65, "roi": 12, "years": 5, "value": 5e6, "ltv": 0.7,
+              "product_cap": 5e6, "requested": 4e6}, 3500000, "LTV 50 lakh × 70% = 35 lakh (MSME Loan Calculator B14)"),
+    "machinery": ({"invoice_ex_gst": 50e5, "other_costs": 2e5, "ltv": 0.8, "monthly_income": 3.5e5, "existing_emi": 85000,
+                   "foir": 0.65, "cfads": 28e5, "existing_debt_service": 10.2e5, "min_dscr": 1.25, "roi": 12, "years": 5,
+                   "product_cap": 1e7, "requested": 45e5}, 4160000, "52 lakh × 80% = 41.6 lakh (Machinery B10, LTV binds)"),
+    "ce": ({"value": 50e5, "ltv": 0.8, "monthly_income": 3e5, "existing_emi": 65000, "foir": 0.65, "roi": 13, "years": 5,
+            "product_cap": 1e7}, 4000000, "50 lakh × 80% = 40 lakh (CE Live Calculator B19)"),
+    "medical": ({"invoice_ex_gst": 50e5, "gst_rate": 0.18, "gst_financed": 0, "other_costs": 2e5, "ltv": 0.75,
+                 "monthly_income": 3.5e5, "existing_emi": 70000, "foir": 0.65, "cfads": 42e5, "existing_debt_service": 8.4e5,
+                 "min_dscr": 1.25, "roi": 12, "years": 5, "product_cap": 1e7}, 3900000,
+                "52 lakh × 75% = 39 lakh (Medical Eligibility Engine B12)"),
+    "cv": ({"value": 20e5, "ltv": 0.8, "monthly_income": 1.2e5, "existing_emi": 25000, "foir": 0.6, "cfads": 14.4e5,
+            "existing_debt_service": 3e5, "min_dscr": 1.25, "roi": 12, "years": 5, "product_cap": 5e6, "requested": 15e5,
+            "asset_age": 3, "max_age_at_maturity": 12}, 1500000, "requested 15 lakh is the lowest (CV Calculator B30)"),
+    "car": ({"value": 12e5, "ltv": 0.85, "monthly_income": 80000, "existing_emi": 15000, "foir": 0.5, "roi": 10, "years": 5,
+             "product_cap": 5e6}, 1020000, "12 lakh × 85% = 10.2 lakh (Car Calculator B19)"),
+    "education": ({"course_cost": 30e5, "scholarship": 2e5, "own_contribution": 3e5, "monthly_income": 90000,
+                   "coapplicant_income": 30000, "existing_emi": 25000, "foir": 0.6, "roi": 11, "years": 10,
+                   "moratorium_months": 36, "value": 40e5, "haircut": 0.1, "ltv": 0.75, "prior_lien": 3e5,
+                   "product_cap": 1e8, "requested": 25e5}, 2400000,
+                  "LTV 40 × 0.9 × 0.75 − 3 = 24 lakh below need 25 lakh and FOIR-after-moratorium 24.57 lakh"),
+    "self_construction": ({"monthly_income": 1e5, "existing_emi": 20000, "foir": 0.6, "value": 50e5, "ltv": 0.8,
+                           "cost": 47e5, "ltc": 0.9, "roi": 9, "years": 20, "product_cap": 1e7}, 4000000,
+                          "LTV 50 lakh × 80% = 40 lakh (Construction Finance Retail B11)"),
+    "builder": ({"annual_income": 1.8e7, "existing_debt_service": 35e5, "foir": 0.65, "cfads": 1.8e7, "min_dscr": 1.25,
+                 "value": 6e7, "ltv": 0.65, "cost": 7e7, "ltc": 0.7, "existing_debt": 5e6, "equity": 1.8e7,
+                 "collections": 8e6, "roi": 12, "years": 5, "product_cap": 1e8}, 30719276,
+                "FOIR (1.8 cr × 65% − 35 lakh) ÷ 12 ÷ 0.02224445 = 3,07,19,276 (Builder Eligibility B12)"),
+}
+
+
+def _eligibility_formulas() -> List[Formula]:
+    from app.rag import products
+    out = []
+    for pid, p in products.PROFILES.items():
+        ins = tuple(Input(k, _POOL[k][0], _POOL[k][1], required=False) for k in p.inputs)
+        vals, exp, note = _ELIG_CASES[pid]
+        out.append(Formula(
+            f"eligibility.{pid}", "1", f"{p.name}: indicative eligibility", "eligibility",
+            f"The lowest applicable cap for a {p.name.lower()} ({', '.join(p.caps)}), each binding cap named; "
+            "lender numbers from the lender's parameter set or labelled illustrative defaults.",
+            "min(" + ", ".join(p.caps) + ")",
+            "caps computed independently; gates: " + (", ".join(p.gates) or "none") + "; " + "; ".join(p.notes),
+            ins, "₹", _src(p.workbook, "eligibility engine") + "; app/rag/products.py", PRACTICE,
+            lambda v, pid=pid: products.eligibility(pid, v), (Case(vals, exp, 1, note),),
+            limitations=("indicative only: not a sanction; bureau, legal, KYC and lender checks are separate",),
+            lender_configurable=True, effective=DATE, keywords=p.keywords + ("eligibility", "how much loan")))
+    return out

@@ -107,6 +107,13 @@ export const api = {
   docAdminApproveFormula: (fid, version, note = "") =>
     request(`/api/doc-chat/admin/formulas/${encodeURIComponent(fid)}/approve`, { body: { version, note } }),
   docAdminRevokeFormula: (fid) => request(`/api/doc-chat/admin/formulas/${encodeURIComponent(fid)}/approve`, { method: "DELETE" }),
+  docAdminLenderParams: () => request("/api/doc-chat/admin/lender-params"),
+  docAdminSaveLenderParams: (pid, body) =>
+    request(`/api/doc-chat/admin/lender-params/${encodeURIComponent(pid)}`, { method: "PUT", body }),
+  docAdminApproveLenderParams: (pid, version) =>
+    request(`/api/doc-chat/admin/lender-params/${encodeURIComponent(pid)}/approve`, { body: { version } }),
+  docAdminRevokeLenderParams: (pid, version) =>
+    request(`/api/doc-chat/admin/lender-params/${encodeURIComponent(pid)}/approve?version=${version}`, { method: "DELETE" }),
 
   // conversations (the server only ever returns the logged-in user's own)
   conversations: (q = "", archived = false) =>

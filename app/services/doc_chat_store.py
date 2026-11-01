@@ -15,6 +15,7 @@ The lifecycle is kept in the database, not in a timer: sweep() (every DOC_CHAT_S
 marks expired sessions, deletes their temporary files, removed files and orphaned folders, retries what failed
 and records each deletion in doc_events, so a restart in the middle of a cleanup only delays it."""
 import hashlib
+import json
 import logging
 import secrets
 import shutil
@@ -66,6 +67,11 @@ CREATE TABLE IF NOT EXISTS doc_settings (key TEXT PRIMARY KEY, value TEXT NOT NU
 CREATE TABLE IF NOT EXISTS formula_approvals (
     formula_id TEXT PRIMARY KEY, version TEXT NOT NULL, approved_by TEXT NOT NULL, approved_at REAL NOT NULL,
     note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS lender_params (
+    id TEXT PRIMARY KEY, lender TEXT NOT NULL, product TEXT NOT NULL, segment TEXT NOT NULL DEFAULT '',
+    collateral TEXT NOT NULL DEFAULT '', params TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', effective TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1, approved_by TEXT, approved_at REAL, updated REAL NOT NULL);
 """
 
 
@@ -671,6 +677,73 @@ def revoke_formula(fid: str):
         c.execute("DELETE FROM formula_approvals WHERE formula_id=?", (fid,))
         _event(c, "formula_revoked", detail=fid)
         c.commit()
+
+
+# ------------------------------------------------------------------ lender parameter sets (app/rag/lender_params.py)
+_LP_COLS = ("id", "lender", "product", "segment", "collateral", "params", "status", "source", "notes", "effective",
+            "version", "approved_by", "approved_at", "updated")
+_seeded: set = set()
+
+
+def _lp_row(r) -> dict:
+    d = {k: r[k] for k in _LP_COLS}
+    d["params"] = json.loads(d["params"] or "{}")
+    return d
+
+
+def lender_param_sets(seed: List[dict]) -> List[dict]:
+    """Every lender parameter set; the seed's sets are added once (an admin's edits are never overwritten)."""
+    with closing(_conn()) as c:
+        if _db_key() not in _seeded:
+            for s in seed:
+                c.execute("INSERT INTO lender_params(id, lender, product, segment, collateral, params, status, source, "
+                          "notes, effective, version, updated) VALUES (?,?,?,?,?,?,?,?,?,?,1,?) ON CONFLICT(id) DO NOTHING",
+                          (s["id"], s["lender"], s["product"], s.get("segment", ""), s.get("collateral", ""),
+                           json.dumps(s["params"]), s["status"], s.get("source", ""), s.get("notes", ""),
+                           s.get("effective", ""), _now()))
+            c.commit()
+            _seeded.add(_db_key())
+        return [_lp_row(r) for r in c.execute("SELECT * FROM lender_params ORDER BY product, lender, id")]
+
+
+def save_lender_params(s: dict, by: str) -> dict:
+    """Add a set, or edit one: an edit is a new version and goes back to PENDING (an ILLUSTRATIVE set stays so)."""
+    with closing(_conn()) as c:
+        old = c.execute("SELECT * FROM lender_params WHERE id=?", (s["id"],)).fetchone()
+        status = "ILLUSTRATIVE" if old is not None and old["status"] == "ILLUSTRATIVE" else "PENDING"
+        version = (old["version"] + 1) if old is not None else 1
+        c.execute("INSERT INTO lender_params(id, lender, product, segment, collateral, params, status, source, notes, "
+                  "effective, version, approved_by, approved_at, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?) "
+                  "ON CONFLICT(id) DO UPDATE SET lender=excluded.lender, product=excluded.product, "
+                  "segment=excluded.segment, collateral=excluded.collateral, params=excluded.params, "
+                  "status=excluded.status, source=excluded.source, notes=excluded.notes, effective=excluded.effective, "
+                  "version=excluded.version, approved_by=NULL, approved_at=NULL, updated=excluded.updated",
+                  (s["id"], s["lender"], s["product"], s.get("segment", ""), s.get("collateral", ""),
+                   json.dumps(s.get("params") or {}), status, s.get("source", ""), s.get("notes", ""),
+                   s.get("effective", ""), version, _now()))
+        _event(c, "lender_params_saved", detail=f"{s['id']} v{version} by {by}")
+        c.commit()
+        return _lp_row(c.execute("SELECT * FROM lender_params WHERE id=?", (s["id"],)).fetchone())
+
+
+def set_lender_params_status(pid: str, version: int, verified: bool, by: str) -> dict:
+    """Approve (VERIFIED) the exact version an admin reviewed, or revoke it back to PENDING."""
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM lender_params WHERE id=?", (pid,)).fetchone()
+        if row is None:
+            raise DocChatError("No such parameter set.", 404)
+        if row["version"] != version:
+            raise DocChatError(f"The set is now version {row['version']}; review it again.", 409)
+        if row["status"] == "ILLUSTRATIVE":
+            raise DocChatError("An illustrative example cannot be verified; add the lender's own set instead.", 400)
+        if verified:
+            c.execute("UPDATE lender_params SET status='VERIFIED', approved_by=?, approved_at=? WHERE id=?",
+                      (by, _now(), pid))
+        else:
+            c.execute("UPDATE lender_params SET status='PENDING', approved_by=NULL, approved_at=NULL WHERE id=?", (pid,))
+        _event(c, "lender_params_verified" if verified else "lender_params_revoked", detail=f"{pid} v{version} by {by}")
+        c.commit()
+        return _lp_row(c.execute("SELECT * FROM lender_params WHERE id=?", (pid,)).fetchone())
 
 
 def record(kind: str, owner=None, session_id=None, file_id=None, ok=True, nbytes=0, detail=""):

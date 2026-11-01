@@ -322,6 +322,71 @@ def admin_formula_revoke(fid: str, admin=Depends(admin_user)):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ lender parameter sets (app/rag/lender_params.py)
+@router.get("/admin/lender-params")
+def admin_lender_params(_=Depends(admin_user)):
+    """Every lender parameter set (FOIR, LTV, caps …) with its source and verification status."""
+    from app.rag import lender_params as lp, products
+    return {"sets": lp.all_sets(), "keys": lp.PARAM_KEYS,
+            "products": {k: p.name for k, p in products.PROFILES.items()}}
+
+
+class LenderParamsIn(BaseModel):
+    lender: str = Field(min_length=1, max_length=120)
+    product: str = Field(min_length=1, max_length=40)
+    segment: str = Field(default="", max_length=120)
+    collateral: str = Field(default="", max_length=120)
+    params: dict = Field(default_factory=dict)
+    source: str = Field(default="", max_length=500)
+    notes: str = Field(default="", max_length=1000)
+    effective: str = Field(default="", max_length=20)
+
+
+@router.put("/admin/lender-params/{pid}")
+def admin_lender_params_save(pid: str, body: LenderParamsIn, admin=Depends(admin_user)):
+    """Add or edit a set: an edit is a new version and must be approved again."""
+    from app.rag import lender_params as lp, products
+    from app.services import accounts
+    if not 1 <= len(pid) <= 80 or not all(ch.isalnum() or ch in "._-" for ch in pid):
+        raise HTTPException(400, "Use letters, digits, dots, dashes or underscores for the id.")
+    if body.product not in products.PROFILES:
+        raise HTTPException(400, "Unknown product.")
+    if problems := lp.validate(body.params):
+        raise HTTPException(400, "; ".join(problems))
+    if not body.source.strip():
+        raise HTTPException(400, "Name the source (circular, sanction terms, product page, with date).")
+    s = store.save_lender_params({"id": pid, **body.model_dump()}, admin.get("email") or str(admin["id"]))
+    accounts.log(admin["id"], "admin_lender_params_saved", f"{pid} v{s['version']}")
+    return {"set": s}
+
+
+class VersionIn(BaseModel):
+    version: int
+
+
+@router.post("/admin/lender-params/{pid}/approve")
+def admin_lender_params_approve(pid: str, body: VersionIn, admin=Depends(admin_user)):
+    """An admin's approval of the exact version reviewed: only then do answers call it the lender's policy."""
+    from app.services import accounts
+    try:
+        s = store.set_lender_params_status(pid, body.version, True, admin.get("email") or str(admin["id"]))
+    except store.DocChatError as e:
+        raise HTTPException(e.code, str(e))
+    accounts.log(admin["id"], "admin_lender_params_verified", f"{pid} v{body.version}")
+    return {"set": s}
+
+
+@router.delete("/admin/lender-params/{pid}/approve")
+def admin_lender_params_revoke(pid: str, version: int = Query(...), admin=Depends(admin_user)):
+    from app.services import accounts
+    try:
+        s = store.set_lender_params_status(pid, version, False, admin.get("email") or str(admin["id"]))
+    except store.DocChatError as e:
+        raise HTTPException(e.code, str(e))
+    accounts.log(admin["id"], "admin_lender_params_revoked", f"{pid} v{version}")
+    return {"set": s}
+
+
 @router.get("/admin/storage")
 def admin_storage(_=Depends(admin_user)):
     return store.storage_report()

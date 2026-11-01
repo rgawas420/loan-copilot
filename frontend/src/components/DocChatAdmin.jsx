@@ -257,6 +257,100 @@ function Formulas() {
   );
 }
 
+const LP_TAG = { VERIFIED: "on", ILLUSTRATIVE: "off" };
+const LP_LABEL = { VERIFIED: "Verified", PENDING: "Pending verification", ILLUSTRATIVE: "Illustrative only" };
+const BLANK_SET = { id: "", lender: "", product: "hl", segment: "", collateral: "", params: "{}", source: "", notes: "", effective: "" };
+
+function paramText(p) {
+  return Object.entries(p || {}).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ") || "no numbers";
+}
+
+// Lender parameter sets (app/rag/lender_params.py): the FOIR, LTV, caps … Document Chat uses for a named lender.
+// Seeded from the formula masters as pending evidence; an answer calls a number the lender's policy only once an
+// admin approves the exact version here. An edit is a new version and must be approved again.
+function LenderParams() {
+  const [data, setData] = useState(null);
+  const [form, setForm] = useState(null);
+  const [msg, setMsg] = useState("");
+  const load = useCallback(() => api.docAdminLenderParams().then(setData).catch((e) => setMsg(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  async function approve(s) {
+    if (!window.confirm(`Approve ${s.lender} (${s.product}, version ${s.version}) as the lender's current policy? Check the source first: ${s.source}`)) return;
+    setMsg("");
+    try { await api.docAdminApproveLenderParams(s.id, s.version); load(); } catch (e) { setMsg(e.message); }
+  }
+  async function revoke(s) {
+    if (!window.confirm(`Withdraw the approval of ${s.lender} (${s.product})? Answers call it evidence again.`)) return;
+    try { await api.docAdminRevokeLenderParams(s.id, s.version); load(); } catch (e) { setMsg(e.message); }
+  }
+  async function save(e) {
+    e.preventDefault();
+    setMsg("");
+    let params;
+    try { params = JSON.parse(form.params || "{}"); } catch { setMsg("Parameters must be JSON, e.g. {\"foir\": 0.6, \"ltv\": 0.8}"); return; }
+    const { id, params: _p, ...rest } = form;
+    try { await api.docAdminSaveLenderParams(id.trim(), { ...rest, params }); setForm(null); load(); } catch (err) { setMsg(err.message); }
+  }
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Lender parameters</h2>
+        <button className="btn btn-ghost btn-sm" onClick={() => setForm(form ? null : BLANK_SET)}>{form ? "Cancel" : "Add a set"}</button>
+      </div>
+      <p className="hint">The lender numbers Document Chat uses for eligibility. Pending sets are lender evidence (flyers,
+        product pages); answers say so. A set becomes the lender's policy only when you approve its exact version.
+        Illustrative examples are never any lender's rule.</p>
+      {msg && <p className="err" role="alert">{msg}</p>}
+      {form && data && (
+        <form className="stack" onSubmit={save}>
+          <label>Id <input value={form.id} onChange={set("id")} placeholder="hl.mybank.salaried" required /></label>
+          <label>Lender <input value={form.lender} onChange={set("lender")} required /></label>
+          <label>Product
+            <select value={form.product} onChange={set("product")}>
+              {Object.entries(data.products).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+            </select>
+          </label>
+          <label>Segment <input value={form.segment} onChange={set("segment")} placeholder="salaried, BT, GST program" /></label>
+          <label>Parameters (JSON) <textarea rows={3} value={form.params} onChange={set("params")} /></label>
+          <small className="muted">Keys: {Object.keys(data.keys).join(", ")}, ltv_bands, ltv_by_property. Shares as 0.8 for 80%.</small>
+          <label>Source <input value={form.source} onChange={set("source")} placeholder="circular / sanction terms, page, date" required /></label>
+          <label>Notes <input value={form.notes} onChange={set("notes")} /></label>
+          <label>Effective date <input value={form.effective} onChange={set("effective")} placeholder="2026-11-01" /></label>
+          <button className="btn" type="submit">Save (pending approval)</button>
+        </form>
+      )}
+      {data && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Lender</th><th>Numbers</th><th>Source</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {data.sets.map((s) => (
+                <tr key={s.id}>
+                  <td><b>{s.lender}</b><br /><span className="muted">{data.products[s.product] || s.product}{s.segment ? ` · ${s.segment}` : ""}</span>
+                    <br /><code className="muted">{s.id} v{s.version}</code></td>
+                  <td>{paramText(s.params)}{s.notes && <><br /><small className="muted">{s.notes}</small></>}</td>
+                  <td className="muted">{s.source}</td>
+                  <td>
+                    <span className={`tag ${LP_TAG[s.status] || ""}`}>{LP_LABEL[s.status] || s.status}</span>
+                    {s.approved_by && <small className="muted"><br />by {s.approved_by}, {when(s.approved_at)}</small>}
+                  </td>
+                  <td className="nowrap">
+                    <button className="btn btn-ghost btn-sm" onClick={() => setForm({ ...s, params: JSON.stringify(s.params) })}>Edit</button>
+                    {s.status === "VERIFIED"
+                      ? <button className="btn btn-ghost btn-sm" onClick={() => revoke(s)}>Withdraw</button>
+                      : s.status === "PENDING" && <button className="btn btn-ghost btn-sm" onClick={() => approve(s)}>Approve</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function DocChatAdmin() {
-  return (<><Settings /><Metrics /><Formulas /><CleanupLog /></>);
+  return (<><Settings /><Metrics /><Formulas /><LenderParams /><CleanupLog /></>);
 }
