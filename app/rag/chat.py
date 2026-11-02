@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
-                     official_answer, policy_gap, retrieval, smalltalk, states, websearch)
+                     official_answer, policy_gap, retrieval, smalltalk, states, typed_calc, websearch)
 from langchain_core.documents import Document
 
 from app.rag.llm import answer_params, get_llm, model_name, provider
@@ -141,7 +141,7 @@ class Prepared:
     """Everything decided before generation: retrieval, context, prompt and whether to answer at all."""
 
     def __init__(self, mode, question, case, result, loan_type, history, attachments, partial, use_llm=True, profile=None,
-                 lang=None, asked=None):
+                 lang=None, asked=None, typed=None):
         # lang / asked: a Marathi or Hindi question arrives here translated to English (routing and search need
         # English); lang is the language to answer in, asked the partner's own words
         self.asked = asked or question
@@ -215,7 +215,8 @@ class Prepared:
             # a question asking for rows (codes, payouts, counts) gets the exact rows. Both are decided before the
             # passage search, which then only has to find supporting passages.
             # "DSCR for PAT 12L ...": the app computes; the passages only support (lender norms)
-            self.calculation = calc_question.compute(question, use_llm) if mode == "kb" and not partial else None
+            # "Income 2L, EMI 40k, calculate FOIR": the formula library, from the typed figures (app/rag/typed_calc.py)
+            self.calculation = typed or (calc_question.compute(question, use_llm) if mode == "kb" and not partial else None)
             self.draft = drafting.detect(question) if mode == "kb" and not self.calculation else None
             # "R zone lenders in Pune (with RMs)": which lenders accept it, before the city's bankers of any lender
             self.survey = None if self.calculation or self.draft else _survey(question, plan)
@@ -282,7 +283,7 @@ class Prepared:
             # the search itself failed (even after its retry): "not found" was not established
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
         rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
-                 else calc_question.CALC_RULES if self.calculation
+                 else getattr(self.calculation, "rules", calc_question.CALC_RULES) if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
                  else statement.RULES if self.statement
                  else financials.RULES if self.financials
@@ -776,6 +777,13 @@ def _with_note(text: str, note: str) -> str:
     return f"{text}\n\n{note}" if note else text
 
 
+def _typed_calc(mode: str, question: str, history, attachments, partial: str) -> bool:
+    """A calculation from typed figures for the formula library (app/rag/typed_calc.py); the calculators New Chat
+    already had (DSCR, MPBF, ABB ...) keep their questions."""
+    return (mode == "kb" and not partial and not attachments and typed_calc.wanted(question, history)
+            and not calc_question.detect(question))
+
+
 def _is_profile(mode: str, question: str, attachments, partial: str) -> bool:
     """A new knowledge-base question that describes a customer and asks which bankers to approach."""
     return mode == "kb" and not partial and not attachments and profiles.detect(question)
@@ -930,11 +938,15 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if not partial and websearch.available() and websearch.is_web_question(question, attachments):
         yield from _stream_web(mode, question, history, user_id, llm, lang)
         return
+    typed = None
+    if _typed_calc(mode, question, history, attachments, partial):
+        yield "status", {"stage": "search", "text": "Working out the calculation"}
+        typed = typed_calc.run(question, history, asked)
     prof, route = None, None
-    if _is_profile(mode, question, attachments, partial):
+    if typed is None and _is_profile(mode, question, attachments, partial):
         yield "status", {"stage": "search", "text": "Reading the customer profile"}
         prof = _read_profile(question)
-    elif mode == "kb" and not partial and not attachments:
+    elif typed is None and mode == "kb" and not partial and not attachments:
         if history:
             yield "status", {"stage": "search", "text": "Reading the conversation"}
         route, history = _route(mode, question, history, attachments, partial, user_id)
@@ -956,7 +968,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
     prep = Prepared(mode, question, case, result, loan_type, history, attachments, partial, profile=prof,
-                    lang=lang, asked=asked)
+                    lang=lang, asked=asked, typed=typed)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
     official, web_note = _official_target(prep, llm), ""
@@ -1074,10 +1086,11 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         data = _web_trace(mode, question, results, msgs, answer, post, llm, {"total_s": round(time.perf_counter() - t0, 3)})
         return {"answer": answer, "sources": post["sources"], "unsupported_figures": post["unsupported"],
                 "not_found": not results, "llm_skipped": False, "trace_id": rag_debug.record(data, user_id, origin), "trace": data}
+    typed = typed_calc.run(question, history, asked) if llm is not None and _typed_calc(mode, question, history, attachments, "") else None
     prof, route = None, None
-    if llm is not None and _is_profile(mode, question, attachments, ""):
+    if llm is not None and typed is None and _is_profile(mode, question, attachments, ""):
         prof = _read_profile(question)
-    elif llm is not None:
+    elif llm is not None and typed is None:
         route, history = _route(mode, question, history, attachments, "", user_id)
         prof = route.profile if route else None
         question = route.question if route is not None and route.question else question
@@ -1088,7 +1101,7 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
     prep = Prepared(mode, question, case, result, loan_type, history, attachments, "", use_llm=llm is not None, profile=prof,
-                    lang=lang, asked=asked)
+                    lang=lang, asked=asked, typed=typed)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     official = _official_target(prep, llm)
     results, status = official_answer.pages(official) if official is not None else ([], "")
