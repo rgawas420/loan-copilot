@@ -10,21 +10,32 @@ import DocChatAdmin from "./DocChatAdmin.jsx";
 import AdminSupport from "./AdminSupport.jsx";
 import AnswerQuality from "./AnswerQuality.jsx";
 import Icon from "./Icon.jsx";
+import "./admin-console.css";
 
-const TABS = [
-  { id: "overview", label: "Overview", icon: "pulse" },
-  { id: "support", label: "Support", icon: "chat" },
-  { id: "users", label: "Users", icon: "users" },
-  { id: "billing", label: "Billing & usage", icon: "card" },
-  { id: "kb", label: "Knowledge base", icon: "book" },
-  { id: "quality", label: "Answer quality", icon: "check" },
-  { id: "rag", label: "RAG quality", icon: "shield" },
-  { id: "data", label: "Data quality", icon: "sheet" },
-  { id: "docchat", label: "Document Chat", icon: "file" },
-  { id: "ads", label: "Ads", icon: "spark" },
-  { id: "activity", label: "Activity", icon: "spark" },
-  { id: "policies", label: "Policies and audit", icon: "folder" },
+// The side nav, in groups. desc is the line under the section's title.
+const GROUPS = [
+  { label: "Workspace", tabs: [
+    { id: "overview", label: "Overview", icon: "pulse", desc: "Usage across the workspace at a glance." },
+    { id: "activity", label: "Activity", icon: "gauge", desc: "Every sign-in, question and admin change, newest first." },
+  ] },
+  { label: "Customers", tabs: [
+    { id: "users", label: "Users", icon: "users", desc: "Accounts, roles and access." },
+    { id: "support", label: "Support", icon: "chat", desc: "Conversations with partners from Help & Support." },
+    { id: "billing", label: "Billing & usage", icon: "card", desc: "Plans, AI spend, seats and invoices." },
+  ] },
+  { label: "Content", tabs: [
+    { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
+    { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
+    { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
+    { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
+  ] },
+  { label: "Quality", tabs: [
+    { id: "quality", label: "Answer quality", icon: "check", desc: "Monitored answers, feedback and gaps to fix." },
+    { id: "rag", label: "RAG quality", icon: "shield", desc: "Test questions, traces, partner feedback and golden tests." },
+    { id: "data", label: "Data quality", icon: "sheet", desc: "Eligibility rules, bankers, name aliases, policy facts and checklists." },
+  ] },
 ];
+const TABS = GROUPS.flatMap((g) => g.tabs);
 
 const ACTIONS = {
   register: "Signed up", login: "Logged in", logout: "Logged out", password_changed: "Changed password",
@@ -51,24 +62,57 @@ const ACTIONS = {
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
+const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("en-IN"));
 
-function Stat({ label, value }) {
-  return <div className="stat"><span>{label}</span><b>{value ?? "–"}</b></div>;
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "Just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+// Badge tone per action: questions and answers stand out, admin changes are blue, deletions red, the rest grey.
+function tone(action) {
+  if (/delete/.test(action)) return "bad";
+  if (["intake", "recommendation", "chat", "kb_question", "attachment"].includes(action)) return "ok";
+  if (/^(admin_|kb_|rag_|ad_|monitoring|quality|answer_)/.test(action)) return "info";
+  return "";
+}
+
+const initials = (name) => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+function Kpi({ icon, label, value, sub }) {
+  return (
+    <div className="kpi">
+      <div className="kpi-top"><span className="kpi-icon"><Icon name={icon} size={16} /></span><span className="kpi-label">{label}</span></div>
+      <b className="kpi-value">{value ?? "–"}</b>
+      {sub && <span className="kpi-sub">{sub}</span>}
+    </div>
+  );
 }
 
 function ActivityTable({ rows, showUser = true }) {
   if (!rows.length) return <p className="empty">No activity yet.</p>;
   return (
     <div className="table-wrap">
-      <table className="table">
-        <thead><tr><th>Time</th>{showUser && <th>User</th>}<th>Action</th><th>Detail</th></tr></thead>
+      <table className="table activity-table stack-table">
+        <thead><tr>{showUser && <th>User</th>}<th>Action</th><th>Detail</th><th className="num">Time</th></tr></thead>
         <tbody>
           {rows.map((a) => (
             <tr key={a.id}>
-              <td className="nowrap">{when(a.ts)}</td>
-              {showUser && <td>{a.name ? <>{a.name}<small className="block muted">{a.email}</small></> : <span className="muted">Deleted user</span>}</td>}
-              <td>{ACTIONS[a.action] || a.action}</td>
-              <td className="muted">{a.detail}</td>
+              {showUser && (
+                <td className="stack-full">
+                  {a.name ? (
+                    <div className="who"><span className="avatar" aria-hidden="true">{initials(a.name)}</span>
+                      <span><span className="who-name">{a.name}</span><small className="block muted">{a.email}</small></span></div>
+                  ) : <span className="muted">Deleted user</span>}
+                </td>
+              )}
+              <td data-label="Action"><span className={`badge ${tone(a.action)}`}>{ACTIONS[a.action] || a.action}</span></td>
+              <td data-label="Detail" className={`muted detail-cell${a.detail ? "" : " stack-hide"}`}>{a.detail}</td>
+              <td data-label="Time" className="num nowrap muted"><time dateTime={a.ts} title={when(a.ts)}>{ago(a.ts)}</time></td>
             </tr>
           ))}
         </tbody>
@@ -77,30 +121,118 @@ function ActivityTable({ rows, showUser = true }) {
   );
 }
 
-function Overview() {
+const DAYS = 14;
+const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+/** Events per day for the last two weeks, one bar a day, from the newest activity rows (the API returns at most 500,
+ *  so on a busy workspace the oldest days can be cut short; the caption says so). */
+function ActivityChart({ rows }) {
+  const [hover, setHover] = useState(null);
+  const days = [];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = DAYS - 1; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push({ d, n: 0 }); }
+  const idx = Object.fromEntries(days.map((x, i) => [dayKey(x.d), i]));
+  for (const r of rows) { const i = idx[dayKey(new Date(r.ts))]; if (i != null) days[i].n++; }
+  const max = Math.max(1, ...days.map((x) => x.n));
+  const step = max <= 4 ? 1 : Math.ceil(max / 4 / 5) * 5 || 1;
+  const top = Math.ceil(max / step) * step;
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  const total = days.reduce((s, x) => s + x.n, 0);
+  const oldest = rows.length ? new Date(rows[rows.length - 1].ts) : null;
+  const clipped = rows.length >= 500 && oldest > days[0].d;
+  const label = (d, long) => d.toLocaleDateString(undefined, long ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short" });
+  return (
+    <section className="panel chart-panel">
+      <div className="panel-head">
+        <h2>Activity <span className="h-sub">last {DAYS} days</span></h2>
+        <span className="chart-total"><b>{fmt(total)}</b> events</span>
+      </div>
+      <div className="bars" role="img" aria-label={`Events per day over the last ${DAYS} days: ${days.map((x) => `${label(x.d)} ${x.n}`).join(", ")}`}>
+        <div className="bars-grid" aria-hidden="true">
+          {ticks.slice().reverse().map((v) => <div key={v} className="grid-line"><span>{v}</span></div>)}
+        </div>
+        <div className="bars-cols" onMouseLeave={() => setHover(null)}>
+          {days.map((x, i) => (
+            <div key={i} className={`bar-col${hover === i ? " on" : ""}`} onMouseEnter={() => setHover(i)}
+                 onClick={() => setHover(hover === i ? null : i)}>
+              <div className="bar" style={{ height: `${(x.n / top) * 100}%` }} />
+              {hover === i && (
+                <div className={`bar-tip${i > DAYS - 4 ? " left" : ""}`} role="tooltip">
+                  <span className="muted">{label(x.d, true)}</span><b>{fmt(x.n)} {x.n === 1 ? "event" : "events"}</b>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="bars-x" aria-hidden="true">
+          {days.map((x, i) => <span key={i}>{i % 2 === (DAYS - 1) % 2 ? label(x.d) : ""}</span>)}
+        </div>
+      </div>
+      {clipped && <p className="hint">Counted from the latest 500 events, so days before {label(oldest)} are incomplete.</p>}
+    </section>
+  );
+}
+
+function TopActions({ rows }) {
+  const counts = {};
+  for (const r of rows) counts[r.action] = (counts[r.action] || 0) + 1;
+  const list = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const max = list[0]?.[1] || 1;
+  return (
+    <section className="panel">
+      <div className="panel-head"><h2>Top actions <span className="h-sub">last {DAYS} days</span></h2></div>
+      {!list.length ? <p className="empty">No activity yet.</p> : (
+        <ul className="rank">
+          {list.map(([a, n]) => (
+            <li key={a}>
+              <div className="rank-row"><span>{ACTIONS[a] || a}</span><b>{fmt(n)}</b></div>
+              <div className="rank-track"><div className="rank-fill" style={{ width: `${(n / max) * 100}%` }} /></div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Overview({ onAll }) {
   const [stats, setStats] = useState(null);
-  const [activity, setActivity] = useState([]);
+  const [activity, setActivity] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([api.adminStats(), api.adminActivity()])
-      .then(([s, a]) => { setStats(s); setActivity(a.activity.slice(0, 15)); })
+    Promise.all([api.adminStats(), api.adminActivity(null, 500)])
+      .then(([s, a]) => { setStats(s); setActivity(a.activity); })
       .catch((e) => setError(e.message));
   }, []);
+  const s = stats || {};
+  const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - (DAYS - 1));
+  const recent = (activity || []).filter((r) => new Date(r.ts) >= since);
+  const fb = stats && (s.likes_24h || s.dislikes_24h) ? `${fmt(s.likes_24h)} up · ${fmt(s.dislikes_24h)} down` : "No ratings yet";
   return (
     <>
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="stats">
-        <Stat label="Users" value={stats && `${stats.active_users} active / ${stats.users}`} />
-        <Stat label="Admins" value={stats?.admins} />
-        <Stat label="Conversations" value={stats?.conversations} />
-        <Stat label="Active users (24h)" value={stats?.active_users_24h} />
-        <Stat label="Logins (24h)" value={stats?.logins_24h} />
-        <Stat label="Recommendations (24h)" value={stats?.recommendations_24h} />
-        <Stat label="Questions asked (24h)" value={stats?.questions_24h} />
+      <div className="kpis">
+        <Kpi icon="users" label="Users" value={stats && fmt(s.users)}
+             sub={stats && `${fmt(s.active_users)} active · ${fmt(s.admins)} ${s.admins === 1 ? "admin" : "admins"}`} />
+        <Kpi icon="pulse" label="Active users" value={stats && fmt(s.active_users_24h)} sub="Last 24 hours" />
+        <Kpi icon="chat" label="Questions asked" value={stats && fmt(s.questions_24h)} sub="Last 24 hours" />
+        <Kpi icon="checks" label="Recommendations" value={stats && fmt(s.recommendations_24h)} sub="Last 24 hours" />
+        <Kpi icon="file" label="Conversations" value={stats && fmt(s.conversations)} sub="All time" />
+        <Kpi icon="key" label="Sign-ins" value={stats && fmt(s.logins_24h)} sub="Last 24 hours" />
+        <Kpi icon="up" label="Answer feedback" value={stats && fmt((s.likes_24h || 0) + (s.dislikes_24h || 0))} sub={stats ? `${fb} · 24h` : null} />
       </div>
+      {activity && (
+        <div className="overview-grid">
+          <ActivityChart rows={activity} />
+          <TopActions rows={recent} />
+        </div>
+      )}
       <section className="panel">
-        <h2>Recent activity</h2>
-        <ActivityTable rows={activity} />
+        <div className="panel-head">
+          <h2>Recent activity</h2>
+          <button className="btn btn-ghost btn-sm" onClick={onAll}>View all</button>
+        </div>
+        {activity ? <ActivityTable rows={activity.slice(0, 12)} /> : !error && <div className="skeleton" aria-busy="true" />}
       </section>
     </>
   );
@@ -154,19 +286,19 @@ function UserRow({ u, me, onChanged, onActivity }) {
   return (
     <>
       <tr className={u.active ? "" : "inactive"}>
-        <td><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small><small className="block muted">Account #{u.id}</small></td>
-        <td>
+        <td className="stack-full"><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small><small className="block muted">Account #{u.id}</small></td>
+        <td data-label="Role">
           <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.email}</label>
           <select id={`role-${u.id}`} value={u.role} disabled={self}
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { role: e.target.value }))}>
             <option value="user">User</option><option value="admin">Admin</option>
           </select>
         </td>
-        <td><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
-        <td className="num">{u.conversations}</td>
-        <td className="nowrap">{when(u.last_login)}</td>
-        <td className="nowrap">{when(u.created)}</td>
-        <td className="actions">
+        <td data-label="Status"><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
+        <td data-label="Chats" className="num">{u.conversations}</td>
+        <td data-label="Last login" className="nowrap">{when(u.last_login)}</td>
+        <td data-label="Joined" className="nowrap">{when(u.created)}</td>
+        <td className="actions stack-full">
           <button className="link small" onClick={() => onActivity(u)}>Activity</button>
           {!self && (
             <button className="link small" onClick={() => run(() => api.adminUpdateUser(u.id, { active: !u.active }))}>
@@ -224,7 +356,7 @@ function Users({ me, onActivity }) {
       {error && <p className="err" role="alert">{error}</p>}
       {users && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table stack-table">
             <thead><tr><th>User</th><th>Role</th><th>Status</th><th className="num">Chats</th><th>Last login</th><th>Joined</th><th /></tr></thead>
             <tbody>{shown.map((u) => <UserRow key={u.id} u={u} me={me} onChanged={load} onActivity={onActivity} />)}</tbody>
           </table>
@@ -259,45 +391,87 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   const [tab, setTab] = useState(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [activityUser, setActivityUser] = useState(null);
-  const nav = useRef(null);
-  useEffect(() => {                       // on a phone the tabs scroll sideways: keep the open one in view
-    const el = nav.current, on = el?.querySelector(".on");
-    if (!on || el.scrollWidth <= el.clientWidth) return;
-    const left = on.offsetLeft - el.offsetLeft, right = left + on.offsetWidth;
-    if (left < el.scrollLeft) el.scrollLeft = left - 8;
-    else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth + 8;
-  }, [tab]);
+  const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
+  const [picker, setPicker] = useState(false);          // phones: the section list opens as a bottom sheet
+  const scroller = useRef(null);
+  useEffect(() => {
+    if (!picker) return;
+    const esc = (e) => e.key === "Escape" && setPicker(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [picker]);
+  function open(id) { setTab(id); setPicker(false); scroller.current?.scrollTo({ top: 0 }); }
+  const cur = TABS.find((t) => t.id === tab) || TABS[0];
+  const navList = (
+    GROUPS.map((g) => (
+      <div key={g.label} className="nav-group" role="group" aria-label={g.label}>
+        <p className="nav-label" aria-hidden="true">{g.label}</p>
+        {g.tabs.map((t) => (
+          <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
+                  onClick={() => open(t.id)}><Icon name={t.icon} size={16} /><span className="nav-text">{t.label}</span>
+            {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}</button>
+        ))}
+      </div>
+    ))
+  );
+  const title = tab === "activity" && activityUser ? `Activity: ${activityUser.name}` : cur.label;
   return (
-    <div className="chat-main admin-main">
-      <header className="topbar">
+    <div className="chat-main admin-main console">
+      <header className="topbar console-top">
         {!sidebarOpen && (
           <button className="icon-btn" aria-label="Open sidebar" onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
         )}
         <h1 className="top-title">Admin console</h1>
+        <span className="crumb" aria-hidden="true">/</span>
+        <span className="crumb-cur">{title}</span>
       </header>
-      <div className="admin-scroll">
-        <div className="admin-wrap">
-          <nav className="seg" aria-label="Admin sections" ref={nav}>
-            {TABS.map((t) => (
-              <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
-                      onClick={() => setTab(t.id)}><Icon name={t.icon} size={16} />{t.label}
-                {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}</button>
-            ))}
-          </nav>
-          {tab === "overview" && <Overview />}
-          {tab === "support" && <AdminSupport me={me} />}
-          {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); setTab("activity"); }} />}
-          {tab === "billing" && <AdminBilling />}
-          {tab === "kb" && <KnowledgeBase />}
-          {tab === "quality" && <AnswerQuality />}
-          {tab === "rag" && <RagQuality />}
-          {tab === "data" && <DataQuality />}
-          {tab === "docchat" && <DocChatAdmin />}
-          {tab === "ads" && <AdsAdmin />}
-          {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
-          {tab === "policies" && <AdminPage />}
+      <div className="console-shell">
+        <nav className="console-nav" aria-label="Admin sections">{navList}</nav>
+        <div className="admin-scroll" ref={scroller}>
+          <div className={`admin-wrap${tab === "support" ? " wide-wrap" : ""}`}>
+            <div className="page-head">
+              <div className="page-title">
+                <button className="section-pick" aria-haspopup="dialog" aria-expanded={picker} onClick={() => setPicker(true)}>
+                  <Icon name={cur.icon} size={18} /><span>{title}</span>
+                  {tab !== "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread in Support`}>{supportUnread}</span>}
+                  <Icon name="chevron" size={18} className="pick-chev" />
+                </button>
+                <h2>{title}</h2>
+                <p>{cur.desc}</p>
+              </div>
+              <button className="btn btn-ghost btn-sm refresh-btn" aria-label="Refresh" onClick={() => setReload((n) => n + 1)}>
+                <Icon name="refresh" size={15} /><span>Refresh</span>
+              </button>
+            </div>
+            <div key={`${tab}-${reload}`} className="console-body">
+              {tab === "overview" && <Overview onAll={() => { setActivityUser(null); open("activity"); }} />}
+              {tab === "support" && <AdminSupport me={me} />}
+              {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }} />}
+              {tab === "billing" && <AdminBilling />}
+              {tab === "kb" && <KnowledgeBase />}
+              {tab === "quality" && <AnswerQuality />}
+              {tab === "rag" && <RagQuality />}
+              {tab === "data" && <DataQuality />}
+              {tab === "docchat" && <DocChatAdmin />}
+              {tab === "ads" && <AdsAdmin />}
+              {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
+              {tab === "policies" && <AdminPage />}
+            </div>
+          </div>
         </div>
       </div>
+      {picker && (
+        <div className="pick-scrim" onClick={() => setPicker(false)}>
+          <nav className="pick-sheet console-nav" aria-label="Admin sections" role="dialog" aria-modal="true"
+               onClick={(e) => e.stopPropagation()}>
+            <div className="pick-head">
+              <b>Go to</b>
+              <button className="icon-btn" aria-label="Close" onClick={() => setPicker(false)} autoFocus><Icon name="x" size={18} /></button>
+            </div>
+            {navList}
+          </nav>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,235 @@
+/* Admin console: enterprise dashboard look. Everything is scoped to .console, so the API keys and Billing pages
+   (which share .admin-main / .admin-wrap) keep their own look. Light and dark use the app's theme tokens. */
+.console{
+  --canvas:#f6f7f9; --card:#ffffff; --card-line:#e6e8ec; --card-shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);
+  --nav-on:#ffffff; --head-bg:#f9fafb; --row-hover:#f9fafb; --ink-2:#475467; --ink-3:#667085;
+  background:var(--canvas);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .console{
+    --canvas:#181818; --card:#212121; --card-line:#323232; --card-shadow:0 1px 2px rgba(0,0,0,.35);
+    --nav-on:#2a2a2a; --head-bg:#262626; --row-hover:#262626; --ink-2:#c4c4c4; --ink-3:#9a9a9a;
+  }
+}
+:root[data-theme="dark"] .console{
+  --canvas:#181818; --card:#212121; --card-line:#323232; --card-shadow:0 1px 2px rgba(0,0,0,.35);
+  --nav-on:#2a2a2a; --head-bg:#262626; --row-hover:#262626; --ink-2:#c4c4c4; --ink-3:#9a9a9a;
+}
+/* panels and tables inside the console sit on cards, so the table scroll shade blends with the card */
+.console .panel,.console .table-wrap,.console .cmp-wrap{--bg:var(--card)}
+
+/* ---------- top bar ---------- */
+.console-top{border-bottom:1px solid var(--card-line);background:var(--card);gap:10px}
+.console-top .top-title{flex:none;font-size:.95rem;font-weight:600}
+.console-top .crumb{color:var(--faint)}
+.console-top .crumb-cur{color:var(--ink-3);font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- shell: side nav + content ---------- */
+.console-shell{flex:1;min-height:0;display:flex}
+.console-nav{flex:none;width:228px;overflow-y:auto;padding:18px 12px 24px;border-right:1px solid var(--card-line);
+  background:var(--card);display:flex;flex-direction:column;gap:18px}
+.nav-group{display:flex;flex-direction:column;gap:2px}
+.nav-label{margin:0 0 4px;padding:0 10px;font-size:.7rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.console-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--ink-2);font-size:.89rem;font-weight:500;text-align:left;white-space:nowrap;
+  transition:background .12s,color .12s}
+.console-nav button .icon{color:var(--ink-3)}
+.console-nav button:hover{background:var(--hover);color:var(--text)}
+.console-nav button.on{background:var(--accent-soft);color:var(--accent)}
+.console-nav button.on .icon{color:var(--accent)}
+.console-nav .nav-text{flex:1;overflow:hidden;text-overflow:ellipsis}
+.console-nav .sup-count{margin-left:auto}
+
+.console .admin-scroll{background:var(--canvas)}
+.console .admin-wrap{max-width:1240px;padding:28px 32px 56px;gap:20px}
+/* Support fills the screen below the header, like a messaging app; with a conversation open the section title
+   steps aside too, so the chat gets all the room */
+.console .admin-wrap.wide-wrap{max-width:none;height:100%;padding:20px 24px}
+.wide-wrap .console-body{flex:1;min-height:0}
+.console .admin-wrap.wide-wrap:has(.sup-admin.has-open){padding:12px 16px;gap:0}
+.console .admin-wrap.wide-wrap:has(.sup-admin.has-open) > .page-head{display:none}
+.console-body{display:flex;flex-direction:column;gap:20px;min-width:0}
+
+/* ---------- page header ---------- */
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.page-head h2{margin:0;font-size:1.45rem;font-weight:650;letter-spacing:-.015em}
+.page-head p{margin:4px 0 0;color:var(--ink-3);font-size:.92rem}
+.page-head .btn{flex:none;background:var(--card)}
+.page-title{min-width:0}
+.section-pick{display:none}                      /* phones only: see the responsive rules */
+
+/* ---------- cards, panels ---------- */
+.console .panel{background:var(--card);border-color:var(--card-line);border-radius:12px;box-shadow:var(--card-shadow);padding:20px 22px}
+.console .panel h2{font-size:1rem;font-weight:600;letter-spacing:-.005em}
+.console .panel h3{font-size:.93rem;font-weight:600}
+.console .panel .panel{box-shadow:none}
+.console .panel-head{margin-bottom:10px}
+.h-sub{font-size:.8rem;font-weight:500;color:var(--ink-3)}
+.console .hint{color:var(--ink-3);font-size:.86rem}
+.console .stats{gap:14px}
+.console .stat{background:var(--card);border-color:var(--card-line);border-radius:12px;box-shadow:var(--card-shadow);padding:16px 18px}
+.console .stat span{color:var(--ink-3);font-size:.8rem;font-weight:500}
+.console .stat b{font-size:1.45rem;letter-spacing:-.01em}
+
+/* ---------- KPI cards ---------- */
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.kpi{display:flex;flex-direction:column;gap:6px;padding:16px 18px;background:var(--card);border:1px solid var(--card-line);
+  border-radius:12px;box-shadow:var(--card-shadow);min-width:0}
+.kpi-top{display:flex;align-items:center;gap:9px}
+.kpi-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);flex:none}
+.kpi-label{font-size:.82rem;font-weight:500;color:var(--ink-3)}
+.kpi-value{font-size:1.75rem;font-weight:650;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.kpi-sub{font-size:.78rem;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- overview: chart + top actions ---------- */
+.overview-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:20px}
+.chart-total{font-size:.82rem;color:var(--ink-3)} .chart-total b{color:var(--text);font-variant-numeric:tabular-nums}
+.bars{position:relative;display:grid;grid-template-columns:28px 1fr;grid-template-rows:180px auto;column-gap:8px;margin-top:6px}
+.bars-grid{grid-column:1 / -1;grid-row:1;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+.grid-line{position:relative;border-top:1px solid var(--card-line);height:0}
+.grid-line:last-child{border-top-color:var(--line)}
+.grid-line span{position:absolute;left:0;top:-9px;width:28px;font-size:.7rem;color:var(--faint);font-variant-numeric:tabular-nums;background:var(--card)}
+.bars-cols{grid-column:2;grid-row:1;display:flex;align-items:flex-end;gap:2px;height:100%;position:relative}
+.bar-col{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;position:relative;border-radius:4px 4px 0 0;padding:0 3px}
+.bar-col.on{background:var(--hover)}
+.bar{width:100%;max-width:28px;min-height:0;border-radius:4px 4px 0 0;background:var(--accent);transition:opacity .12s}
+.bars-cols:hover .bar{opacity:.55}
+.bar-col.on .bar{opacity:1}
+/* the tooltip sits above the hovered day's column; on the last days it opens to the left so it stays in the card */
+.bar-tip{position:absolute;top:-4px;left:50%;transform:translate(-50%,-100%);z-index:3;display:flex;flex-direction:column;
+  padding:7px 10px;border-radius:8px;background:var(--card);border:1px solid var(--card-line);box-shadow:var(--menu-shadow);
+  font-size:.78rem;white-space:nowrap;pointer-events:none;line-height:1.35}
+.bar-tip.left{left:auto;right:0;transform:translateY(-100%)}
+.bars-x{grid-column:2;grid-row:2;display:flex;gap:2px;margin-top:6px}
+.bars-x span{flex:1;text-align:center;font-size:.7rem;color:var(--faint);white-space:nowrap}
+.rank{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+.rank-row{display:flex;justify-content:space-between;gap:12px;font-size:.86rem;margin-bottom:6px}
+.rank-row span{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-row b{font-weight:600;font-variant-numeric:tabular-nums}
+.rank-track{height:6px;border-radius:99px;background:var(--hover);overflow:hidden}
+.rank-fill{height:100%;border-radius:99px;background:var(--accent)}
+.skeleton{height:220px;border-radius:10px;background:linear-gradient(90deg,var(--hover),var(--surface),var(--hover));background-size:200% 100%;animation:sk 1.4s ease infinite}
+@keyframes sk{to{background-position:-200% 0}}
+
+/* ---------- tables ---------- */
+.console .table-wrap,.console .cmp-wrap{border-color:var(--card-line);border-radius:10px}
+.console .table{font-size:.87rem}
+.console .table thead th{background:var(--head-bg);color:var(--ink-3);font-size:.72rem;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;padding:10px 16px;border-bottom:1px solid var(--card-line);white-space:nowrap}
+.console .table td{padding:12px 16px;border-top:1px solid var(--card-line);vertical-align:middle}
+.console .table tbody tr:first-child td{border-top:0}
+.console .table tbody tr:not(.row-detail):hover td{background:var(--row-hover)}
+.console .table tr.row-detail td{background:var(--head-bg)}
+.console .table small.block{font-size:.78rem;color:var(--ink-3)}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.who-name{font-weight:500}
+.avatar{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:var(--accent-soft);color:var(--accent);
+  font-size:.72rem;font-weight:600;letter-spacing:.02em}
+.detail-cell{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;font-size:.78rem;font-weight:500;white-space:nowrap;
+  background:var(--hover);color:var(--ink-2)}
+.badge.ok{background:var(--accent-soft);color:var(--accent)}
+.badge.info{background:var(--info-soft);color:var(--info)}
+.badge.bad{background:var(--danger-soft);color:var(--danger)}
+
+/* ---------- controls ---------- */
+.console .btn{border-radius:8px}
+.console .btn-ghost{border-color:var(--card-line);background:var(--card);color:var(--ink-2);box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.console .btn-ghost:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.console .primary{border-radius:8px}
+.console .search,.console .form-grid input,.console .form-grid select,.console .table select,.console .row-detail input,
+.console .admin-section .panel input[type=text],.console .admin-section .panel select{border-radius:8px;border-color:var(--card-line);background:var(--card)}
+.console .search:focus,.console input:focus-visible,.console select:focus-visible{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.console .tag{border-radius:6px;padding:1px 8px}
+.console .inline-form{background:var(--head-bg)}
+.console .seg{background:var(--hover);border-radius:10px}
+.console .seg button{border-radius:7px}
+.console .seg button.on{background:var(--card)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1100px){
+  .overview-grid{grid-template-columns:1fr}
+  .console-nav{width:200px}
+  .console .admin-wrap{padding:24px 22px 48px}
+}
+/* ---------- phones and small tablets ---------- */
+/* The side nav goes away; the section title becomes a button that opens the same list as a bottom sheet. */
+.pick-scrim{position:fixed;inset:0;z-index:60;background:rgba(15,18,25,.45);display:flex;align-items:flex-end;justify-content:center;
+  animation:fade .15s ease}
+.pick-sheet.console-nav{width:100%;max-width:520px;max-height:min(82dvh,640px);overflow-y:auto;overscroll-behavior:contain;
+  border:0;border-radius:18px 18px 0 0;padding:6px 12px max(16px,env(safe-area-inset-bottom,0px));gap:14px;
+  box-shadow:0 -8px 32px rgba(0,0,0,.18);animation:sheet-up .2s cubic-bezier(.2,.8,.2,1)}
+.pick-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:8px 2px 4px 10px;
+  background:var(--card)}
+.pick-head::before{content:"";position:absolute;top:-2px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:99px;background:var(--line)}
+.pick-head b{font-size:1rem}
+.pick-sheet .nav-group{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pick-sheet .nav-label{grid-column:1 / -1;margin:0;padding:0 4px}
+.pick-sheet button:not(.icon-btn){min-height:48px;padding:10px 12px;border:1px solid var(--card-line);border-radius:12px;white-space:normal;line-height:1.25}
+.pick-sheet button.on{border-color:transparent}
+@keyframes sheet-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+@media (max-width:900px){
+  .console-shell > .console-nav{display:none}
+  .console .admin-scroll{overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  .console .admin-wrap{padding:16px 16px max(32px,env(safe-area-inset-bottom,0px));gap:16px}
+  .console-body{gap:16px}
+  .page-head{align-items:center}
+  .page-head h2{display:none}
+  .section-pick{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin:0 0 0 -8px;padding:6px 8px;border:0;border-radius:10px;
+    background:transparent;color:var(--text);font-size:1.25rem;font-weight:650;letter-spacing:-.015em;text-align:left;min-height:44px}
+  .section-pick > span:not(.sup-count){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .section-pick .icon{color:var(--accent)}
+  .section-pick .pick-chev{color:var(--ink-3)}
+  .section-pick:active{background:var(--hover)}
+  .page-head p{margin-top:0;font-size:.85rem}
+  .refresh-btn span{display:none}
+  .refresh-btn.btn-sm{width:44px;height:44px;padding:0;border-radius:12px}
+  .console-top .crumb,.console-top .crumb-cur{display:none}
+  /* inner sub-tabs (Billing, Support, RAG quality ...) scroll sideways in one row instead of wrapping */
+  .console .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
+  .console .seg::-webkit-scrollbar{display:none}
+  /* Support fills the screen edge to edge, like the phone app */
+  .console .admin-wrap.wide-wrap{padding:12px 0 0}
+  .console .admin-wrap.wide-wrap > .page-head{padding:0 16px 12px}
+  .console .admin-wrap.wide-wrap:has(.sup-admin.has-open){padding:0}
+  .console .sup-admin{min-height:0}
+}
+@media (max-width:640px){
+  .console .admin-wrap{padding:12px 12px max(28px,env(safe-area-inset-bottom,0px))}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi{padding:12px 14px;gap:4px}
+  .kpi-icon{width:24px;height:24px}
+  .kpi-label{font-size:.76rem}
+  .kpi-value{font-size:1.35rem}
+  .kpi-sub{font-size:.72rem;white-space:normal}
+  .console .panel{padding:14px;border-radius:12px}
+  .console .panel-head{gap:8px}
+  .console .panel-head .search{flex:1 1 100%;order:3;font-size:16px}       /* full width; 16px stops iOS zooming */
+  .console input,.console select,.console textarea{font-size:16px}
+  .bars{grid-template-rows:150px auto}
+  .bars-x span{font-size:.64rem}
+  .bar-col{padding:0 1px}
+
+  /* tables marked .stack-table turn into one card per row: label on the left, value on the right */
+  .console .table-wrap:has(.stack-table){border:0;background:none;overflow:visible}
+  .stack-table,.stack-table tbody{display:block}
+  .stack-table thead{display:none}
+  .stack-table tr{display:block;margin:0 0 10px;padding:6px 14px;border:1px solid var(--card-line);border-radius:12px;background:var(--card)}
+  .console .stack-table tbody tr:hover td{background:none}
+  .stack-table td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--card-line);text-align:right}
+  .console .stack-table td{padding:8px 0}
+  .stack-table td:first-child{border-top:0}
+  .stack-table td[data-label]::before{content:attr(data-label);flex:none;color:var(--ink-3);font-size:.78rem;font-weight:500;text-align:left}
+  .stack-table td.stack-full{display:block;text-align:left}
+  .stack-table td.actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px 16px;padding:10px 0 6px}
+  .stack-table td.actions .link{min-height:36px}
+  .stack-table td.stack-hide{display:none}
+  .stack-table td.detail-cell{max-width:none;white-space:normal;overflow-wrap:anywhere}
+  .stack-table tr.row-detail{background:var(--head-bg)}
+  .stack-table tr.row-detail td{display:block;text-align:left;background:none}
+  .stack-table .row-detail .row-gap{align-items:stretch}
+  .stack-table .row-detail input{flex:1 1 100%}
+}
+@media (prefers-reduced-motion:reduce){.pick-sheet.console-nav,.pick-scrim{animation:none}}

@@ -9,9 +9,7 @@ import SupportThread, { StatusTag, initials, listTime, usePoll, when } from "./S
 const BUCKETS = [["all", "All"], ["new", "New"], ["unassigned", "Unassigned"], ["mine", "Assigned to me"],
                  ["waiting_admin", "Waiting for support"], ["in_progress", "In progress"],
                  ["waiting_user", "Waiting for user"], ["resolved", "Resolved"], ["unread", "Unread"]];
-const TILES = [["total", "All conversations", "all"], ["new", "New", "new"], ["unassigned", "Unassigned", "unassigned"],
-               ["waiting_admin", "Waiting for support", "waiting_admin"], ["waiting_user", "Waiting for user", "waiting_user"],
-               ["resolved", "Resolved", "resolved"], ["unread", "Unread conversations", "unread"]];
+const COUNTED = ["new", "unassigned", "mine", "waiting_admin", "unread"];   // lists whose chip shows how many need action
 const PRIORITY_TONE = { urgent: "bad", high: "warn", normal: "", low: "" };
 const EMPTY = { bucket: "all", q: "", status: "", priority: "", category: "", assignee: "", source: "", date_from: "",
                 date_to: "", sort: "recent" };
@@ -92,6 +90,20 @@ export default function AdminSupport({ me }) {
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // An open conversation fills the whole width (the list, tiles and filters step aside); the admin can keep the
+  // list beside it instead, remembered on this browser.
+  const [wide, setWide] = useState(() => localStorage.getItem("sup-admin-wide") !== "0");
+  function toggleWide() { setWide((w) => { localStorage.setItem("sup-admin-wide", w ? "0" : "1"); return !w; }); }
+  const focus = !!openId && wide;
+  const [info, setInfo] = useState(false);                // the "Conversation info" panel (status, assignee ...)
+  const [showFilters, setShowFilters] = useState(false);
+  useEffect(() => { setInfo(false); }, [openId]);
+  useEffect(() => {
+    if (!info) return;
+    const esc = (e) => e.key === "Escape" && setInfo(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [info]);
 
   const loadMeta = useCallback(() => api.adminSupportSummary().then(setMeta).catch((e) => setError(e.message)), []);
   useEffect(() => { loadMeta(); api.supportConfig().then(setConfig).catch(() => {}); }, [loadMeta]);
@@ -137,62 +149,68 @@ export default function AdminSupport({ me }) {
   }
 
   const set = (k) => (e) => { setLimit(PAGE); setF((x) => ({ ...x, [k]: e.target.value })); };
-  const filtered = Object.entries(f).some(([k, v]) => v !== EMPTY[k]);
+  const advanced = Object.keys(EMPTY).some((k) => k !== "bucket" && k !== "q" && f[k] !== EMPTY[k]);
 
   return (
-    <section className="sup-admin-wrap">
-      {meta && (
-        <div className="stats">
-          {TILES.map(([k, label, bucket]) => (
-            <button key={k} className={`stat sup-tile${f.bucket === bucket ? " on" : ""}`}
-                    onClick={() => { setLimit(PAGE); setF({ ...EMPTY, bucket }); }}>
-              <span>{label}</span><b>{meta.counts[k]}</b>
-            </button>
-          ))}
-        </div>
-      )}
-      <nav className="seg small-seg" aria-label="Support lists">
-        {BUCKETS.map(([k, l]) => (
-          <button key={k} className={f.bucket === k ? "on" : ""} onClick={() => { setLimit(PAGE); setF((x) => ({ ...x, bucket: k })); }}>
-            {l}{k === "mine" && meta?.counts.mine ? ` (${meta.counts.mine})` : ""}</button>
-        ))}
-      </nav>
-      <div className="filters">
-        <input type="search" className="search" placeholder="Search SUP number, partner, team or subject" aria-label="Search conversations"
-               value={f.q} onChange={set("q")} />
-        <select value={f.status} aria-label="Status" onChange={set("status")}>
-          <option value="">Any status</option>
-          {meta && Object.entries(meta.statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-        <select value={f.priority} aria-label="Priority" onChange={set("priority")}>
-          <option value="">Any priority</option>
-          {meta?.priorities.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select value={f.category} aria-label="Category" onChange={set("category")}>
-          <option value="">Any category</option>
-          {meta && Object.entries(meta.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-        <select value={f.assignee} aria-label="Assigned admin" onChange={set("assignee")}>
-          <option value="">Anyone</option><option value="0">Unassigned</option>
-          {meta?.admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-        <select value={f.source} aria-label="Raised from" onChange={set("source")}>
-          <option value="">Any source</option>
-          {meta && Object.entries(meta.sources).map(([k, v]) => <option key={k} value={k}>From {v}</option>)}
-          <option value="none">Not about a response</option>
-        </select>
-        <label className="small muted">From <input type="date" value={f.date_from} onChange={set("date_from")} /></label>
-        <label className="small muted">To <input type="date" value={f.date_to} onChange={set("date_to")} /></label>
-        <select value={f.sort} aria-label="Sort" onChange={set("sort")}>
-          <option value="recent">Latest activity</option><option value="oldest">Oldest activity</option>
-          <option value="priority">Priority</option>
-        </select>
-        {filtered && <button className="link small" onClick={() => { setLimit(PAGE); setF(EMPTY); }}>Clear</button>}
-      </div>
+    <section className={`sup-admin-wrap${focus ? " focus" : ""}`}>
       {error && <p className="err" role="alert">{error}</p>}
 
-      <div className={`sup-admin${openId ? " has-open" : ""}`}>
+      <div className={`sup-admin${openId ? " has-open" : ""}${focus ? " wide" : ""}`}>
         <div className="sup-admin-list">
+          {/* like WhatsApp: a search bar and list chips on top of the list; the other filters fold away */}
+          <div className="sup-list-head">
+            <div className="sup-search-row">
+              <label className="sup-search">
+                <Icon name="search" size={16} />
+                <input type="search" placeholder="Search SUP number, partner, team or subject" aria-label="Search conversations"
+                       value={f.q} onChange={set("q")} />
+              </label>
+              <button className={`icon-btn sup-filter-btn${advanced ? " on" : ""}`} aria-expanded={showFilters}
+                      aria-label={advanced ? "Filters (some are on)" : "Filters"} title="Filters"
+                      onClick={() => setShowFilters((s) => !s)}><Icon name="filter" size={18} /></button>
+            </div>
+            <nav className="seg small-seg sup-chips" aria-label="Support lists">
+              {BUCKETS.map(([k, l]) => {
+                const n = COUNTED.includes(k) ? meta?.counts[k] : 0;
+                return (
+                  <button key={k} className={f.bucket === k ? "on" : ""} onClick={() => { setLimit(PAGE); setF((x) => ({ ...x, bucket: k })); }}>
+                    {l}{n > 0 && <span className="chip-n">{n}</span>}</button>
+                );
+              })}
+            </nav>
+            {showFilters && (
+              <div className="filters sup-filters">
+                <select value={f.status} aria-label="Status" onChange={set("status")}>
+                  <option value="">Any status</option>
+                  {meta && Object.entries(meta.statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                <select value={f.priority} aria-label="Priority" onChange={set("priority")}>
+                  <option value="">Any priority</option>
+                  {meta?.priorities.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <select value={f.category} aria-label="Category" onChange={set("category")}>
+                  <option value="">Any category</option>
+                  {meta && Object.entries(meta.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                <select value={f.assignee} aria-label="Assigned admin" onChange={set("assignee")}>
+                  <option value="">Anyone</option><option value="0">Unassigned</option>
+                  {meta?.admins.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+                <select value={f.source} aria-label="Raised from" onChange={set("source")}>
+                  <option value="">Any source</option>
+                  {meta && Object.entries(meta.sources).map(([k, v]) => <option key={k} value={k}>From {v}</option>)}
+                  <option value="none">Not about a response</option>
+                </select>
+                <label className="small muted">From <input type="date" value={f.date_from} onChange={set("date_from")} /></label>
+                <label className="small muted">To <input type="date" value={f.date_to} onChange={set("date_to")} /></label>
+                <select value={f.sort} aria-label="Sort" onChange={set("sort")}>
+                  <option value="recent">Latest activity</option><option value="oldest">Oldest activity</option>
+                  <option value="priority">Priority</option>
+                </select>
+                {advanced && <button className="link small" onClick={() => { setLimit(PAGE); setF((x) => ({ ...EMPTY, bucket: x.bucket, q: x.q })); }}>Clear filters</button>}
+              </div>
+            )}
+          </div>
           <Inbox items={list.items} total={list.total} activeId={openId} loading={list.loading}
                  onOpen={setOpenId} onMore={() => setLimit((n) => n + PAGE)} />
         </div>
@@ -211,13 +229,49 @@ export default function AdminSupport({ me }) {
                          header={
                            <div className="sup-head admin">
                              <button className="icon-btn sup-back" aria-label="Back to the list" onClick={() => setOpenId(null)}><Icon name="back" size={18} /></button>
-                             <span className="sup-avatar" aria-hidden="true">{initials(conv.user_name)}</span>
-                             <div>
-                               <h2>{conv.subject}</h2>
-                               <p className="muted small">{conv.number} · {conv.user_name} ({conv.user_email}){conv.org_name ? ` · ${conv.org_name}` : ""} · started {when(conv.created)}</p>
-                               <Controls conv={conv} meta={meta} me={me} onChange={change} busy={busy} />
-                             </div>
+                             {/* like a WhatsApp chat header: who, and what about; the details open from here */}
+                             <button className="sup-head-who" onClick={() => setInfo(true)} title="Conversation info">
+                               <span className="sup-avatar" aria-hidden="true">{initials(conv.user_name)}</span>
+                               <span className="sup-head-text">
+                                 <span className="sup-head-name">{conv.user_name}</span>
+                                 <span className="sup-head-sub">{conv.subject} · {conv.number}</span>
+                               </span>
+                             </button>
+                             <span className="sup-head-status"><StatusTag conv={conv} /></span>
+                             {conv.assigned_admin_id !== me.id && (
+                               <button className="link small sup-head-assign" disabled={busy}
+                                       onClick={() => change({ assigned_admin_id: me.id })}>Assign to me</button>
+                             )}
+                             <button className="icon-btn sup-wide-btn" onClick={toggleWide} aria-pressed={!wide}
+                                     aria-label={wide ? "Show the list beside the chat" : "Full-width chat"}
+                                     title={wide ? "Show the list beside the chat" : "Full-width chat"}>
+                               <Icon name="sidebar" size={18} />
+                             </button>
+                             <button className={`icon-btn${info ? " on" : ""}`} aria-label="Conversation info" aria-expanded={info}
+                                     title="Conversation info" onClick={() => setInfo((i) => !i)}><Icon name="more" size={20} /></button>
                            </div>} />}
+          {info && conv && meta && (
+            <aside className="sup-info" aria-label="Conversation info">
+              <div className="sup-info-head">
+                <button className="icon-btn" aria-label="Close" onClick={() => setInfo(false)} autoFocus><Icon name="x" size={18} /></button>
+                <b>Conversation info</b>
+              </div>
+              <div className="sup-info-body">
+                <div className="sup-info-who">
+                  <span className="sup-avatar" aria-hidden="true">{initials(conv.user_name)}</span>
+                  <b>{conv.user_name}</b>
+                  <span>{conv.user_email}</span>
+                  {conv.org_name && <span>{conv.org_name}</span>}
+                </div>
+                <dl className="sup-info-facts">
+                  <div><dt>Subject</dt><dd>{conv.subject}</dd></div>
+                  <div><dt>Reference</dt><dd>{conv.number}</dd></div>
+                  <div><dt>Started</dt><dd>{when(conv.created)}</dd></div>
+                </dl>
+                <Controls conv={conv} meta={meta} me={me} onChange={change} busy={busy} />
+              </div>
+            </aside>
+          )}
         </div>
       </div>
     </section>

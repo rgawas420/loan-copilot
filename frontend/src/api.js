@@ -255,7 +255,7 @@ export const api = {
   adminCreateUser: (email, name, password) => request("/api/admin/users", { body: { email, name, password } }),
   adminUpdateUser: (id, patch) => request(`/api/admin/users/${id}`, { method: "PATCH", body: patch }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: "DELETE" }),
-  adminActivity: (userId) => request(`/api/admin/activity?limit=200${userId ? `&user_id=${userId}` : ""}`),
+  adminActivity: (userId, limit = 200) => request(`/api/admin/activity?limit=${limit}${userId ? `&user_id=${userId}` : ""}`),
 
   // knowledge-base documents (admin role)
   kb: () => request("/api/admin/kb"),

@@ -199,6 +199,69 @@
 .sup-admin-list > .empty,.sup-admin-list > .btn{margin:12px}
 .sup-admin-pane{min-height:0}
 .sup-admin-pane > .empty{margin:auto}
+/* an open conversation at full width: the list, tiles and filters step aside; Back returns to them */
+.sup-admin.wide{grid-template-columns:1fr}
+.sup-admin.wide .sup-admin-list{display:none}
+.sup-admin.wide .sup-back{display:inline-grid}
+.sup-wide-btn{flex:none;color:var(--wa-meta)}
+.sup-wide-btn[aria-pressed="true"]{color:var(--wa-green-ink)}
+
+/* ---- admin inbox, WhatsApp style: list header with search + chips, compact chat header, info drawer */
+.sup-admin-wrap{flex:1;min-height:0}
+.sup-admin{flex:1;min-height:420px;height:auto;grid-template-rows:minmax(0,1fr);background:var(--wa-list);box-shadow:0 1px 3px rgba(11,20,26,.08)}
+.sup-list-head{position:sticky;top:0;z-index:2;display:flex;flex-direction:column;gap:8px;padding:10px 12px 8px;
+  background:var(--wa-list);border-bottom:1px solid var(--wa-line)}
+.sup-search-row{display:flex;align-items:center;gap:6px}
+.sup-search{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:10px;
+  background:var(--wa-panel);color:var(--wa-meta);cursor:text}
+.sup-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--wa-ink);font-size:.9rem}
+.sup-search:focus-within{box-shadow:0 0 0 2px var(--wa-green)}
+.sup-filter-btn{position:relative;color:var(--wa-meta)}
+.sup-filter-btn[aria-expanded="true"]{background:var(--wa-panel);color:var(--wa-green-ink)}
+.sup-filter-btn.on::after{content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--wa-green)}
+.sup-chips.seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.sup-chips.seg::-webkit-scrollbar{display:none}
+.sup-chips button{flex:none;display:inline-flex;align-items:center;gap:6px}
+.chip-n{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--wa-green);color:#fff;font-size:.68rem;font-weight:700}
+.sup-filters{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:4px}
+.sup-filters select,.sup-filters input[type=date]{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--wa-line);border-radius:8px;
+  background:var(--wa-input);color:var(--wa-ink);font-size:.84rem}
+.sup-filters label{display:flex;flex-direction:column;gap:2px}
+.sup-filters .link{grid-column:1 / -1;justify-self:start}
+.sup-admin-list .sup-item{padding-top:10px}
+
+.sup-head.admin{align-items:center;gap:6px;padding:6px 10px 6px 12px;min-height:60px}
+.sup-head-who{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:4px 6px;margin-left:-4px;border:0;border-radius:10px;
+  background:transparent;color:inherit;text-align:left;cursor:pointer}
+.sup-head-who:hover{background:rgba(11,20,26,.04)}
+.sup-head-text{min-width:0;display:flex;flex-direction:column}
+.sup-head-name{font-size:1rem;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sup-head-sub{font-size:.8rem;color:var(--wa-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sup-head-status{flex:none}
+.sup-head-status .tag{margin:0}
+.sup-head-assign{flex:none;color:var(--wa-green-ink);font-weight:500;white-space:nowrap}
+.sup-head .icon-btn{color:var(--wa-meta)}
+.sup-head .icon-btn.on{background:rgba(11,20,26,.08);color:var(--wa-ink)}
+
+.sup-admin-pane{position:relative;overflow:hidden}
+.sup-info{position:absolute;inset:0 0 0 auto;z-index:5;width:min(360px,100%);display:flex;flex-direction:column;background:var(--wa-list);
+  border-left:1px solid var(--wa-line);box-shadow:-6px 0 24px rgba(11,20,26,.12);animation:sup-slide .18s ease-out}
+@keyframes sup-slide{from{transform:translateX(100%)}to{transform:none}}
+.sup-info-head{display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 12px;background:var(--wa-panel);color:var(--wa-ink);border-bottom:1px solid var(--wa-line)}
+.sup-info-head b{font-weight:500}
+.sup-info-body{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:0 0 20px;background:var(--wa-panel)}
+.sup-info-who{display:flex;flex-direction:column;align-items:center;gap:2px;padding:22px 16px 18px;background:var(--wa-list);text-align:center;color:var(--wa-meta);font-size:.88rem;overflow-wrap:anywhere}
+.sup-info-who .sup-avatar{width:88px;height:88px;font-size:1.6rem;margin-bottom:10px}
+.sup-info-who b{font-size:1.15rem;font-weight:500;color:var(--wa-ink)}
+.sup-info-facts{margin:0;padding:6px 18px;background:var(--wa-list)}
+.sup-info-facts div{padding:8px 0;border-top:1px solid var(--wa-line)}
+.sup-info-facts div:first-child{border-top:0}
+.sup-info-facts dt{font-size:.76rem;color:var(--wa-meta)}
+.sup-info-facts dd{margin:2px 0 0;color:var(--wa-ink);font-size:.92rem;overflow-wrap:anywhere}
+.sup-info .sup-controls{flex-direction:column;align-items:stretch;gap:12px;margin:0;padding:14px 18px;background:var(--wa-list)}
+.sup-info .sup-controls select{width:100%;padding:8px 10px;font-size:.9rem}
+.sup-info .sup-controls .link{align-self:flex-start;color:var(--wa-green-ink);font-weight:500}
+@media (prefers-reduced-motion:reduce){.sup-info{animation:none}}
 .sup-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;margin-top:8px}
 .sup-controls label{display:flex;flex-direction:column;gap:3px;font-size:.76rem;color:var(--wa-meta)}
 .sup-controls select{padding:6px 8px;border:1px solid var(--wa-line);border-radius:8px;background:var(--wa-input);color:var(--wa-ink);font-size:.86rem}
@@ -211,13 +274,18 @@
   .sup-list,.sup-admin-list{border-right:0}
   .sup-back{display:inline-grid}
   .side-back.sup-back{display:flex}
-  .sup-admin{height:calc(100dvh - 140px);border-radius:0;border-left:0;border-right:0}
+  .sup-admin{border-radius:0;border-left:0;border-right:0}
   .sup-msg{max-width:85%}
   .sup-head{padding:6px 8px}
   .sup-thread .sup-scroll{padding:10px 12px 14px}
   .sup-composer{padding-left:6px;padding-right:6px}
   .sup-page .sup-new-btn{padding:5px 10px}
   .sup-input textarea{font-size:16px}               /* iOS: no zoom on focus */
+  .sup-wide-btn{display:none}                       /* already one pane at a time here */
+  .sup-head-assign,.sup-head-status{display:none}   /* both are in Conversation info; the header keeps the name */
+  .sup-head.admin{padding:4px 4px 4px 2px}
+  .sup-head-who{gap:8px}
+  .sup-info{width:100%;border-left:0;box-shadow:none}
 }
 @media (pointer:coarse){
   .sup-pending .icon-btn{width:36px;height:36px}
