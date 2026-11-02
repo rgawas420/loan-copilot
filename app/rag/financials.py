@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import calculators as calc, doc_memory
+from app.rag import calculators as calc, doc_memory, spelling
 from app.rag.eligibility import emi as emi_of, emi_to_principal
 from app.rag.rules import rupees
 
@@ -194,7 +194,7 @@ def looks_like(text: str) -> bool:
 
 
 def wanted(question: str, focus: bool) -> bool:
-    return focus or bool(_ASK.search(question or ""))
+    return focus or bool(_ASK.search(spelling.fix(question or "")))
 
 
 def _num(s) -> Optional[float]:

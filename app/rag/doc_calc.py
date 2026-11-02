@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import doc_chat_search, doc_memory, financials, formulas, gst, income_docs, statement
+from app.rag import doc_chat_search, doc_memory, financials, formulas, gst, income_docs, statement, spelling
 from app.rag.calculators import Result, rupees
 from app.rag.eligibility import num
 
@@ -385,7 +385,7 @@ And for "How much loan can he get?" with no product named anywhere: {{"calculate
 
 def wanted(question: str, previous: Optional[list]) -> bool:
     """A question that may need a calculation (only then is the planning model called)."""
-    q = question or ""
+    q = spelling.fix(question or "")
     return bool(_ASK.search(q)) or bool(previous and re.search(r"\b(it|that|again|same|now|instead|also)\b|\?$", q, re.I)
                                         and re.search(r"\d", q))
 
@@ -411,7 +411,7 @@ def product_named(text: str) -> Optional[str]:
 
 def product_eligibility(question: str) -> bool:
     """An eligibility question that names its product ("machinery loan for this invoice")."""
-    return bool(ELIGIBILITY.search(question or "") and product_named(question))
+    return bool(ELIGIBILITY.search(spelling.fix(question or "")) and product_named(question))
 
 
 def relevant(question: str, history: str = "", previous: Optional[list] = None) -> List[str]:
@@ -878,6 +878,26 @@ def previous_calc(history: List[dict]) -> Optional[list]:
     return None
 
 
+def compute(plan: Plan, question: str, asked: str, by_id: Dict[str, Fact], passages, previous: Optional[list]) -> List[Calc]:
+    """The planned formulas computed, each pick checked (also used for New Chat, app/rag/typed_calc.py). asked: the
+    user's own words (this message and their recent ones) that a "user" figure must appear in."""
+    prev_inputs: Dict[str, dict] = {}
+    if plan.uses_previous and previous:
+        for c in previous:
+            prev_inputs.update(c.get("inputs") or {})
+    kept_ids = {c["formula_id"] for c in previous or []} if plan.uses_previous else set()
+    wording = spelling.fix(question)
+    calcs = []
+    for item in plan.items[:4]:
+        if formulas.get(item.formula) is None:
+            continue
+        if item.formula not in kept_ids and not asked_for(item.formula, wording):
+            log.info("Calculation: %s planned but not asked for; not computed", item.formula)
+            continue
+        calcs.append(_resolve(item, by_id, passages, asked, prev_inputs, plan.uses_previous, plan.exclude))
+    return calcs
+
+
 def run(question: str, files: List[dict], answer_passages, history: List[dict], history_text: str,
         use_llm: bool = True) -> Optional[Outcome]:
     """The calculation for a question, or None (not a calculation, no model, or nothing computable)."""
@@ -893,21 +913,8 @@ def run(question: str, files: List[dict], answer_passages, history: List[dict], 
         return Outcome([], [], [], ask=PRODUCT_QUESTION)
     if plan is None or not plan.calculate or not plan.items:
         return None
-    by_id = {x.id: x for x in fs}
-    prev_inputs: Dict[str, dict] = {}
-    if plan.uses_previous and previous:
-        for c in previous:
-            prev_inputs.update(c.get("inputs") or {})
     asked = question + "\n" + "\n".join(m["text"] for m in history[-4:] if m["role"] == "user")
-    kept_ids = {c["formula_id"] for c in previous or []} if plan.uses_previous else set()
-    calcs = []
-    for item in plan.items[:4]:
-        if formulas.get(item.formula) is None:
-            continue
-        if item.formula not in kept_ids and not asked_for(item.formula, question):
-            log.info("Document Chat: %s planned but not asked for; not computed", item.formula)
-            continue
-        calcs.append(_resolve(item, by_id, passages, asked, prev_inputs, plan.uses_previous, plan.exclude))
+    calcs = compute(plan, question, asked, {x.id: x for x in fs}, passages, previous)
     if not calcs:
         return None
     used = {v.file for c in calcs for v in c.inputs.values() if v.file}

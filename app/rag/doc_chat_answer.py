@@ -25,7 +25,7 @@ import time
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_policy,
-                     doc_route, financials, grounding, gst, income_docs, language, statement)
+                     doc_route, financials, grounding, gst, income_docs, language, spelling, statement)
 from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -298,7 +298,14 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             yield "message", {"id": mid}
             return
     yield "status", {"stage": "understand", "text": "Reading the question"}
-    q = standalone(question, history, use_llm)
+    # A question in Hindi or Marathi (Devanagari or English letters) is routed and searched in English, as in New
+    # Chat (app/rag/language.py): "customer ko kitna loan mil sakta hai?" must reach the eligibility calculation.
+    # The answer stays in the user's language; the model and the calculation still get the user's own words.
+    english = (language.to_english(question) if use_llm and language.needs_translation(language.detect(question))
+               else question)
+    q = standalone(english, history, use_llm)
+    # The route checks below read misspellings corrected (app/rag/spelling.py); nothing else does.
+    rq = spelling.fix(english)
     yield "status", {"stage": "search", "text": f"Searching {len(files)} document{'s' if len(files) != 1 else ''}"}
     t_search = time.perf_counter()
     # The setting is a ceiling in characters; what is sent must also fit the model with the answer, the instructions,
@@ -330,7 +337,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     sections = []
     calc = policy = None
     cite = lambda fid, quote: _cite(passages, fid, quote)
-    if use_llm and doc_policy.wanted(question):         # an uploaded policy's conditions, and a customer checked
+    if use_llm and doc_policy.wanted(english):         # an uploaded policy's conditions, and a customer checked
         policy = doc_policy.run(question, files, passages, history, _history_text(history), use_llm)
         if policy and policy.profile_checked:
             yield "status", {"stage": "calculate", "text": "Checking the customer against the policy"}
@@ -378,19 +385,19 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # analysis over every transaction, not a one-formula plan, even when the user says "calculate" ("calculate the
     # ABB, BTO, cheque counts and loan EMI" is the analysis: a formula plan read "loan EMI" as an EMI to compute from
     # a principal). A formula (FOIR, DSCR, eligibility) or a what-if still gets the calculation.
-    plain_period = period_data and not (_FORMULA.search(question) or doc_calc.previous_calc(history))
+    plain_period = period_data and not (_FORMULA.search(rq) or doc_calc.previous_calc(history))
     # A named product's eligibility ("machinery loan on these financials") is the product calculation even beside
     # financial statements (their line items are its facts); other questions on financials keep the analysis.
-    if use_llm and not no_gst and (not fin or doc_calc.product_eligibility(question)) and not gst_an and not plain_period and \
-            doc_calc.wanted(question, doc_calc.previous_calc(history)) and (
-            not checked or _EXPLICIT_CALC.search(question)):  # the user's own words: their figures are checked in them
+    if use_llm and not no_gst and (not fin or doc_calc.product_eligibility(english)) and not gst_an and not plain_period and \
+            doc_calc.wanted(english, doc_calc.previous_calc(history)) and (
+            not checked or _EXPLICIT_CALC.search(rq)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
-    if doc_policy.wants_documents(question):            # which documents are here, against the standard checklist
+    if doc_policy.wants_documents(english):            # which documents are here, against the standard checklist
         sections.append(doc_policy.inventory(question, files, use_llm))
     if policy:
         sections.append(policy.section(cite))
-        if _COMPARE_POLICIES.search(question):
+        if _COMPARE_POLICIES.search(rq):
             table = doc_policy.comparison(policy.policies)
             if table:
                 sections.append(table)

@@ -9,7 +9,7 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import calculators as calc
+from app.rag import calculators as calc, spelling
 from app.rag.eligibility import num
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ Calculator = Literal["dscr", "current_ratio", "debt_to_equity", "ebitda", "mpbf_
 
 def detect(question: str) -> bool:
     """A request to compute one of the calculators, with at least two figures given."""
-    q = question or ""
+    q = spelling.fix(question or "")
     if len(_FIGURE.findall(q)) < 2:
         return False
     return bool(_CALC_TERM.search(q) or (_TOPIC.search(q) and _ASK.search(q)))

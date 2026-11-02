@@ -14,6 +14,8 @@ from collections import Counter
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
+from app.rag import spelling
+
 log = logging.getLogger(__name__)
 
 BUDGET_CHARS = 12000             # characters of one upload sent with a question (as before the search)
@@ -201,7 +203,7 @@ def _rrf(*rankings: List[int], k: int = 60) -> List[int]:
 
 
 def is_summary(question: str) -> bool:
-    return bool(_SUMMARY.search(question or ""))
+    return bool(_SUMMARY.search(spelling.fix(question or "")))
 
 
 def query_vector(question: str):

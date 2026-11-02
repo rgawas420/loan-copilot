@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import List
 
-from app.rag import attachment_search
+from app.rag import attachment_search, spelling
 
 SPECIFIC, WHOLE_DOCUMENT, WHOLE_PERIOD = "specific", "whole_document", "whole_period"
 WEAK_SCORE = 0.2                   # the best passage's reranker score (0..1) below which the evidence is weak
@@ -54,7 +54,7 @@ class Route:
 def classify(question: str, files: List[dict]) -> Route:
     """The route for a (standalone) question about these files."""
     from app.rag import doc_coverage
-    q = question or ""
+    q = spelling.fix(question or "")
     stmts = [f for f in files if doc_coverage.transactions(f)]
     if _RECONCILE.search(q) and len(files) > 1:
         return Route(WHOLE_PERIOD, "reconciliation across documents", stmts)

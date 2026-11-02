@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import calculators as calc, doc_memory
+from app.rag import calculators as calc, doc_memory, spelling
 from app.rag.rules import rupees
 
 log = logging.getLogger(__name__)
@@ -1026,7 +1026,7 @@ def combine(analyses: List[Tuple[str, "Analysis"]]) -> Optional[Tuple[str, str]]
 
 def wanted(question: str, focus: bool) -> bool:
     """A question that asks for a statement analysis (or any question about the upload itself)."""
-    return focus or bool(_ASK.search(question or ""))
+    return focus or bool(_ASK.search(spelling.fix(question or "")))
 
 
 def from_attachments(question: str, attachments, focus: bool, use_llm: bool = False) -> Optional[Analysis]:

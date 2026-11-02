@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import eligibility
+from app.rag import eligibility, spelling
 from app.rag.rules import rupees
 
 log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ _SIGNALS = [
 def detect(question: str) -> bool:
     """A question that describes a customer and asks which lenders / bankers to approach, or whether the customer
     can get the loan."""
-    q = question or ""
+    q = spelling.fix(question or "")
     if len(q) < 40 or not ((_ASK_WHO.search(q) and _ASK_LIST.search(q)) or _ASK_FEASIBLE.search(q)):
         return False
     return sum(1 for s in _SIGNALS if s.search(q)) >= 2

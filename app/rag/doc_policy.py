@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import doc_calc, doc_chat_search
+from app.rag import doc_calc, doc_chat_search, spelling
 from app.rag.calculators import rupees
 from app.rag.doc_calc import Pick
 
@@ -406,7 +406,7 @@ def wanted_check(question: str) -> bool:
 
 
 def wanted(question: str) -> bool:
-    q = question or ""
+    q = spelling.fix(question or "")
     return bool(_CHECK.search(q) or _REQS.search(q) or (_COMPARE.search(q) and re.search(r"polic", q, re.I)))
 
 
@@ -504,7 +504,7 @@ _LOAN_TYPES = {"home loan": "Home Loan", "housing loan": "Home Loan", "lap": "LA
 
 
 def wants_documents(question: str) -> bool:
-    return bool(_MISSING.search(question or ""))
+    return bool(_MISSING.search(spelling.fix(question or "")))
 
 
 def inventory(question: str, files: List[dict], use_llm: bool) -> Tuple[str, str]:

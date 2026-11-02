@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import doc_memory
+from app.rag import doc_memory, spelling
 from app.rag.eligibility import emi as emi_of
 from app.rag.financials import _num, _printed_numbers, _short
 from app.rag.gst import _blocks, _table, parse_period
@@ -620,7 +620,7 @@ def files_of(files: List[dict]) -> List[dict]:
 
 
 def wanted(question: str) -> bool:
-    return bool(_ASK.search(question or ""))
+    return bool(_ASK.search(spelling.fix(question or "")))
 
 
 def reading_of(f: dict, use_llm: bool):

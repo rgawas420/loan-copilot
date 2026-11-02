@@ -34,7 +34,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import doc_memory
+from app.rag import doc_memory, spelling
 from app.rag.financials import _num, _printed_numbers, _short
 from app.rag.rules import rupees
 
@@ -1266,19 +1266,19 @@ def files_of(files: List[dict]) -> List[dict]:
 
 
 def wanted(question: str) -> bool:
-    return bool(_ASK.search(question or ""))
+    return bool(_ASK.search(spelling.fix(question or "")))
 
 
 def appraisal(question: str) -> bool:
-    return bool(_APPRAISAL.search(question or ""))
+    return bool(_APPRAISAL.search(spelling.fix(question or "")))
 
 
 def wants_books(question: str) -> bool:
-    return bool(_BOOKS.search(question or ""))
+    return bool(_BOOKS.search(spelling.fix(question or "")))
 
 
 def wants_bank(question: str) -> bool:
-    return bool(_BANK.search(question or ""))
+    return bool(_BANK.search(spelling.fix(question or "")))
 
 
 def _ocr_pages(f: dict) -> set:

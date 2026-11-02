@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from app.rag import spelling
 from app.rag.financials import _short
 from app.rag.gst import _table
 from app.rag.rules import rupees
@@ -58,7 +59,7 @@ def kinds(fs) -> List[str]:
 
 
 def wanted(question: str) -> bool:
-    return bool(_ASK.search(question or ""))
+    return bool(_ASK.search(spelling.fix(question or "")))
 
 
 def _fy(period: str) -> Optional[str]:
