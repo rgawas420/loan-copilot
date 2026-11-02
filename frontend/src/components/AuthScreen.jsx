@@ -48,13 +48,14 @@ export default function AuthScreen({ onAuthed }) {
   const [mode, setMode] = useState("login");
   const [allowRegister, setAllowRegister] = useState(true);
   const [googleId, setGoogleId] = useState(null);
+  const [configured, setConfigured] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api.authConfig().then((c) => { setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null); })
-      .catch(() => {});
+      .catch(() => {}).finally(() => setConfigured(true));
   }, []);
 
   async function google(credential) {
@@ -85,6 +86,9 @@ export default function AuthScreen({ onAuthed }) {
   // The error below the form describes the fields; focusing on load would open a phone's keyboard over the page.
   const invalid = error ? { "aria-invalid": true, "aria-describedby": "auth-error" } : {};
   const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? true;
+  // Google is the only sign-in; the email form is kept only for a server without a Google client id (so an admin
+  // is never locked out).
+  const passwordForm = configured && !googleId;
 
   return (
     <main className="auth">
@@ -95,9 +99,10 @@ export default function AuthScreen({ onAuthed }) {
         {googleId && (
           <>
             <GoogleButton clientId={googleId} register={register} disabled={busy} onCredential={google} onError={setError} />
-            <p className="auth-or" aria-hidden="true"><span>or</span></p>
+            <p className="form-error" id="auth-error" role="alert">{error}</p>
           </>
         )}
+        {passwordForm && <>
         <form onSubmit={submit} noValidate>
           {register && (
             <label className="field">
@@ -129,6 +134,7 @@ export default function AuthScreen({ onAuthed }) {
             </button>
           </p>
         ) : !register && <p className="auth-switch muted">Sign-up is closed. Ask an administrator for an account.</p>}
+        </>}
       </div>
       <p className="auth-foot">Indicative lender matching for 9paisa channel partners. Each account's chats are private.</p>
     </main>
