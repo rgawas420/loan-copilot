@@ -4,7 +4,7 @@ import Icon from "./Icon.jsx";
 
 // The financial institution registry (Admin > Institutions): the lenders whose official information the copilot
 // uses, their official domains (the app's one list of official sites) and the pages to monitor. Phase 1: the
-// registry; scanning comes later and reads it.
+// registry; Phase 2 fetches the pages (Scan now, Find pages, versions); reading policy values from them comes next.
 
 const KIND = { website: "Website", product_page: "Product page", rates_page: "Rates page", policy_pdf: "Policy PDF",
                documents_page: "Documents page", sitemap: "Sitemap", other: "Other" };
@@ -50,6 +50,103 @@ function AddInstitution({ options, onAdded }) {
   );
 }
 
+const SCAN = { new: "First read", changed: "Changed", unchanged: "Unchanged", sitemap: "Sitemap read",
+               robots_disallowed: "Not allowed by robots.txt", robots_unreadable: "robots.txt unreadable",
+               unsafe_url: "Unsafe address", offsite_redirect: "Redirected off the site", http_error: "Refused",
+               server_error: "Site error", rate_limited: "Site asked to slow down", unsupported_type: "Unsupported file",
+               too_large: "Too large", network_error: "Network error", unreadable: "No readable text" };
+const scanText = (s) => SCAN[s] || s || "Not yet";
+const when = (t) => (t ? t.slice(0, 16).replace("T", " ") : "–");
+
+// A page's versions: every scan, and the text of a stored version (page text is untrusted: shown as plain text).
+function Versions({ source, onClose }) {
+  const [rows, setRows] = useState(null);
+  const [text, setText] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api.institutionVersions(source.id).then((r) => setRows(r.versions)).catch((e) => setError(e.message)); }, [source.id]);
+  return (
+    <div className="sub-panel">
+      <div className="panel-head"><h3>Versions of {source.url}</h3>
+        <button className="btn btn-ghost btn-sm" onClick={onClose}><Icon name="x" size={14} />Close</button></div>
+      {error && <p className="err">{error}</p>}
+      {rows && !rows.length && <p className="muted">Not scanned yet.</p>}
+      {rows && rows.length > 0 && (
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>Scanned</th><th>Result</th><th>Title</th><th>Characters</th><th /></tr></thead>
+          <tbody>{rows.map((v) => (
+            <tr key={v.id}><td className="small nowrap">{when(v.fetched_at)}</td>
+              <td className="small">{scanText(v.status)}{v.error && <small className="block muted">{v.error}</small>}</td>
+              <td className="small">{v.title || "–"}</td><td className="small">{v.chars || "–"}</td>
+              <td>{v.content_hash && v.status !== "sitemap" && (
+                <button className="btn btn-ghost btn-sm" onClick={() => api.institutionVersionText(v.id).then(setText)
+                  .catch((e) => setError(e.message))}>Read</button>)}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {text && (
+        <>
+          <p className="small muted">Text as read on {when(text.fetched_at)}{text.truncated ? " (first 50,000 characters)" : ""}.
+            It is the page's own content: check it against the live page before relying on it.</p>
+          <pre className="page-text">{text.text}</pre>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Loan pages found on the institution's sitemaps and pages: nothing is monitored until an admin adds it.
+function Candidates({ id, onAdded }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => api.institutionCandidates(id).then((r) => setRows(r.candidates)).catch((e) => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+  const act = async (fn) => { setError(""); try { await fn(); load(); onAdded(); } catch (x) { setError(x.message); } };
+  if (!rows?.length) return error ? <p className="err">{error}</p> : null;
+  return (
+    <>
+      <h3>Pages found ({rows.length})</h3>
+      <p className="hint">From the institution's sitemaps and the links on its pages, on its official domains. Add the
+        ones to monitor; each is checked again when added.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="table-wrap"><table className="table">
+        <thead><tr><th>Page</th><th>Kind</th><th>Product</th><th>Found</th><th /></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.id}>
+            <td className="small"><a href={r.url} target="_blank" rel="noopener noreferrer">{r.url}</a></td>
+            <td className="small">{KIND[r.kind] || r.kind}</td><td className="small">{r.product || "–"}</td>
+            <td className="small">{r.found_via}</td>
+            <td className="nowrap">
+              <button className="btn btn-sm" onClick={() => act(() => api.institutionCandidateAdd(r.id))}>Add</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => act(() => api.institutionCandidateIgnore(r.id))}>Ignore</button>
+            </td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    </>
+  );
+}
+
+function Jobs({ id }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { api.institutionJobs(id).then((r) => setRows(r.jobs)).catch(() => setRows([])); }, [id]);
+  if (!rows?.length) return null;
+  return (
+    <>
+      <h3>Recent scans</h3>
+      <div className="table-wrap"><table className="table">
+        <thead><tr><th>Queued</th><th>Job</th><th>Status</th><th>Tries</th><th>Detail</th></tr></thead>
+        <tbody>{rows.slice(0, 30).map((j) => (
+          <tr key={j.id}><td className="small nowrap">{when(j.created)}</td>
+            <td className="small">{j.kind === "scan" ? (j.url || "a page") : "Find pages"}</td>
+            <td className="small">{j.status}</td><td className="small">{j.attempts}</td>
+            <td className="small">{j.error || (j.result ? (() => { try { const r = JSON.parse(j.result);
+              return r.status ? scanText(r.status) : r.new != null ? `${r.new} new page(s) found` : ""; } catch { return ""; } })() : "")}</td></tr>
+        ))}</tbody>
+      </table></div>
+    </>
+  );
+}
+
 function Detail({ id, options, onBack, onChanged }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
@@ -58,6 +155,15 @@ function Detail({ id, options, onBack, onChanged }) {
   const [removing, setRemoving] = useState(null);
   const [why, setWhy] = useState("");
   const [src, setSrc] = useState({ url: "", kind: "product_page", source_class: "official_website", product: "", frequency: "" });
+  const [versionsOf, setVersionsOf] = useState(null);
+  const [note, setNote] = useState("");
+  const [bump, setBump] = useState(0);                   // reloads the found pages and recent scans
+  const queue = async (fn, what) => {
+    setError(""); setNote("");
+    try { const r = await fn(); setNote(r.queued ? `${what} queued (${r.queued}). Pages are fetched one at a time, a few
+      seconds apart per site; refresh in a minute.` : `${what}: already queued.`); setBump((n) => n + 1); }
+    catch (x) { setError(x.message); }
+  };
   const load = useCallback(() => api.institution(id).then((r) => { setD(r); setEdit(null); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   const run = async (fn, after) => {
@@ -100,7 +206,7 @@ function Detail({ id, options, onBack, onChanged }) {
             <tr><th>Regulatory category</th><td>{d.regulatory_category || "–"}</td></tr>
             <tr><th>Other spellings</th><td>{d.aliases.join(", ") || "–"}</td></tr>
             <tr><th>Monitoring</th><td>{d.monitoring === "active" ? "Active" : "Paused"} · {FREQ[d.frequency]}
-              <small className="block muted">Scanning starts in the next phase; this sets what it will do.</small></td></tr>
+              <small className="block muted">Active: its pages are scanned on schedule when scheduled scans are switched on; Scan now always works.</small></td></tr>
             <tr><th>Notes</th><td>{d.notes || "–"}</td></tr>
             <tr><th>Last changed</th><td className="small">{day(d.updated)} by {d.updated_by}</td></tr>
           </tbody></table>
@@ -141,6 +247,14 @@ function Detail({ id, options, onBack, onChanged }) {
         <button className="btn btn-sm">Add domain</button>
       </form>
 
+      <div className="row-gap">
+        <button className="btn btn-sm" disabled={!d.source_list.length} onClick={() => queue(() => api.institutionScan(id), "Scan")}>
+          <Icon name="refresh" size={14} />Scan now</button>
+        <button className="btn btn-ghost btn-sm" disabled={!d.domains.length}
+                onClick={() => queue(() => api.institutionDiscover(id), "Finding pages")}><Icon name="search" size={14} />Find pages</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => { load(); setBump((n) => n + 1); }}>Refresh</button>
+      </div>
+      {note && <p className="hint" role="status">{note}</p>}
       <h3>Pages to monitor ({d.source_list.length})</h3>
       <p className="hint">A page counts as an official source only on the domains above. Anything else can be kept as a
         third-party reference, which never becomes the lender's policy.</p>
@@ -155,8 +269,10 @@ function Detail({ id, options, onBack, onChanged }) {
                 <td className="small">{CLASS[s.source_class] || s.source_class}</td>
                 <td className="small">{s.product || "All"}</td>
                 <td className="small">{s.frequency ? FREQ[s.frequency] : `${FREQ[d.frequency]} (institution)`}</td>
-                <td className="small">{s.last_scanned_at ? `${day(s.last_scanned_at)} · ${s.last_status}` : "Not yet"}</td>
+                <td className="small">{s.last_scanned_at ? `${day(s.last_scanned_at)} · ${scanText(s.last_status)}` : "Not yet"}</td>
                 <td className="nowrap">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setVersionsOf(s)}>Versions</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => queue(() => api.institutionSourceScan(s.id), "Scan")}>Scan</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.institutionSourceUpdate(s.id,
                     { status: s.status === "active" ? "paused" : "active" }))}>{s.status === "active" ? "Pause" : "Resume"}</button>
                   <button className="btn btn-ghost btn-sm" aria-label={`Remove ${s.url}`}
@@ -184,6 +300,9 @@ function Detail({ id, options, onBack, onChanged }) {
         </div>
         <button className="btn btn-sm">Add page</button>
       </form>
+      {versionsOf && <Versions source={versionsOf} onClose={() => setVersionsOf(null)} />}
+      <Candidates key={`c${bump}`} id={id} onAdded={() => { load(); onChanged(); }} />
+      <Jobs key={`j${bump}`} id={id} />
 
       <h3>History</h3>
       <div className="table-wrap">
@@ -222,8 +341,13 @@ export default function Institutions() {
     <>
       <div className="kpis">
         <Kpi label="Institutions" value={s.institutions} icon="book" sub={`${s.unchecked_types} with an inferred type to check`} />
-        <Kpi label="Monitoring on" value={s.monitored} icon="pulse" sub="Scanning starts in the next phase" />
+        <Kpi label="Monitoring on" value={s.monitored} icon="pulse"
+             sub={data.monitor.scheduled ? "Scheduled scans on" : "Scheduled scans off (INSTITUTION_MONITOR); Scan now works"} />
         <Kpi label="Pages registered" value={s.sources} icon="file" sub={`${s.monitored_sources} active`} />
+        <Kpi label="Pages changed (7 days)" value={data.monitor.changed_7d} icon="refresh"
+             sub={`Last good scan: ${when(data.monitor.last_success)}`} />
+        <Kpi label="Failed scans (7 days)" value={data.monitor.failed_7d} icon="alert" sub={`${data.monitor.queued} queued`} />
+        <Kpi label="Pages found to review" value={data.monitor.candidates} icon="search" sub="Open an institution to add them" />
         <Kpi label="Without an official domain" value={s.without_domain} icon="alert" sub="Add one before adding pages" />
       </div>
       <section className="panel">

@@ -54,9 +54,61 @@ def _data(body: BaseModel) -> dict:
 
 @router.get("")
 def listing(user=Depends(admin_user)):
-    return {"institutions": reg.listing(), "stats": reg.stats(), "options": {
+    from app.services import site_monitor
+    return {"institutions": reg.listing(), "stats": reg.stats(), "monitor": site_monitor.stats(), "options": {
         "types": reg.TYPES, "frequencies": reg.FREQUENCIES, "source_kinds": reg.SOURCE_KINDS,
         "source_classes": reg.SOURCE_CLASSES}}
+
+
+@router.get("/jobs")
+def jobs(institution_id: Optional[str] = None, status: Optional[str] = None, user=Depends(admin_user)):
+    """Scan and discovery jobs, newest first (scan history, failures and retries)."""
+    from app.services import site_monitor
+    return {"jobs": site_monitor.jobs(institution_id, status), "stats": site_monitor.stats()}
+
+
+@router.get("/sources/{sid}/versions")
+def versions(sid: str, user=Depends(admin_user)):
+    """A page's scans, newest first: changed / unchanged / errors, with the stored versions."""
+    from app.services import site_monitor
+    return {"versions": site_monitor.snapshots(sid)}
+
+
+@router.get("/versions/{snap_id}/text")
+def version_text(snap_id: str, user=Depends(admin_user)):
+    """A stored version's text (shown as plain text: page content is untrusted)."""
+    from app.services import site_monitor
+    return _call(site_monitor.snapshot_text, snap_id)
+
+
+@router.post("/sources/{sid}/scan")
+def scan_source(sid: str, user=Depends(admin_user)):
+    """Queue a scan of one page now (run by the background worker)."""
+    from app.services import site_monitor
+    jid = site_monitor.enqueue("scan", _call(_source_institution, sid), sid, _who(user))
+    return {"queued": 1 if jid else 0}
+
+
+def _source_institution(sid: str) -> str:
+    from contextlib import closing
+    with closing(accounts._conn()) as c:
+        r = c.execute("SELECT institution_id FROM institution_sources WHERE id=?", (sid,)).fetchone()
+    if r is None:
+        raise reg.RegistryError("Source not found.", 404)
+    return r["institution_id"]
+
+
+@router.post("/candidates/{cid}/add")
+def add_candidate(cid: str, body: SourceIn, user=Depends(admin_user)):
+    from app.services import site_monitor
+    data = {k: v for k, v in _data(body).items() if k != "url"}
+    return _call(site_monitor.decide_candidate, cid, True, _who(user), data)
+
+
+@router.post("/candidates/{cid}/ignore")
+def ignore_candidate(cid: str, user=Depends(admin_user)):
+    from app.services import site_monitor
+    return _call(site_monitor.decide_candidate, cid, False, _who(user))
 
 
 @router.post("")
@@ -85,6 +137,30 @@ def delete(iid: str, user=Depends(admin_user)):
     out = _call(reg.delete, iid, _who(user))
     accounts.log(user["id"], "institution_deleted", out["name"])
     return out
+
+
+@router.post("/{iid}/scan")
+def scan(iid: str, user=Depends(admin_user)):
+    """Queue a scan of every active page of the institution ("Scan now")."""
+    from app.services import site_monitor
+    n = _call(site_monitor.scan_institution, iid, _who(user))
+    accounts.log(user["id"], "institution_scan", f"{iid}: {n} page(s)")
+    return {"queued": n}
+
+
+@router.post("/{iid}/discover")
+def discover(iid: str, user=Depends(admin_user)):
+    """Queue a search of the institution's sitemaps and pages for loan pages ("Find pages")."""
+    from app.services import site_monitor
+    _call(reg.get, iid)
+    jid = site_monitor.enqueue("discover", iid, None, _who(user))
+    return {"queued": 1 if jid else 0}
+
+
+@router.get("/{iid}/candidates")
+def candidates(iid: str, user=Depends(admin_user)):
+    from app.services import site_monitor
+    return {"candidates": site_monitor.candidates(iid)}
 
 
 @router.post("/{iid}/domains")

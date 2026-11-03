@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     kb_cache_dir: Path = BASE_DIR / "var" / "kb_cache"    # cached text extractions (avoids re-running OCR)
     raw_index_db: Path = BASE_DIR / "var" / "raw_index.db"  # keyword index of the package's raw rows and Drive originals
     kb_sync_on_startup: bool = True                      # index new / changed / deleted files at startup
+    # Institution page monitor (app/services/site_monitor.py): scheduled scans of the registry's official pages run
+    # only when this is on; "Scan now" and "Find pages" work either way. Pages are fetched one at a time.
+    institution_monitor: bool = False
+    institution_pages_dir: Path = BASE_DIR / "var" / "institution_pages"  # page versions (text, and PDFs as published)
+    institution_monitor_delay_s: float = 10.0            # at least this long between two requests to one site
+    institution_monitor_poll_s: int = 30                 # how often the worker looks for due pages and queued jobs
+    institution_monitor_max_mb: int = 15                 # larger downloads are refused
+    institution_monitor_budget_inr: float = 1000.0       # monthly AI + search budget for monitoring (used from phase 3)
     drive_sync_enabled: bool = False
     drive_sync_folder_ids: str = ""                      # comma-separated Drive folder IDs, recursively scanned
     drive_sync_credentials: Optional[Path] = None        # service-account or authorized-user JSON; never logged

@@ -43,6 +43,8 @@ recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
 from app.services import institutions  # noqa: E402
 institutions.init_db()                # the financial institution registry (Admin > Institutions)
+from app.services import site_monitor  # noqa: E402
+site_monitor.init_db()                # its page versions, jobs and found pages
 support.init_db()                     # Help & Support conversations (after accounts and teams: it joins their tables)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
@@ -117,6 +119,9 @@ async def lifespan(_app):
         threading.Thread(target=warmup_ready, daemon=True).start()
     else:
         ready.set()
+    if get_settings().app_env != "test":      # institution page monitor: queued scans; scheduled only if switched on
+        from app.services import site_monitor
+        site_monitor.start_worker()
     drive_stop = None
     if get_settings().drive_sync_enabled:
         from app.services.drive_sync import start_worker

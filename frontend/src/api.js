@@ -126,6 +126,17 @@ export const api = {
   institutionSourceAdd: (id, body) => request(`/api/admin/institutions/${encodeURIComponent(id)}/sources`, { body }),
   institutionSourceUpdate: (sid, body) =>
     request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "PUT", body }),
+  institutionScan: (id) => request(`/api/admin/institutions/${encodeURIComponent(id)}/scan`, { method: "POST" }),
+  institutionDiscover: (id) => request(`/api/admin/institutions/${encodeURIComponent(id)}/discover`, { method: "POST" }),
+  institutionCandidates: (id) => request(`/api/admin/institutions/${encodeURIComponent(id)}/candidates`),
+  institutionCandidateAdd: (cid, body = {}) =>
+    request(`/api/admin/institutions/candidates/${encodeURIComponent(cid)}/add`, { body }),
+  institutionCandidateIgnore: (cid) =>
+    request(`/api/admin/institutions/candidates/${encodeURIComponent(cid)}/ignore`, { method: "POST" }),
+  institutionJobs: (id) => request(`/api/admin/institutions/jobs${id ? `?institution_id=${encodeURIComponent(id)}` : ""}`),
+  institutionSourceScan: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/scan`, { method: "POST" }),
+  institutionVersions: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/versions`),
+  institutionVersionText: (vid) => request(`/api/admin/institutions/versions/${encodeURIComponent(vid)}/text`),
   institutionSourceDelete: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "DELETE" }),
   docAdminSaveSettings: (values) => request("/api/doc-chat/admin/settings", { method: "PUT", body: values }),
   docAdminMetrics: (hours = 24) => request(`/api/doc-chat/admin/metrics?hours=${hours}`),

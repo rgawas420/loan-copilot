@@ -235,3 +235,6 @@
 @media (prefers-reduced-motion:reduce){.pick-sheet.console-nav,.pick-scrim{animation:none}}
 /* Institutions: a plain list of an institution's official domains */
 .plain-list{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}
+/* Institutions: a page's versions, and a stored page's text (untrusted: plain text only) */
+.sub-panel{margin:12px 0;padding:12px 14px;border:1px solid var(--card-line);border-radius:12px;background:var(--card)}
+.page-text{max-height:420px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:.8rem;padding:10px;border-radius:8px;background:var(--hover)}
