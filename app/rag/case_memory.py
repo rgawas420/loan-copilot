@@ -362,6 +362,7 @@ class Resolution:
     pause_case: bool = False                        # commit sets the active case aside
     resume_case: bool = False                       # commit takes the paused case up again
     paused: Optional[LoanCase] = None               # the case set aside (for the chat's indicator)
+    doc: bool = False                               # a Document Chat session's case (resolve(single=True))
 
     # -------------------------------------------------------------- what the answer gets
     @property
@@ -464,6 +465,13 @@ class Resolution:
             lines.append("HYPOTHETICAL in this message (not the customer's recorded details; label the answer as a "
                          "scenario): " + "; ".join(f"{label(k)} {v}" + (f" instead of {d[k]}" if d.get(k) else "")
                                                    for k, v in self.hypothetical.items()))
+        if self.doc:
+            lines.append("These are details the partner TYPED in this chat about the customer whose documents are "
+                         "attached; they are not evidence from the documents. Figures the documents state come only "
+                         "from the passages and the app's sections. Where a typed figure and a document figure differ, "
+                         "show both and say which is which; never choose one silently.")
+            return ("CUSTOMER CASE (typed by the partner earlier in this chat; they do not need to repeat it)",
+                    "\n".join(lines))
         lines.append("Answer the new message for this case. Use only these case details for the customer; details of "
                      "other customers or cases in the conversation do not apply. Lender conditions come only from the "
                      "knowledge-base passages, separately for each lender.")
@@ -487,8 +495,12 @@ class Resolution:
             lines.append("- No change: " + "; ".join(f"{label(k)} {v}" for k, v in self.stated.items())
                          + " (already recorded).")
         missing = case.missing()
-        nxt = ("\n\nAsk me to calculate eligibility, or any lender question for this case."
-               + (f" Still not given: {', '.join(missing)}." if missing else ""))
+        if self.doc:
+            nxt = ("\n\nThese are used with the attached documents' own figures in later calculations (a typed figure "
+                   "that differs from a document is shown beside it). Type \"undo\" to take this back.")
+        else:
+            nxt = ("\n\nAsk me to calculate eligibility, or any lender question for this case."
+                   + (f" Still not given: {', '.join(missing)}." if missing else ""))
         return "\n".join(lines) + nxt
 
     def undo_action(self) -> Optional[dict]:
@@ -718,8 +730,15 @@ def _clarify_text(cases: List[LoanCase]) -> Tuple[str, List[str]]:
             [f"Case {c.ordinal}: {c.label()}"[:40] for c in cases[:3]])
 
 
-def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optional[str] = None) -> Resolution:
-    """Place a New Chat message against the conversation's loan cases (nothing is stored until commit())."""
+OTHER_CUSTOMER_REPLY = ("This Document Chat is for one customer, so their documents and figures never mix with "
+                        "another's. For another customer, start a new Document Chat and attach their documents there.")
+
+
+def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optional[str] = None,
+            single: bool = False) -> Resolution:
+    """Place a message against the conversation's loan cases (nothing is stored until commit()).
+    single: Document Chat, one customer per session: "another customer" is answered with OTHER_CUSTOMER_REPLY
+    (relation "other_customer"), another product is this customer's loan type changing, and nothing is paused."""
     cases = loan_cases.cases(user_id, conversation_id)
     active = next((c for c in cases if c.active), cases[-1] if cases else None)
     res = Resolution(question=question, cases=cases, case=active, user_id=user_id, conversation_id=conversation_id)
@@ -730,6 +749,9 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
     if _UNDO.search(q):
         res.relation, res.reason = ("undo", "takes back the latest update") if active else ("none", "no case to undo")
         return res
+    if single:
+        res.doc = True
+        return _resolve_single(res, q, facts, amounts, hypo, active)
 
     rel, target, why = _pick(cases, active, q)
     if rel == "clarify":
@@ -783,4 +805,27 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
     res.place(facts, amounts)
     if res.relation == "new" and res.carried:
         res.carried = {k: v for k, v in res.carried.items() if k not in res.stated}
+    return res
+
+
+def _resolve_single(res: Resolution, q: str, facts, amounts, hypo: bool, active: Optional[LoanCase]) -> Resolution:
+    """Document Chat: the session's one customer (see resolve)."""
+    if _NEW.search(q) and active is not None and not hypo:
+        res.relation, res.case, res.reason = "other_customer", None, "another customer in a one-customer chat"
+        res.direct = OTHER_CUSTOMER_REPLY
+        return res
+    if active is None:
+        if not facts or (not loan_related(q, facts)):
+            res.relation, res.reason = "none", "nothing that opens the case"
+            return res
+        res.relation, res.reason = "new", "opens the chat's case"
+    else:
+        res.relation, res.reason = "followup", "the chat's customer"
+    res.hypo = hypo
+    res.asserted = bool(_ASSERTS.search(q)) or not (is_question(q) or _ASKS.search(q) or _REQUEST.search(q))
+    # the documents are this customer's: a loan product named ("LAP eligibility from these") is the loan the partner
+    # is now looking at for them, never another customer
+    if facts.get("loan_type") and not hypo:
+        res.stated["loan_type"] = facts.pop("loan_type")
+    res.place(facts, amounts)
     return res

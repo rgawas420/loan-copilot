@@ -128,6 +128,9 @@ function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownloa
           <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.error}</p></div></div>
         )}
         {!m.streaming && isAdmin && <Sources sources={m.sources} onOpen={setSrc} />}
+        {!m.streaming && m.files?.length > 0 && (       /* the user's own files this answer used */
+          <p className="doc-used" title={m.files.join(", ")}>From: {m.files.map((n) => shortName(n, 32)).join(", ")}</p>
+        )}
         {!m.streaming && (m.text || m.error) && (
           <div className={`msg-actions${isLast ? " show" : ""}`}>
             {m.id && !m.error && (
@@ -347,6 +350,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   const [cfg, setCfg] = useState(null);
   const [session, setSession] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [loanCase, setLoanCase] = useState(null);      // the chat's customer case: loan type, customer (no figures)
   const [pending, setPending] = useState([]);            // uploads not yet known to the server
   const [status, setStatus] = useState(sid ? "loading" : "ready");
   const [text, setText] = useState("");
@@ -387,11 +391,11 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   useEffect(() => {                                     // open a chat (or a blank one)
     let live = true;
     setError(""); setPending([]);
-    if (!sid) { setSession(null); setMessages([]); setStatus("ready"); return undefined; }
+    if (!sid) { setSession(null); setMessages([]); setLoanCase(null); setStatus("ready"); return undefined; }
     if (session?.id === sid) return undefined;          // just created here: already loaded
     setStatus("loading");
     Promise.all([api.docSession(sid), api.docMessages(sid)])
-      .then(([s, m]) => { if (!live) return; setSession(s); setMessages(m.messages.map((x) => ({ ...x, key: x.id }))); setStatus("ready"); })
+      .then(([s, m]) => { if (!live) return; setSession(s); setMessages(m.messages.map((x) => ({ ...x, key: x.id }))); setLoanCase(m.case || null); setStatus("ready"); })
       .catch((e) => live && setStatus(e.status === 404 ? "missing" : "error"));
     return () => { live = false; };
   }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -523,7 +527,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
       await streamDocChat(id, question, {
         signal: ctrl.signal,
         replaceLast,
-        onMessage: (d) => patch(() => ({ id: d.id })),
+        onMessage: (d) => patch(() => ({ id: d.id, files: d.files || [] })),
+        onCase: (c) => setLoanCase(c),
         onStatus: (s) => patch(() => ({ stage: s.text })),
         onToken: (t) => patch((x) => ({ text: x.text + t })),
         onReplace: (t) => patch(() => ({ text: t })),
@@ -589,6 +594,12 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           <span>Removed {shortName(undo.name, 30)}</span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={undoRemove}>Undo</button>
         </div>
+      )}
+      {loanCase?.items?.length > 0 && (                 /* what the partner told us about this customer (no figures) */
+        <p className="doc-case" role="status" title="Follow-up questions in this chat are about this customer">
+          <span className="loan-case-tag">Customer case</span>{loanCase.items.map((i) => i.value).join(" · ")}
+          {loanCase.updated?.length > 0 && <span className="loan-case-note"> · Updated: {loanCase.updated.join(", ")}</span>}
+        </p>
       )}
       {chips.length > 0 && (
         <ul className="doc-chips" aria-label={`Documents in this chat (${chips.length})`}>

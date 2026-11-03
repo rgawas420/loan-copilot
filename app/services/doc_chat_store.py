@@ -808,6 +808,11 @@ def _finish_session(sid: str) -> dict:
             c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
             _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
             c.commit()
+        try:                                             # the chat's case memory (the main database)
+            from app.services import loan_cases
+            loan_cases.forget(srow["owner"], loan_cases.doc_scope(sid))
+        except Exception:
+            log.exception("Could not delete the Document Chat case memory of %s", sid)
     return done
 
 

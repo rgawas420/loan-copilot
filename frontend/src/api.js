@@ -503,7 +503,7 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
 
 /** A Document Chat answer, streamed like the main chat's (status, token, replace, sources, verification, usage),
  *  then 'message' with the saved answer's id. replaceLast: regenerate / edit the chat's last question. */
-export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onMessage, onUsage, signal,
+export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onMessage, onCase, onUsage, signal,
                                                       replaceLast = false }) {
   let done = false;
   await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question, replace_last: replaceLast }, (kind, data) => {
@@ -513,6 +513,7 @@ export async function streamDocChat(sid, question, { onStatus, onToken, onReplac
     else if (kind === "sources") onSources?.(data);
     else if (kind === "verification") onVerification?.(data);
     else if (kind === "message") onMessage?.(data);
+    else if (kind === "case") onCase?.(data);                 // the chat's customer case (its subject only)
     else if (kind === "usage") onUsage?.(data);
     else if (kind === "done") { done = true; return false; }
     else if (kind === "error") {

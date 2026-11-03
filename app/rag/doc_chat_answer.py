@@ -229,6 +229,48 @@ def _norm(q: str) -> str:
     return re.sub(r"\s+", " ", (q or "").strip().lower())
 
 
+# ------------------------------------------------------------------ the chat's customer case (case_memory)
+def _case_version(owner: int, sid: str) -> str:
+    """When the chat's typed customer details last changed ('' when there are none): part of the reuse key."""
+    from app.services import loan_cases
+    cases = loan_cases.cases(owner, loan_cases.doc_scope(sid))
+    return cases[0].updated if cases else ""
+
+
+def _case_memory(owner: int, sid: str, question: str):
+    """The chat's customer case for this message (app/rag/case_memory.py, one customer per session), or None when
+    it cannot be read (the question is then answered as before)."""
+    from app.rag import case_memory
+    from app.services import loan_cases
+    try:
+        return case_memory.resolve(question, owner, loan_cases.doc_scope(sid), single=True)
+    except Exception:
+        log.exception("Could not read the Document Chat case")
+        return None
+
+
+def _case_reply(memory):
+    """The app's own reply about the case, or None: another customer named (one customer per chat), "undo", or a
+    message that only gives details ("customer's CIBIL is 720") - noted, nothing searched."""
+    if memory.relation == "other_customer":
+        return memory.direct
+    if memory.relation == "undo":
+        return memory.undo_reply
+    if memory.facts_only:
+        return memory.noted_reply
+    return None
+
+
+def _with_case(question: str, memory) -> str:
+    """The calculation request with the loan type and figures the partner typed earlier in this chat."""
+    from app.services import loan_cases
+    d = memory.details() if memory is not None and memory.applies else {}
+    # the recorded details only: a what-if figure is in the question itself, and stays a scenario there
+    line = "; ".join(f"{loan_cases.label(k)}: {d[k]}" for k, _ in loan_cases.FIELDS
+                     if d.get(k) and k not in (memory.hypothetical if memory else {}))
+    return f"{question}\n(Details the partner typed earlier in this chat: {line})" if line else question
+
+
 def _sources(answer: str, passages: List[doc_chat_search.Passage]) -> List[dict]:
     cited = {int(n) for n in re.findall(r"\[D(\d+)\]", answer)}
     out = []
@@ -288,8 +330,10 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         yield "message", {"id": mid}
         return
     sig = _signature(files)
+    case_ver = _case_version(owner, sid)                  # an answer is reused only while the typed details are unchanged
     for m in [] if replace_last else reversed(history):   # the same question about the same files: reuse
-        if m["role"] == "assistant" and m["meta"].get("q") == _norm(question) and m["meta"].get("files") == sig:
+        if m["role"] == "assistant" and m["meta"].get("q") == _norm(question) and m["meta"].get("files") == sig \
+                and m["meta"].get("case", "") == case_ver:
             meta = {k: v for k, v in m["meta"].items() if k != "feedback"}
             mid = store.add_message(owner, sid, "assistant", m["text"], m["sources"], {**meta, "cached": True})
             store.record("answer_cached", owner, sid)
@@ -303,6 +347,26 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # The answer stays in the user's language; the model and the calculation still get the user's own words.
     english = (language.to_english(question) if use_llm and language.needs_translation(language.detect(question))
                else question)
+    # The chat's customer case: details the partner typed (loan type, income, CIBIL ...), kept across the whole chat
+    # with corrections and what-ifs (app/rag/case_memory.py, one customer per Document Chat). The documents' own
+    # figures are never stored there: they are read from the files (doc_calc.facts).
+    memory = _case_memory(owner, sid, english)
+    if memory is not None:
+        direct = _case_reply(memory)
+        if direct is not None:
+            memory.commit()
+            text = direct() if callable(direct) else direct
+            mid = store.add_message(owner, sid, "assistant", text,
+                                    meta={"direct": True, "case_memory": memory.trace(), "case": _case_version(owner, sid)})
+            if memory.event():
+                yield "case", memory.event()
+            yield "token", text
+            yield "sources", []
+            yield "message", {"id": mid}
+            return
+        memory.commit()
+        if memory.event():
+            yield "case", memory.event()
     q = standalone(english, history, use_llm)
     # The route checks below read misspellings corrected (app/rag/spelling.py); nothing else does.
     rq = spelling.fix(english)
@@ -334,7 +398,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         expanded = "weak_evidence"
         passages = doc_chat_search.search(q, files, bud.chars, alt)
     t_search = time.perf_counter() - t_search
-    sections = []
+    held = memory.section() if memory is not None else None
+    sections = [held] if held else []
     calc = policy = None
     cite = lambda fid, quote: _cite(passages, fid, quote)
     if use_llm and doc_policy.wanted(english):         # an uploaded policy's conditions, and a customer checked
@@ -389,10 +454,11 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # A named product's eligibility ("machinery loan on these financials") is the product calculation even beside
     # financial statements (their line items are its facts); other questions on financials keep the analysis.
     if use_llm and not no_gst and (not fin or doc_calc.product_eligibility(english)) and not gst_an and not plain_period and \
-            doc_calc.wanted(english, doc_calc.previous_calc(history)) and (
+            doc_calc.wanted(english, doc_calc.earlier_calc(history, english)) and (
             not checked or _EXPLICIT_CALC.search(rq)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
-        calc = doc_calc.run(question, files, passages, history, _history_text(history), use_llm)
+        # the loan type and figures the partner typed earlier in the chat go with the question (still their words)
+        calc = doc_calc.run(_with_case(question, memory), files, passages, history, _history_text(history), use_llm)
     if doc_policy.wants_documents(english):            # which documents are here, against the standard checklist
         sections.append(doc_policy.inventory(question, files, use_llm))
     if policy:
@@ -536,7 +602,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         answer, figures, template_used = calc.template(cite), [], True
         yield "replace", answer
     sources = _sources(answer, passages)
+    # which of the user's own files the answer used (cited passages and calculation inputs): shown under the answer
+    calc_files = {v.file for c in (calc.calcs if calc else []) for v in c.inputs.values() if getattr(v, "file", None)}
+    used_files = sorted({s["file"] for s in sources} | {f["name"] for f in files if f["id"] in calc_files})
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
+            "case": _case_version(owner, sid), "used_files": used_files,
+            **({"case_memory": memory.trace()} if memory is not None else {}),
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
             "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "cross_check": cross is not None, "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
@@ -562,4 +633,4 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     yield "sources", sources
     if figures:
         yield "verification", {"unsupported": figures}
-    yield "message", {"id": mid}
+    yield "message", {"id": mid, "files": used_files}

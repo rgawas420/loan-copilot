@@ -119,10 +119,18 @@ class RateIn(BaseModel):
 
 @router.get("/sessions/{sid}/messages", dependencies=[Depends(enabled)])
 def messages(sid: str, user=Depends(current_user)):
+    """The chat's messages, with the files each answer used (the user's own uploads) and the chat's customer case
+    (its subject only, for the context indicator; restored when the chat is reopened)."""
+    from app.services import loan_cases
+    msgs = _call(store.messages, user["id"], sid)
+    cases = loan_cases.cases(user["id"], loan_cases.doc_scope(sid))
     return {"messages": [{**{k: m[k] for k in ("id", "role", "text", "created")},
                           "sources": source_policy.sources_for(user, m["sources"]),      # admins only
+                          # the files an answer used follow the sources rule: admins only
+                          "files": (m["meta"].get("used_files") or []) if source_policy.is_admin(user) else [],
                           "feedback": m["meta"].get("feedback"), "unsupported": m["meta"].get("unsupported") or []}
-                         for m in _call(store.messages, user["id"], sid)]}
+                         for m in msgs],
+            "case": cases[0].chip(1) if cases else None}
 
 
 @router.post("/sessions/{sid}/messages/{mid}/feedback", dependencies=[Depends(enabled)])
@@ -203,6 +211,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
                     seen["unsupported"] = payload.get("unsupported") or []
                 elif kind == "message":
                     seen["mid"] = payload.get("id")
+                    if not source_policy.is_admin(user):   # the files it used, like its sources: admins only
+                        payload = {k: v for k, v in payload.items() if k != "files"}
                 yield _sse(kind, payload)
             status = "completed"
             yield _sse("usage", _usage_event(res, usage.settle(res, status)))

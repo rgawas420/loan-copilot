@@ -878,6 +878,23 @@ def previous_calc(history: List[dict]) -> Optional[list]:
     return None
 
 
+# "recalculate", "the same calculation", "the FOIR you calculated": a calculation from further back in the chat
+_BACK = re.compile(r"\b(recalculat\w*|recomput\w*|redo|again|same calculation|previous calculation|earlier calculation|"
+                   r"last calculation|(?:you|we) (?:calculated|computed|worked out)|that calculation)\b", re.I)
+
+
+def earlier_calc(history: List[dict], question: str) -> Optional[list]:
+    """The latest calculation in the chat when the question refers back to one, though other answers came after it;
+    otherwise only the last answer's (previous_calc)."""
+    last = previous_calc(history)
+    if last or not _BACK.search(question or ""):
+        return last
+    for m in reversed(history):
+        if m["role"] == "assistant" and m["meta"].get("calc"):
+            return m["meta"]["calc"]
+    return None
+
+
 def compute(plan: Plan, question: str, asked: str, by_id: Dict[str, Fact], passages, previous: Optional[list]) -> List[Calc]:
     """The planned formulas computed, each pick checked (also used for New Chat, app/rag/typed_calc.py). asked: the
     user's own words (this message and their recent ones) that a "user" figure must appear in."""
@@ -901,7 +918,7 @@ def compute(plan: Plan, question: str, asked: str, by_id: Dict[str, Fact], passa
 def run(question: str, files: List[dict], answer_passages, history: List[dict], history_text: str,
         use_llm: bool = True) -> Optional[Outcome]:
     """The calculation for a question, or None (not a calculation, no model, or nothing computable)."""
-    previous = previous_calc(history)
+    previous = earlier_calc(history, question)
     if not use_llm or not files or not wanted(question, previous):
         return None
     fs, notes = facts(files, use_llm)

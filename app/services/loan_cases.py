@@ -1,5 +1,7 @@
-"""Loan cases of a New Chat conversation: the structured memory of each customer / loan the partner discusses, kept
-apart from the chat messages themselves (which the conversation keeps, unchanged).
+"""Loan cases of a New Chat conversation or a Document Chat session ("doc:<id>", one customer per session): the
+structured memory of each customer / loan the partner discusses, kept apart from the chat messages themselves (which
+the conversation keeps, unchanged). Figures read from documents are never stored here: Document Chat reads them
+from the files each time (app/rag/doc_calc.py), so they cannot outlive the files.
 
 A case is a set of facts (loan type, employment, city, income, property value ...), each with the message it came
 from and when. A changed value never overwrites the old one: the old row is marked superseded by the new one, so
@@ -137,8 +139,25 @@ class LoanCase:
                 "items": [{"label": label(k), "value": self.facts[k]} for k in CHIP if self.facts.get(k)]}
 
 
+DOC_PREFIX = "doc:"                 # a Document Chat session's cases: "doc:<session id>"
+
+
+def doc_scope(session_id: str) -> str:
+    return DOC_PREFIX + session_id
+
+
 def _owned(user_id: Optional[int], conversation_id: Optional[str]) -> bool:
-    return bool(user_id and conversation_id and accounts.owns_conversation(user_id, conversation_id))
+    """The user's own New Chat conversation, or their own live Document Chat session."""
+    if not (user_id and conversation_id):
+        return False
+    if conversation_id.startswith(DOC_PREFIX):
+        from app.services import doc_chat_store
+        try:
+            doc_chat_store.get_session(user_id, conversation_id[len(DOC_PREFIX):])
+            return True
+        except Exception:
+            return False
+    return accounts.owns_conversation(user_id, conversation_id)
 
 
 def _load(c, rows) -> List[LoanCase]:
