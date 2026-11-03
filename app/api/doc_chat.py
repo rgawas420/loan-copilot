@@ -169,6 +169,17 @@ def rate(sid: str, mid: int, body: RateIn, user=Depends(current_user)):
     return out
 
 
+def _case_at(owner: int, sid: str, created: float):
+    """The chat's customer case as it was when an answer was written: [(label, value)], or None."""
+    from datetime import datetime, timezone
+    from app.services import loan_cases
+    cases = loan_cases.cases(owner, loan_cases.doc_scope(sid))
+    if not cases:
+        return None
+    facts = cases[0].as_of(datetime.fromtimestamp(created, timezone.utc))
+    return [(loan_cases.label(k), v) for k, v in facts.items()] or None
+
+
 @router.get("/sessions/{sid}/messages/{mid}/pdf", dependencies=[Depends(enabled)])
 def answer_pdf(sid: str, mid: int, sources: bool = True, user=Depends(current_user)):
     """One answer as a branded PDF report: the question before it and the answer (app/services/doc_chat_report.py).
@@ -182,7 +193,8 @@ def answer_pdf(sid: str, mid: int, sources: bool = True, user=Depends(current_us
         raise HTTPException(404, "That answer is not in this chat.")
     question = next((m["text"] for m in reversed(msgs[:i]) if m["role"] == "user"), "")
     pdf, name = doc_chat_report.build(question, msgs[i], _call(store.get_session, user["id"], sid), user,
-                                      with_sources=sources and source_policy.is_admin(user))
+                                      with_sources=sources and source_policy.is_admin(user),
+                                      case=_case_at(user["id"], sid, msgs[i]["created"]))
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 

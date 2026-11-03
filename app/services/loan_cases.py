@@ -119,6 +119,17 @@ class LoanCase:
     def missing(self) -> List[str]:
         return [label(k) for k in WANTED if not self.facts.get(k)]
 
+    def as_of(self, when: datetime) -> Dict[str, str]:
+        """The case's details as they were at a moment (an answer's time): each field's value written by then and
+        not yet replaced, so a report of an older answer shows what that answer was given, not later corrections."""
+        out: Dict[str, str] = {}
+        for h in self.history:                        # oldest first: a later value of a field replaces an earlier one
+            made = datetime.fromisoformat(h["created"])
+            gone = datetime.fromisoformat(h["superseded_at"]) if h["superseded_at"] else None
+            if made <= when and (gone is None or gone > when):
+                out[h["field"]] = h["value"]
+        return {k: out[k] for k, _ in FIELDS if k in out}
+
     def replaced(self) -> List[dict]:
         """Earlier values that a later one replaced (field, value, when, by)."""
         return [h for h in self.history if h["superseded_by"]]

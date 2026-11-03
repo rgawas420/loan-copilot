@@ -173,3 +173,32 @@ def test_non_admins_do_not_get_the_file_names_an_answer_used(monkeypatch):
     assert "files" not in dict(ev)["message"] and "hdfc-lap.pdf" not in str(ev)
     assert all(m["files"] == [] for m in c.get(f"/api/doc-chat/sessions/{sid}/messages").json()["messages"])
     assert dict(ev)["case"]["label"] == "LAP"                # the case indicator is for everyone
+
+
+def _pdf_text(c, sid, mid):
+    import pymupdf
+    r = c.get(f"/api/doc-chat/sessions/{sid}/messages/{mid}/pdf")
+    assert r.status_code == 200
+    return " ".join("".join(p.get_text() for p in pymupdf.open("pdf", r.content)).split())
+
+
+def test_the_pdf_report_shows_the_customer_case_as_it_was_for_that_answer(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, admin=False)
+    _ask(c, sid, LAP)
+    _ask(c, sid, "Customer's CIBIL score is 720.")
+    ev, _, _ = _ask(c, sid, "What is the processing fee?")
+    first = dict(ev)["message"]["id"]
+    _ask(c, sid, "Correction, CIBIL is 750.")
+    ev, _, _ = _ask(c, sid, "And the maximum tenure?")
+    second = dict(ev)["message"]["id"]
+    old, new = _pdf_text(c, sid, first), _pdf_text(c, sid, second)
+    assert "Customer case" in old and "Loan Type LAP" in old and "CIBIL 720" in old and "750" not in old
+    assert "CIBIL 750" in new and "Typed by the partner in this chat" in new
+    assert "Sources and document trail" not in new and "hdfc-lap.pdf" not in new     # non-admins: no sources
+
+
+def test_a_report_without_a_case_keeps_its_old_layout(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    ev, _, _ = _ask(c, sid, "What is the processing fee?")
+    text = _pdf_text(c, sid, dict(ev)["message"]["id"])
+    assert "Customer case" not in text and "02 | Question" in text

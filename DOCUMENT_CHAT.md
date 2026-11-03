@@ -705,3 +705,9 @@ passage is searched and no lender is said to approve.
 - The answer has the sections Customer Financial Profile, Document-Based Findings, Lender Policy Findings,
   Eligibility Gaps, Additional Documents Required and Recommended Next Steps. Each answer's meta keeps `lenders`
   (loan type, city, each lender's outcome, the inferred fields). Tests: `tests/test_doc_lenders.py`.
+
+**PDF reports** carry a "Customer case" section when the chat has one: the details the partner had typed **as they
+stood when that answer was written** (`LoanCase.as_of`, from the case history), so a report of an older answer never
+shows a later correction. It is labelled as typed by the partner, not read from the documents, and is shown to
+everyone (it is the partner's own input); sources and the document trail stay admin-only. A chat without a case keeps
+the report's earlier layout.

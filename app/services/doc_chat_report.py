@@ -154,10 +154,11 @@ def _row(row: int, cells, head: bool = False, keys=()) -> str:
 
 
 def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
-         with_sources: bool = False) -> Tuple[str, str]:
+         with_sources: bool = False, case: Optional[List[Tuple[str, str]]] = None) -> Tuple[str, str]:
     """(title, HTML) of the report's body: everything between the header and the footer. with_sources (admins,
     decided by the caller from the session's role): the documents table, the [D#] markers and the sources and
-    document trail; without it the report has the question and the whole answer, and nothing about its sources."""
+    document trail; without it the report has the question and the whole answer, and nothing about its sources.
+    case: the chat's customer case as it was when the answer was written ([(label, value)], typed by the partner)."""
     ids = itertools.count()
     row = lambda *cells, **kw: _row(next(ids), cells, **kw)
     sources = (msg.get("sources") or []) if with_sources else []
@@ -187,9 +188,16 @@ def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
             cited = ", ".join(s["ref"] for s in sources if s.get("file") == f["name"] and s.get("ref"))
             h.append(row(escape(f["name"]), str(f["pages"]) if f.get("pages") else "Not available", cited or "Not cited"))
         h.append("</table>")
-    h += ["<h2>02 | Question</h2>",
+    n = 1
+    if case:                                              # what the partner typed about the customer, at that time
+        n += 1
+        h += [f"<h2>{n:02d} | Customer case</h2>", '<table class="sm">', row("Detail", "Value", head=True)]
+        h += [row(escape(k), escape(v)) for k, v in case]
+        h += ["</table>", '<p class="note">Typed by the partner in this chat (not read from the documents), as it '
+              "stood when this answer was written.</p>"]
+    n += 1
+    h += [f"<h2>{n:02d} | Question</h2>",
           f'<div class="question" id="bg-b{next(ids)}-q-0">{escape(question or "Not available").replace(chr(10), "<br>")}</div>']
-    n = 2
     answer = msg.get("text") or ""
     if not with_sources:                                  # [D#] point to the trail this reader does not get
         answer = source_policy.CITE_MARKERS.sub("", answer)
@@ -290,11 +298,13 @@ def render(html: str, title: str, report_id: str, prepared: str) -> bytes:
     return doc.tobytes(garbage=3, deflate=True)
 
 
-def build(question: str, msg: dict, session: dict, user: dict, with_sources: bool = False) -> Tuple[bytes, str]:
-    """(PDF bytes, file name) for one Document Chat answer; with_sources only for admins (source_policy)."""
+def build(question: str, msg: dict, session: dict, user: dict, with_sources: bool = False,
+          case: Optional[List[Tuple[str, str]]] = None) -> Tuple[bytes, str]:
+    """(PDF bytes, file name) for one Document Chat answer; with_sources only for admins (source_policy); case: the
+    customer case when the answer was written (see body)."""
     created = datetime.fromtimestamp(msg.get("created") or datetime.now().timestamp(), IST)
     report_id = f"9P-DC-{created:%y%m%d}-{msg['id']}"
-    title, html = body(question, msg, session, user, report_id, with_sources)
+    title, html = body(question, msg, session, user, report_id, with_sources, case)
     pdf = render(html, title, report_id, f"Prepared {created:%d %b %Y}")
     name = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-")
     return pdf, f"9paisa-{name}-{created:%Y-%m-%d}-{msg['id']}.pdf"
