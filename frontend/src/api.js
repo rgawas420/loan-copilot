@@ -113,6 +113,20 @@ export const api = {
   docAdminStorage: () => request("/api/doc-chat/admin/storage"),
   docAdminCleanup: () => request("/api/doc-chat/admin/cleanup", { method: "POST" }),
   docAdminSettings: () => request("/api/doc-chat/admin/settings"),
+  // the financial institution registry (Admin > Institutions)
+  institutions: () => request("/api/admin/institutions"),
+  institution: (id) => request(`/api/admin/institutions/${encodeURIComponent(id)}`),
+  institutionAdd: (body) => request("/api/admin/institutions", { body }),
+  institutionUpdate: (id, body) => request(`/api/admin/institutions/${encodeURIComponent(id)}`, { method: "PUT", body }),
+  institutionDelete: (id) => request(`/api/admin/institutions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  institutionAddDomain: (id, domain, note) =>
+    request(`/api/admin/institutions/${encodeURIComponent(id)}/domains`, { body: { domain, note } }),
+  institutionRemoveDomain: (id, domain, note) =>
+    request(`/api/admin/institutions/${encodeURIComponent(id)}/domains/remove`, { body: { domain, note } }),
+  institutionSourceAdd: (id, body) => request(`/api/admin/institutions/${encodeURIComponent(id)}/sources`, { body }),
+  institutionSourceUpdate: (sid, body) =>
+    request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "PUT", body }),
+  institutionSourceDelete: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "DELETE" }),
   docAdminSaveSettings: (values) => request("/api/doc-chat/admin/settings", { method: "PUT", body: values }),
   docAdminMetrics: (hours = 24) => request(`/api/doc-chat/admin/metrics?hours=${hours}`),
   docAdminCleanupLog: () => request("/api/doc-chat/admin/cleanup-log"),

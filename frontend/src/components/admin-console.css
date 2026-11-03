@@ -233,3 +233,5 @@
   .stack-table .row-detail input{flex:1 1 100%}
 }
 @media (prefers-reduced-motion:reduce){.pick-sheet.console-nav,.pick-scrim{animation:none}}
+/* Institutions: a plain list of an institution's official domains */
+.plain-list{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}

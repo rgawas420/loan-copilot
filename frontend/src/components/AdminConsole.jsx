@@ -9,6 +9,7 @@ import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import AdminSupport from "./AdminSupport.jsx";
 import AnswerQuality from "./AnswerQuality.jsx";
+import Institutions from "./Institutions.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -27,6 +28,7 @@ const GROUPS = [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
     { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
     { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
+    { id: "institutions", label: "Institutions", icon: "book", desc: "Banks, NBFCs and HFCs: official domains and the pages to monitor." },
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
   ] },
   { label: "Quality", tabs: [
@@ -456,6 +458,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}
+              {tab === "institutions" && <Institutions />}
             </div>
           </div>
         </div>
