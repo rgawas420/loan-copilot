@@ -355,6 +355,38 @@ def _slab(lo, hi) -> str:
     return f"up to {inr(hi)}" if lo is None else f"{inr(lo)} to {inr(hi)}"
 
 
+def _changing(ids: List[int]) -> set:
+    """The approved facts among these that a pending change (a newer official reading) would replace."""
+    if not ids:
+        return set()
+    with closing(_db()) as db:
+        return {r["replaces"] for r in db.execute(
+            f"SELECT replaces FROM policy_facts WHERE status=? AND replaces IN ({','.join('?' * len(ids))})",
+            (PENDING, *ids))}
+
+
+def _conflicts(rows: List[dict]) -> List[str]:
+    """A CONFLICT line for each lender / product / fact / customer category / amount slab whose approved sources
+    state different values (e.g. an internal rate sheet and the lender's own page)."""
+    groups: Dict[tuple, List[dict]] = {}
+    for r in rows:
+        groups.setdefault((r["lender_key"], r["product"], r["fact"], r["customer_category"], r.get("amount_min"),
+                           r.get("amount_max")), []).append(r)
+    out = []
+    for g in groups.values():
+        if len({re.sub(r"\s+", "", r["value"].lower()) for r in g}) < 2:
+            continue
+        said = "; ".join(f"{r['value']}{' ' + r['unit'] if r['unit'] else ''} per "
+                         f"{SOURCE_TYPES.get(r.get('source_type') or '', 'source')} ({r['source'] or r.get('source_url')})"
+                         for r in g)
+        first = g[0]
+        out.append(f"CONFLICT: {first['lender']} {first['product'] or 'all products'} "
+                   f"{FACTS[first['fact']]}{' for ' + first['customer_category'] if first['customer_category'] else ''}"
+                   f": the approved sources differ: {said}. Give each value with its source and ask the user to "
+                   "confirm with the lender.")
+    return out
+
+
 def for_question(plan) -> Optional[Document]:
     """A STRUCTURED FACTS passage for a question naming a lender and a fact that approved rows hold, else None."""
     facts = list(dict.fromkeys(FACT_FOR_METRIC[m] for m in plan.metrics if m in FACT_FOR_METRIC))
@@ -368,7 +400,10 @@ def for_question(plan) -> Optional[Document]:
     lines = ["Source: Structured policy facts | Approved by admins",
              "Document: Structured policy facts (approved values)",
              "STRUCTURED FACTS: exact values approved by the knowledge-base admins, each with its source document, "
-             "page and the dates it applies; only values in force today are listed."]
+             "page and the dates it applies; only values in force today are listed. A value marked 'Check with the "
+             "lender' must be quoted with that warning. Where sources differ (CONFLICT), give each value with its "
+             "source; do not pick one."]
+    changing = _changing([r["fact_id"] for r in rows])
     for r in rows:
         bits = [f"Lender: {r['lender']}", f"Product: {r['product'] or 'all products'}", f"{FACTS[r['fact']]}: {r['value']}"
                 + (f" {r['unit']}" if r["unit"] else "")]
@@ -382,7 +417,16 @@ def for_question(plan) -> Optional[Document]:
             bits.append(f"Source type: {SOURCE_TYPES.get(r['source_type'], r['source_type'])}")
         if r.get("source_type") == PUBLIC:
             bits.append("Partially verified: public source only, confirm with the lender")
+        if r.get("last_seen") and not r.get("missing_since"):
+            bits.append(f"Last confirmed on the official page: {r['last_seen'][:10]}")
+        if r["fact_id"] in changing:
+            bits.append("Check with the lender: the official page now states a different value, not yet checked "
+                        "by admins")
+        elif r.get("missing_since"):
+            bits.append(f"Check with the lender: the official page no longer states this value "
+                        f"(since {r['missing_since'][:10]})")
         lines.append(" | ".join(bits))
+    lines += _conflicts(rows)
     return Document(id="policy-facts", page_content="\n".join(lines),
                     metadata={"source": "Structured policy facts", "title": "Structured policy facts (approved)",
                               "section": "Approved values", "lookup": True, "corpus": "urban_money"})

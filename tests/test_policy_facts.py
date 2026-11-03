@@ -157,6 +157,36 @@ def test_an_internal_and_an_official_value_that_differ_are_both_shown_and_neithe
     prep = chat.Prepared("kb", "What is the HDFC home loan FOIR?", {}, {}, None, [], [], "", use_llm=False)
     assert "Maximum FOIR: 60%" in prep.context and "HDFC HL policy Aug 2026.pdf" in prep.context
     assert "Maximum FOIR: 65%" in prep.context and "URL: https://www.hdfcbank.com/home-loan" in prep.context
+    conflict = next(ln for ln in prep.context.splitlines() if ln.startswith("CONFLICT:"))
+    assert "60% per Internal document" in conflict and "65% per Lender's official" in conflict
     rows = [r for r in policy_facts.listing("approved")]
     _, report = fact_programs.build(rows, set())
     assert any("foir has different values" in r for r in report)            # a conflict is not a rule
+
+
+def test_answers_say_when_the_official_page_changed_or_no_longer_states_a_value(monkeypatch):
+    url = "https://www.hdfcbank.com/home-loan"
+    page = {"url": url, "title": "HDFC home loan page"}
+    row = {"lender": "HDFC Bank", "lender_key": "hdfcbank", "product": "Home Loan", "unit": "", "customer_category": "",
+           "evidence": "", "amount_min": None, "amount_max": None}
+    rows = [{**row, "fact": "roi", "value": "8.50%"}, {**row, "fact": "tenure", "value": "30 years"}]
+    from app.services.banker_directory import key
+    for r in rows:
+        r["lender_key"] = key("HDFC Bank")
+    policy_facts.save_from_page(rows, page, policy_facts.LENDER_OFFICIAL, "test")
+    policy_facts.approve([f["fact_id"] for f in policy_facts.listing("pending")])
+    policy_facts.save_from_page(rows, page, policy_facts.LENDER_OFFICIAL, "test")        # seen again: last_seen
+    monkeypatch.setattr(retrieval, "vector_hits", lambda *a, **k: [])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda *a, **k: [])
+    ask = lambda: chat.Prepared("kb", "HDFC home loan ROI and tenure?", {}, {}, None, [], [], "", use_llm=False).context
+    ctx = ask()
+    facts = [ln for ln in ctx.splitlines() if ln.startswith("Lender: HDFC Bank")]
+    assert facts and all(f"Last confirmed on the official page: {date.today().isoformat()}" in ln for ln in facts)
+    assert "Check with the lender:" not in ctx
+    # the page now states another rate (pending) and no tenure
+    policy_facts.save_from_page([{**rows[0], "value": "8.75%"}], page, policy_facts.LENDER_OFFICIAL, "test", complete=True)
+    ctx = ask()
+    roi = next(ln for ln in ctx.splitlines() if "Rate of interest" in ln)
+    tenure = next(ln for ln in ctx.splitlines() if "Maximum tenure" in ln)
+    assert "8.50%" in roi and "now states a different value" in roi and "8.75%" not in ctx   # unapproved: never shown
+    assert "no longer states this value" in tenure and "Last confirmed" not in tenure
