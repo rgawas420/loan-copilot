@@ -95,6 +95,13 @@ export const api = {
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}`, { method: "DELETE" }),
   docRetain: (sid, fid, retain) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/retain`, { body: { retain } }),
+  // a newer copy replaces an older file (kept, not used) / adds to it / a replaced file used again
+  docReplaces: (sid, fid, other) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/replaces`, { body: { other } }),
+  docKeepBoth: (sid, fid, other) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/keep-both`, { body: { other } }),
+  docUseAgain: (sid, fid) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/use-again`, { method: "POST" }),
   docRetry: (sid, fid) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/retry`, { method: "POST" }),
   docLibrary: () => request("/api/doc-chat/library"),

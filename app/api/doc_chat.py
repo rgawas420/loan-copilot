@@ -102,6 +102,28 @@ def retain(sid: str, fid: str, body: RetainIn, user=Depends(current_user)):
     return _call(store.set_retained, user["id"], sid, fid, body.retain)
 
 
+class VersionIn(BaseModel):
+    other: str = Field(min_length=1, max_length=64)       # the older file
+
+
+@router.post("/sessions/{sid}/files/{fid}/replaces", dependencies=[Depends(enabled)])
+def replaces(sid: str, fid: str, body: VersionIn, user=Depends(current_user)):
+    """This (newer) file replaces body.other: the older one is kept, marked superseded, and no longer used."""
+    return _call(store.supersede, user["id"], sid, fid, body.other)
+
+
+@router.post("/sessions/{sid}/files/{fid}/keep-both", dependencies=[Depends(enabled)])
+def keep_both(sid: str, fid: str, body: VersionIn, user=Depends(current_user)):
+    """This file adds to body.other (not a replacement): stop suggesting it."""
+    return _call(store.keep_both, user["id"], sid, fid, body.other)
+
+
+@router.post("/sessions/{sid}/files/{fid}/use-again", dependencies=[Depends(enabled)])
+def use_again(sid: str, fid: str, user=Depends(current_user)):
+    """A superseded file is used for answers again."""
+    return _call(store.use_again, user["id"], sid, fid)
+
+
 @router.post("/sessions/{sid}/saved/{fid}", dependencies=[Depends(enabled)])
 def attach_saved(sid: str, fid: str, user=Depends(current_user)):
     return _call(store.attach_saved, user["id"], sid, fid)

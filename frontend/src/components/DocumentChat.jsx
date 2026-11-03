@@ -210,9 +210,9 @@ const useNarrow = () => useSyncExternalStore(watchNarrow, () => window.matchMedi
 function Chip({ f, onOpen, onRemove }) {
   const narrow = useNarrow();
   const failed = f.status === "failed";
-  const state = failed ? "Failed" : BUSY.has(f.status) ? STATUS[f.status] : f.pages ? `${f.pages} pages` : size(f.size);
+  const state = failed ? "Failed" : f.superseded_by ? "Replaced" : BUSY.has(f.status) ? STATUS[f.status] : f.pages ? `${f.pages} pages` : size(f.size);
   return (
-    <li className={`doc-chip ${f.status}`}>
+    <li className={`doc-chip ${f.status}${f.superseded_by ? " superseded" : ""}`}>
       <button type="button" className="doc-chip-main" title={f.name} onClick={() => onOpen(f)}
               aria-label={`${f.name}, ${failed ? "failed" : (STATUS[f.status] || f.status).toLowerCase()}${f.mode === "retained" ? ", saved" : ""}: show details`}>
         <TypeIcon f={f} />
@@ -227,7 +227,7 @@ function Chip({ f, onOpen, onRemove }) {
   );
 }
 
-function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry }) {
+function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry, onUseAgain, files = [] }) {
   const ref = useRef(null);
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: "nearest" }); }, [focused]);
   const failed = f.status === "failed";
@@ -243,8 +243,16 @@ function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry }) 
           )}
         </small>
         {failed && <span className="doc-row-error">{f.error || "This file could not be read."}</span>}
+        {f.superseded_by && (
+          <span className="doc-row-note">
+            Replaced by {files.find((x) => x.id === f.superseded_by)?.name || "a newer copy"}: kept, not used for answers.
+          </span>
+        )}
       </span>
       <span className="doc-row-acts">
+        {f.superseded_by && onUseAgain && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onUseAgain(f)}>Use again</button>
+        )}
         {f.id && failed && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRetry(f)}><Icon name="refresh" size={14} />Retry</button>
         )}
@@ -285,7 +293,7 @@ function FilesDialog({ files, focus, expires, canSave, canAdd, max, onClose, onA
         {files.length ? (
           <ul className="doc-rows">
             {files.map((f) => <FileRow key={f.id || f.key} f={f} expires={expires} canSave={canSave}
-                                       focused={focus != null && (f.id || f.key) === focus} {...acts} />)}
+                                       focused={focus != null && (f.id || f.key) === focus} files={files} {...acts} />)}
           </ul>
         ) : <p className="hint">No files in this chat yet.</p>}
       </div>
@@ -595,6 +603,20 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           <button type="button" className="btn btn-ghost btn-sm" onClick={undoRemove}>Undo</button>
         </div>
       )}
+      {session?.suggestions?.[0] && (() => {             /* a newer copy of a file already here: the partner decides */
+        const s = session.suggestions[0];
+        return (
+          <div className="doc-version" role="status">
+            <span><b>{shortName(s.file_name, 30)}</b> looks like a newer copy of <b>{shortName(s.replaces_name, 30)}</b> ({s.reason}).</span>
+            <span className="doc-version-acts">
+              <button type="button" className="btn btn-primary btn-sm"
+                      onClick={() => act(() => api.docReplaces(sid, s.file, s.replaces))}>Replace older</button>
+              <button type="button" className="btn btn-ghost btn-sm"
+                      onClick={() => act(() => api.docKeepBoth(sid, s.file, s.replaces))}>Keep both</button>
+            </span>
+          </div>
+        );
+      })()}
       {loanCase?.items?.length > 0 && (                 /* what the partner told us about this customer (no figures) */
         <p className="doc-case" role="status" title="Follow-up questions in this chat are about this customer">
           <span className="loan-case-tag">Customer case</span>{loanCase.items.map((i) => i.value).join(" · ")}
@@ -785,7 +807,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
                      canSave={cfg?.save_enabled !== false} canAdd={!full} max={maxFiles}
                      onClose={() => setFilesOpen(false)} onAdd={() => fileRef.current?.click()} onSaved={openSaved}
                      onRemove={removeFile} onRetain={(x, keep) => act(() => api.docRetain(sid, x.id, keep))}
-                     onRetry={(x) => act(() => api.docRetry(sid, x.id))} />
+                     onRetry={(x) => act(() => api.docRetry(sid, x.id))}
+                     onUseAgain={(x) => act(() => api.docUseAgain(sid, x.id))} />
       )}
       {savedOpen && (
         <SavedDialog attachedIds={shown.map((f) => f.id)} onClose={() => setSavedOpen(false)}

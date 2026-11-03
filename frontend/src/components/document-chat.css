@@ -141,3 +141,8 @@
 /* the chat's customer case (above the document chips) and the files an answer used (under it) */
 .doc-case{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px;font-size:.82rem;color:var(--text)}
 .doc-used{margin:6px 0 0;font-size:.78rem;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a newer copy of a file already in the chat: replace the older one or keep both */
+.doc-version{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px;padding:8px 10px;border-radius:12px;background:var(--accent-soft);font-size:.84rem}
+.doc-version-acts{display:flex;gap:6px}
+.doc-chip.superseded{opacity:.55}
+.doc-row-note{display:block;color:var(--muted);font-size:.8rem;margin-top:2px}

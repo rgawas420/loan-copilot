@@ -38,6 +38,8 @@ cleanup (every 15 min) ──> expired chats and removed files deleted from disk
 | **Temporary** (default) | `var/doc_chat/tmp/<user>/<chat>/` | `DOC_CHAT_RETENTION_HOURS` (24 h) after the chat's last activity, or at once when the user deletes the chat. The original upload is deleted as soon as its text is out; only text, chunks and index stay. |
 | **Saved** (the user pins 📌 a file) | `var/doc_chat/retained/<user>/` | Only when its owner deletes it. Counts against `DOC_CHAT_RETAINED_QUOTA_MB` per user. The original is kept so the file can be read again when the extractor changes. |
 | Chat history | `doc_messages` in `var/doc_chat.db` | With the chat (answers quote the documents). |
+| Customer case (what the partner typed: loan type, income, CIBIL ...) | `loan_cases` / `loan_case_facts` in the main database, scoped `doc:<chat id>` | With the chat (deleted or expired). Figures read from the documents are never stored there (§15). |
+| Replaced files ("replace" / "keep both") | `doc_file_versions` | With the chat. The replaced file itself is not deleted by this; it goes with the chat as usual. |
 | Events | `doc_events` | After 90 days. Ids, sizes and timings only, never file names or text. |
 | Readings in memory | the app process: each file's analysis and the model's readings (financials, GST, income documents, statement labels) | When a temporary file is taken out of its chat, and whenever a file is deleted (by its owner, with its chat, or by the cleanup). A saved file keeps them until it is deleted. A restart clears them all. |
 
@@ -643,3 +645,37 @@ transactions (₹4,79,33,655 credits over the six full months Apr–Sep 2026, th
 
 Each answer records `route`, `route_reason`, `statements`, `search_chars` and `expanded` in its meta, and `route` /
 `expanded` in the `answer` event. Tests: `tests/test_doc_route.py`.
+
+## 15. Customer case memory and replaced files
+
+Added 2026-11-03. **One customer per Document Chat**: a chat's files are one customer's, so their figures never mix
+with another's. "Analyse another customer's documents" is answered with a pointer to a new chat.
+
+**Customer case** (`app/rag/case_memory.py` with `single=True`, stored by `app/services/loan_cases.py` as
+`doc:<chat id>`). What the partner *types* is kept for the whole chat, not only the last few messages: the loan type
+("eligible for a LAP loan?"), income, CIBIL, existing EMI, property value and so on.
+- A message that only gives details ("Customer's CIBIL is 720.") is noted by the app: no model call, no search.
+- A correction ("Correction, income is 2 lakh") replaces the value; the old one stays in the case history. "undo"
+  takes back the last change. A what-if ("What if CIBIL is 780?") is a scenario for that answer and is never stored.
+- Naming another loan type changes this customer's loan type (the answer says so).
+- Every answer gets a CUSTOMER CASE section, marked as typed by the partner and not evidence. A calculation gets the
+  typed figures with the question, so the formula engine uses them beside the documents' own facts; where they
+  differ, both are shown (§8). The documents' figures are **not** stored in the case: they are read from the files
+  (`doc_calc.facts`), so nothing outlives a deleted file.
+- An earlier calculation is found again when the question refers back to it ("recalculate the FOIR with ..."), even
+  with other answers in between (`doc_calc.earlier_calc`).
+- An identical question is reused only while the case is unchanged (`meta.case`), so "Calculate FOIR" after a
+  corrected income is computed again.
+- The chat's composer shows the case's subject (loan type, customer type; never figures), restored on reopening.
+  The files each answer used are saved in `meta.used_files` and shown to **admins only**, like sources.
+
+**Replaced files** (`app/rag/doc_versions.py`). Each ready file gets a fingerprint read by code: a bank statement's
+account number (last 4 digits) and first and last transaction dates; an ITR's PAN and assessment year; a GST return's
+GSTIN, form and tax period. A newer file of the same kind and account / PAN / GSTIN whose period overlaps (or is the
+same return period) is suggested above the composer: **Replace older** (the older file stays, marked "Replaced", and
+answers stop using it; **Use again** in the Files panel brings it back; removing the newer file brings it back too)
+or **Keep both** (no more suggestion). Until the partner decides, answers get a FILE VERSIONS note that the periods
+overlap and may be counted twice. The same account for different months is two statements, not a replacement.
+Earlier answers are never changed. API: `POST /api/doc-chat/sessions/{id}/files/{fid}/replaces|keep-both`
+(`{"other": older id}`), `POST .../files/{fid}/use-again`. Tests: `tests/test_doc_case_memory.py`,
+`tests/test_doc_versions.py`.

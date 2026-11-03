@@ -55,6 +55,9 @@ CREATE INDEX IF NOT EXISTS doc_files_sha ON doc_files(owner, sha256);
 CREATE TABLE IF NOT EXISTS doc_session_files (
     session_id TEXT NOT NULL, file_id TEXT NOT NULL, added REAL NOT NULL, removed REAL,
     PRIMARY KEY (session_id, file_id));
+CREATE TABLE IF NOT EXISTS doc_file_versions (
+    session_id TEXT NOT NULL, file_id TEXT NOT NULL, superseded_by TEXT, superseded_at REAL, kept_with TEXT,
+    PRIMARY KEY (session_id, file_id));
 CREATE TABLE IF NOT EXISTS doc_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, owner INTEGER NOT NULL, role TEXT NOT NULL,
     text TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', meta TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL);
@@ -222,9 +225,29 @@ def _session_view(c, row) -> dict:
         "SELECT f.* FROM doc_files f JOIN doc_session_files l ON l.file_id = f.id "
         "WHERE l.session_id = ? AND l.removed IS NULL AND f.owner = ? AND f.status IN (%s) ORDER BY l.added"
         % ",".join("?" * len(LIVE)), (row["id"], row["owner"], *LIVE)).fetchall()
+    decided = {r["file_id"]: dict(r) for r in
+               c.execute("SELECT * FROM doc_file_versions WHERE session_id=?", (row["id"],)).fetchall()}
+    live = {f["id"] for f in files}
+    views = []
+    for f in files:
+        v = file_view(f, row["expires_at"])
+        by = (decided.get(f["id"]) or {}).get("superseded_by")
+        v["superseded_by"] = by if by in live else None          # replaced by a newer copy still in the chat
+        views.append(v)
     return {"id": row["id"], "title": row["title"], "created": row["created"], "last_activity": row["last_activity"],
             "expires_at": row["expires_at"], "retention_hours": conf()["retention_hours"],
-            "files": [file_view(f, row["expires_at"]) for f in files]}
+            "files": views, "suggestions": _suggestions([dict(f) for f in files], views, decided)}
+
+
+def _suggestions(files: List[dict], views: List[dict], decided: Dict[str, dict]) -> List[dict]:
+    """Newer copies of files already in the chat, for the partner to confirm (app/rag/doc_versions.py)."""
+    from app.rag import doc_versions
+    out = {v["id"] for v in views if v["superseded_by"]}
+    try:
+        return [s.view() for s in doc_versions.suggestions([f for f in files if f["id"] not in out], decided)]
+    except Exception:
+        log.exception("Could not compare the chat's files")
+        return []
 
 
 def file_view(f, session_expires: Optional[float] = None) -> dict:
@@ -412,15 +435,83 @@ def _file_row(c, owner: int, fid: str):
     return row
 
 
-def session_files(owner: int, sid: str, only_ready: bool = True) -> List[dict]:
-    """The files a question in this session may use: owned by the user, linked to the session, not removed."""
+# A file the partner marked as replaced by a newer copy that is still in the chat (app/rag/doc_versions.py).
+_SUPERSEDED = ("EXISTS (SELECT 1 FROM doc_file_versions v JOIN doc_session_files l2 ON l2.session_id = v.session_id "
+               "AND l2.file_id = v.superseded_by AND l2.removed IS NULL WHERE v.session_id = l.session_id "
+               "AND v.file_id = f.id AND v.superseded_by IS NOT NULL)")
+
+
+def session_files(owner: int, sid: str, only_ready: bool = True, superseded: bool = False) -> List[dict]:
+    """The files a question in this session may use: owned by the user, linked to the session, not removed, and not
+    replaced by a newer copy (superseded=True: those too, marked "superseded")."""
     with closing(_conn()) as c:
         _session_row(c, owner, sid)
-        rows = c.execute("SELECT f.* FROM doc_files f JOIN doc_session_files l ON l.file_id = f.id "
+        rows = c.execute(f"SELECT f.*, {_SUPERSEDED} AS superseded FROM doc_files f "
+                         "JOIN doc_session_files l ON l.file_id = f.id "
                          "WHERE l.session_id=? AND l.removed IS NULL AND f.owner=? AND f.status IN (%s) "
                          "ORDER BY l.added, f.id"           # upload order: passages and [D#] stay put between questions
                          % ",".join("?" * len(LIVE)), (sid, owner, *LIVE)).fetchall()
-        return [dict(r) for r in rows if not only_ready or r["status"] == "ready"]
+        return [{**dict(r), "superseded": bool(r["superseded"])} for r in rows
+                if (not only_ready or r["status"] == "ready") and (superseded or not r["superseded"])]
+
+
+def versions(owner: int, sid: str) -> Dict[str, dict]:
+    """The partner's choices about newer copies: file id -> {"superseded_by", "kept_with"}."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        rows = c.execute("SELECT * FROM doc_file_versions WHERE session_id=?", (sid,)).fetchall()
+    return {r["file_id"]: {"superseded_by": r["superseded_by"], "kept_with": r["kept_with"]} for r in rows}
+
+
+def _linked(c, owner: int, sid: str, fid: str):
+    if c.execute("SELECT 1 FROM doc_session_files l JOIN doc_files f ON f.id = l.file_id WHERE l.session_id=? "
+                 "AND l.file_id=? AND l.removed IS NULL AND f.owner=?", (sid, fid, owner)).fetchone() is None:
+        raise DocChatError("File not found.", 404)
+
+
+def _set_version(c, sid: str, fid: str, **values):
+    cur = c.execute("SELECT * FROM doc_file_versions WHERE session_id=? AND file_id=?", (sid, fid)).fetchone()
+    row = {"superseded_by": None, "superseded_at": None, "kept_with": None, **(dict(cur) if cur else {}), **values}
+    c.execute("DELETE FROM doc_file_versions WHERE session_id=? AND file_id=?", (sid, fid))
+    c.execute("INSERT INTO doc_file_versions(session_id, file_id, superseded_by, superseded_at, kept_with) "
+              "VALUES (?,?,?,?,?)", (sid, fid, row["superseded_by"], row["superseded_at"], row["kept_with"]))
+
+
+def supersede(owner: int, sid: str, new: str, old: str) -> dict:
+    """The partner says the newer file replaces the older one: the older stays in the chat, marked superseded and no
+    longer used for answers (never deleted; use_again() brings it back). Earlier answers are unchanged."""
+    if new == old:
+        raise DocChatError("A file cannot replace itself.", 400)
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        _linked(c, owner, sid, new)
+        _linked(c, owner, sid, old)
+        _set_version(c, sid, old, superseded_by=new, superseded_at=_now())
+        _event(c, "file_superseded", owner, sid, old, detail=f"by {new}")
+        c.commit()
+        return _session_view(c, _session_row(c, owner, sid))
+
+
+def use_again(owner: int, sid: str, fid: str) -> dict:
+    """A superseded file is used for answers again (the newer copy stays too)."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        _linked(c, owner, sid, fid)
+        _set_version(c, sid, fid, superseded_by=None, superseded_at=None)
+        _event(c, "file_used_again", owner, sid, fid)
+        c.commit()
+        return _session_view(c, _session_row(c, owner, sid))
+
+
+def keep_both(owner: int, sid: str, new: str, old: str) -> dict:
+    """The newer file adds to the older one (not a replacement): the chat stops suggesting it."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        _linked(c, owner, sid, new)
+        _linked(c, owner, sid, old)
+        _set_version(c, sid, new, kept_with=old)
+        c.commit()
+        return _session_view(c, _session_row(c, owner, sid))
 
 
 def remove_file(owner: int, sid: str, fid: str):
@@ -805,6 +896,7 @@ def _finish_session(sid: str) -> dict:
         shutil.rmtree(_owner_dir(TEMPORARY, srow["owner"]) / sid, ignore_errors=True)
         with closing(_conn()) as c:
             c.execute("DELETE FROM doc_messages WHERE session_id=?", (sid,))     # answers quote the documents
+            c.execute("DELETE FROM doc_file_versions WHERE session_id=?", (sid,))
             c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
             _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
             c.commit()

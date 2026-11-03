@@ -229,6 +229,23 @@ def _norm(q: str) -> str:
     return re.sub(r"\s+", " ", (q or "").strip().lower())
 
 
+# ------------------------------------------------------------------ newer copies of a file (doc_versions)
+def _versions_section(owner: int, sid: str, files: List[dict]):
+    """What the answer must know about replaced files: older copies the partner replaced (not used, and not given
+    here), and newer-looking copies the partner has not decided on (both used: the overlap must be said)."""
+    from app.rag import doc_versions
+    try:
+        decided = store.versions(owner, sid)
+        old = [f for f in store.session_files(owner, sid, superseded=True) if f["superseded"]]
+        open_ = doc_versions.suggestions(files, decided)
+    except Exception:
+        log.exception("Could not read the chat's file versions")
+        return None
+    lines = [f"\"{f['name']}\" was replaced by a newer copy and is not used." for f in old]
+    lines += [s.note() for s in open_]
+    return ("FILE VERSIONS", "\n".join(lines)) if lines else None
+
+
 # ------------------------------------------------------------------ the chat's customer case (case_memory)
 def _case_version(owner: int, sid: str) -> str:
     """When the chat's typed customer details last changed ('' when there are none): part of the reuse key."""
@@ -399,7 +416,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         passages = doc_chat_search.search(q, files, bud.chars, alt)
     t_search = time.perf_counter() - t_search
     held = memory.section() if memory is not None else None
-    sections = [held] if held else []
+    sections = [s for s in (held, _versions_section(owner, sid, files)) if s]
     calc = policy = None
     cite = lambda fid, quote: _cite(passages, fid, quote)
     if use_llm and doc_policy.wanted(english):         # an uploaded policy's conditions, and a customer checked
