@@ -689,3 +689,19 @@ customer** (the file is removed from the chat, with the usual Undo, and the part
 then answers are told not to add the two people's figures together. Documents of different kinds are not compared (a
 company's GST return and its director's ITR). Choices are kept in `doc_file_people`, deleted with the chat. API:
 `POST /api/doc-chat/sessions/{id}/files/{fid}/same-case` (`{"other": earlier file id}`).
+
+**Which lenders can fund this customer** (`app/rag/doc_lenders.py`). "Based on these documents, which banks can
+provide LAP?" builds the customer profile and matches lenders the way New Chat does: the RM lists for the loan type
+and city (`bankers.find`) and the rules engine for each of those lenders (`lender_eligibility`). No knowledge-base
+passage is searched and no lender is said to approve.
+- The profile takes what the partner typed first, then the documents' figures, each shown with its source and
+  status: monthly income from salary slips (read) or the statement's salary credits (inferred), or for a
+  self-employed customer the latest ITR's total income / 12; EMIs from sanction letters or the statement's EMI
+  debits (inferred); turnover from a full year of GST returns or the ITR. **Bank credits are never income or
+  turnover.** Employment is inferred from the documents only when the partner did not say it.
+- A lender that passes its loaded rules on an inferred figure is shown as a **conditional** match, never a policy
+  match. Lenders whose rules are not loaded are named without any conclusion.
+- Without a loan type or a city the app asks for them (and shows what the documents gave so far), with no model call.
+- The answer has the sections Customer Financial Profile, Document-Based Findings, Lender Policy Findings,
+  Eligibility Gaps, Additional Documents Required and Recommended Next Steps. Each answer's meta keeps `lenders`
+  (loan type, city, each lender's outcome, the inferred fields). Tests: `tests/test_doc_lenders.py`.

@@ -24,7 +24,8 @@ import re
 import time
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_policy,
+from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_lenders,
+                     doc_policy,
                      doc_route, financials, grounding, gst, income_docs, language, spelling, statement)
 from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
@@ -387,6 +388,21 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         memory.commit()
         if memory.event():
             yield "case", memory.event()
+    # "Which banks can fund this customer?": the profile from the documents and the typed details, matched with New
+    # Chat's RM lists and rules engine (app/rag/doc_lenders.py). Without a loan type or city the app asks for them.
+    lend = None
+    if use_llm and doc_lenders.wanted(english):
+        yield "status", {"stage": "calculate", "text": "Building the customer profile from the documents"}
+        typed = {**(memory.case.facts if memory is not None and memory.case else {}),
+                 **(memory.hypothetical if memory is not None else {})}
+        lend = doc_lenders.run(typed, files, use_llm)
+        if lend.ask:
+            mid = store.add_message(owner, sid, "assistant", lend.ask,
+                                    meta={"direct": True, "lenders": "ask", "case": _case_version(owner, sid)})
+            yield "token", lend.ask
+            yield "sources", []
+            yield "message", {"id": mid}
+            return
     q = standalone(english, history, use_llm)
     # The route checks below read misspellings corrected (app/rag/spelling.py); nothing else does.
     rq = spelling.fix(english)
@@ -422,17 +438,18 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     sections = [s for s in (held, _versions_section(owner, sid, files)) if s]
     calc = policy = None
     cite = lambda fid, quote: _cite(passages, fid, quote)
-    if use_llm and doc_policy.wanted(english):         # an uploaded policy's conditions, and a customer checked
+    if use_llm and lend is None and doc_policy.wanted(english):   # an uploaded policy's conditions, a customer checked
         policy = doc_policy.run(question, files, passages, history, _history_text(history), use_llm)
         if policy and policy.profile_checked:
             yield "status", {"stage": "calculate", "text": "Checking the customer against the policy"}
     checked = bool(policy and policy.profile_checked)
+    matched = lend is not None                            # lenders matched by the app: no other analysis
     # Financial statements or GST returns asked about (ratios, eligibility, turnover, "calculate ..."): the app's
     # whole analysis, not one formula; a follow-up of an earlier one-formula calculation stays with it. A GST question
     # gets the GST analysis (the books and bank statements only to reconcile with); an appraisal with both
     # financials and GST returns gets the financial analysis with a GST section.
     fin, gst_an, show_fin = [], None, False
-    if use_llm and not checked and not doc_calc.previous_calc(history):
+    if use_llm and not checked and not matched and not doc_calc.previous_calc(history):
         gfiles = gst.files_of(files)
         gst_q = bool(gfiles) and gst.wanted(q)
         if not gst_q or gst.wants_books(q):
@@ -445,14 +462,14 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         show_fin = bool(fin) and (gst_an is None or gst.appraisal(q))
     # ITRs, Form 16, salary slips and sanction letters asked about (or an appraisal): the app's reading and checks.
     inc_an = None
-    if use_llm and not checked and income_docs.wanted(q):
+    if use_llm and not checked and not matched and income_docs.wanted(q):
         ifiles = income_docs.files_of(files)
         if ifiles:
             yield "status", {"stage": "calculate", "text": "Reading the income and loan documents"}
             inc_an = income_docs.analyse_files(ifiles, use_llm)
     # The same figure in two kinds of document (turnover, profit, salary, EMIs), compared by the app.
     cross = None
-    if use_llm and not checked and (cross_check.wanted(q) or route.reason.startswith("reconciliation")):
+    if use_llm and not checked and not matched and (cross_check.wanted(q) or route.reason.startswith("reconciliation")):
         yield "status", {"stage": "calculate", "text": "Comparing the documents with each other"}
         cross = cross_check.compare(doc_calc.facts(files, use_llm)[0])
     if show_fin:
@@ -475,7 +492,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # financial statements (their line items are its facts); other questions on financials keep the analysis.
     if use_llm and not no_gst and (not fin or doc_calc.product_eligibility(english)) and not gst_an and not plain_period and \
             doc_calc.wanted(english, doc_calc.earlier_calc(history, english)) and (
-            not checked or _EXPLICIT_CALC.search(rq)):  # the user's own words: their figures are checked in them
+            not (checked or matched) or _EXPLICIT_CALC.search(rq)):  # the user's own words: their figures are checked in them
         yield "status", {"stage": "calculate", "text": "Checking the figures for the calculation"}
         # the loan type and figures the partner typed earlier in the chat go with the question (still their words)
         calc = doc_calc.run(_with_case(question, memory), files, passages, history, _history_text(history), use_llm)
@@ -487,11 +504,14 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             table = doc_policy.comparison(policy.policies)
             if table:
                 sections.append(table)
-    if calc or checked:                                   # computed by the app: no other analysis
+    if calc or checked or matched:                        # computed by the app: no other analysis
         if calc:
             passages = passages + calc.extra_passages
             sections.insert(0, calc.section(cite))
-        rules = "\n\n".join(r for r in (doc_calc.RULES if calc else "", doc_policy.RULES if checked else "") if r)
+        if matched:
+            sections.insert(0, lend.section())
+        rules = "\n\n".join(r for r in (doc_calc.RULES if calc else "", doc_policy.RULES if checked else "",
+                                         doc_lenders.RULES if matched else "") if r)
         analysis = rows = None
     elif gst_an is not None:
         rows = None
@@ -631,6 +651,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
             "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "cross_check": cross is not None, "shrunk": shrunk,
             "variants": alt, **({"calc": [c.saved() for c in calc.calcs]} if calc else {}),
+            **({"lenders": {"loan_type": lend.fields.get("loan_type"), "city": lend.fields.get("property_location"),
+                            "outcomes": [{"lender": r["lender"], "outcome": r["outcome"]} for r in lend.results],
+                            "inferred": [b.field for b in lend.basis if b.inferred]}} if matched else {}),
             "budget": bud.meta(), "doc_chars": total_chars, "sent_whole": len(passages) >= total_chunks,
             "transactions_found": found, **route.meta(), "search_chars": search_chars, "expanded": expanded,
             **({"policy": {"status": policy.status, "reason": policy.reason, "conditions": [
