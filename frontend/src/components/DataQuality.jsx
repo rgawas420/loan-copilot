@@ -312,7 +312,9 @@ function Facts() {
       <div className="panel-head">
         <h2>Policy facts</h2>
         <select value={status} aria-label="Status" onChange={(e) => setStatus(e.target.value)}>
-          <option value="pending">Waiting for approval</option><option value="approved">Approved</option><option value="">All</option>
+          <option value="pending">Waiting for approval</option><option value="changes">Changes (old → new)</option>
+          <option value="approved">Approved</option><option value="missing">No longer on their page</option>
+          <option value="">All</option>
         </select>
         <button className="btn btn-ghost btn-sm" onClick={extract} disabled={job?.running}
           title="Read the rate sheets, eligibility notes and policies into facts waiting for approval">
@@ -326,6 +328,10 @@ function Facts() {
         (internal, regulator, lender_official, public), published_on, amount_min, amount_max. A regulator's ceiling, a
         public-only value and a value for one amount slab are shown in answers but never become lender rules.
         Facts: {data ? Object.keys(data.kinds).join(", ") : "…"}.</p>
+      <p className="hint">Values read from official pages are compared with the approved ones. The same value only updates
+        "last seen on the page". A different value is a change: approving it ends the old value yesterday (kept as
+        history) and the new one applies from today. An approved value its page no longer states is flagged for you to
+        check; it stays in use until you change or delete it.</p>
       {job?.running && <p className="hint" role="status">Reading document {job.done}: {job.current}. Facts appear below
         as they are found; this page refreshes when it finishes.</p>}
       {!job?.running && job?.report && <p className="hint" role="status">Last read ({job.finished?.slice(0, 16).replace("T", " ")}):
@@ -339,7 +345,7 @@ function Facts() {
       {picked.size > 0 && (
         <div className="confirm-bar">
           <span>{picked.size} selected</span>
-          {status !== "approved" && <button className="btn btn-primary btn-sm" onClick={() => act(api.factsApprove, "approved")}>Approve</button>}
+          {status !== "approved" && status !== "missing" && <button className="btn btn-primary btn-sm" onClick={() => act(api.factsApprove, "approved")}>Approve</button>}
           <button className="btn btn-danger btn-sm" onClick={() => act(api.factsDelete, "deleted")}>Delete</button>
         </div>
       )}
@@ -353,7 +359,11 @@ function Facts() {
               <tr key={r.fact_id}>
                 <td><input type="checkbox" aria-label="Select" checked={picked.has(r.fact_id)} onChange={() => toggle(r.fact_id)} /></td>
                 <td>{r.lender}</td><td className="small">{r.product || "All"}{r.customer_category ? ` · ${r.customer_category}` : ""}</td>
-                <td className="small">{data.kinds[r.fact] || r.fact}</td><td><b>{r.value}</b>{r.unit ? ` ${r.unit}` : ""}
+                <td className="small">{data.kinds[r.fact] || r.fact}</td><td>
+                  {r.was_value != null && <div className="small"><span className="tag warn">Change</span>{" "}
+                    <s title={`Approved ${r.was_verified?.slice(0, 10) || ""}, from ${r.was_source || "?"}`}>
+                      {r.was_value}{r.was_unit ? ` ${r.was_unit}` : ""}</s> →</div>}
+                  <b>{r.value}</b>{r.unit ? ` ${r.unit}` : ""}
                   {r.evidence && r.evidence !== r.value && <div className="small muted" title="Text the value was read from">“{r.evidence}”</div>}</td>
                 <td className="small nowrap">{r.effective_from || "…"} → {r.effective_until || "now"}</td>
                 <td className="small">{r.source}{r.page ? `, ${/^\d+$/.test(r.page) ? "p. " : ""}${r.page}` : ""}
@@ -362,7 +372,10 @@ function Facts() {
                     {r.published_on ? `, published ${r.published_on}` : ""}</div>}</td>
                 <td><span className={`tag ${VERIFY_TAG[r.verification] || (r.status === "approved" ? "ok" : "warn")}`}
                           title={r.verified_at ? `Approved ${r.verified_at.slice(0, 10)}${r.approved_by ? ` by ${r.approved_by}` : ""}` : r.status}>
-                  {(r.verification || r.status).replace("_", " ").toLowerCase()}</span></td>
+                  {(r.verification || r.status).replace("_", " ").toLowerCase()}</span>
+                  {r.missing_since && <div><span className="tag warn" title="Its page's latest reading did not state this value: check the page">
+                    not on page since {r.missing_since.slice(0, 10)}</span></div>}
+                  {r.last_seen && !r.missing_since && <div className="small muted">seen on page {r.last_seen.slice(0, 10)}</div>}</td>
               </tr>
             ))}</tbody>
           </table>

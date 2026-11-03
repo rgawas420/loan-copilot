@@ -233,9 +233,10 @@ class FactIdsIn(BaseModel):
 
 @router.get("/facts")
 def facts_list(status: str = "", _=Depends(admin_user)):
-    """Structured policy facts (ROI, payout, fees, LTV ...): pending ones wait for approval."""
+    """Structured policy facts (ROI, payout, fees, LTV ...): pending ones wait for approval; "changes" are pending
+    values that would replace an approved one; "missing" are approved values their page no longer states."""
     from app.services import policy_facts
-    return {"facts": policy_facts.listing(status if status in ("pending", "approved") else ""),
+    return {"facts": policy_facts.listing(status if status in policy_facts._FILTERS else ""),
             "kinds": policy_facts.FACTS, "source_types": policy_facts.SOURCE_TYPES}
 
 

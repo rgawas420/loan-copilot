@@ -17,13 +17,22 @@ Each row's verification (shown to admins, and in the gap report) follows from it
     EXPIRED             approved, but its effective_until has passed: kept for history, never used
 A regulator's value (source_type "regulator", e.g. an RBI LTV ceiling) is a ceiling for every lender, not a limit
 any one lender has set, so it never becomes a lender rule either.
+
+Values read from an official page (save_from_page) are compared with the approved values in force for the same
+lender, product, fact, customer category and amount slab from the same kind of source:
+    the same value      nothing is added; the approved fact's last_seen is refreshed (never an approval by itself)
+    a different value   a pending CHANGE (replaces = the approved fact); approving it ends the old fact yesterday
+                        (kept as history) and the new one applies from today
+    no longer stated    after a full reading of its page, an approved fact the page did not state gets missing_since:
+                        shown to admins to check, never expired automatically
 """
 import csv
 import re
 import io
 import logging
+import sqlite3
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from langchain_core.documents import Document
@@ -62,7 +71,10 @@ COLUMNS = {"evidence": "TEXT NOT NULL DEFAULT ''",        # the text a fact was 
            "source_type": "TEXT NOT NULL DEFAULT ''",     # SOURCE_TYPES ('' = internal document)
            "published_on": "TEXT",                        # the source's publication date, when it gives one
            "verified_at": "TEXT",                         # when an admin approved it
-           "amount_min": "REAL", "amount_max": "REAL"}    # the loan-amount slab it applies to (NULL = any amount)
+           "amount_min": "REAL", "amount_max": "REAL",    # the loan-amount slab it applies to (NULL = any amount)
+           "replaces": "INTEGER",                         # a pending CHANGE: the approved fact it would replace
+           "last_seen": "TEXT",                           # when its official page last stated this same value
+           "missing_since": "TEXT"}                       # its page's readings no longer state it (check the page)
 
 
 def verification(row: dict, today: Optional[date] = None) -> str:
@@ -195,20 +207,117 @@ def extract_payout_grid(path, rel: str = "", by: str = "system") -> dict:
     return {"rows": len(rows), "added": added, "skipped": len(rows) - added}
 
 
+CHANGES, MISSING = "changes", "missing"     # listing filters: pending changes; approved facts their page no longer states
+_FILTERS = {PENDING: ("f.status=?", (PENDING,)), APPROVED: ("f.status=?", (APPROVED,)),
+            CHANGES: ("f.status=? AND f.replaces IS NOT NULL", (PENDING,)),
+            MISSING: ("f.status=? AND f.missing_since IS NOT NULL", (APPROVED,))}
+
+
 def listing(status: str = "", limit: int = 500) -> List[dict]:
+    """Facts (all, or one of _FILTERS); a pending change carries the value it would replace (was_value ...)."""
+    where, args = _FILTERS.get(status, ("1=1", ()))
     with closing(_db()) as db:
-        q = "SELECT * FROM policy_facts" + (" WHERE status=?" if status else "") + " ORDER BY lender, product, fact LIMIT ?"
-        rows = [dict(r) for r in db.execute(q, ((status, limit) if status else (limit,)))]
+        rows = [dict(r) for r in db.execute(
+            "SELECT f.*, o.value AS was_value, o.unit AS was_unit, o.source AS was_source, o.verified_at AS was_verified "
+            f"FROM policy_facts f LEFT JOIN policy_facts o ON o.fact_id=f.replaces WHERE {where} "
+            "ORDER BY f.lender, f.product, f.fact LIMIT ?", (*args, limit))]
     today = date.today()
     return [{**r, "verification": verification(r, today)} for r in rows]
 
 
 def approve(ids: List[int], by: str = "") -> int:
+    """Approve pending facts. A change ends the approved fact it replaces yesterday (kept, EXPIRED) and applies from
+    today; when that fact was already ended (another change approved first), the change is approved as it is."""
+    today = date.today()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    n = 0
     with closing(_db()) as db:
-        n = db.executemany("UPDATE policy_facts SET status=?, approved_by=?, verified_at=? WHERE fact_id=? AND status=?",
-                           [(APPROVED, by, _now(), i, PENDING) for i in ids]).rowcount
+        for i in ids:
+            row = db.execute("SELECT replaces FROM policy_facts WHERE fact_id=? AND status=?", (i, PENDING)).fetchone()
+            if row is None:
+                continue
+            db.execute("UPDATE policy_facts SET status=?, approved_by=?, verified_at=? WHERE fact_id=?",
+                       (APPROVED, by, _now(), i))
+            n += 1
+            if row["replaces"] and db.execute(
+                    "UPDATE policy_facts SET effective_until=? WHERE fact_id=? AND status=? "
+                    "AND (effective_until IS NULL OR effective_until>=?)",
+                    (yesterday, row["replaces"], APPROVED, today.isoformat())).rowcount:
+                try:
+                    db.execute("UPDATE policy_facts SET effective_from=? WHERE fact_id=? AND effective_from IS NULL",
+                               (today.isoformat(), i))
+                except sqlite3.IntegrityError:       # the same value already starts today: leave it open-ended
+                    pass
         db.commit()
     return n
+
+
+def _same_value(a: str, b: str) -> bool:
+    return re.sub(r"\s+", "", (a or "").lower()) == re.sub(r"\s+", "", (b or "").lower())
+
+
+def save_from_page(rows: List[dict], page: dict, source_type: str, by: str, complete: bool = False) -> dict:
+    """Add values read from an official page ({url, title}) as PENDING facts, compared with the approved values
+    (see the module docstring). complete: the reading covered every fact kind on the whole page, so an approved fact
+    from this page it did not state is marked missing_since. An earlier PENDING reading of this page by the same
+    reader for the same criterion is removed when the page now states another value: it is no longer on the page.
+    Returns {added, refreshed, changes: [{fact, product, was, now}], missing: [{fact, product, value}],
+    out_of_date}."""
+    today, now = date.today().isoformat(), _now()
+    out = {"added": 0, "refreshed": 0, "changes": [], "missing": [], "out_of_date": 0}
+    seen, new_ids = set(), set()
+    slab = "amount_min IS ? AND amount_max IS ?"
+    with closing(_db()) as db:
+        for r in rows:
+            crit = (r["lender_key"], r["product"], r["fact"], r["customer_category"])
+            live = [dict(x) for x in db.execute(
+                f"SELECT * FROM policy_facts WHERE status=? AND lender_key=? AND product=? AND fact=? "
+                f"AND customer_category=? AND source_type=? AND {slab} AND (effective_until IS NULL OR effective_until>=?)",
+                (APPROVED, *crit, source_type, r["amount_min"], r["amount_max"], today))]
+            same = [x["fact_id"] for x in live if _same_value(x["value"], r["value"])]
+            if same:
+                seen.update(same)
+                db.executemany("UPDATE policy_facts SET last_seen=?, missing_since=NULL WHERE fact_id=?",
+                               [(now, i) for i in same])
+                out["refreshed"] += len(same)
+                continue
+            stale = [x["fact_id"] for x in db.execute(
+                f"SELECT fact_id, value FROM policy_facts WHERE status=? AND source_url=? AND by=? AND lender_key=? "
+                f"AND product=? AND fact=? AND customer_category=? AND {slab}",
+                (PENDING, page["url"], by, *crit, r["amount_min"], r["amount_max"]))
+                if x["fact_id"] not in new_ids and not _same_value(x["value"], r["value"])]
+            if stale:
+                db.executemany("DELETE FROM policy_facts WHERE fact_id=?", [(i,) for i in stale])
+                out["out_of_date"] += len(stale)
+            if db.execute("SELECT 1 FROM policy_facts WHERE source_url=? AND fact=? AND customer_category=? AND value=?",
+                          (page["url"], r["fact"], r["customer_category"], r["value"])).fetchone():
+                continue                              # already read from this page (waiting, or approved before)
+            # the fact this value would replace: the one from this page first, else the latest approved
+            old = max(live, key=lambda x: (x["source_url"] == page["url"], x["verified_at"] or ""), default=None)
+            if old:
+                seen.add(old["fact_id"])              # still stated, with another value: changed, not missing
+            cur = db.execute(
+                "INSERT OR IGNORE INTO policy_facts(lender, lender_key, product, fact, value, unit, customer_category, "
+                "source, page, status, created, by, evidence, amount_min, amount_max, source_url, source_type, replaces) "
+                "VALUES (?,?,?,?,?,?,?,?,'',?,?,?,?,?,?,?,?,?)",
+                (r["lender"], r["lender_key"], r["product"], r["fact"], r["value"], r["unit"], r["customer_category"],
+                 page["title"], PENDING, now, by, r["evidence"], r["amount_min"], r["amount_max"], page["url"],
+                 source_type, old["fact_id"] if old else None))
+            if cur.rowcount:
+                new_ids.add(cur.lastrowid)
+                out["added"] += 1
+                if old:
+                    out["changes"].append({"fact": r["fact"], "product": r["product"], "was": old["value"],
+                                           "now": r["value"]})
+        if complete:
+            gone = [dict(x) for x in db.execute(
+                "SELECT fact_id, fact, product, value FROM policy_facts WHERE status=? AND source_url=? "
+                "AND source_type=? AND missing_since IS NULL AND (effective_until IS NULL OR effective_until>=?)",
+                (APPROVED, page["url"], source_type, today)) if x["fact_id"] not in seen]
+            db.executemany("UPDATE policy_facts SET missing_since=? WHERE fact_id=?", [(now, x["fact_id"]) for x in gone])
+            out["missing"] = [{k: x[k] for k in ("fact", "product", "value")} for x in gone]
+        db.commit()
+    return out
 
 
 def delete(ids: List[int]) -> int:

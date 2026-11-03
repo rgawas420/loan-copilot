@@ -194,22 +194,9 @@ def _key(lender: str) -> str:
 
 
 def _save(rows: List[dict], page: dict, source_type: str = policy_facts.LENDER_OFFICIAL, by: str = BY) -> int:
-    with closing(policy_facts._db()) as db:
-        have = {(r["fact"], r["customer_category"], r["value"]) for r in db.execute(
-            "SELECT fact, customer_category, value FROM policy_facts WHERE source_url=?", (page["url"],))}
-        rows = [r for r in rows if (r["fact"], r["customer_category"], r["value"]) not in have
-                and not have.add((r["fact"], r["customer_category"], r["value"]))]
-        before = db.total_changes
-        db.executemany(
-            "INSERT OR IGNORE INTO policy_facts(lender, lender_key, product, fact, value, unit, customer_category, "
-            "source, page, status, created, by, evidence, amount_min, amount_max, source_url, source_type) "
-            "VALUES (?,?,?,?,?,?,?,?,'',?,?,?,?,?,?,?,?)",
-            [(r["lender"], r["lender_key"], r["product"], r["fact"], r["value"], r["unit"], r["customer_category"],
-              page["title"], policy_facts.PENDING, policy_facts._now(), by, r["evidence"], r["amount_min"],
-              r["amount_max"], page["url"], source_type) for r in rows])
-        n = db.total_changes - before
-        db.commit()
-    return n
+    """New values as pending facts; a value the approved facts already hold only refreshes them, another value is a
+    pending change (policy_facts.save_from_page). Research reads some criteria only, so nothing is marked missing."""
+    return policy_facts.save_from_page(rows, page, source_type, by)["added"]
 
 
 def research(lender: str, loan_type: str, criteria: Optional[List[str]] = None, llm=None,

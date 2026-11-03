@@ -83,18 +83,84 @@ def test_an_unchanged_page_is_never_read_again(ai):
     assert px.extract_source(sid)["status"] == "read_before"
 
 
-def test_a_changed_page_is_read_again_and_its_new_value_waits_for_approval(ai):
+def _change_rate(ai, iid, sid, new="8.75%", drop_tenure=False):
+    """The page now states another rate (and maybe no tenure); the monitor scans it and reads the new version."""
+    page = PAGE.replace("8.50%", new)
+    ai.facts[0].update(value=new, quote=f"Interest rate from {new} p.a.")
+    if drop_tenure:
+        ai.facts[:] = [f for f in ai.facts if f["fact"] != "tenure"]
+    mon._get.pages[URL] = (200, {**HTML, "etag": f'"{new}"'}, page.encode())
+    mon.enqueue("scan", iid, sid, "test")
+    assert mon.run_pending() == 2
+
+
+def _approve_all():
+    policy_facts.approve([r["fact_id"] for r in _facts() if r["status"] == "pending"], "credit@example.com")
+
+
+def test_a_changed_page_replaces_its_earlier_unapproved_reading(ai):
     iid, sid = _source(product="Home Loan")
     mon.enqueue("scan", iid, sid, "test")
     mon.run_pending()
-    net_page = PAGE.replace("8.50%", "8.75%")
-    ai.facts[0].update(value="8.75%", quote="Interest rate from 8.75% p.a.")
-    from tests.test_site_monitor import Net  # noqa: F401
-    mon._get.pages[URL] = (200, {**HTML, "etag": '"v2"'}, net_page.encode())
-    mon.enqueue("scan", iid, sid, "test")
-    assert mon.run_pending() == 2
-    values = sorted(r["value"] for r in _facts() if r["fact"] == "roi")
-    assert values == ["8.50%", "8.75%"]                                # both kept, both pending: nothing overwritten
+    _change_rate(ai, iid, sid)
+    roi = [r for r in _facts() if r["fact"] == "roi"]
+    assert [(r["value"], r["status"], r["replaces"]) for r in roi] == [("8.75%", "pending", None)]   # 8.50% left the page
+
+
+def test_the_same_value_again_only_refreshes_the_approved_fact(ai):
+    iid, sid = _source(product="Home Loan")
+    mon.scan_source(sid)
+    px.extract_source(sid)
+    _approve_all()
+    before = {r["fact_id"]: r for r in _facts()}
+    r = px.extract_source(sid, force=True)
+    assert r["status"] == "done" and r["facts_added"] == 0 and r["refreshed"] == 2 and r["changes"] == []
+    after = {x["fact_id"]: x for x in _facts()}
+    assert after.keys() == before.keys()                               # no new pending row
+    assert all(x["last_seen"] and x["status"] == "approved" for x in after.values())
+
+
+def test_a_new_value_is_a_change_and_approving_it_ends_the_old_value(ai):
+    from datetime import date, timedelta
+    iid, sid = _source(product="Home Loan")
+    mon.scan_source(sid)
+    px.extract_source(sid)
+    _approve_all()
+    old = next(r for r in _facts() if r["fact"] == "roi")
+    _change_rate(ai, iid, sid)
+    change = next(r for r in policy_facts.listing(policy_facts.CHANGES) if r["source_url"] == URL)
+    assert (change["value"], change["replaces"], change["was_value"]) == ("8.75%", old["fact_id"], "8.50%")
+    shown = {r["value"] for r in policy_facts.current(["HDFC Bank"], ["roi"], "Home Loan")}
+    assert "8.50%" in shown and "8.75%" not in shown                   # nothing changes until it is approved
+    events = [e for e in _events(iid) if e["action"] == "value_changed"]
+    assert len(events) == 1 and "8.50% → 8.75%" in events[0]["detail"]
+    policy_facts.approve([change["fact_id"]], "credit@example.com")
+    rows = {r["value"]: r for r in _facts() if r["fact"] == "roi"}
+    today = date.today()
+    assert rows["8.50%"]["effective_until"] == (today - timedelta(days=1)).isoformat()   # kept as history
+    assert rows["8.75%"]["effective_from"] == today.isoformat()
+    shown = {r["value"] for r in policy_facts.current(["HDFC Bank"], ["roi"], "Home Loan")}
+    assert "8.75%" in shown and "8.50%" not in shown
+
+
+def test_an_approved_value_the_page_no_longer_states_is_flagged_not_expired(ai):
+    iid, sid = _source(product="Home Loan")
+    mon.scan_source(sid)
+    px.extract_source(sid)
+    _approve_all()
+    _change_rate(ai, iid, sid, drop_tenure=True)
+    tenure = next(r for r in _facts() if r["fact"] == "tenure")
+    assert tenure["missing_since"] and tenure["status"] == "approved" and tenure["effective_until"] is None
+    assert tenure["fact_id"] in {r["fact_id"] for r in policy_facts.listing(policy_facts.MISSING)}
+    roi = next(r for r in _facts() if r["fact"] == "roi" and r["status"] == "approved")
+    assert roi["missing_since"] is None                                # changed, not missing
+    assert any(e["action"] == "value_missing" and "30 years" in e["detail"] for e in _events(iid))
+
+
+def _events(iid):
+    with closing(accounts._conn()) as c:
+        return [dict(r) for r in c.execute("SELECT * FROM institution_events WHERE institution_id=? ORDER BY at",
+                                           (iid,))]
 
 
 def test_only_official_pages_with_a_product_are_read(ai):

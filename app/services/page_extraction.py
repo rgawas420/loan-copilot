@@ -17,6 +17,10 @@ instructions; a value is kept only when it and its quote occur in the page; fact
 dropped. Kept values are PENDING with the page's address and title (source type "lender_official", or "regulator" for
 a regulator's page: a ceiling for every lender, never one lender's rule). Nothing reaches an answer until an admin
 approves it (Admin > Data quality > Policy facts).
+Changes (Phase 4, policy_facts.save_from_page): a value the approved facts already hold only refreshes their
+"last seen"; another value is a pending change showing the old value, ended when the change is approved; an approved
+value the whole page no longer states is flagged for checking. Changes and missing values go to the institution's
+history (value_changed / value_missing).
 """
 import json
 import logging
@@ -157,8 +161,28 @@ def extract_snapshot(snap_id: str, llm=None, wait: Callable[[float], None] = tim
         return _record(snap, source, product, "provider_failure", cost=max(0.0, month_spend() - before),
                        error=f"{type(e).__name__}: {e}")
     stype = policy_facts.REGULATOR if source["source_class"] == "regulator" else policy_facts.LENDER_OFFICIAL
-    added = policy_research._save(got["rows"], page, stype, BY)
-    return _record(snap, source, product, "done", added, got["rejected"], max(0.0, month_spend() - before))
+    # every fact kind was asked for, but only over the whole page is a value the reading missed really gone from it
+    whole = rel == policy_research.relevant(text, limit=10 ** 7)
+    saved = policy_facts.save_from_page(got["rows"], page, stype, BY, complete=whole)
+    _log_changes(source, saved)
+    out = _record(snap, source, product, "done", saved["added"], got["rejected"], max(0.0, month_spend() - before))
+    return {**out, **{k: saved[k] for k in ("refreshed", "changes", "missing")}}
+
+
+def _log_changes(source, saved: dict):
+    """The institution's history: each changed value (waiting for approval) and each approved value the page no
+    longer states."""
+    from app.services.policy_facts import FACTS as kinds
+    lines = [("value_changed", f"{kinds.get(c['fact'], c['fact'])}: {c['was']} → {c['now']} (waiting for approval)")
+             for c in saved["changes"]]
+    lines += [("value_missing", f"{kinds.get(m['fact'], m['fact'])} {m['value']} is no longer stated on the page "
+                                "(check it; the approved value stays until changed)") for m in saved["missing"]]
+    if not lines:
+        return
+    with closing(accounts._conn()) as c:
+        for kind, detail in lines:
+            reg._event(c, source["institution_id"], kind, "monitor", f"{detail}: {source['url']}"[:500], source["id"])
+        c.commit()
 
 
 def extract_source(sid: str, llm=None, wait: Callable[[float], None] = time.sleep, force: bool = False) -> dict:
