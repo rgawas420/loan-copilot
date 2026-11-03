@@ -74,7 +74,7 @@ _LOAN = re.compile(r"home[-_ ]?loan|housing[-_ ]?loan|loan[-_ ]?against[-_ ]?pro
                    r"\bmclr\b|\brllr\b|\bebr\b|\bplr\b", re.I)
 _SKIP = re.compile(r"/(blogs?|news|press|media|careers?|jobs|investors?|csr|events?|awards?|stories|articles?|"
                    r"podcasts?|videos?|gallery|login|signin|sign-in|register|apply-now|track|calculators?)(/|$)|"
-                   r"\.(jpe?g|png|gif|svg|webp|mp4|zip|css|js)(\?|$)", re.I)
+                   r"\.(jpe?g|png|gif|svg|webp|bmp|ico|mp4|mp3|zip|css|js)(/|\?|$)", re.I)       # "x.jpg/<id>?version=1" too
 
 _last_request: Dict[str, float] = {}
 _robots: Dict[str, Tuple[float, Optional[robotparser.RobotFileParser], str]] = {}
@@ -191,8 +191,20 @@ def _robots_for(url: str) -> Tuple[Optional[robotparser.RobotFileParser], str]:
         return hit[1], hit[2]
     rp, why = None, ""
     try:
-        _wait(p.hostname or "")
-        status, _, body = _get(base + "/robots.txt", {})
+        target = base + "/robots.txt"
+        for _ in range(5):                     # a redirected robots.txt is followed (RFC 9309), on public hosts only
+            _wait(urlparse(target).hostname or "")
+            status, h, body = _get(target, {})
+            if status in (301, 302, 303, 307, 308) and h.get("location"):
+                nxt = urljoin(target, h["location"])
+                if not _safe(nxt):
+                    status, body = 403, b""    # nowhere safe to read it: treated as unreadable below
+                    break
+                target = nxt
+                continue
+            break
+        else:
+            status, body = 500, b""            # too many redirects: unreadable
         if status in (401, 403):
             why = f"robots.txt answered {status}"
         elif status >= 500:
@@ -270,8 +282,94 @@ def _ext(f: Fetched) -> str:
     return ext
 
 
+_SKIP_TAGS = {"script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "template", "iframe",
+              "button", "select"}
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+# blocks that are the site's furniture, not the page's content (menus, mega-menus, banners, cookie notices ...)
+_FURNITURE = re.compile(r"(?i)(^|[\s_-])(header|footer|nav|navbar|navigation|menu|megamenu|mega-menu|dropdown|"
+                        r"breadcrumbs?|cookies?|banner|sidebar|side-bar|topbar|top-bar|social|share|skip-link|"
+                        r"modal|popup|sticky|login|search-box)([\s_-]|$)|SBICOIN_HEADER|SBICOIN_FOOTER")
+_TABLE = {"table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"}
+_BLOCK = {"p", "div", "section", "article", "main", "table", "tr", "ul", "ol", "dl", "dt", "dd", "br", "h1", "h2",
+          "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "caption"}
+
+
+class _MainText(HTMLParser):
+    """A page's main content as text: the site's header, footer, navigation, menus and banners left out (they repeat on
+    every page and carry other products' teaser rates). Headings and list items are kept as such, table cells
+    separated by " | "."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out: List[str] = []
+        self.stack: List[Tuple[str, bool]] = []          # (tag, skipping because of this element)
+
+    def _skipping(self) -> bool:
+        return any(s for _, s in self.stack)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _VOID:
+            if tag == "br" and not self._skipping():
+                self.out.append("\n")
+            return
+        a = dict(attrs)
+        marks = f"{a.get('id') or ''} {a.get('class') or ''} {a.get('role') or ''}"
+        # never by class inside a table: "table-header" / "sticky" cells are the rates themselves
+        by_class = tag not in _TABLE and bool(_FURNITURE.search(marks))
+        skip = tag in _SKIP_TAGS or by_class or (a.get("aria-hidden") == "true" and tag not in _TABLE)
+        self.stack.append((tag, skip))
+        if self._skipping():
+            return
+        if re.fullmatch(r"h[1-6]", tag):
+            self.out.append(f"\n{'#' * int(tag[1])} ")
+        elif tag == "li":
+            self.out.append("\n- ")
+        elif tag in ("td", "th"):
+            self.out.append(" | ")
+        elif tag in _BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in _VOID or not any(t == tag for t, _ in self.stack):
+            return                                       # a stray end tag (broken markup): ignored
+        while self.stack:
+            t, _ = self.stack.pop()
+            if t == tag:
+                break
+        if not self._skipping() and (tag in _BLOCK or re.fullmatch(r"h[1-6]", tag)):
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self._skipping():
+            self.out.append(data)
+
+
+def main_text(html: str) -> str:
+    """The main content of an HTML page as normalised text, with a block repeated on the page (a menu rendered twice
+    for desktop and mobile) kept once."""
+    p = _MainText()
+    try:
+        p.feed(html)
+        p.close()
+    except Exception:
+        pass                                             # broken markup: what was read so far
+    seen, out = set(), []
+    for ln in "".join(p.out).splitlines():
+        ln = " ".join(ln.split()).strip(" |")
+        if not ln:
+            continue
+        if len(ln) > 30 and ln in seen:
+            continue
+        seen.add(ln)
+        out.append(ln)
+    return "\n".join(out)
+
+
 def page_text(body: bytes, ext: str) -> str:
-    """The page's text through the knowledge base's own readers, whitespace normalised."""
+    """The page's text, whitespace normalised: an HTML page's main content (main_text), any other file through the
+    knowledge base's own readers."""
+    if ext == ".html":
+        return main_text(body.decode("utf-8", "replace"))
     from app.services import ingestion
     with tempfile.TemporaryDirectory(prefix="umpage-") as d:
         p = Path(d) / f"page{ext}"
@@ -431,6 +529,7 @@ def classify(url: str) -> Tuple[str, str]:
     """(kind, product) guessed from the address."""
     from app.rag import entities
     words = re.sub(r"[-_/.?=&]+", " ", urlparse(url).path.lower())
+    words = re.sub(r"\bloans\b", "loan", words)          # "home-loans-interest-rates" names the home loan
     products = [p for p in entities.find_products(words) if p not in ("Balance Transfer",)] or entities.find_products(words)
     product = products[0] if len(products) == 1 else ""
     if urlparse(url).path.lower().endswith((".pdf", ".doc", ".docx", ".xls", ".xlsx")):
@@ -466,7 +565,7 @@ def discover(iid: str) -> dict:
         return {"found": 0, "new": 0, "sitemaps": 0, "pages_read": 0,
                 "notes": ["No official domain: add one before looking for pages."]}
     hosts = list(dict.fromkeys([sources.host(r["url"]) for r in srcs if r["source_class"] in reg.OFFICIAL_CLASSES]
-                               + [f"www.{d}" for d in domains[:2]] + domains[:2]))
+                               + [h for d in domains[:4] for h in (d, f"www.{d}")]))
     found: Dict[str, str] = {}
     notes: List[str] = []
     queue = []

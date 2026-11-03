@@ -20,6 +20,7 @@ approves it (Admin > Data quality > Policy facts).
 """
 import json
 import logging
+import re
 import time
 import uuid
 from contextlib import closing
@@ -34,6 +35,9 @@ LABEL = "institution_extract"             # the usage ledger's purpose for these
 BY = "system (institution monitor)"
 EST_CALL_INR = 3.0                        # a cautious cost of one more page, checked against the budget before it
 READ = ("official_website", "official_pdf", "official_document", "regulator")
+# a value a policy states: a percentage, an amount (₹ / Rs / lakh / crore), a score or a span of years / months
+_FIGURE = re.compile(r"\d\s*%|(?:₹|rs\.?|inr)\s*\d|\d\s*(?:lakhs?|lacs?|crores?|cr)\b|\b[3-9]\d{2}\b|"
+                     r"\d+\s*(?:years?|yrs?|months?)\b", re.I)
 _ready = False
 
 
@@ -129,8 +133,12 @@ def extract_snapshot(snap_id: str, llm=None, wait: Callable[[float], None] = tim
         return _record(snap, source, "", "no_product", error="set the page's loan product to read it")
     text = site_monitor.snapshot_text(snap_id, max_chars=10 ** 7)["text"]
     rel = policy_research.relevant(text)
-    if len(rel) < policy_research.MIN_PAGE_CHARS:
-        return _record(snap, source, product, "no_policy_text")
+    if len(rel) < policy_research.MIN_PAGE_CHARS or not _FIGURE.search(rel):
+        # no criteria with a value on the page (a rates table loaded by JavaScript leaves only its heading): nothing
+        # to read, and nothing spent
+        return _record(snap, source, product, "no_policy_text",
+                       error="no rate, amount or limit in the page's text (it may load them with JavaScript: "
+                             "upload the document instead)")
     b = budget()
     if b["spent_inr"] + EST_CALL_INR > b["budget_inr"]:
         return _record(snap, source, product, "over_budget",

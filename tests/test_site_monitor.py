@@ -248,3 +248,38 @@ def test_the_admin_api_queues_scans_and_shows_versions(net):
     for path in (f"/api/admin/institutions/{iid}/scan", f"/api/admin/institutions/{iid}/discover"):
         assert user.post(path).status_code in (401, 403)
     assert user.get(f"/api/admin/institutions/versions/{v[0]['id']}/text").status_code in (401, 403)
+
+
+def test_a_redirected_robots_txt_is_followed_and_obeyed(net):
+    net.pages["https://www.hdfcbank.com/robots.txt"] = (301, {"location": "https://hdfc.bank.in/robots.txt"}, b"")
+    net.pages["https://hdfc.bank.in/robots.txt"] = (200, {}, b"User-agent: *\nDisallow: /personal/\n")
+    iid, sid = _source()
+    net.pages["https://www.hdfcbank.com/personal/borrow/popular-loans/home-loan"] = (200, HTML, PAGE.encode())
+    assert mon.scan_source(sid)["status"] == "robots_disallowed"                   # not "no robots.txt"
+    mon._robots.clear()
+    net.pages["https://www.hdfcbank.com/robots.txt"] = (301, {"location": "https://intranet.hdfcbank.com/robots.txt"}, b"")
+    assert mon.scan_source(sid)["status"] == "robots_unreadable"                   # redirected somewhere private
+
+
+def test_only_the_pages_main_content_is_read_not_its_menus_and_teasers():
+    html = """<html><body>
+    <div id="portlet_INSTANCE_SBICOIN_HEADER"><div class="rate-content">SEE PRODUCTS Start From 10.00% p.a.*</div></div>
+    <nav><a href="/x">Personal Loan from 11.60%</a></nav>
+    <div class="mega-menu">Fixed deposit 6.90% for 2 years to less than 3 years</div>
+    <main><h1>Home Loan Interest Rates</h1>
+      <table class="table-header sticky"><tr class="table-header"><th>Scheme</th><th>EBLR spread</th></tr>
+        <tr><td>Regular Home Loan</td><td>8.50% to 9.65%</td></tr></table>
+      <p>Repeated note about eligibility and the loan amount for salaried applicants in every branch.</p>
+      <p>Repeated note about eligibility and the loan amount for salaried applicants in every branch.</p>
+    </main>
+    <footer>Savings account 2.50% p.a.</footer><div class="cookie-banner">We use cookies</div>
+    <script>var rate = '12%';</script></body></html>"""
+    t = mon.main_text(html)
+    assert "Regular Home Loan | 8.50% to 9.65%" in t and "Scheme | EBLR spread" in t      # a table's own header kept
+    for teaser in ("10.00%", "11.60%", "6.90%", "2.50%", "cookies", "12%"):
+        assert teaser not in t, teaser
+    assert t.count("Repeated note") == 1                                                # a repeated block once
+
+
+def test_broken_markup_still_gives_the_text_read_so_far():
+    assert "Home loan up to 30 years" in mon.main_text("<div><p>Home loan up to 30 years</span></div></td><p>")

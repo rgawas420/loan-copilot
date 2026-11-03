@@ -159,3 +159,14 @@ def test_a_regulators_page_becomes_a_regulator_ceiling_not_a_lender_rule(ai):
     with closing(policy_facts._db()) as db:
         types = {r["source_type"] for r in db.execute("SELECT source_type FROM policy_facts WHERE source_url=?", (url,))}
     assert types == {policy_facts.REGULATOR}
+
+
+def test_a_page_with_no_figures_is_not_sent_to_the_ai(ai):
+    iid, sid = _source(product="Home Loan")
+    mon._get.pages[URL] = (200, HTML, (
+        "<html><body><main><h1>Home Loans Interest Rates (Current)</h1><p>Last updated recently. The interest rates "
+        "and the eligibility for the home loan are shown in the table below for every scheme and customer.</p>"
+        "<p>More information about eligibility, documents and features.</p></main></body></html>").encode())
+    mon.scan_source(sid)
+    r = px.extract_source(sid)
+    assert r["status"] == "no_policy_text" and "JavaScript" in r["error"] and not ai.calls
