@@ -37,6 +37,10 @@ export const api = {
     request("/api/questionnaire/answer", { body: { case: caseData, key, value: skip ? null : String(value), skip } }),
   intake: (caseData, text, conversationId, usePlan = false) =>
     request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null, use_plan: usePlan } }),
+  // a chat loan case's details into the case sheet (the questionnaire checks them; existing answers are kept)
+  caseToSheet: (conversationId, caseId, caseData) =>
+    request(`/api/conversations/${encodeURIComponent(conversationId)}/cases/${encodeURIComponent(caseId)}/to-sheet`,
+            { body: { case: caseData } }),
   pin: (pin) => request(`/api/pin/${encodeURIComponent(pin)}`),
   loadCase: (caseId, token) =>
     request(`/api/case/${encodeURIComponent(caseId)}`, { headers: { "X-Case-Token": token || "" } }),

@@ -571,7 +571,7 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
 
 /** The loan case the chat is on ("Case 1 of 2 · LAP · Self-employed · Pune"): what follow-ups are answered for.
  *  Subject only; the customer's figures stay on the server. */
-function LoanCaseChip({ lc }) {
+function LoanCaseChip({ lc, onCopy }) {
   const items = lc.items?.length ? lc.items.map((i) => i.value).join(" · ") : "Details not given yet";
   const updated = lc.updated?.length ? `Updated: ${lc.updated.join(", ")}` : "";
   const name = lc.total > 1 ? `Case ${lc.ordinal} of ${lc.total}` : "Active case";
@@ -583,6 +583,12 @@ function LoanCaseChip({ lc }) {
       <span className="loan-case-items">{items}</span>
       {lc.paused ? <span className="loan-case-note">General questions</span>
                  : updated && <span className="loan-case-note">{updated}</span>}
+      {onCopy && !lc.paused && (
+        <button type="button" className="loan-case-copy" onClick={onCopy}
+                title="Put this case's details into the case sheet (answers already there are kept)">
+          Copy to case sheet
+        </button>
+      )}
     </div>
   );
 }
@@ -751,7 +757,8 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             </div>
           )}
           <UsageWarning usage={usage} onView={onViewUsage} />
-          {data.loanCase && c.status === "ready" && <LoanCaseChip lc={data.loanCase} />}
+          {data.loanCase && c.status === "ready" &&
+            <LoanCaseChip lc={data.loanCase} onCopy={!busy && c.id ? c.copyCaseToSheet : null} />}
           {composer}
           <p className="fineprint">AI answers can be wrong. Lender matches are indicative, not a sanction.</p>
         </div>

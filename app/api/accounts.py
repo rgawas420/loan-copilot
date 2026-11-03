@@ -177,6 +177,30 @@ def conversation_cases(cid: str, user=Depends(current_user)):
     return {"active": act.chip(len(cases)) if act else None, "cases": [c.public() for c in cases]}
 
 
+class CaseToSheetIn(BaseModel):
+    case: Dict[str, Any] = Field(default_factory=dict)        # the chat's case sheet as it is now
+
+
+@router.post("/conversations/{cid}/cases/{case_id}/to-sheet")
+def conversation_case_to_sheet(cid: str, case_id: str, body: CaseToSheetIn, user=Depends(current_user)):
+    """Copy a loan case's details into the chat's case sheet, through the questionnaire's checks (app/rag/case_sheet.py):
+    answers the sheet already has are kept, rejected details are reported. The sheet is then linked to that case."""
+    if not accounts.owns_conversation(user["id"], cid):
+        raise HTTPException(404, "Conversation not found.")
+    from app.rag import case_sheet
+    from app.rag.intake import merge_fields
+    from app.rag.questionnaire import next_payload, prune_case
+    from app.services import loan_cases
+    lc = next((c for c in loan_cases.cases(user["id"], cid) if c.id == case_id), None)
+    if lc is None:
+        raise HTTPException(404, "Case not found.")
+    sheet = prune_case(body.case)
+    fields, kept = case_sheet.to_sheet(lc, sheet)
+    new, filled, rejected = merge_fields(sheet, fields)
+    loan_cases.link_sheet(user["id"], cid, case_id, case_sheet.from_sheet(new)[0])
+    return {"case": new, "filled": filled, "rejected": rejected, "kept": kept, **next_payload(new)}
+
+
 @router.patch("/conversations/{cid}")
 def conversation_update(cid: str, body: ConversationPatch, user=Depends(current_user)):
     try:

@@ -314,6 +314,29 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     finally { end(key); }
   }, [patch, ensureId, streamInto, updateMsg, onUsage]);
 
+  /** Copy the chat's loan case (the context chip) into the case sheet, through the questionnaire's checks. */
+  const copyCaseToSheet = useCallback(async () => {
+    const key = currentKey.current;
+    const e = get(key);
+    const lc = e?.data.loanCase;
+    if (!lc?.id || isDraft(resolve(key)) || !begin(key, "answer")) return;
+    try {
+      const r = await api.caseToSheet(resolve(key), lc.id, e.data.case);
+      const v = viewOf(r);
+      const rejected = r.rejected.map((x) => `${label(x.key)} (${x.reason})`);
+      const kept = (r.kept || []).map(label);
+      const note = (r.filled.length
+        ? `I copied ${r.filled.length} detail${r.filled.length === 1 ? "" : "s"} of Case ${lc.ordinal} to the case sheet: ` +
+          `${r.filled.map(label).join(", ")}. You can check or change them there.`
+        : `Nothing new to copy from Case ${lc.ordinal} to the case sheet.`) +
+        (kept.length ? `\n\nKept as already answered in the sheet: ${kept.join(", ")}.` : "") +
+        (rejected.length ? `\n\nNot used: ${rejected.join("; ")}.` : "");
+      patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case },
+        { role: "assistant", kind: "note", text: note }, readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
+    } catch (err) { fail(key, err); }
+    finally { end(key); }
+  }, [patch]);
+
   /** Regenerate (or retry) an AI answer in place: same question, no duplicate user message. */
   const regenerate = useCallback(async (msgId) => {
     const key = currentKey.current;
@@ -465,6 +488,6 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canFind: view.ready && !resultCurrent,
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, skip: () => choose(null, true), back, change, find, rename,
-    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers,
+    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
   };
 }

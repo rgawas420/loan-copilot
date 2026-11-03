@@ -15,6 +15,9 @@ the search and the answer get, so a partner never has to repeat the loan type, c
     "Explain mutual funds"                                          not a loan question: no case is applied
 
 Each answer is tagged with its case, so a later answer or calculation for one case leaves the other cases' turns out.
+Details the patterns miss ("he draws 2 lakh every month") come from the follow-up router's existing call, and are
+used only when their number or words are in the partner's message (router_details). The chat's case sheet and its
+cases are kept in step by app/rag/case_sheet.py.
 
 Everything here is deterministic (patterns and the app's own vocabulary, no model call), so the same message is
 always read the same way. Only details the partner typed are stored; a figure is never inferred. A detail in a
@@ -133,6 +136,22 @@ UNDO_TEXT = "Undo the last case update"
 _UNDO = re.compile(r"^\s*undo\b(?:\s+(?:the|my|that))?(?:\s+last)?(?:\s+(?:case\s+)?(?:update|change))?\s*[.!]?\s*$", re.I)
 
 
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                     "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_NUMWORD = re.compile(rf"\b({'|'.join(_TENS)})(?:[\s-]+({'|'.join(list(_UNITS)[1:10])}))?\b|\b({'|'.join(_UNITS)})\b",
+                      re.I)
+
+
+def numwords(text: str) -> str:
+    """"three lakh" -> "3 lakh", "twenty five thousand" -> "25 thousand" (whole numbers below 100)."""
+    def one(m):
+        if m.group(1):
+            return str(_TENS[m.group(1).lower()] + (_UNITS[m.group(2).lower()] if m.group(2) else 0))
+        return str(_UNITS[m.group(3).lower()])
+    return _NUMWORD.sub(one, text or "")
+
+
 def inr(x: float) -> str:
     """₹2,00,000 (Indian grouping)."""
     s = str(int(round(x)))
@@ -194,7 +213,7 @@ def _employment(text: str) -> str:
 
 def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
     """The loan and customer details a message names: (field -> value as shown, field -> amount)."""
-    t = spelling.fix(text or "")
+    t = numwords(spelling.fix(text or ""))
     facts, amounts = {}, {}
     if lt := _loan_type(t):
         facts["loan_type"] = lt
@@ -241,12 +260,65 @@ def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
     return facts, amounts
 
 
+def _normalise(key: str, raw: str) -> Optional[Tuple[str, Optional[float]]]:
+    """(value as the case shows it, amount) for a detail the router read, or None when it is not a valid one."""
+    from app.rag.questionnaire import CASE_LOAN_TYPES, LOAN_TYPES
+    v = numwords(raw).strip()
+    if key == "loan_type":
+        lt = _loan_type(v) or next((t for t in LOAN_TYPES + CASE_LOAN_TYPES if t.lower() == v.lower()), "")
+        return (lt, None) if lt else None
+    if key == "employment":
+        e = _employment(v)
+        return (e, None) if e else None
+    if key == "property_location":
+        c = _city(v) or (v.title() if re.fullmatch(r"[A-Za-z][A-Za-z .-]{2,30}", v) else "")
+        return (c, None) if c else None
+    if key == "property_type":
+        m = _PROPERTY.search(v)
+        return (m.group(1).lower().replace(" ", "-").capitalize(), None) if m else None
+    n = re.search(r"\d+(?:\.\d+)?", v.replace(",", ""))
+    if not n:
+        return None
+    x = float(n.group())
+    if key == "cibil":
+        return (str(int(x)), x) if 300 <= x <= 900 else None
+    if key == "age":
+        return (f"{int(x)} years", x) if 18 <= x <= 80 else None
+    if key in ("tenure", "business_vintage"):
+        unit = "months" if key == "tenure" and re.search(r"month", v, re.I) else "years"
+        return (f"{n.group()} {unit}", x) if 0 < x <= 40 * (12 if unit == "months" else 1) else None
+    if key == "interest_rate":
+        return (f"{n.group()}%", x) if 0 < x < 40 else None
+    if key in _FIGURE_FIELDS:
+        a = amount_of(v)
+        if a is None or a <= 0 or (a < 1000 and not re.search(_UNIT, v, re.I)):
+            return None
+        return inr(a), a
+    return None
+
+
+def _in_words(raw: str, words: str) -> bool:
+    """The value is in the partner's message: its numbers, or else its words (never one the model made up)."""
+    nums = re.findall(r"\d+(?:\.\d+)?", raw.replace(",", ""))
+    plain = re.sub(r"(?<=\d),(?=\d)", "", words)
+    if nums:
+        return all(re.search(rf"(?<![\d.]){re.escape(x)}(?![\d])", plain) for x in nums)
+    toks = [t for t in re.findall(r"[a-z]{3,}", raw.lower().replace("-", " ")) if t not in ("the", "and", "customer")]
+    flat = words.replace("-", " ")
+    return bool(toks) and all(t in flat for t in toks)
+
+
 def is_question(text: str) -> bool:
     return "?" in text or bool(_QUESTION_START.search(text))
 
 
+_MONEY = re.compile(r"₹|\b(?:rs\.?|inr)\s*\d|\d[\d,.]*\s*(?:crores?|cr|lakhs?|lacs?|lac|lpa|thousand)\b|\d\s*k\b", re.I)
+
+
 def loan_related(text: str, facts: Dict[str, str]) -> bool:
-    return bool(facts or _LOAN_WORDS.search(text) or entities.find_banks(text) or entities.find_metrics(text))
+    """A loan message: details, loan words, a lender or a rupee amount ("he draws 2 lakh a month")."""
+    return bool(facts or _LOAN_WORDS.search(text) or _MONEY.search(numwords(text)) or entities.find_banks(text)
+                or entities.find_metrics(text))
 
 
 # ------------------------------------------------------------------ resolution
@@ -284,6 +356,9 @@ class Resolution:
     conversation_id: Optional[str] = None
     committed: bool = False
     explicit_new: bool = False                      # "another customer", "case 3": a new case even without details
+    hypo: bool = False                              # worded as a what-if
+    asserted: bool = False                          # states facts ("the property is commercial"), not only asks
+    from_router: List[str] = field(default_factory=list)       # details only the follow-up router found
     pause_case: bool = False                        # commit sets the active case aside
     resume_case: bool = False                       # commit takes the paused case up again
     paused: Optional[LoanCase] = None               # the case set aside (for the chat's indicator)
@@ -455,11 +530,55 @@ class Resolution:
         return {"relation": self.relation, "reason": self.reason, "case": self.case.id if self.case else None,
                 "ordinal": self.case.ordinal if self.case else None, "switched": self.switched,
                 "stated": sorted(self.stated), "asked": self.asked, "hypothetical": sorted(self.hypothetical),
-                "carried": sorted(self.carried), "correction": self.correction,
+                "carried": sorted(self.carried), "correction": self.correction, "from_router": self.from_router,
                 "changes": [{"field": c.field, "replaced": c.old is not None, "kind": c.kind} for c in self.changes],
                 "search_context": self.search_context()}
 
     # -------------------------------------------------------------- adjustments before commit
+    def place(self, facts: Dict[str, str], amounts: Dict[str, float], only_new: bool = False):
+        """Each detail is a scenario (what-if), what the question asks about (the case's subject in a question), or
+        a fact to store. only_new: details already placed (the patterns read them) keep their place."""
+        for k, v in facts.items():
+            if only_new and (k in self.stated or k in self.asked or k in self.hypothetical):
+                continue
+            if self.hypo:
+                self.hypothetical[k] = v
+                continue
+            opening = self.relation == "new" or (self.case is not None and not self.case.facts)
+            if k in _SUBJECT and not opening and not self.asserted:
+                if not self.case or self.case.get(k) != v:
+                    self.asked[k] = v             # "which banks accept commercial property?"
+            else:
+                self.stated[k] = v
+                if k in amounts:
+                    self.amounts[k] = amounts[k]
+
+    def router_details(self, details: Dict[str, str]):
+        """Details the follow-up router read from the message that the patterns missed ("customer earns about three
+        lakh a month"). Each must be in the partner's own words (its number, or its words) and is normalised like a
+        pattern's reading; anything else is dropped. The patterns' readings always win."""
+        if self.committed or self.relation not in ("followup", "new", "none") or not details:
+            return
+        facts, amounts = {}, {}
+        words = numwords(spelling.fix(self.question)).lower()
+        for k, raw in details.items():
+            got = _normalise(k, str(raw))
+            if got is None or not _in_words(numwords(str(raw)), words):
+                continue
+            facts[k] = got[0]
+            if got[1] is not None:
+                amounts[k] = got[1]
+        facts = {k: v for k, v in facts.items() if k not in self.stated and k not in self.asked
+                 and k not in self.hypothetical}
+        if not facts:
+            return
+        if self.relation == "none":
+            if not any(k in facts for k in _DETAIL_FIELDS + ("loan_type",)):
+                return
+            self.relation, self.reason = "new", "opens the first case (details the router read)"
+        self.from_router = sorted(facts)
+        self.place(facts, amounts, only_new=True)
+
     def suppose(self, why: str = "the follow-up router read it as a what-if"):
         """The message is a what-if after all: its details are a scenario for this answer, never stored. A case it
         would have opened only for those details is not opened."""
@@ -657,21 +776,11 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
             res.relation, res.reason = "followup", "about the active case"
             res.resume_case = active.paused
 
-    if hypo:
-        res.hypothetical = facts
-        return res
-    opening = res.relation == "new" or (res.case is not None and not res.case.facts)
+    res.hypo = hypo
     # "the property is commercial" states a fact; "which banks accept commercial property?" or "need bankers in
     # Mumbai" asks about one
-    asserted = bool(_ASSERTS.search(q)) or not (is_question(q) or _ASKS.search(q) or _REQUEST.search(q))
-    for k, v in facts.items():
-        if k in _SUBJECT and not opening and not asserted:
-            if not res.case or res.case.get(k) != v:
-                res.asked[k] = v                  # "which banks accept commercial property?"
-        else:
-            res.stated[k] = v
-            if k in amounts:
-                res.amounts[k] = amounts[k]
+    res.asserted = bool(_ASSERTS.search(q)) or not (is_question(q) or _ASKS.search(q) or _REQUEST.search(q))
+    res.place(facts, amounts)
     if res.relation == "new" and res.carried:
         res.carried = {k: v for k, v in res.carried.items() if k not in res.stated}
     return res

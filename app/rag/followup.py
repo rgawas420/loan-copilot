@@ -94,9 +94,11 @@ class Route:
     direct: str = ""                                  # the app's own reply (new case, clarification)
     options: List[str] = field(default_factory=list)  # clarification choices
     question: str = ""                                # lender_facts: the question answered instead (no history)
+    details: Dict[str, str] = field(default_factory=dict)   # what the message states, as the model read it (unchecked)
 
     def trace(self) -> dict:
         return {"relation": self.relation, "reason": self.reason, "lenders": self.lenders, "question": self.question,
+                "details": sorted(self.details),
                 "earlier_profile": self.active.fields if self.active else None,
                 "earlier_record": self.active.record_id if self.active else None,
                 "excluded": self.profile.exclude if self.profile else [], "options": self.options}
@@ -108,6 +110,7 @@ class _Decision(BaseModel):
     clarification: str = ""
     options: List[str] = Field(default_factory=list)
     reason: str = ""
+    details: Dict[str, str] = Field(default_factory=dict)   # customer / loan details the message states (DETAIL_KEYS)
 
     @field_validator("lenders", "options", mode="before")
     @classmethod
@@ -115,6 +118,20 @@ class _Decision(BaseModel):
         if v in (None, ""):
             return []
         return [s.strip() for s in re.split(r"[,;\n]", v) if s.strip()] if isinstance(v, str) else v
+
+    @field_validator("details", mode="before")
+    @classmethod
+    def _details(cls, v):                   # small models sometimes return a list or null
+        if not isinstance(v, dict):
+            return {}
+        return {str(k): str(x) for k, x in v.items() if x not in (None, "", [], {}) and not isinstance(x, (dict, list))}
+
+
+# The details the router reads from a message for the chat's loan case (app/rag/case_memory.py checks each one
+# against the partner's own words before using it).
+DETAIL_KEYS = ("loan_type", "employment", "property_location", "property_type", "monthly_income", "annual_income",
+               "annual_turnover", "business_vintage", "property_value", "loan_amount", "cibil", "existing_emi",
+               "existing_outstanding", "tenure", "interest_rate", "age", "co_applicant_income")
 
 
 # ------------------------------------------------------------------ reading the previous answer
@@ -247,7 +264,13 @@ LAST ANSWER (start): {last_answer[:ANSWER_CHARS]}
 
 NEW MESSAGE: {question}
 
-Return JSON only: {{"relation": "...", "lenders": [], "clarification": "", "options": [], "reason": "a few words"}}""")
+details: the customer and loan details the NEW MESSAGE itself states (never from the conversation), each copied
+exactly as written, under these keys only: {", ".join(DETAIL_KEYS)}. property_location is a city. monthly_income is
+a monthly salary / income; a yearly one is annual_income; turnover is annual_turnover. Do not calculate, convert or
+infer anything; leave out what the message does not state. {{}} when it states none.
+
+Return JSON only: {{"relation": "...", "lenders": [], "clarification": "", "options": [], "reason": "a few words",
+"details": {{}}}}""")
 
 
 def _known_banks() -> List[str]:
@@ -370,7 +393,8 @@ def resolve(question: str, history: Optional[list], user_id: Optional[int] = Non
         return None
     rel = d.relation.strip().lower()
     rel = rel if rel in RELATIONS else "followup"
-    route = Route(relation=rel, reason=d.reason[:200], active=act)
+    route = Route(relation=rel, reason=d.reason[:200], active=act,
+                  details={k: v[:120] for k, v in d.details.items() if k in DETAIL_KEYS})
     try:
         return _apply(route, d, question, history, act)
     except Exception:

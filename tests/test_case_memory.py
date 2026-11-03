@@ -509,3 +509,136 @@ def test_deleting_a_user_deletes_their_cases():
 def test_without_a_conversation_nothing_is_stored_but_the_message_still_has_its_details():
     r = case_memory.resolve(LAP, None, None).commit()
     assert r.relation == "new" and r.case.facts["loan_type"] == "LAP" and r.case.id == ""
+
+
+# ------------------------------------------------------------------ fix 4: wording the patterns miss
+def test_number_words_are_read():
+    f, a = case_memory.read("Customer earns three lakh a month, CIBIL seven hundred? no")
+    assert f["monthly_income"] == "₹3,00,000" and a["monthly_income"] == 3e5
+    assert case_memory.numwords("twenty five thousand EMI") == "25 thousand EMI"
+
+
+def test_router_details_are_used_only_when_in_the_partners_words():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    r = case_memory.resolve("He draws 2 lakh every month from the shop", uid, cid)
+    assert r.stated == {}                                              # the patterns miss "draws"
+    r.router_details({"monthly_income": "2 lakh", "cibil": "780", "property_location": "Nagpur",
+                      "employment": "self employed", "tenure": "banana"})
+    assert r.stated == {"monthly_income": "₹2,00,000"} and r.from_router == ["monthly_income"]
+    assert r.facts_only                                                # a statement: the app notes it
+    r.commit()
+    assert loan_cases.cases(uid, cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+def test_router_details_never_override_the_patterns():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    r = case_memory.resolve("Customer monthly income is 2 lakh", uid, cid)
+    r.router_details({"monthly_income": "2 lakh 50 thousand"})
+    assert r.stated == {"monthly_income": "₹2,00,000"} and r.from_router == []
+
+
+def test_router_details_of_a_what_if_are_a_scenario():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    _say(uid, cid, "Customer monthly income is 2 lakh")
+    r = case_memory.resolve("He might draw 3 lakh next year, then which banks?", uid, cid)
+    r.router_details({"monthly_income": "3 lakh"})
+    r.suppose()
+    r.commit()
+    assert r.hypothetical == {"monthly_income": "₹3,00,000"} and not r.changes
+    assert loan_cases.cases(uid, cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+def test_router_details_can_open_the_first_case():
+    uid, cid = _user_conv()
+    r = case_memory.resolve("My client draws 90k every month", uid, cid)
+    assert r.relation == "none"
+    r.router_details({"monthly_income": "90k"})
+    r.commit()
+    assert r.relation == "new" and r.case.facts == {"monthly_income": "₹90,000"}
+
+
+def test_the_stream_notes_details_only_the_router_read(monkeypatch):
+    llm = _kb_fakes(monkeypatch)
+    from app.rag import followup
+    c, u, cid = _client()
+    _ask(c, cid, LAP)
+    n = len(llm.prompts)
+    monkeypatch.setattr(chat.followup, "resolve",
+                        lambda *a, **k: followup.Route(relation="followup", details={"monthly_income": "2 lakh"}))
+    ev = _ask(c, cid, "He draws 2 lakh every month from the shop", H)
+    assert "".join(p for k, p in ev if k == "token").startswith("Noted for Case 1")
+    assert len(llm.prompts) == n and loan_cases.cases(u["id"], cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+# ------------------------------------------------------------------ fix 5: the case sheet
+from app.rag import case_sheet  # noqa: E402
+
+SHEET = {"loan_type": "LAP", "loan_amount": "50 lakh", "profile": "Self-Employed Business", "cibil": "760",
+         "age": "42", "market_value": "1.2 cr", "prop_use": "Residential", "turnover": "3 cr", "business_years": "6",
+         "existing_emi": "25,000", "mobile": "9876543210"}
+
+
+def test_the_case_sheet_maps_to_case_details_without_personal_data():
+    facts, amounts = case_sheet.from_sheet(SHEET)
+    assert facts == {"loan_type": "LAP", "employment": "Self-employed", "loan_amount": "₹50,00,000",
+                     "existing_emi": "₹25,000", "annual_turnover": "₹3,00,00,000", "property_value": "₹1,20,00,000",
+                     "cibil": "760", "age": "42 years", "business_vintage": "6 years", "property_type": "Residential"}
+    assert amounts["property_value"] == 1.2e7
+
+
+def test_the_case_sheet_fills_the_case_and_only_its_changes_are_copied_again():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    case_sheet.sync(uid, cid, SHEET)
+    case = loan_cases.cases(uid, cid)[0]
+    assert case.facts["cibil"] == "760" and case.facts["property_value"] == "₹1,20,00,000"
+    assert any(h["kind"] == "case_sheet" for h in case.history)
+    _say(uid, cid, "Sorry, CIBIL is 740")                              # changed in chat
+    assert case_sheet.sync(uid, cid, SHEET) == []                    # the sheet did not change: chat value stays
+    assert loan_cases.cases(uid, cid)[0].facts["cibil"] == "740"
+    got = case_sheet.sync(uid, cid, {**SHEET, "cibil": "780"})       # the sheet's own answer changed
+    assert [c.text() for c in got] == ["CIBIL 740 → 780"]
+
+
+def test_a_case_sheet_for_another_loan_type_gets_its_own_case():
+    uid, cid = _user_conv()
+    _say(uid, cid, "Home loan for a salaried customer in Mumbai, which banks?")
+    case_sheet.sync(uid, cid, SHEET)
+    cases = loan_cases.cases(uid, cid)
+    assert [c.facts["loan_type"] for c in cases] == ["Home Loan", "LAP"] and cases[1].original_question == "Case sheet"
+
+
+def test_the_stream_copies_the_case_sheet_into_the_case(monkeypatch):
+    _kb_fakes(monkeypatch)
+    c, u, cid = _client()
+    r = c.post("/api/chat/stream", json={"mode": "kb", "question": "What is the maximum LTV?", "conversation_id": cid,
+                                         "message_id": "m1", "case": SHEET})
+    assert r.status_code == 200
+    ev = dict(_events(r.text))
+    assert ev["case"]["label"] == "LAP · Self-employed · Residential"
+    assert loan_cases.cases(u["id"], cid)[0].facts["cibil"] == "760"
+
+
+def test_copy_to_case_sheet_goes_through_the_questionnaire_and_keeps_answers():
+    c, u, cid = _client()
+    for q in (LAP, "Customer monthly income is 2 lakh", "Property value is 1 crore. The property is commercial.",
+              "CIBIL 750, age 45, needs 60 lakh"):
+        case_memory.resolve(q, u["id"], cid).commit()
+    case_id = loan_cases.cases(u["id"], cid)[0].id
+    r = c.post(f"/api/conversations/{cid}/cases/{case_id}/to-sheet", json={"case": {"cibil": "700"}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["case"]["loan_type"] == "LAP" and body["case"]["profile"] == "Self-Employed Business"
+    assert body["case"]["market_value"] == "₹1,00,00,000" and body["case"]["prop_use"] == "Commercial"
+    assert body["case"]["loan_amount"] == "₹60,00,000" and body["case"]["age"] == "45"
+    assert body["case"]["cibil"] == "700" and body["kept"] == ["cibil"]          # the sheet's own answer stays
+    assert "net_salary" not in body["case"]              # monthly income has no field for a self-employed sheet
+    assert loan_cases.sheet_link(u["id"], cid)[0] == case_id
+    assert case_sheet.sync(u["id"], cid, body["case"]) == []     # linked: the copied sheet adds nothing back
+    other, _ = _user_conv()
+    c2 = TestClient(app)
+    c2.post("/api/auth/login", json={"email": accounts.get_user(other)["email"], "password": "correct-horse"})
+    assert c2.post(f"/api/conversations/{cid}/cases/{case_id}/to-sheet", json={"case": {}}).status_code == 404

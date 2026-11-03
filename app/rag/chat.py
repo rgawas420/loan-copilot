@@ -822,12 +822,16 @@ def _route(mode: str, question: str, history, attachments, partial: str, user_id
     return route, history
 
 
-def _case_memory(mode: str, question: str, attachments, partial: str, user_id: Optional[int]):
-    """The chat's loan case for a knowledge-base message (app/rag/case_memory.py); None when not applicable or
-    reading the cases failed (then the message is answered as before)."""
+def _case_memory(mode: str, question: str, attachments, partial: str, user_id: Optional[int], sheet=None):
+    """The chat's loan case for a knowledge-base message (app/rag/case_memory.py), after the chat's case sheet's
+    changed answers are copied into it (app/rag/case_sheet.py); None when not applicable or reading the cases
+    failed (then the message is answered as before)."""
     if mode != "kb" or partial or attachments:
         return None
     try:
+        if sheet:
+            from app.rag import case_sheet
+            case_sheet.sync(user_id, _conversation_id(), sheet)
         return case_memory.resolve(question, user_id, _conversation_id())
     except Exception:
         log.exception("Could not read the chat's loan cases")
@@ -987,7 +991,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield from _stream_web(mode, question, history, user_id, llm, lang)
         return
     # the chat's loan case: which one this message is about, and the details it gives (app/rag/case_memory.py)
-    memory = _case_memory(mode, question, attachments, partial, user_id)
+    memory = _case_memory(mode, question, attachments, partial, user_id, case)
     if memory is not None and memory.relation == "clarify":
         text, info = _case_direct(mode, question, memory, memory.direct, states.CLARIFICATION_REQUIRED,
                                   [states.action(o, o) for o in memory.options], user_id)
@@ -1053,6 +1057,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         prof = route.profile if route else None
         question = route.question if route is not None and route.question else question
         if memory is not None and route is not None:          # the router's reading, before anything is stored
+            memory.router_details(route.details)   # details the patterns missed, checked against the words
             if route.relation == "what_if":
                 memory.suppose()                   # a scenario: nothing stored, however it was worded
             elif route.relation in ("update_profile", "loan_type_change") and prof is not None:
@@ -1066,6 +1071,18 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             yield "case", memory.event()
         if memory.applies:
             history = memory.history_for_case(history)
+        if (memory.from_router and memory.facts_only and prof is None and typed is None
+                and not (route is not None and route.direct)):
+            # a statement of details only the router could read ("customer earns about three lakh a month")
+            acts = [a for a in [memory.undo_action()] if a] + [
+                states.action("Calculate eligibility", "Calculate eligibility"),
+                states.action("Suitable lenders", "Which lenders suit this case?")]
+            text, info = _case_direct(mode, question, memory, memory.noted_reply(), states.MORE_INFORMATION_REQUIRED,
+                                      acts, user_id)
+            yield "token", text
+            yield "sources", []
+            yield "state", info
+            return
     if route is not None and route.direct:
         text, info, _ = _direct_route(mode, question, route, user_id, "chat")
         yield "token", text

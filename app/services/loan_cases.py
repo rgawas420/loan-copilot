@@ -10,13 +10,14 @@ Cases belong to one user and one conversation: every read and write filters by b
 conversation the user does not own. Deleting the conversation (or the user) deletes its cases. Without a
 conversation id (API, golden tests) nothing is stored.
 """
+import json
 import logging
 import re
 import uuid
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from app.services import accounts, sqldb
 
@@ -54,6 +55,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS loan_case_messages(user_id INTEGER NOT NULL, conversation_id TEXT NOT NULL,
             message_id TEXT NOT NULL, case_id TEXT NOT NULL, created TEXT NOT NULL,
             PRIMARY KEY (user_id, conversation_id, message_id));
+        CREATE TABLE IF NOT EXISTS loan_case_sheet(user_id INTEGER NOT NULL, conversation_id TEXT NOT NULL,
+            case_id TEXT NOT NULL, snapshot TEXT NOT NULL, updated TEXT NOT NULL,
+            PRIMARY KEY (user_id, conversation_id));
         """)
         if "paused" not in {r["name"] for r in c.execute("PRAGMA table_info(loan_cases)")}:   # added after the first build
             c.execute("ALTER TABLE loan_cases ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
@@ -295,6 +299,36 @@ def undo(user_id: Optional[int], conversation_id: Optional[str], case_id: str) -
     return out
 
 
+def sheet_link(user_id: Optional[int], conversation_id: Optional[str]) -> Optional[Tuple[str, Dict[str, str]]]:
+    """(the case the chat's case sheet is linked to, the sheet details last copied into it), or None."""
+    if not user_id or not conversation_id:
+        return None
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            r = c.execute("SELECT case_id, snapshot FROM loan_case_sheet WHERE user_id=? AND conversation_id=?",
+                          (user_id, conversation_id)).fetchone()
+        return (r["case_id"], json.loads(r["snapshot"] or "{}")) if r else None
+    except Exception:
+        log.exception("Could not read the case sheet link")
+        return None
+
+
+def link_sheet(user_id: Optional[int], conversation_id: Optional[str], case_id: str, snapshot: Dict[str, str]):
+    """Link the chat's case sheet to a case, remembering the sheet details it now matches."""
+    if not _owned(user_id, conversation_id):
+        return
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            c.execute("DELETE FROM loan_case_sheet WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
+            c.execute("INSERT INTO loan_case_sheet(user_id, conversation_id, case_id, snapshot, updated) VALUES (?,?,?,?,?)",
+                      (user_id, conversation_id, case_id, json.dumps(snapshot, ensure_ascii=False), _now()))
+            c.commit()
+    except Exception:
+        log.exception("Could not link the case sheet")
+
+
 def _norm(v: str) -> str:
     return re.sub(r"[\s,₹.\-_/]+", "", str(v).lower()).replace("rs", "")
 
@@ -352,9 +386,9 @@ def forget(user_id: int, conversation_id: str, c=None):
         if ids:
             conn.execute(f"DELETE FROM loan_case_facts WHERE case_id IN ({','.join('?' * len(ids))})", ids)
         conn.execute("DELETE FROM loan_cases WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
-        if sqldb.table_exists(conn, "loan_case_messages"):
-            conn.execute("DELETE FROM loan_case_messages WHERE user_id=? AND conversation_id=?",
-                         (user_id, conversation_id))
+        for table in ("loan_case_messages", "loan_case_sheet"):
+            if sqldb.table_exists(conn, table):
+                conn.execute(f"DELETE FROM {table} WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
     if c is not None:
         run(c)
         return
@@ -370,8 +404,9 @@ def forget_user(user_id: int, c=None):
             return
         conn.execute("DELETE FROM loan_case_facts WHERE user_id=?", (user_id,))
         conn.execute("DELETE FROM loan_cases WHERE user_id=?", (user_id,))
-        if sqldb.table_exists(conn, "loan_case_messages"):
-            conn.execute("DELETE FROM loan_case_messages WHERE user_id=?", (user_id,))
+        for table in ("loan_case_messages", "loan_case_sheet"):
+            if sqldb.table_exists(conn, table):
+                conn.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
     if c is not None:
         run(c)
         return
