@@ -162,9 +162,9 @@ def for_lenders(lenders: List[str], product: str, figures: Dict[str, str]) -> Tu
         if r["fact_id"] in changing:
             notes.append("Check with the lender: the official page now states a different value")
         elif r.get("missing_since"):
-            notes.append(f"Check with the lender: the official page no longer states it (since {r['missing_since'][:10]})")
+            notes.append(f"Check with the lender: the official page no longer states it (since {pf.day(r['missing_since'])})")
         elif r.get("last_seen"):
-            notes.append(f"Confirmed on the official page {r['last_seen'][:10]}")
+            notes.append(f"Confirmed on the official page {pf.day(r['last_seen'])}")
         if r.get("source_type") == pf.PUBLIC:
             notes.append("Public source only: confirm with the lender")
         if r["customer_category"]:

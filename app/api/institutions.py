@@ -57,7 +57,8 @@ def listing(user=Depends(admin_user)):
     from app.services import page_extraction, site_monitor
     return {"institutions": reg.listing(), "stats": reg.stats(),
             "monitor": {**site_monitor.stats(), "budget": page_extraction.budget(),
-                        "waiting": len(page_extraction.waiting())}, "options": {
+                        "waiting": len(page_extraction.waiting()), "failing": site_monitor.failing_pages()},
+            "options": {
         "types": reg.TYPES, "frequencies": reg.FREQUENCIES, "source_kinds": reg.SOURCE_KINDS,
         "source_classes": reg.SOURCE_CLASSES}}
 

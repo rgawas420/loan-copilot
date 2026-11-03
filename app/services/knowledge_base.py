@@ -128,6 +128,10 @@ def _migrate(c, path):
     for col, typ in FACT_COLUMNS.items():
         if col not in have:
             c.execute(f"ALTER TABLE policy_facts ADD COLUMN {col} {typ}")
+    # the searches across lenders, an official page's facts, and the pending changes of approved facts
+    c.execute("CREATE INDEX IF NOT EXISTS policy_facts_by_fact ON policy_facts(status, fact, product)")
+    c.execute("CREATE INDEX IF NOT EXISTS policy_facts_by_url ON policy_facts(source_url)")
+    c.execute("CREATE INDEX IF NOT EXISTS policy_facts_replaces ON policy_facts(replaces) WHERE replaces IS NOT NULL")
     from app.services.kb_verify import COLUMNS as VERIFIED_COLUMNS
     have = {r["name"] for r in c.execute("PRAGMA table_info(kb_verified)")}
     for col, typ in VERIFIED_COLUMNS.items():

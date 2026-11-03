@@ -283,3 +283,31 @@ def test_only_the_pages_main_content_is_read_not_its_menus_and_teasers():
 
 def test_broken_markup_still_gives_the_text_read_so_far():
     assert "Home loan up to 30 years" in mon.main_text("<div><p>Home loan up to 30 years</span></div></td><p>")
+
+
+def test_only_abandoned_running_jobs_are_queued_again(net):
+    from datetime import timedelta
+    iid, sid = _source()
+    old, fresh = mon.enqueue("scan", iid, sid, "test"), mon.enqueue("discover", iid, None, "test")
+    now = mon._now()
+    with closing(accounts._conn()) as c:
+        c.execute("UPDATE institution_jobs SET status='running', started=? WHERE id=?",
+                  (mon._iso(now - timedelta(hours=2)), old))                  # its process stopped
+        c.execute("UPDATE institution_jobs SET status='running', started=? WHERE id=?",
+                  (mon._iso(now - timedelta(minutes=2)), fresh))              # another process is running it
+        c.commit()
+    assert mon.requeue_stale(now) == 1
+    status = {j["id"]: j["status"] for j in mon.jobs(iid)}
+    assert status == {old: "queued", fresh: "running"}
+
+
+def test_failing_pages_are_listed_with_when_they_were_last_read_well(net):
+    iid, sid = _source()
+    net.pages["https://www.hdfcbank.com/personal/borrow/popular-loans/home-loan"] = (200, HTML, PAGE.encode())
+    mon.scan_source(sid)
+    assert mon.failing_pages() == [] and mon.stats()["failing_pages"] == 0
+    net.pages["https://www.hdfcbank.com/personal/borrow/popular-loans/home-loan"] = (404, {}, b"")
+    mon.scan_source(sid)
+    [f] = mon.failing_pages()
+    assert f["id"] == sid and f["institution"] == "HDFC Bank" and f["last_status"] != "changed" and f["last_ok"]
+    assert mon.stats()["failing_pages"] == 1 and mon.stats()["storage_mb"] >= 0

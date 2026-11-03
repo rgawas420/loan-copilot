@@ -385,7 +385,29 @@ export default function Institutions() {
         <Kpi label="Monitoring spend this month" value={`₹${data.monitor.budget.spent_inr.toFixed(0)}`} icon="card"
              sub={`of ₹${data.monitor.budget.budget_inr.toFixed(0)}` + (data.monitor.waiting ? ` · ${data.monitor.waiting} page(s) waiting` : "")} />
         <Kpi label="Without an official domain" value={s.without_domain} icon="alert" sub="Add one before adding pages" />
+        <Kpi label="Pages failing now" value={data.monitor.failing_pages} icon="alert"
+             sub={`Stored versions: ${data.monitor.storage_mb} MB`} />
       </div>
+      {data.monitor.failing.length > 0 && (
+        <section className="panel">
+          <div className="panel-head"><h2>Pages failing now ({data.monitor.failing_pages})</h2></div>
+          <p className="hint">Active pages whose latest scan failed, longest failing first. A page that keeps failing needs
+            you: open its institution to give a new address (Find pages), pause it, or upload the document to the knowledge
+            base instead. A site that refuses the monitor or loads its content with JavaScript will not start working by
+            itself.</p>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>Institution</th><th>Page</th><th>Latest scan</th><th>Last read well</th><th /></tr></thead>
+            <tbody>{data.monitor.failing.map((f) => (
+              <tr key={f.id}><td>{f.institution}</td>
+                <td className="small"><a href={f.url} target="_blank" rel="noopener noreferrer">{f.url}</a></td>
+                <td className="small">{scanText(f.last_status)} · {when(f.last_scanned_at)}
+                  {f.error && <small className="block muted">{f.error}</small>}</td>
+                <td className="small">{f.last_ok ? when(f.last_ok) : "Never"}</td>
+                <td><button className="btn btn-ghost btn-sm" onClick={() => setOpen(f.institution_id)}>Open</button></td></tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
       <section className="panel">
         <div className="panel-head">
           <h2>Institutions</h2>

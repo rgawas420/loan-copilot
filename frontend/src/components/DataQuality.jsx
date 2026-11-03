@@ -262,6 +262,9 @@ function Aliases() {
   );
 }
 
+// A stored UTC timestamp as the admin's own date (YYYY-MM-DD): just after midnight in India the UTC date is yesterday.
+const localDay = (ts) => new Date(ts).toLocaleDateString("en-CA");
+
 function Facts() {
   const [status, setStatus] = useState("pending");
   const [data, setData] = useState(null);
@@ -374,8 +377,8 @@ function Facts() {
                           title={r.verified_at ? `Approved ${r.verified_at.slice(0, 10)}${r.approved_by ? ` by ${r.approved_by}` : ""}` : r.status}>
                   {(r.verification || r.status).replace("_", " ").toLowerCase()}</span>
                   {r.missing_since && <div><span className="tag warn" title="Its page's latest reading did not state this value: check the page">
-                    not on page since {r.missing_since.slice(0, 10)}</span></div>}
-                  {r.last_seen && !r.missing_since && <div className="small muted">seen on page {r.last_seen.slice(0, 10)}</div>}</td>
+                    not on page since {localDay(r.missing_since)}</span></div>}
+                  {r.last_seen && !r.missing_since && <div className="small muted">seen on page {localDay(r.last_seen)}</div>}</td>
               </tr>
             ))}</tbody>
           </table>

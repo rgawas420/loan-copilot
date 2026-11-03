@@ -96,6 +96,18 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def day(ts: Optional[str]) -> str:
+    """The date in India of a stored UTC timestamp ("2026-11-03T20:00:00+00:00" -> "2026-11-04")."""
+    if not ts:
+        return ""
+    from app.services.spend import IST
+    try:
+        d = datetime.fromisoformat(ts)
+    except ValueError:
+        return ts[:10]
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(IST).date().isoformat()
+
+
 def _date(s: str, row: int, col: str) -> Optional[str]:
     s = (s or "").strip()
     if not s:
@@ -416,13 +428,13 @@ def line(r: dict, changing: set, extra: List[str] = ()) -> str:
     if r.get("source_type") == PUBLIC:
         bits.append("Partially verified: public source only, confirm with the lender")
     if r.get("last_seen") and not r.get("missing_since"):
-        bits.append(f"Last confirmed on the official page: {r['last_seen'][:10]}")
+        bits.append(f"Last confirmed on the official page: {day(r['last_seen'])}")
     if r["fact_id"] in changing:
         bits.append("Check with the lender: the official page now states a different value, not yet checked "
                     "by admins")
     elif r.get("missing_since"):
         bits.append(f"Check with the lender: the official page no longer states this value "
-                    f"(since {r['missing_since'][:10]})")
+                    f"(since {day(r['missing_since'])})")
     return " | ".join(bits)
 
 

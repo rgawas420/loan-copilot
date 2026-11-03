@@ -763,7 +763,42 @@ def stats() -> dict:
                 "changed_7d": q("SELECT COUNT(*) AS n FROM institution_snapshots WHERE status='changed' AND fetched_at >= ?",
                                 week),
                 "candidates": q("SELECT COUNT(*) AS n FROM institution_candidates WHERE status='new'"),
+                "failing_pages": q("SELECT COUNT(*) AS n FROM institution_sources WHERE status='active' AND "
+                                   f"COALESCE(last_status, '') NOT IN ('', {_OK_SQL})"),
+                "storage_mb": storage_mb(),
                 "last_success": last_ok, "scheduled": get_settings().institution_monitor}
+
+
+OK_STATUSES = ("new", "changed", "unchanged", "sitemap")
+_OK_SQL = ", ".join(f"'{s}'" for s in OK_STATUSES)
+
+
+def failing_pages(limit: int = 100) -> List[dict]:
+    """Active pages whose latest scan failed (refused, gone, blocked by robots.txt, unreadable ...), the longest
+    failing first, with when each was last read well: a page that keeps failing needs an admin (a new address,
+    pausing it, or uploading the document instead)."""
+    _ensure()
+    with closing(accounts._conn()) as c:
+        rows = c.execute(
+            "SELECT s.id, s.url, s.institution_id, i.name AS institution, s.last_status, s.last_scanned_at, "
+            f"(SELECT MAX(fetched_at) FROM institution_snapshots n WHERE n.source_id=s.id AND n.status IN ({_OK_SQL})) "
+            "AS last_ok, (SELECT error FROM institution_snapshots n WHERE n.source_id=s.id ORDER BY fetched_at DESC "
+            "LIMIT 1) AS error FROM institution_sources s JOIN institutions i ON i.id=s.institution_id "
+            f"WHERE s.status='active' AND COALESCE(s.last_status, '') NOT IN ('', {_OK_SQL}) "
+            "ORDER BY COALESCE(last_ok, ''), s.last_scanned_at LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def storage_mb() -> float:
+    """Disk used by the stored page versions (text and original documents)."""
+    total = 0
+    try:
+        for p in _pages_dir().rglob("*"):
+            if p.is_file():
+                total += p.stat().st_size
+    except OSError:
+        log.exception("Could not measure the stored page versions")
+    return round(total / 2 ** 20, 1)
 
 
 # ------------------------------------------------------------------ worker
@@ -792,6 +827,7 @@ def _loop(stop: threading.Event):
         try:
             if get_settings().institution_monitor:
                 schedule_due()
+            requeue_stale()
             retry_waiting()
             run_pending()
         except Exception:
@@ -800,15 +836,31 @@ def _loop(stop: threading.Event):
         _wake.clear()
 
 
+STALE_RUNNING = timedelta(minutes=30)     # far longer than any job (a fetch times out; a reading is one model call)
+
+
+def requeue_stale(now: Optional[datetime] = None) -> int:
+    """Queue again the jobs left 'running' by a stopped process. Only those started over STALE_RUNNING ago: with
+    several server processes, a job another process is running right now must not run twice (a page read and
+    paid for twice)."""
+    _ensure()
+    now = now or _now()
+    with closing(accounts._conn()) as c:
+        n = c.execute("UPDATE institution_jobs SET status='queued', run_after=? WHERE status='running' "
+                      "AND (started IS NULL OR started < ?)", (_iso(now), _iso(now - STALE_RUNNING))).rowcount
+        c.commit()
+    if n:
+        log.warning("Institution monitor: %d abandoned job(s) queued again", n)
+    return n
+
+
 def start_worker() -> Optional[threading.Thread]:
-    """The background worker (one per process). Jobs left 'running' by a restart are queued again."""
+    """The background worker (one per process). Jobs abandoned by a stopped process are queued again, now and on
+    every pass (requeue_stale)."""
     global _worker
     if _worker is not None and _worker.is_alive():
         return _worker
-    _ensure()
-    with closing(accounts._conn()) as c:
-        c.execute("UPDATE institution_jobs SET status='queued', run_after=? WHERE status='running'", (_iso(),))
-        c.commit()
+    requeue_stale()
     _worker = threading.Thread(target=_loop, args=(threading.Event(),), name="institution-monitor", daemon=True)
     _worker.start()
     return _worker

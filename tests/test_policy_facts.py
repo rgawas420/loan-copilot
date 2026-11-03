@@ -190,3 +190,9 @@ def test_answers_say_when_the_official_page_changed_or_no_longer_states_a_value(
     tenure = next(ln for ln in ctx.splitlines() if "Maximum tenure" in ln)
     assert "8.50%" in roi and "now states a different value" in roi and "8.75%" not in ctx   # unapproved: never shown
     assert "no longer states this value" in tenure and "Last confirmed" not in tenure
+
+
+def test_official_page_dates_are_shown_as_the_date_in_india():
+    assert policy_facts.day("2026-11-03T20:00:00+00:00") == "2026-11-04"        # 01:30 in India
+    assert policy_facts.day("2026-11-03T10:00:00+00:00") == "2026-11-03"
+    assert policy_facts.day(None) == ""
