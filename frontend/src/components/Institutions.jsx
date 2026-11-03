@@ -57,6 +57,13 @@ const SCAN = { new: "First read", changed: "Changed", unchanged: "Unchanged", si
                too_large: "Too large", network_error: "Network error", unreadable: "No readable text" };
 const scanText = (s) => SCAN[s] || s || "Not yet";
 const when = (t) => (t ? t.slice(0, 16).replace("T", " ") : "–");
+const READ = { done: "", read_before: "Read before", reference_only: "Not read: a third-party reference",
+               no_product: "Not read: set the page's loan product", no_policy_text: "No lending criteria on the page",
+               over_budget: "Waiting: this month's budget is used up", provider_failure: "Waiting: the AI provider failed",
+               no_model: "Waiting: no AI provider configured" };
+// What was read from a stored version into pending policy facts (Phase 3)
+const readText = (e) => (!e ? "–" : e.status === "done"
+  ? `${e.facts_added} pending fact${e.facts_added === 1 ? "" : "s"} (product: ${e.product})` : READ[e.status] || e.status);
 
 // A page's versions: every scan, and the text of a stored version (page text is untrusted: shown as plain text).
 function Versions({ source, onClose }) {
@@ -72,11 +79,12 @@ function Versions({ source, onClose }) {
       {rows && !rows.length && <p className="muted">Not scanned yet.</p>}
       {rows && rows.length > 0 && (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Scanned</th><th>Result</th><th>Title</th><th>Characters</th><th /></tr></thead>
+          <thead><tr><th>Scanned</th><th>Result</th><th>Title</th><th>Characters</th><th>Values read</th><th /></tr></thead>
           <tbody>{rows.map((v) => (
             <tr key={v.id}><td className="small nowrap">{when(v.fetched_at)}</td>
               <td className="small">{scanText(v.status)}{v.error && <small className="block muted">{v.error}</small>}</td>
               <td className="small">{v.title || "–"}</td><td className="small">{v.chars || "–"}</td>
+              <td className="small">{readText(v.extraction)}</td>
               <td>{v.content_hash && v.status !== "sitemap" && (
                 <button className="btn btn-ghost btn-sm" onClick={() => api.institutionVersionText(v.id).then(setText)
                   .catch((e) => setError(e.message))}>Read</button>)}</td></tr>
@@ -257,7 +265,9 @@ function Detail({ id, options, onBack, onChanged }) {
       {note && <p className="hint" role="status">{note}</p>}
       <h3>Pages to monitor ({d.source_list.length})</h3>
       <p className="hint">A page counts as an official source only on the domains above. Anything else can be kept as a
-        third-party reference, which never becomes the lender's policy.</p>
+        third-party reference, which never becomes the lender's policy. A new or changed version of an official page is read
+        into <b>pending</b> policy facts (rates, fees, LTV, CIBIL, tenure ...); approve them in Data quality → Policy facts.
+        Set a page's loan product so it can be read.</p>
       {d.source_list.length > 0 && (
         <div className="table-wrap">
           <table className="table">
@@ -273,6 +283,8 @@ function Detail({ id, options, onBack, onChanged }) {
                 <td className="nowrap">
                   <button className="btn btn-ghost btn-sm" onClick={() => setVersionsOf(s)}>Versions</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => queue(() => api.institutionSourceScan(s.id), "Scan")}>Scan</button>
+                  <button className="btn btn-ghost btn-sm" title="Read the latest version into pending policy facts (uses the monitoring budget)"
+                          onClick={() => queue(() => api.institutionExtract(s.id), "Reading values")}>Read values</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.institutionSourceUpdate(s.id,
                     { status: s.status === "active" ? "paused" : "active" }))}>{s.status === "active" ? "Pause" : "Resume"}</button>
                   <button className="btn btn-ghost btn-sm" aria-label={`Remove ${s.url}`}
@@ -348,6 +360,8 @@ export default function Institutions() {
              sub={`Last good scan: ${when(data.monitor.last_success)}`} />
         <Kpi label="Failed scans (7 days)" value={data.monitor.failed_7d} icon="alert" sub={`${data.monitor.queued} queued`} />
         <Kpi label="Pages found to review" value={data.monitor.candidates} icon="search" sub="Open an institution to add them" />
+        <Kpi label="Monitoring spend this month" value={`₹${data.monitor.budget.spent_inr.toFixed(0)}`} icon="card"
+             sub={`of ₹${data.monitor.budget.budget_inr.toFixed(0)}` + (data.monitor.waiting ? ` · ${data.monitor.waiting} page(s) waiting` : "")} />
         <Kpi label="Without an official domain" value={s.without_domain} icon="alert" sub="Add one before adding pages" />
       </div>
       <section className="panel">

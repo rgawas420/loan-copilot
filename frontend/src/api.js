@@ -135,6 +135,7 @@ export const api = {
     request(`/api/admin/institutions/candidates/${encodeURIComponent(cid)}/ignore`, { method: "POST" }),
   institutionJobs: (id) => request(`/api/admin/institutions/jobs${id ? `?institution_id=${encodeURIComponent(id)}` : ""}`),
   institutionSourceScan: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/scan`, { method: "POST" }),
+  institutionExtract: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/extract`, { method: "POST" }),
   institutionVersions: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/versions`),
   institutionVersionText: (vid) => request(`/api/admin/institutions/versions/${encodeURIComponent(vid)}/text`),
   institutionSourceDelete: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "DELETE" }),

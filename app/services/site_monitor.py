@@ -605,7 +605,15 @@ def run_next() -> Optional[dict]:
         c.commit()
     status, result, error = "done", {}, ""
     try:
-        result = scan_source(r["source_id"]) if r["kind"] == "scan" else discover(r["institution_id"])
+        if r["kind"] == "scan":
+            result = scan_source(r["source_id"])
+            if result.get("changed"):                # a new / changed version: read its policy values (next phase)
+                enqueue("extract", r["institution_id"], r["source_id"], "monitor")
+        elif r["kind"] == "extract":
+            from app.services import page_extraction
+            result = page_extraction.extract_source(r["source_id"])
+        else:
+            result = discover(r["institution_id"])
         if result.get("status") in TEMPORARY:
             status, error = "retry", result.get("error", "")
     except Exception as e:
@@ -617,8 +625,8 @@ def run_next() -> Optional[dict]:
             c.execute("UPDATE institution_jobs SET status='queued', run_after=?, error=?, result=? WHERE id=?",
                       (_iso(_now() + timedelta(minutes=10 * attempts)), error, json.dumps(result), r["id"]))
         else:
-            final = "failed" if status in ("retry", "failed") or result.get("status") not in (
-                None, "new", "changed", "unchanged", "sitemap") and r["kind"] == "scan" else "done"
+            final = "failed" if status in ("retry", "failed") or (r["kind"] == "scan" and result.get("status") not in (
+                None, "new", "changed", "unchanged", "sitemap")) else "done"
             c.execute("UPDATE institution_jobs SET status=?, finished=?, error=?, result=? WHERE id=?",
                       (final, _iso(), error or result.get("error", ""), json.dumps(result), r["id"]))
         c.commit()
@@ -664,11 +672,28 @@ _wake = threading.Event()
 _worker: Optional[threading.Thread] = None
 
 
+_retried = {"at": 0.0}
+
+
+def retry_waiting(every_s: float = 3600) -> int:
+    """Queue again the versions held back by the budget or a provider failure (at most once an hour), so a new month's
+    budget reads them; returns how many were queued."""
+    from app.services import page_extraction
+    if time.monotonic() - _retried["at"] < every_s:
+        return 0
+    _retried["at"] = time.monotonic()
+    if page_extraction.budget()["left_inr"] < page_extraction.EST_CALL_INR:
+        return 0
+    return sum(bool(enqueue("extract", w["institution_id"], w["source_id"], "monitor"))
+               for w in page_extraction.waiting())
+
+
 def _loop(stop: threading.Event):
     while not stop.is_set():
         try:
             if get_settings().institution_monitor:
                 schedule_due()
+            retry_waiting()
             run_pending()
         except Exception:
             log.exception("Institution monitor pass failed")

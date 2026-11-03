@@ -159,12 +159,13 @@ TEXT:
 Return JSON only: {_SHAPE}"""
 
 
-def _call(llm, prompt: str, wait: Callable[[float], None]) -> Proposed:
+def _call(llm, prompt: str, wait: Callable[[float], None], label: str = "fact_extraction") -> Proposed:
+    """label: the usage ledger's purpose for the call (the institution monitor counts its own spend by it)."""
     from app.rag.llm import is_out_of_credit, is_rate_limit, rate_limit_wait_s, structured
     from app.rag.metering import purpose
     for attempt in range(MAX_RETRIES):
         try:
-            with purpose("fact_extraction"):
+            with purpose(label):
                 return structured(llm, Proposed, prompt)
         except Exception as e:
             if is_out_of_credit(e) or not is_rate_limit(e) or attempt == MAX_RETRIES - 1:

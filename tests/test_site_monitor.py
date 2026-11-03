@@ -236,7 +236,7 @@ def test_the_admin_api_queues_scans_and_shows_versions(net):
     net.pages["https://www.hdfcbank.com/personal/borrow/popular-loans/home-loan"] = (200, HTML, PAGE.encode())
     assert c.post(f"/api/admin/institutions/{iid}/scan").json() == {"queued": 1}
     assert c.post(f"/api/admin/institutions/sources/{sid}/scan").json() == {"queued": 0}      # already queued
-    assert mon.run_pending() == 1
+    assert mon.run_pending() == 2                                            # the scan, then reading the new version
     v = c.get(f"/api/admin/institutions/sources/{sid}/versions").json()["versions"]
     assert v[0]["status"] == "new"
     assert "8.50%" in c.get(f"/api/admin/institutions/versions/{v[0]['id']}/text").json()["text"]

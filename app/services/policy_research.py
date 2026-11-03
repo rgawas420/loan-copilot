@@ -166,12 +166,15 @@ in it. Extract only values the lender states as its own policy for this loan pro
 explanations, RBI or regulatory rules, examples and calculations ("if your salary is ..."), and other products."""
 
 
-def _extract_page(page: dict, lender: str, loan_type: str, criteria: List[str], llm, wait) -> dict:
+def _extract_page(page: dict, lender: str, loan_type: str, criteria: List[str], llm, wait,
+                  label: str = "fact_extraction") -> dict:
     doc = {"path": page["url"], "bank": lender, "product": loan_type}
     text_norm = fact_extraction._norm(page["text"])
     rows, rejected = [], {}
     prompt = fact_extraction._prompt(doc, page["text"]).replace("\nTEXT:\n", WEB_RULES + "\n\nTEXT:\n", 1)
-    for f in fact_extraction._call(llm, prompt, wait).facts:
+    proposed = (fact_extraction._call(llm, prompt, wait) if label == "fact_extraction"
+                else fact_extraction._call(llm, prompt, wait, label=label))     # its own ledger label (the monitor)
+    for f in proposed.facts:
         row, why = fact_extraction.check(f, doc, text_norm)
         if row and row["fact"] not in criteria:
             row, why = None, "not a missing criterion"
@@ -190,7 +193,7 @@ def _key(lender: str) -> str:
     return key(canonical_lender(lender)[0])
 
 
-def _save(rows: List[dict], page: dict) -> int:
+def _save(rows: List[dict], page: dict, source_type: str = policy_facts.LENDER_OFFICIAL, by: str = BY) -> int:
     with closing(policy_facts._db()) as db:
         have = {(r["fact"], r["customer_category"], r["value"]) for r in db.execute(
             "SELECT fact, customer_category, value FROM policy_facts WHERE source_url=?", (page["url"],))}
@@ -202,8 +205,8 @@ def _save(rows: List[dict], page: dict) -> int:
             "source, page, status, created, by, evidence, amount_min, amount_max, source_url, source_type) "
             "VALUES (?,?,?,?,?,?,?,?,'',?,?,?,?,?,?,?,?)",
             [(r["lender"], r["lender_key"], r["product"], r["fact"], r["value"], r["unit"], r["customer_category"],
-              page["title"], policy_facts.PENDING, policy_facts._now(), BY, r["evidence"], r["amount_min"],
-              r["amount_max"], page["url"], policy_facts.LENDER_OFFICIAL) for r in rows])
+              page["title"], policy_facts.PENDING, policy_facts._now(), by, r["evidence"], r["amount_min"],
+              r["amount_max"], page["url"], source_type) for r in rows])
         n = db.total_changes - before
         db.commit()
     return n

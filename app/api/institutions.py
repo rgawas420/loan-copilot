@@ -54,8 +54,10 @@ def _data(body: BaseModel) -> dict:
 
 @router.get("")
 def listing(user=Depends(admin_user)):
-    from app.services import site_monitor
-    return {"institutions": reg.listing(), "stats": reg.stats(), "monitor": site_monitor.stats(), "options": {
+    from app.services import page_extraction, site_monitor
+    return {"institutions": reg.listing(), "stats": reg.stats(),
+            "monitor": {**site_monitor.stats(), "budget": page_extraction.budget(),
+                        "waiting": len(page_extraction.waiting())}, "options": {
         "types": reg.TYPES, "frequencies": reg.FREQUENCIES, "source_kinds": reg.SOURCE_KINDS,
         "source_classes": reg.SOURCE_CLASSES}}
 
@@ -70,8 +72,18 @@ def jobs(institution_id: Optional[str] = None, status: Optional[str] = None, use
 @router.get("/sources/{sid}/versions")
 def versions(sid: str, user=Depends(admin_user)):
     """A page's scans, newest first: changed / unchanged / errors, with the stored versions."""
+    from app.services import page_extraction, site_monitor
+    read = page_extraction.extractions(sid)
+    return {"versions": [{**v, "extraction": read.get(v["id"])} for v in site_monitor.snapshots(sid)]}
+
+
+@router.post("/sources/{sid}/extract")
+def extract(sid: str, user=Depends(admin_user)):
+    """Queue reading the page's latest version into pending policy facts (again, e.g. after setting its product).
+    Within the monthly monitoring budget; nothing is used until an admin approves the facts."""
     from app.services import site_monitor
-    return {"versions": site_monitor.snapshots(sid)}
+    jid = site_monitor.enqueue("extract", _call(_source_institution, sid), sid, _who(user))
+    return {"queued": 1 if jid else 0}
 
 
 @router.get("/versions/{snap_id}/text")
