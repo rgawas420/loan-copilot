@@ -119,3 +119,40 @@ def test_a_what_if_cibil_is_used_for_the_matching_but_not_stored(monkeypatch):
     assert seen["fields"]["cibil"] == "780"
     from app.services import loan_cases
     assert loan_cases.cases(u["id"], loan_cases.doc_scope(sid))[0].facts["cibil"] == "720"
+
+
+def test_the_matched_lenders_approved_values_are_checked_against_the_profile(monkeypatch):
+    from contextlib import closing
+    from app.services import policy_facts
+    policy_facts.import_csv(
+        "lender,product,fact,value,customer_category,source,source_url,source_type\n"
+        "HDFC Bank,LAP,roi,9.50%,,HDFC LAP page,https://www.hdfcbank.com/lap,lender_official\n"
+        "HDFC Bank,LAP,min_cibil,750,,HDFC LAP policy.pdf,,\n"
+        "HDFC Bank,LAP,min_cibil,650,Self-Employed,HDFC LAP policy.pdf,,\n"
+        "ICICI Bank,LAP,min_cibil,700,,ICICI LAP page,https://www.icicibank.com/lap,lender_official\n"
+        "Axis Bank,LAP,min_cibil,600,,Axis LAP policy.pdf,,\n")
+    policy_facts.approve([f["fact_id"] for f in policy_facts.listing("pending")])
+    with closing(policy_facts._db()) as db:
+        db.execute("UPDATE policy_facts SET missing_since='2026-11-01T00:00:00' WHERE source_url LIKE '%icici%'")
+        db.commit()
+    monkeypatch.setattr(doc_calc, "facts", lambda files, use_llm=True: ([], {}))
+    _lender_kb(monkeypatch, lambda f, l: [
+        {"lender": "HDFC Bank", "outcome": le.NOT_ELIGIBLE, "label": le.LABELS[le.NOT_ELIGIBLE], "failed": ["CIBIL"]},
+        {"lender": "ICICI Bank", "outcome": le.NO_POLICY, "label": le.LABELS[le.NO_POLICY]}])
+    monkeypatch.setattr(bankers, "find", lambda lt, city, *a, **k: Match(loan_type=lt, city=city, top=[],
+                                                                            also=["HDFC Bank", "ICICI Bank"]))
+    try:
+        out = doc_lenders.run({"loan_type": "LAP", "property_location": "Pune", "employment": "Salaried",
+                               "cibil": "720", "loan_amount": "₹50,00,000", "tenure": "15 years"}, [], use_llm=False)
+        _, text = out.section()
+    finally:
+        policy_facts.delete([f["fact_id"] for f in policy_facts.listing()])
+    assert "APPROVED LENDER VALUES" in text and "Axis" not in text          # only the matched lenders
+    assert "| HDFC Bank | Minimum CIBIL | 750 | Does not meet (CIBIL 720 vs minimum 750) | HDFC LAP policy.pdf |" in text
+    assert "| 650 |" not in text                                            # a self-employed value: not this customer
+    roi = next(ln for ln in text.splitlines() if "| HDFC Bank | Rate of interest |" in ln)
+    assert "HDFC LAP page (https://www.hdfcbank.com/lap)" in roi and "EMI (app's calculation) for ₹50,00,000 over 15 years" in roi
+    icici = next(ln for ln in text.splitlines() if "| ICICI Bank | Minimum CIBIL |" in ln)
+    assert "Meets (CIBIL 720 vs minimum 700)" in icici and "Check with the lender: the official page no longer states it" in icici
+    assert "rules are not loaded but who have approved values below" in text and "ICICI Bank" in text
+    assert "nothing concluded about them" not in text

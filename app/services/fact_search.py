@@ -19,6 +19,7 @@ after the official ones. Values that cannot be read as a number are listed after
 import re
 from contextlib import closing
 from datetime import date
+from types import SimpleNamespace
 from typing import Dict, List, Optional, Tuple
 
 from app.services import fact_programs as fp, policy_facts as pf
@@ -129,6 +130,52 @@ def _rows(product: str, facts: List[str]) -> List[dict]:
             f"SELECT * FROM policy_facts WHERE status=? AND fact IN ({','.join('?' * len(facts))}) "
             "AND product IN (?, '') AND (effective_from IS NULL OR effective_from<=?) "
             "AND (effective_until IS NULL OR effective_until>=?)", (pf.APPROVED, *facts, product, today, today))]
+
+
+LENDER_CRITERIA = ["roi", "min_cibil", "min_income", "foir", "ltv", "max_amount", "tenure", "processing_fee"]
+
+
+def for_lenders(lenders: List[str], product: str, figures: Dict[str, str]) -> Tuple[List[str], set]:
+    """Document Chat's lender matching (app/rag/doc_lenders.py): a table of these lenders' approved values for the
+    main criteria, each checked against the customer's profile (figures: the profile's fields), with the EMI at the
+    lender's rate, the source and the official-page status. Returns (table lines, lender keys that have values);
+    ([], set()) when none has an approved value."""
+    from app.services.banker_directory import canonical_product
+    if not lenders or not product:
+        return [], set()
+    keys = {fp.lender_group(n): n for n in lenders}
+    c = customer(SimpleNamespace(case={}, metrics=[]), figures, "")
+    rows = [r for r in _rows(canonical_product(product), LENDER_CRITERIA)
+            if fp.lender_group(r["lender"]) in keys and r["source_type"] != pf.REGULATOR and _fits(r, c)]
+    if not rows:
+        return [], set()
+    changing = pf._changing([r["fact_id"] for r in rows])
+    order = {k: i for i, k in enumerate(keys)}
+    rows.sort(key=lambda r: (order[fp.lender_group(r["lender"])], LENDER_CRITERIA.index(r["fact"])))
+    out = ["| Lender | Criterion | Approved value | This customer | Source | Note |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        ok = check(r["fact"], r["value"], c)
+        cust = "–" if ok is None else ("Meets" if ok[0] else "Does not meet") + f" ({ok[1]})"
+        notes = []
+        if r["fact"] == "roi" and (e := _emi(r["value"], c)):
+            notes.append(e)
+        if r["fact_id"] in changing:
+            notes.append("Check with the lender: the official page now states a different value")
+        elif r.get("missing_since"):
+            notes.append(f"Check with the lender: the official page no longer states it (since {r['missing_since'][:10]})")
+        elif r.get("last_seen"):
+            notes.append(f"Confirmed on the official page {r['last_seen'][:10]}")
+        if r.get("source_type") == pf.PUBLIC:
+            notes.append("Public source only: confirm with the lender")
+        if r["customer_category"]:
+            notes.append(f"For: {r['customer_category']}")
+        src = (r["source"] or r.get("source_url") or "").replace("|", "/")
+        if r.get("source_url") and r["source"]:
+            src += f" ({r['source_url']})"
+        value = (r["value"] + (f" {r['unit']}" if r["unit"] else "")).replace("|", "/")
+        out.append(f"| {r['lender']} | {pf.FACTS[r['fact']]} | {value} | {cust} | {src} | "
+                   f"{'; '.join(notes).replace('|', '/') or '–'} |")
+    return out, {fp.lender_group(r["lender"]) for r in rows}
 
 
 def _fits(r: dict, c: dict) -> bool:

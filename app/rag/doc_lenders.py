@@ -4,6 +4,9 @@ The customer is the chat's documents plus what the partner typed (app/rag/case_m
 customer profile, then uses New Chat's own lender pieces, so both chats match lenders the same way:
   - the RM lists for the loan type and city (app/rag/bankers.py), the bankers to approach;
   - the deterministic rules engine for each of those lenders (app/rag/lender_eligibility.py);
+  - those lenders' approved policy values (ROI, minimum CIBIL / income, FOIR, LTV, maximum amount, tenure, fee),
+    each checked against the profile, with the EMI at the lender's rate, the source and whether the lender's
+    official page still states it (app/services/fact_search.for_lenders);
 no knowledge-base passage is searched, and no lender is ever said to approve.
 
 PROFILE (each field with where it came from and how sure it is; nothing is assumed):
@@ -17,12 +20,15 @@ PROFILE (each field with where it came from and how sure it is; nothing is assum
 A lender that passes its loaded rules on a figure that is only inferred is shown as a conditional match, never a
 policy match. Without a loan type or a city the app asks for them (the RM lists are by product and city).
 """
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from app.rag import bankers, lender_eligibility as le
 from app.rag.case_memory import inr
+
+log = logging.getLogger(__name__)
 
 _ASK = re.compile(r"\b(which|what|suitable|best|any|list|suggest\w*|recommend\w*|approach|options?)\b.{0,40}"
                   r"\b(banks?|lenders?|nbfcs?|hfcs?|financiers?|bankers?|rms?)\b"
@@ -35,7 +41,8 @@ _CUSTOMER = re.compile(r"\b(customer|client|applicant|borrower|profile|case|him|
 LABELS = {"loan_type": "Loan type", "property_location": "City", "employment": "Employment",
           "monthly_income": "Monthly income", "annual_income": "Annual income", "annual_turnover": "Annual turnover",
           "existing_emi": "Existing EMIs (monthly)", "cibil": "CIBIL", "loan_amount": "Loan amount",
-          "property_value": "Property value", "age": "Age", "property_type": "Property type"}
+          "property_value": "Property value", "age": "Age", "property_type": "Property type",
+          "tenure": "Tenure"}
 WANTED = ("cibil", "loan_amount", "property_value", "age")
 SHOWN_LENDERS = 10
 
@@ -66,6 +73,8 @@ class Outcome:
     match: Optional["bankers.Match"] = None
     results: List[dict] = field(default_factory=list)
     ask: str = ""                   # the app's question when the loan type or city is missing
+    values: List[str] = field(default_factory=list)     # the approved lender values table (app/services/fact_search)
+    valued: set = field(default_factory=set)            # lenders (fact_programs.lender_group) with approved values
 
     def table(self) -> str:
         rows = ["| Detail | Value | Source | Status |", "|---|---|---|---|"]
@@ -100,10 +109,19 @@ class Outcome:
                 rows.append(f"| {r['lender']} | {self._outcome(r)} | {why.replace('|', '/')} |")
             lines += ["", "LENDER RULES (deterministic rules engine, lenders' loaded programs):"]
             lines += rows if len(rows) > 2 else ["No lender in the list has its rules loaded in the app."]
+            from app.services.fact_programs import lender_group
             unruled = [r["lender"] for r in self.results if r["outcome"] == le.NO_POLICY]
-            if unruled:
+            bare = [n for n in unruled if lender_group(n) not in self.valued]
+            known = [n for n in unruled if lender_group(n) in self.valued]
+            if bare:
                 lines += ["", "Lenders with an RM here whose rules are not loaded (nothing concluded about them): "
-                          + ", ".join(unruled)]
+                          + ", ".join(bare)]
+            if known:
+                lines += ["", "Lenders with an RM here whose rules are not loaded but who have approved values below "
+                          "(each value checked on its own; not a full eligibility check): " + ", ".join(known)]
+        if self.values:
+            lines += ["", "APPROVED LENDER VALUES (admin-approved policy facts in force today; each checked against "
+                      "this customer's profile by the app; EMI by the app's formula):"] + self.values
         if m is not None and m.top:
             rows = ["| Lender | Banker / RM | Contact |", "|---|---|---|"]
             rows += [f"| {b.lender} | {b.name} | {b.phone} |" for b in m.top[:5]]
@@ -124,7 +142,9 @@ Answer with these headings (Markdown):
 inferred (an EMI or salary spotted in a bank statement) and need checking.
 **Document-Based Findings** - 2-4 bullets from the documents' analysis that matter for lending, cited [D#].
 **Lender Policy Findings** - the LENDER RULES table as given, and the lenders whose rules are not loaded in one line
-(nothing is concluded about them). Never present a lender as approving; a conditional match stays conditional.
+(nothing is concluded about them). Then the APPROVED LENDER VALUES table as given (value, this customer, source,
+note): keep every "Check with the lender" note and every source; a value the customer meets is one criterion met,
+not an eligibility. Never present a lender as approving; a conditional match stays conditional.
 **Eligibility Gaps** - the NOT GIVEN items and any rule marked missing.
 **Additional Documents Required** - only what the gaps call for (e.g. CIBIL report, property papers).
 **Recommended Next Steps** - the BANKERS TO APPROACH table as given, then 1-3 concrete steps.
@@ -210,4 +230,9 @@ def run(typed: Dict[str, str], files: List[dict], use_llm: bool = True) -> Outco
     out.match = bankers.find(fields["loan_type"], fields["property_location"])
     lenders = list(dict.fromkeys(out.match.lenders + list(out.match.also)))[:SHOWN_LENDERS]
     out.results = le.evaluate_all(fields, lenders)
+    try:
+        from app.services import fact_search
+        out.values, out.valued = fact_search.for_lenders(lenders, fields["loan_type"], fields)
+    except Exception:
+        log.exception("Approved lender values unreadable")
     return out

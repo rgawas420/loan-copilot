@@ -700,7 +700,14 @@ passage is searched and no lender is said to approve.
   debits (inferred); turnover from a full year of GST returns or the ITR. **Bank credits are never income or
   turnover.** Employment is inferred from the documents only when the partner did not say it.
 - A lender that passes its loaded rules on an inferred figure is shown as a **conditional** match, never a policy
-  match. Lenders whose rules are not loaded are named without any conclusion.
+  match. Lenders whose rules are not loaded are named without any conclusion, unless they have approved values.
+- **Approved lender values** (`fact_search.for_lenders`): for the matched lenders, the admin-approved policy facts
+  in force today (ROI, minimum CIBIL / income, FOIR, LTV, maximum amount, tenure, processing fee) as a table:
+  each value checked against the profile ("Meets / Does not meet", by the app), the EMI at the lender's rate when
+  the loan amount and tenure are known, the source document or official page, and "Check with the lender" when the
+  lender's official page has changed or no longer states the value (institution monitor). Values for the other
+  employment type or another loan-amount slab are left out; regulator ceilings are not lender values. A value met is
+  one criterion met, never an eligibility.
 - Without a loan type or a city the app asks for them (and shows what the documents gave so far), with no model call.
 - The answer has the sections Customer Financial Profile, Document-Based Findings, Lender Policy Findings,
   Eligibility Gaps, Additional Documents Required and Recommended Next Steps. Each answer's meta keeps `lenders`
