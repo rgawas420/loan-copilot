@@ -4,7 +4,8 @@ import Icon from "./Icon.jsx";
 
 // The financial institution registry (Admin > Institutions): the lenders whose official information the copilot
 // uses, their official domains (the app's one list of official sites) and the pages to monitor. Phase 1: the
-// registry; Phase 2 fetches the pages (Scan now, Find pages, versions); reading policy values from them comes next.
+// registry; Phase 2 fetches the pages (Scan now, Find pages, versions); Phase 3 reads policy values from them;
+// Phase 5 adds a version an admin has read to the knowledge base (Versions > Add to knowledge base).
 
 const KIND = { website: "Website", product_page: "Product page", rates_page: "Rates page", policy_pdf: "Policy PDF",
                documents_page: "Documents page", sitemap: "Sitemap", other: "Other" };
@@ -66,15 +67,31 @@ const readText = (e) => (!e ? "–" : e.status === "done"
   ? `${e.facts_added} pending fact${e.facts_added === 1 ? "" : "s"} (product: ${e.product})` : READ[e.status] || e.status);
 
 // A page's versions: every scan, and the text of a stored version (page text is untrusted: shown as plain text).
-function Versions({ source, onClose }) {
+const OFFICIAL = ["official_website", "official_pdf", "official_document", "regulator"];   // can go into the knowledge base
+
+function Versions({ source, onClose, onKb }) {
   const [rows, setRows] = useState(null);
+  const [kb, setKb] = useState(null);
   const [text, setText] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => { api.institutionVersions(source.id).then((r) => setRows(r.versions)).catch((e) => setError(e.message)); }, [source.id]);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => api.institutionVersions(source.id).then((r) => { setRows(r.versions); setKb(r.kb); })
+    .catch((e) => setError(e.message)), [source.id]);
+  useEffect(() => { load(); }, [load]);
+  const addToKb = (snapId) => { setError(""); setNote("");
+    api.institutionAddToKb(source.id, snapId).then((r) => { setNote(`Added to the knowledge base as ${r.kb_path}; it is being indexed.`); load(); onKb?.(); })
+      .catch((e) => setError(e.message)); };
+  const official = OFFICIAL.includes(source.source_class);
   return (
     <div className="sub-panel">
       <div className="panel-head"><h3>Versions of {source.url}</h3>
         <button className="btn btn-ghost btn-sm" onClick={onClose}><Icon name="x" size={14} />Close</button></div>
+      {kb && <p className="hint">In the knowledge base as <b>{kb.kb_path}</b> (version added {when(kb.added_at)} by {kb.added_by}).
+        {kb.outdated && <> A newer version has been read since: <button className="btn btn-ghost btn-sm"
+          onClick={() => addToKb(kb.latest_snapshot_id)}>Update the knowledge-base copy</button></>}</p>}
+      {official && !kb && <p className="hint">Not in the knowledge base. Read a version, then add it: chat will then find the
+        page's text with its address and date. Nothing is added automatically.</p>}
+      {note && <p className="hint" role="status">{note}</p>}
       {error && <p className="err">{error}</p>}
       {rows && !rows.length && <p className="muted">Not scanned yet.</p>}
       {rows && rows.length > 0 && (
@@ -85,9 +102,12 @@ function Versions({ source, onClose }) {
               <td className="small">{scanText(v.status)}{v.error && <small className="block muted">{v.error}</small>}</td>
               <td className="small">{v.title || "–"}</td><td className="small">{v.chars || "–"}</td>
               <td className="small">{readText(v.extraction)}</td>
-              <td>{v.content_hash && v.status !== "sitemap" && (
+              <td className="nowrap">{v.content_hash && v.status !== "sitemap" && (<>
                 <button className="btn btn-ghost btn-sm" onClick={() => api.institutionVersionText(v.id).then(setText)
-                  .catch((e) => setError(e.message))}>Read</button>)}</td></tr>
+                  .catch((e) => setError(e.message))}>Read</button>
+                {official && v.text_file && (kb?.snapshot_id === v.id ? <span className="tag ok">In knowledge base</span>
+                  : <button className="btn btn-ghost btn-sm" title="Add this version's text (or its PDF) to the knowledge base"
+                            onClick={() => addToKb(v.id)}>Add to knowledge base</button>)}</>)}</td></tr>
           ))}</tbody>
         </table></div>
       )}
@@ -279,7 +299,9 @@ function Detail({ id, options, onBack, onChanged }) {
                 <td className="small">{CLASS[s.source_class] || s.source_class}</td>
                 <td className="small">{s.product || "All"}</td>
                 <td className="small">{s.frequency ? FREQ[s.frequency] : `${FREQ[d.frequency]} (institution)`}</td>
-                <td className="small">{s.last_scanned_at ? `${day(s.last_scanned_at)} · ${scanText(s.last_status)}` : "Not yet"}</td>
+                <td className="small">{s.last_scanned_at ? `${day(s.last_scanned_at)} · ${scanText(s.last_status)}` : "Not yet"}
+                  {s.kb && <span className={`tag ${s.kb.outdated ? "warn" : "ok"} block`} title={s.kb.kb_path}>
+                    {s.kb.outdated ? "Knowledge-base copy out of date" : "In knowledge base"}</span>}</td>
                 <td className="nowrap">
                   <button className="btn btn-ghost btn-sm" onClick={() => setVersionsOf(s)}>Versions</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => queue(() => api.institutionSourceScan(s.id), "Scan")}>Scan</button>
@@ -312,7 +334,7 @@ function Detail({ id, options, onBack, onChanged }) {
         </div>
         <button className="btn btn-sm">Add page</button>
       </form>
-      {versionsOf && <Versions source={versionsOf} onClose={() => setVersionsOf(null)} />}
+      {versionsOf && <Versions source={versionsOf} onClose={() => setVersionsOf(null)} onKb={load} />}
       <Candidates key={`c${bump}`} id={id} onAdded={() => { load(); onChanged(); }} />
       <Jobs key={`j${bump}`} id={id} />
 

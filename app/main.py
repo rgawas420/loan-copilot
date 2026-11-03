@@ -47,6 +47,8 @@ from app.services import site_monitor  # noqa: E402
 site_monitor.init_db()                # its page versions, jobs and found pages
 from app.services import page_extraction  # noqa: E402
 page_extraction.init_db()             # what was read from each page version
+from app.services import official_kb  # noqa: E402
+official_kb.init_db()                 # official pages added to the knowledge base
 support.init_db()                     # Help & Support conversations (after accounts and teams: it joins their tables)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)

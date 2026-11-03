@@ -72,9 +72,28 @@ def jobs(institution_id: Optional[str] = None, status: Optional[str] = None, use
 @router.get("/sources/{sid}/versions")
 def versions(sid: str, user=Depends(admin_user)):
     """A page's scans, newest first: changed / unchanged / errors, with the stored versions."""
-    from app.services import page_extraction, site_monitor
+    from app.services import official_kb, page_extraction, site_monitor
     read = page_extraction.extractions(sid)
-    return {"versions": [{**v, "extraction": read.get(v["id"])} for v in site_monitor.snapshots(sid)]}
+    return {"versions": [{**v, "extraction": read.get(v["id"])} for v in site_monitor.snapshots(sid)],
+            "kb": official_kb.status(sid)}
+
+
+class KbIn(BaseModel):
+    snapshot_id: Optional[str] = Field(default=None, max_length=64)
+
+
+@router.post("/sources/{sid}/kb")
+def add_to_kb(sid: str, body: KbIn, user=Depends(admin_user)):
+    """Add a stored version of an official page (default: its latest) to the knowledge base, or update the copy
+    there. Indexed in the background like any knowledge-base file."""
+    from app.services import kb_admin, kb_audit, official_kb
+    try:
+        r = _call(official_kb.add, sid, body.snapshot_id, _who(user))
+    except kb_admin.KBError as e:
+        raise HTTPException(getattr(e, "status", 400), str(e))
+    kb_audit.record("add", _who(user), r["kb_path"], detail="official page added from Admin > Institutions")
+    accounts.log(user["id"], "institution_kb", r["kb_path"][:300])
+    return r
 
 
 @router.post("/sources/{sid}/extract")
@@ -132,7 +151,10 @@ def create(body: InstitutionIn, user=Depends(admin_user)):
 
 @router.get("/{iid}")
 def detail(iid: str, user=Depends(admin_user)):
-    return _call(reg.get, iid)
+    from app.services import official_kb
+    d = _call(reg.get, iid)
+    kb = official_kb.in_kb(iid)
+    return {**d, "source_list": [{**s, "kb": kb.get(s["id"])} for s in d.get("source_list", [])]}
 
 
 @router.put("/{iid}")

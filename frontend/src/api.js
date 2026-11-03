@@ -136,6 +136,8 @@ export const api = {
   institutionJobs: (id) => request(`/api/admin/institutions/jobs${id ? `?institution_id=${encodeURIComponent(id)}` : ""}`),
   institutionSourceScan: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/scan`, { method: "POST" }),
   institutionExtract: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/extract`, { method: "POST" }),
+  institutionAddToKb: (sid, snapshotId) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/kb`,
+    { body: { snapshot_id: snapshotId || null } }),
   institutionVersions: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}/versions`),
   institutionVersionText: (vid) => request(`/api/admin/institutions/versions/${encodeURIComponent(vid)}/text`),
   institutionSourceDelete: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "DELETE" }),
