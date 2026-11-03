@@ -679,3 +679,13 @@ overlap and may be counted twice. The same account for different months is two s
 Earlier answers are never changed. API: `POST /api/doc-chat/sessions/{id}/files/{fid}/replaces|keep-both`
 (`{"other": older id}`), `POST .../files/{fid}/use-again`. Tests: `tests/test_doc_case_memory.py`,
 `tests/test_doc_versions.py`.
+
+**Documents of different people.** The same fingerprint names whose document it is: a statement's account holder,
+an ITR's PAN, a GST return's business (the PAN inside its GSTIN). Two documents *of the same kind* for different
+people (two PANs; two holders with fewer than two names in common, so "R K SHARMA" and "RAJESH KUMAR SHARMA" are one
+person but "AMIT PATIL" and "SUNITA PATIL" are two) are flagged above the composer: **Same case** (a co-applicant's
+document: both stay, answers keep each person's figures apart and add them only for joint figures) or **Not this
+customer** (the file is removed from the chat, with the usual Undo, and the partner is pointed to a new chat). Until
+then answers are told not to add the two people's figures together. Documents of different kinds are not compared (a
+company's GST return and its director's ITR). Choices are kept in `doc_file_people`, deleted with the chat. API:
+`POST /api/doc-chat/sessions/{id}/files/{fid}/same-case` (`{"other": earlier file id}`).

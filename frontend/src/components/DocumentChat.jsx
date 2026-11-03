@@ -617,6 +617,22 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           </div>
         );
       })()}
+      {!session?.suggestions?.[0] && session?.people?.find((p) => !hidden.includes(p.file)) && (() => {
+        /* a document for a different person than an earlier one: this chat is for one customer */
+        const p = session.people.find((x) => !hidden.includes(x.file));
+        return (
+          <div className="doc-version" role="status">
+            <span><b>{shortName(p.file_name, 30)}</b> is for a different person than <b>{shortName(p.other_name, 30)}</b> ({p.reason}).</span>
+            <span className="doc-version-acts">
+              <button type="button" className="btn btn-ghost btn-sm" title="A co-applicant's document: keep both in this chat"
+                      onClick={() => act(() => api.docSameCase(sid, p.file, p.other))}>Same case</button>
+              <button type="button" className="btn btn-ghost btn-sm" title="Take it out; start a new Document Chat for that customer"
+                      onClick={() => { removeFile({ id: p.file, name: p.file_name }); setError("Removed. Start a new Document Chat for that customer's documents."); }}>
+                Not this customer</button>
+            </span>
+          </div>
+        );
+      })()}
       {loanCase?.items?.length > 0 && (                 /* what the partner told us about this customer (no figures) */
         <p className="doc-case" role="status" title="Follow-up questions in this chat are about this customer">
           <span className="loan-case-tag">Customer case</span>{loanCase.items.map((i) => i.value).join(" · ")}

@@ -118,6 +118,12 @@ def keep_both(sid: str, fid: str, body: VersionIn, user=Depends(current_user)):
     return _call(store.keep_both, user["id"], sid, fid, body.other)
 
 
+@router.post("/sessions/{sid}/files/{fid}/same-case", dependencies=[Depends(enabled)])
+def same_case(sid: str, fid: str, body: VersionIn, user=Depends(current_user)):
+    """This file is another person's (body.other's owner differs) but belongs to this case, e.g. a co-applicant's."""
+    return _call(store.same_case, user["id"], sid, fid, body.other)
+
+
 @router.post("/sessions/{sid}/files/{fid}/use-again", dependencies=[Depends(enabled)])
 def use_again(sid: str, fid: str, user=Depends(current_user)):
     """A superseded file is used for answers again."""

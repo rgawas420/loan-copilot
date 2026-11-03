@@ -100,6 +100,8 @@ export const api = {
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/replaces`, { body: { other } }),
   docKeepBoth: (sid, fid, other) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/keep-both`, { body: { other } }),
+  docSameCase: (sid, fid, other) =>
+    request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/same-case`, { body: { other } }),
   docUseAgain: (sid, fid) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/use-again`, { method: "POST" }),
   docRetry: (sid, fid) =>

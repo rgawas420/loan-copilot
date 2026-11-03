@@ -117,3 +117,62 @@ def test_nobody_else_can_replace_files_and_the_chat_takes_its_choices_with_it(mo
     from contextlib import closing
     with closing(store._conn()) as conn:
         assert conn.execute("SELECT COUNT(*) AS n FROM doc_file_versions WHERE session_id=?", (sid,)).fetchone()["n"] == 0
+
+
+# ------------------------------------------------------------------ Phase 3: documents of different people
+def _named_statement(holder, account="XXXXXXXX9876") -> bytes:
+    return _statement(account).replace(b"Account No :", f"Account Name : {holder}\nAccount No :".encode())
+
+
+def _itr(pan, ay="2024-25") -> bytes:
+    return f"ITR-V Acknowledgement\nName: Someone\nPAN: {pan}\nAssessment Year: {ay}\nGross total income 9,00,000".encode()
+
+
+def test_whose_document_it_is_is_compared_only_within_a_kind():
+    fp = doc_versions.read
+    a, b = fp(_named_statement("MR. RAJESH KUMAR SHARMA").decode()), fp(_named_statement("R K SHARMA", "XX1111").decode())
+    assert doc_versions.same_person(a, b) is True                         # initials: the same person
+    c = fp(_named_statement("SUNITA PATIL", "XX2222").decode())
+    d = fp(_named_statement("AMIT PATIL", "XX3333").decode())
+    assert doc_versions.same_person(c, d) is False                        # one surname is not one person
+    i1, i2 = fp(_itr("ABCDE1234F").decode()), fp(_itr("PQRST6789K").decode())
+    assert doc_versions.same_person(i1, i2) is False and doc_versions.same_person(i1, i1) is True
+    gst = fp("Form GSTR-3B\nGSTIN: 27PQRST6789K1Z5\nTax period: April 2024")
+    assert doc_versions.same_person(i1, gst) is None                      # a company's GST and a director's ITR
+
+
+def test_another_persons_itr_is_flagged_and_same_case_clears_it(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=(("itr-a.txt", _itr("ABCDE1234F")), ("itr-b.txt", _itr("PQRST6789K"))))
+    p = _view(c, sid)["people"]
+    assert [(x["file_name"], x["other_name"]) for x in p] == [("itr-b.txt", "itr-a.txt")]
+    assert "PAN ABCDE1234F and PAN PQRST6789K" == p[0]["reason"]
+    _ask(c, sid, "What is the total income?")
+    assert "belong to different people" in llm.prompts[-1] and "Do not add their figures together" in llm.prompts[-1]
+    ids = _ids(c, sid)
+    r = c.post(f"/api/doc-chat/sessions/{sid}/files/{ids['itr-b.txt']}/same-case", json={"other": ids["itr-a.txt"]})
+    assert r.status_code == 200 and r.json()["people"] == []
+    _ask(c, sid, "What is the total income now?")
+    assert "second person's document in the same case" in llm.prompts[-1]
+
+
+def test_the_same_persons_documents_raise_nothing(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=(("hdfc.txt", _named_statement("RAJESH KUMAR SHARMA")),
+                                                ("icici.txt", _named_statement("MR R K SHARMA", "XXXX4444"))))
+    assert _view(c, sid)["people"] == [] and _view(c, sid)["suggestions"] == []
+
+
+def test_not_this_customer_takes_the_file_out(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=(("itr-a.txt", _itr("ABCDE1234F")), ("itr-b.txt", _itr("PQRST6789K"))))
+    c.delete(f"/api/doc-chat/sessions/{sid}/files/{_ids(c, sid)['itr-b.txt']}")         # what the button does
+    assert _view(c, sid)["people"] == [] and [f["name"] for f in store.session_files(u["id"], sid)] == ["itr-a.txt"]
+
+
+def test_nobody_else_can_mark_a_file_as_the_same_case(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch, files=(("itr-a.txt", _itr("ABCDE1234F")), ("itr-b.txt", _itr("PQRST6789K"))))
+    ids = _ids(c, sid)
+    accounts.register("intruder-people@example.com", "I", "correct-horse")
+    c2 = TestClient(app)
+    c2.post("/api/auth/login", json={"email": "intruder-people@example.com", "password": "correct-horse"})
+    assert c2.post(f"/api/doc-chat/sessions/{sid}/files/{ids['itr-b.txt']}/same-case",
+                   json={"other": ids["itr-a.txt"]}).status_code == 404
+    assert len(_view(c, sid)["people"]) == 1

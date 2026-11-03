@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS doc_session_files (
 CREATE TABLE IF NOT EXISTS doc_file_versions (
     session_id TEXT NOT NULL, file_id TEXT NOT NULL, superseded_by TEXT, superseded_at REAL, kept_with TEXT,
     PRIMARY KEY (session_id, file_id));
+CREATE TABLE IF NOT EXISTS doc_file_people (
+    session_id TEXT NOT NULL, file_id TEXT NOT NULL, other_id TEXT NOT NULL, decided REAL NOT NULL,
+    PRIMARY KEY (session_id, file_id, other_id));
 CREATE TABLE IF NOT EXISTS doc_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, owner INTEGER NOT NULL, role TEXT NOT NULL,
     text TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', meta TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL);
@@ -236,7 +239,22 @@ def _session_view(c, row) -> dict:
         views.append(v)
     return {"id": row["id"], "title": row["title"], "created": row["created"], "last_activity": row["last_activity"],
             "expires_at": row["expires_at"], "retention_hours": conf()["retention_hours"],
-            "files": views, "suggestions": _suggestions([dict(f) for f in files], views, decided)}
+            "files": views, "suggestions": _suggestions([dict(f) for f in files], views, decided),
+            "people": _people(c, row["id"], [dict(f) for f in files], views)}
+
+
+def _people(c, sid: str, files: List[dict], views: List[dict]) -> List[dict]:
+    """Documents for a different person than an earlier one of the same kind, not yet confirmed as the same case."""
+    from app.rag import doc_versions
+    out = {v["id"] for v in views if v["superseded_by"]}
+    done = {(r["file_id"], r["other_id"]) for r in
+            c.execute("SELECT file_id, other_id FROM doc_file_people WHERE session_id=?", (sid,)).fetchall()}
+    try:
+        return [p.view() for p in doc_versions.people([f for f in files if f["id"] not in out])
+                if (p.new["id"], p.old["id"]) not in done]
+    except Exception:
+        log.exception("Could not compare whose the chat's files are")
+        return []
 
 
 def _suggestions(files: List[dict], views: List[dict], decided: Dict[str, dict]) -> List[dict]:
@@ -501,6 +519,28 @@ def use_again(owner: int, sid: str, fid: str) -> dict:
         _event(c, "file_used_again", owner, sid, fid)
         c.commit()
         return _session_view(c, _session_row(c, owner, sid))
+
+
+def same_case(owner: int, sid: str, fid: str, other: str) -> dict:
+    """The partner says a document for another person belongs to this case (a co-applicant's): no more warning."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        _linked(c, owner, sid, fid)
+        _linked(c, owner, sid, other)
+        c.execute("DELETE FROM doc_file_people WHERE session_id=? AND file_id=? AND other_id=?", (sid, fid, other))
+        c.execute("INSERT INTO doc_file_people(session_id, file_id, other_id, decided) VALUES (?,?,?,?)",
+                  (sid, fid, other, _now()))
+        _event(c, "file_same_case", owner, sid, fid)
+        c.commit()
+        return _session_view(c, _session_row(c, owner, sid))
+
+
+def same_case_pairs(owner: int, sid: str) -> set:
+    """(file, other) pairs the partner said belong to this case."""
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        return {(r["file_id"], r["other_id"]) for r in
+                c.execute("SELECT file_id, other_id FROM doc_file_people WHERE session_id=?", (sid,)).fetchall()}
 
 
 def keep_both(owner: int, sid: str, new: str, old: str) -> dict:
@@ -897,6 +937,7 @@ def _finish_session(sid: str) -> dict:
         with closing(_conn()) as c:
             c.execute("DELETE FROM doc_messages WHERE session_id=?", (sid,))     # answers quote the documents
             c.execute("DELETE FROM doc_file_versions WHERE session_id=?", (sid,))
+            c.execute("DELETE FROM doc_file_people WHERE session_id=?", (sid,))
             c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
             _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
             c.commit()

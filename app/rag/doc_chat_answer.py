@@ -238,11 +238,14 @@ def _versions_section(owner: int, sid: str, files: List[dict]):
         decided = store.versions(owner, sid)
         old = [f for f in store.session_files(owner, sid, superseded=True) if f["superseded"]]
         open_ = doc_versions.suggestions(files, decided)
+        same = store.same_case_pairs(owner, sid)
+        others = doc_versions.people(files)              # a different person's document of the same kind
     except Exception:
         log.exception("Could not read the chat's file versions")
         return None
     lines = [f"\"{f['name']}\" was replaced by a newer copy and is not used." for f in old]
     lines += [s.note() for s in open_]
+    lines += [p.note((p.new["id"], p.old["id"]) in same) for p in others]
     return ("FILE VERSIONS", "\n".join(lines)) if lines else None
 
 
