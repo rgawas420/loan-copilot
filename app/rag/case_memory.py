@@ -6,9 +6,15 @@ the search and the answer get, so a partner never has to repeat the loan type, c
     "Customer monthly income is 2 lakh."                            stored on case 1 (the app notes it; no search)
     "Sorry, actual income is 2.5 lakh"                              replaces it; the old value stays in the history
     "What if the property is commercial?"                           a scenario for this answer: nothing stored
-    "Now a salaried customer in Mumbai wants a home loan"           opens case 2 (a different product)
+    "Undo the last case update"                                     takes the latest update back
+    "Now a salaried customer in Mumbai wants a home loan"           opens case 2 (another product, a customer)
+    "HDFC home loan ROI?"                                           a general question: no case opened, the
+                                                                    active case paused until the customer is
+                                                                    mentioned again or a detail is given
     "What is the max LTV for the first customer?"                   back to case 1
     "Explain mutual funds"                                          not a loan question: no case is applied
+
+Each answer is tagged with its case, so a later answer or calculation for one case leaves the other cases' turns out.
 
 Everything here is deterministic (patterns and the app's own vocabulary, no model call), so the same message is
 always read the same way. Only details the partner typed are stored; a figure is never inferred. A detail in a
@@ -120,6 +126,11 @@ _CUSTOMER_FIELDS = ("employment", "property_location", "monthly_income", "annual
 _SUBJECT = loan_cases.CHIP              # what a case is about (stored only when opening it or stated as a fact)
 _FIGURE_FIELDS = ("monthly_income", "annual_income", "annual_turnover", "property_value", "loan_amount", "existing_emi",
                   "existing_outstanding", "co_applicant_income")
+# details that describe a customer (with the employment): a message naming another product with one of them is
+# another customer's case; without, a general question about that product
+_DETAIL_FIELDS = _FIGURE_FIELDS + ("cibil", "age", "business_vintage")
+UNDO_TEXT = "Undo the last case update"
+_UNDO = re.compile(r"^\s*undo\b(?:\s+(?:the|my|that))?(?:\s+last)?(?:\s+(?:case\s+)?(?:update|change))?\s*[.!]?\s*$", re.I)
 
 
 def inr(x: float) -> str:
@@ -245,9 +256,14 @@ class Resolution:
 
     relation:  followup   about the active case (or the case it names: switched)
                new        opens a new case
-               general    not a loan question (no case is applied)
+               general    not about the case: not a loan question, a general question about another product (the
+                          case is paused until the partner comes back to the customer), or the case is paused
+               undo       takes back the case's latest update (direct)
                clarify    names a case that cannot be told apart: one short question back (direct)
                none       nothing to apply (no case yet, nothing that opens one)
+
+    Nothing is stored until commit(), which the chat calls once the follow-up router has had its say: a message
+    the router reads as a what-if (suppose()) stores nothing.
     """
     question: str
     relation: str = "none"
@@ -267,12 +283,17 @@ class Resolution:
     user_id: Optional[int] = None
     conversation_id: Optional[str] = None
     committed: bool = False
+    explicit_new: bool = False                      # "another customer", "case 3": a new case even without details
+    pause_case: bool = False                        # commit sets the active case aside
+    resume_case: bool = False                       # commit takes the paused case up again
+    paused: Optional[LoanCase] = None               # the case set aside (for the chat's indicator)
 
     # -------------------------------------------------------------- what the answer gets
     @property
     def applies(self) -> bool:
-        """The case is used for this message (search, answer, calculation)."""
-        return self.case is not None and self.relation in ("followup", "new")
+        """The case is used for this message (search, answer, calculation). Before commit a new case has no row yet."""
+        return self.relation in ("followup", "new") and (self.case is not None or
+                                                         (self.relation == "new" and not self.committed))
 
     @property
     def facts_only(self) -> bool:
@@ -283,10 +304,33 @@ class Resolution:
                 and not _ASKS.search(q) and not entities.find_banks(q))
 
     def details(self) -> Dict[str, str]:
-        """The case's current details (stored, or for a case that could not be stored, this message's)."""
-        if not self.case:
-            return {}
-        return {**self.case.facts}
+        """The case's current details; before commit with this message's on top (what they will be)."""
+        out = dict(self.case.facts) if self.case else {}
+        if not self.committed:
+            out.update(self.carried)
+            out.update(self.stated)
+        return out
+
+    def history_for_case(self, history: Optional[list]) -> list:
+        """The conversation without the turns about another case of this chat (an answer the server tagged with a
+        different case, and the question before it), so the answer and the calculation see only this customer.
+        Untagged turns (general questions, chats from before cases) stay."""
+        history = list(history or [])
+        if not self.applies:
+            return history
+        tags = loan_cases.message_cases(self.user_id, self.conversation_id)
+        if not tags:
+            return history
+        mine = self.case.id if self.case and self.case.id else None
+        out: list = []
+        for m in history:
+            tagged = tags.get(str(m.get("id") or ""))
+            if m.get("role") != "user" and tagged and tagged != mine:
+                if out and out[-1].get("role") == "user":
+                    out.pop()
+                continue
+            out.append(m)
+        return out
 
     def search_context(self) -> Dict[str, str]:
         """What the knowledge-base search adds to a follow-up: the case's subject, with what this message asks about
@@ -372,16 +416,40 @@ class Resolution:
                + (f" Still not given: {', '.join(missing)}." if missing else ""))
         return "\n".join(lines) + nxt
 
-    def event(self) -> Optional[dict]:
-        """The chat's context indicator (subject only; no customer figures)."""
-        if not self.applies:
+    def undo_action(self) -> Optional[dict]:
+        """A chip that takes back what this message stored (one tap if a what-if was stored as a real change)."""
+        if not (self.committed and self.case and self.case.id and self.changes):
             return None
-        total = max(len(self.cases), self.case.ordinal)
-        out = self.case.chip(total)
-        out["updated"] = [label(c.field) for c in self.changes]
-        out["new"] = self.relation == "new"
-        out["switched"] = self.switched
-        return out
+        c = self.changes[0]
+        what = (f"{label(c.field)} back to {c.old}" if c.old is not None else f"remove {label(c.field)}")
+        more = f" (+{len(self.changes) - 1})" if len(self.changes) > 1 else ""
+        return {"label": f"Undo: {what}{more}"[:60], "text": UNDO_TEXT, "send": True}
+
+    def undo_reply(self) -> str:
+        case = self.case
+        if not self.changes:
+            return f"Nothing to undo for Case {case.ordinal} ({case.label()}): it has no update to take back."
+        lines = [f"Undone for Case {case.ordinal} ({case.label()}):"]
+        for c in self.changes:
+            lines.append(f"- {label(c.field)}: back to {c.value} (removed {c.old})" if c.value
+                         else f"- {label(c.field)}: removed ({c.old})")
+        return "\n".join(lines)
+
+    def event(self) -> Optional[dict]:
+        """The chat's context indicator (subject only; no customer figures): the case answered for, or the case set
+        aside while the chat asks general questions. Only for a stored case (a saved chat)."""
+        if self.applies and self.case is not None and self.case.id:
+            total = max(len(self.cases), self.case.ordinal)
+            out = self.case.chip(total)
+            out["updated"] = [label(c.field) for c in self.changes]
+            out["new"] = self.relation == "new"
+            out["switched"] = self.switched
+            return out
+        if self.paused is not None and self.paused.id:
+            out = self.paused.chip(len(self.cases))
+            out.update(paused=True, updated=[], new=False, switched=False)
+            return out
+        return None
 
     def trace(self) -> dict:
         return {"relation": self.relation, "reason": self.reason, "case": self.case.id if self.case else None,
@@ -392,11 +460,18 @@ class Resolution:
                 "search_context": self.search_context()}
 
     # -------------------------------------------------------------- adjustments before commit
-    def suppose(self):
-        """The follow-up router read the message as a what-if: its details are a scenario, not stored."""
+    def suppose(self, why: str = "the follow-up router read it as a what-if"):
+        """The message is a what-if after all: its details are a scenario for this answer, never stored. A case it
+        would have opened only for those details is not opened."""
+        if self.committed or self.relation not in ("followup", "new"):
+            return
         for k, v in self.stated.items():
             self.hypothetical.setdefault(k, v)
-        self.stated, self.amounts = {}, {}
+        self.stated, self.amounts, self.carried = {}, {}, {}
+        self.reason = why
+        if self.relation == "new" and not self.explicit_new:
+            active = next((c for c in self.cases if c.active), None)
+            self.relation, self.case = ("followup", active) if active else ("none", None)
 
     def absorb(self, fields: Dict[str, str], new_customer: bool = False):
         """Details the customer-profile reader extracted (a better reading than the patterns for a whole profile).
@@ -461,6 +536,17 @@ class Resolution:
             return self
         self.committed = True
         uid, cid = self.user_id, self.conversation_id
+        if self.relation == "undo":
+            self.changes = loan_cases.undo(uid, cid, self.case.id) if self.case and self.case.id else []
+            fresh = loan_cases.cases(uid, cid)
+            self.case = next((c for c in fresh if self.case and c.id == self.case.id), self.case)
+            return self
+        if self.pause_case and self.paused is not None and self.paused.id:
+            loan_cases.pause(uid, cid, self.paused.id, True)
+            self.paused.paused = True
+        if self.resume_case and self.case is not None and self.case.id:
+            loan_cases.pause(uid, cid, self.case.id, False)
+            self.case.paused = False
         if self.relation == "new":
             created = loan_cases.create(uid, cid, self.question)
             base = self.case
@@ -522,6 +608,9 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
     facts, amounts = read(q)
     hypo = bool(_HYPOTHETICAL.search(q))
     res.correction = bool(_CORRECTION.search(q)) and not hypo
+    if _UNDO.search(q):
+        res.relation, res.reason = ("undo", "takes back the latest update") if active else ("none", "no case to undo")
+        return res
 
     rel, target, why = _pick(cases, active, q)
     if rel == "clarify":
@@ -531,8 +620,9 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
     if rel == "followup":
         res.relation, res.case, res.reason = "followup", target, why
         res.switched = active is None or target.id != active.id
+        res.resume_case = target.paused
     elif rel == "new":
-        res.relation, res.case, res.reason = "new", None, why
+        res.relation, res.case, res.reason, res.explicit_new = "new", None, why, True
     elif not loan_related(q, facts):
         res.relation, res.reason = ("general" if cases else "none"), "not a loan question"
         return res
@@ -544,13 +634,28 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
             return res
     else:
         lt, cur = facts.get("loan_type"), active.get("loan_type")
-        if lt and cur and lt != cur and not hypo and not _SAME.search(q):
-            res.relation, res.case, res.reason = "new", None, f"another product ({lt}; the case is {cur})"
+        same = bool(_SAME.search(q))
+        customer = bool(facts.get("employment") or any(k in facts for k in _DETAIL_FIELDS))
+        if lt and cur and lt != cur and not hypo and not same and not customer:
+            # "HDFC home loan ROI?", "now tell me about home loan": a general question about another product. No case
+            # is opened (no customer was described) and this customer's details stay out of it; the case is set
+            # aside until the partner comes back to the customer.
+            res.relation, res.case, res.reason = "general", None, f"a general {lt} question (the case is {cur})"
+            res.paused, res.pause_case = active, not active.paused
+            return res
+        if lt and cur and lt != cur and not hypo and not same:
+            res.relation, res.case, res.reason = "new", None, f"another customer for {lt} (the case is {cur})"
         elif lt and cur and lt != cur and not hypo:
             res.relation, res.case, res.reason = "new", None, f"the same customer for {lt}"
             res.carried = {k: v for k, v in active.facts.items() if k in _CUSTOMER_FIELDS}
+        elif active.paused and not (same or customer or res.correction):
+            # still general questions ("and the minimum CIBIL?" after a home loan question): not this customer's
+            res.relation, res.case, res.reason = "general", None, "the case is paused"
+            res.paused = active
+            return res
         else:
             res.relation, res.reason = "followup", "about the active case"
+            res.resume_case = active.paused
 
     if hypo:
         res.hypothetical = facts

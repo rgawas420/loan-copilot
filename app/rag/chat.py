@@ -842,6 +842,26 @@ def _case_direct(mode, question, memory, text, state, actions, user_id) -> Tuple
     return text, info
 
 
+def _tag_case(memory):
+    """Remember which loan case this answer is about (its later turns are left out of other cases' answers)."""
+    if memory is None or not memory.applies or memory.case is None or not memory.case.id:
+        return
+    from app.services import loan_cases, rag_debug
+    try:
+        cid, mid = rag_debug.message_link.get() or (None, None)
+    except LookupError:
+        return
+    loan_cases.tag(memory.user_id, cid, mid, memory.case.id)
+
+
+def _with_undo(info: Optional[dict], memory) -> Optional[dict]:
+    """An answer whose message changed the case gets an Undo chip (a misread what-if is one tap to take back)."""
+    act = memory.undo_action() if memory is not None else None
+    if not act or not isinstance(info, dict):
+        return info
+    return {**info, "actions": [act] + list(info.get("actions") or [])}
+
+
 def _conversation_id() -> Optional[str]:
     from app.services import rag_debug
     try:
@@ -975,8 +995,20 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "sources", []
         yield "state", info
         return
+    if memory is not None and memory.relation == "undo":            # "Undo the last case update"
+        memory.commit()
+        _tag_case(memory)
+        text, info = _case_direct(mode, question, memory, memory.undo_reply(), states.MORE_INFORMATION_REQUIRED,
+                                  [], user_id)
+        if memory.case is not None and memory.case.id:
+            yield "case", memory.event()
+        yield "token", text
+        yield "sources", []
+        yield "state", info
+        return
+    # Before anything is stored: the case as it will be with this message's details, and only this case's turns
     calc_q = memory.calc_question(question) if memory is not None and memory.applies else question
-    calc_history = [] if memory is not None and memory.applies and len(memory.cases) > 1 else history
+    calc_history = memory.history_for_case(history) if memory is not None else history
     wants_calc = _typed_calc(mode, calc_q, calc_history, attachments, partial)
     prof, route = None, None
     profile_msg = not wants_calc and _is_profile(mode, question, attachments, partial)
@@ -985,21 +1017,23 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         prof = _read_profile(question)
         if prof is not None and memory is not None:
             memory.absorb(prof.fields, new_customer=True)
-    if memory is not None:
+    if (memory is not None and not wants_calc and prof is None and memory.facts_only
+            and followup.active(history) is None):         # after a bankers answer the router updates the customer
+        # a statement of details ("Customer monthly income is 2 lakh."): noted now, nothing searched; a wrong
+        # reading is one tap to take back (Undo)
         memory.commit()
-        if memory.applies:
-            calc_q = memory.calc_question(question)
-            if memory.case.id:                     # a stored case (a saved chat): the chat's context indicator
-                yield "case", memory.event()
-        if (not wants_calc and prof is None and memory.facts_only
-                and followup.active(history) is None):     # after a bankers answer the router updates the customer
-            text, info = _case_direct(mode, question, memory, memory.noted_reply(), states.MORE_INFORMATION_REQUIRED,
-                                      [states.action("Calculate eligibility", "Calculate eligibility"),
-                                       states.action("Suitable lenders", "Which lenders suit this case?")], user_id)
-            yield "token", text
-            yield "sources", []
-            yield "state", info
-            return
+        _tag_case(memory)
+        acts = [a for a in [memory.undo_action()] if a] + [
+            states.action("Calculate eligibility", "Calculate eligibility"),
+            states.action("Suitable lenders", "Which lenders suit this case?")]
+        text, info = _case_direct(mode, question, memory, memory.noted_reply(), states.MORE_INFORMATION_REQUIRED,
+                                  acts, user_id)
+        if memory.event():
+            yield "case", memory.event()
+        yield "token", text
+        yield "sources", []
+        yield "state", info
+        return
     typed = None
     if wants_calc:
         yield "status", {"stage": "search", "text": "Working out the calculation"}
@@ -1009,7 +1043,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             yield "status", {"stage": "search", "text": "Reading the customer profile"}
             prof = _read_profile(question)
             if prof is not None and memory is not None:
-                memory.add(prof.fields)
+                memory.absorb(prof.fields, new_customer=True)
     if profile_msg:
         pass
     elif typed is None and mode == "kb" and not partial and not attachments:
@@ -1018,17 +1052,26 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         route, history = _route(mode, question, history, attachments, partial, user_id)
         prof = route.profile if route else None
         question = route.question if route is not None and route.question else question
-        if memory is not None and route is not None:
-            if route.relation in ("update_profile", "loan_type_change") and prof is not None:
-                memory.add(prof.fields)            # the customer's details, as the router's profile has them
+        if memory is not None and route is not None:          # the router's reading, before anything is stored
+            if route.relation == "what_if":
+                memory.suppose()                   # a scenario: nothing stored, however it was worded
+            elif route.relation in ("update_profile", "loan_type_change") and prof is not None:
+                memory.absorb(prof.fields)         # the customer's details, as the router's profile has them
             elif route.relation == "new" and memory.detachable():
                 memory.detach("the follow-up router read it as a new, independent question")
-        if route is not None and route.direct:
-            text, info, _ = _direct_route(mode, question, route, user_id, "chat")
-            yield "token", text
-            yield "sources", []
-            yield "state", info
-            return
+    if memory is not None:
+        memory.commit()
+        _tag_case(memory)
+        if memory.event():
+            yield "case", memory.event()
+        if memory.applies:
+            history = memory.history_for_case(history)
+    if route is not None and route.direct:
+        text, info, _ = _direct_route(mode, question, route, user_id, "chat")
+        yield "token", text
+        yield "sources", []
+        yield "state", info
+        return
     if prof:
         where = " ".join(x for x in [prof.city, prof.loan_type.lower()] if x)
         yield "status", {"stage": "search", "text": f"Searching knowledge base for {where} bankers" if where
@@ -1056,7 +1099,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         _remember(prep, user_id)
         yield "token", text
         yield "sources", post["sources"]
-        yield "state", prep.state_info
+        yield "state", _with_undo(prep.state_info, memory)
         return
     places = _start_places(prep)                  # looked up while the answer is written
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -1102,7 +1145,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     yield "sources", post["sources"]
     if conf:
         yield "confidence", conf
-    yield "state", prep.state_info
+    yield "state", _with_undo(prep.state_info, memory)
     if places is not None:
         found = _finish_places(places)
         if found:

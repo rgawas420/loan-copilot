@@ -574,12 +574,15 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
 function LoanCaseChip({ lc }) {
   const items = lc.items?.length ? lc.items.map((i) => i.value).join(" · ") : "Details not given yet";
   const updated = lc.updated?.length ? `Updated: ${lc.updated.join(", ")}` : "";
+  const name = lc.total > 1 ? `Case ${lc.ordinal} of ${lc.total}` : "Active case";
   return (
-    <div className="loan-case" role="status" aria-live="polite"
-         title="Follow-up questions are answered for this case. Name another customer or product to switch.">
-      <span className="loan-case-tag">{lc.total > 1 ? `Case ${lc.ordinal} of ${lc.total}` : "Active case"}</span>
+    <div className={`loan-case${lc.paused ? " is-paused" : ""}`} role="status" aria-live="polite"
+         title={lc.paused ? "General questions now. Mention the customer or give a detail to continue this case."
+                          : "Follow-up questions are answered for this case. Name another customer to switch."}>
+      <span className="loan-case-tag">{lc.paused ? `${name} paused` : name}</span>
       <span className="loan-case-items">{items}</span>
-      {updated && <span className="loan-case-note">{updated}</span>}
+      {lc.paused ? <span className="loan-case-note">General questions</span>
+                 : updated && <span className="loan-case-note">{updated}</span>}
     </div>
   );
 }

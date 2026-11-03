@@ -51,7 +51,12 @@ def init_db():
             field TEXT NOT NULL, value TEXT NOT NULL, amount REAL, kind TEXT NOT NULL, source TEXT,
             created TEXT NOT NULL, superseded_by TEXT, superseded_at TEXT);
         CREATE INDEX IF NOT EXISTS loan_case_facts_case ON loan_case_facts(case_id, created);
+        CREATE TABLE IF NOT EXISTS loan_case_messages(user_id INTEGER NOT NULL, conversation_id TEXT NOT NULL,
+            message_id TEXT NOT NULL, case_id TEXT NOT NULL, created TEXT NOT NULL,
+            PRIMARY KEY (user_id, conversation_id, message_id));
         """)
+        if "paused" not in {r["name"] for r in c.execute("PRAGMA table_info(loan_cases)")}:   # added after the first build
+            c.execute("ALTER TABLE loan_cases ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
         c.commit()
     _ready = True
 
@@ -88,6 +93,7 @@ class LoanCase:
     ordinal: int
     original_question: str = ""
     active: bool = False
+    paused: bool = False            # set aside while the chat asks general questions about another product
     created: str = ""
     updated: str = ""
     facts: Dict[str, str] = field(default_factory=dict)          # field -> current value
@@ -123,7 +129,7 @@ class LoanCase:
 
     def chip(self, total: int) -> dict:
         """The chat's context indicator: the case's subject only, never income or other figures."""
-        return {"id": self.id, "ordinal": self.ordinal, "total": total, "label": self.label(),
+        return {"id": self.id, "ordinal": self.ordinal, "total": total, "label": self.label(), "paused": self.paused,
                 "items": [{"label": label(k), "value": self.facts[k]} for k in CHIP if self.facts.get(k)]}
 
 
@@ -133,7 +139,8 @@ def _owned(user_id: Optional[int], conversation_id: Optional[str]) -> bool:
 
 def _load(c, rows) -> List[LoanCase]:
     cases = {r["id"]: LoanCase(id=r["id"], ordinal=r["ordinal"], original_question=r["original_question"] or "",
-                               active=bool(r["active"]), created=r["created"], updated=r["updated"]) for r in rows}
+                               active=bool(r["active"]), paused=bool(r["paused"]), created=r["created"],
+                               updated=r["updated"]) for r in rows}
     if not cases:
         return []
     marks = ",".join("?" * len(cases))
@@ -198,13 +205,94 @@ def activate(user_id: Optional[int], conversation_id: Optional[str], case_id: st
             if c.execute("SELECT 1 FROM loan_cases WHERE id=? AND user_id=? AND conversation_id=?",
                          (case_id, user_id, conversation_id)).fetchone() is None:
                 return False
-            c.execute("UPDATE loan_cases SET active=CASE WHEN id=? THEN 1 ELSE 0 END WHERE user_id=? AND conversation_id=?",
-                      (case_id, user_id, conversation_id))
+            c.execute("UPDATE loan_cases SET active=CASE WHEN id=? THEN 1 ELSE 0 END, paused=0 "
+                      "WHERE user_id=? AND conversation_id=?", (case_id, user_id, conversation_id))
             c.commit()
         return True
     except Exception:
         log.exception("Could not switch the active loan case")
         return False
+
+
+def pause(user_id: Optional[int], conversation_id: Optional[str], case_id: str, paused: bool = True) -> bool:
+    """Set the active case aside (general questions about another product follow) or take it up again."""
+    if not _owned(user_id, conversation_id):
+        return False
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            n = c.execute("UPDATE loan_cases SET paused=? WHERE id=? AND user_id=? AND conversation_id=?",
+                          (int(paused), case_id, user_id, conversation_id)).rowcount
+            c.commit()
+        return n > 0
+    except Exception:
+        log.exception("Could not pause the loan case")
+        return False
+
+
+def tag(user_id: Optional[int], conversation_id: Optional[str], message_id: Optional[str], case_id: str):
+    """Remember which case an answer was about, so later turns about another case can leave it out."""
+    if not (message_id and case_id) or not _owned(user_id, conversation_id):
+        return
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            c.execute("DELETE FROM loan_case_messages WHERE user_id=? AND conversation_id=? AND message_id=?",
+                      (user_id, conversation_id, message_id))
+            c.execute("INSERT INTO loan_case_messages(user_id, conversation_id, message_id, case_id, created) "
+                      "VALUES (?,?,?,?,?)", (user_id, conversation_id, message_id[:64], case_id, _now()))
+            c.commit()
+    except Exception:
+        log.exception("Could not tag the answer with its loan case")
+
+
+def message_cases(user_id: Optional[int], conversation_id: Optional[str]) -> Dict[str, str]:
+    """answer message id -> the case it was about."""
+    if not user_id or not conversation_id:
+        return {}
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            rows = c.execute("SELECT message_id, case_id FROM loan_case_messages WHERE user_id=? AND conversation_id=?",
+                             (user_id, conversation_id)).fetchall()
+        return {r["message_id"]: r["case_id"] for r in rows}
+    except Exception:
+        log.exception("Could not read the answers' loan cases")
+        return {}
+
+
+def undo(user_id: Optional[int], conversation_id: Optional[str], case_id: str) -> List[Change]:
+    """Take back the case's latest update (every value one message wrote): a replaced value is current again, a
+    new one is removed. Returns what was taken back (value: the restored one, old: the removed one)."""
+    if not _owned(user_id, conversation_id):
+        return []
+    out: List[Change] = []
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            if c.execute("SELECT 1 FROM loan_cases WHERE id=? AND user_id=? AND conversation_id=?",
+                         (case_id, user_id, conversation_id)).fetchone() is None:
+                return []
+            last = c.execute("SELECT MAX(created) AS t FROM loan_case_facts WHERE case_id=? AND kind != 'carried' "
+                             "AND superseded_by IS NULL", (case_id,)).fetchone()["t"]
+            if not last:
+                return []
+            rows = c.execute("SELECT * FROM loan_case_facts WHERE case_id=? AND created=? AND superseded_by IS NULL",
+                             (case_id, last)).fetchall()
+            for r in rows:
+                prev = c.execute("SELECT * FROM loan_case_facts WHERE superseded_by=?", (r["id"],)).fetchone()
+                c.execute("DELETE FROM loan_case_facts WHERE id=?", (r["id"],))
+                if prev is not None:
+                    c.execute("UPDATE loan_case_facts SET superseded_by=NULL, superseded_at=NULL WHERE id=?",
+                              (prev["id"],))
+                out.append(Change(field=r["field"], value=prev["value"] if prev is not None else "",
+                                  old=r["value"], kind="undo"))
+            c.execute("UPDATE loan_cases SET updated=? WHERE id=?", (_now(), case_id))
+            c.commit()
+    except Exception:
+        log.exception("Could not undo the loan case update")
+        return []
+    return out
 
 
 def _norm(v: str) -> str:
@@ -264,6 +352,9 @@ def forget(user_id: int, conversation_id: str, c=None):
         if ids:
             conn.execute(f"DELETE FROM loan_case_facts WHERE case_id IN ({','.join('?' * len(ids))})", ids)
         conn.execute("DELETE FROM loan_cases WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
+        if sqldb.table_exists(conn, "loan_case_messages"):
+            conn.execute("DELETE FROM loan_case_messages WHERE user_id=? AND conversation_id=?",
+                         (user_id, conversation_id))
     if c is not None:
         run(c)
         return
@@ -279,6 +370,8 @@ def forget_user(user_id: int, c=None):
             return
         conn.execute("DELETE FROM loan_case_facts WHERE user_id=?", (user_id,))
         conn.execute("DELETE FROM loan_cases WHERE user_id=?", (user_id,))
+        if sqldb.table_exists(conn, "loan_case_messages"):
+            conn.execute("DELETE FROM loan_case_messages WHERE user_id=?", (user_id,))
     if c is not None:
         run(c)
         return

@@ -403,6 +403,8 @@ h1,h2,h3,h4{line-height:1.3}
 .loan-case-tag{padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--text);font-weight:600;font-size:.75rem}
 .loan-case-items{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}
 .loan-case-note{color:var(--faint)}
+.loan-case.is-paused .loan-case-tag{background:var(--hover);color:var(--muted)}
+.loan-case.is-paused .loan-case-items{color:var(--muted)}
 .fineprint{text-align:center;color:var(--faint);font-size:.75rem;margin:8px 0 2px}
 
 /* case sheet */

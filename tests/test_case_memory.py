@@ -123,6 +123,25 @@ def test_two_cases_stay_separate_and_are_picked_by_number():
     assert [c.facts["loan_type"] for c in cases] == ["LAP", "Home Loan"] and [c.active for c in cases] == [False, True]
 
 
+def test_the_answer_and_calculation_see_only_this_cases_turns():
+    uid, cid = _user_conv()
+    one = _say(uid, cid, LAP)
+    loan_cases.tag(uid, cid, "a1", one.case.id)
+    two = _say(uid, cid, "Now a salaried customer in Mumbai wants a home loan, income 1 lakh")
+    loan_cases.tag(uid, cid, "a2", two.case.id)
+    history = [{"role": "user", "text": LAP}, {"role": "assistant", "text": "LAP answer", "id": "a1"},
+               {"role": "user", "text": "home loan, income 1 lakh, calculate EMI at 9% for 20 years"},
+               {"role": "assistant", "text": "HL answer", "id": "a2"},
+               {"role": "user", "text": "explain FOIR"}, {"role": "assistant", "text": "general", "id": "g1"}]
+    back = _say(uid, cid, "Calculate at 10% for 20 years for the second customer")
+    assert [m["text"] for m in back.history_for_case(history)] == [
+        "home loan, income 1 lakh, calculate EMI at 9% for 20 years", "HL answer", "explain FOIR", "general"]
+    first = _say(uid, cid, "What about the first customer?")
+    assert [m["text"] for m in first.history_for_case(history)] == [LAP, "LAP answer", "explain FOIR", "general"]
+    new = case_memory.resolve("For another customer, income is 3 lakh", uid, cid)    # before its case exists
+    assert [m["text"] for m in new.history_for_case(history)] == ["explain FOIR", "general"]
+
+
 def test_another_customer_opens_a_new_case_without_the_old_details():
     uid, cid = _user_conv()
     _say(uid, cid, LAP)
@@ -162,6 +181,51 @@ def test_a_what_if_never_overwrites_the_property_type():
     assert "HYPOTHETICAL" in w.text() and "Commercial instead of Residential" in w.text()
     assert w.search_context()["property_type"] == "Commercial"
     assert loan_cases.cases(uid, cid)[0].facts["property_type"] == "Residential"
+
+
+def test_a_what_if_the_router_finds_stores_nothing_however_it_is_worded():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    _say(uid, cid, "Customer monthly income is 2 lakh")
+    r = case_memory.resolve("And with 3 lakh income, how much loan?", uid, cid)
+    assert r.stated == {"monthly_income": "₹3,00,000"}                  # the patterns alone would store it
+    assert "Monthly Income: ₹3,00,000" in r.calc_question("how much loan")   # the calculation sees it either way
+    r.suppose()
+    r.commit()
+    assert not r.changes and r.hypothetical == {"monthly_income": "₹3,00,000"}
+    assert "HYPOTHETICAL" in r.text() and loan_cases.cases(uid, cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+def test_a_what_if_that_would_have_opened_a_case_opens_none():
+    uid, cid = _user_conv()
+    r = case_memory.resolve("with 3 lakh income how much loan?", uid, cid)
+    assert r.relation == "new"
+    r.suppose()
+    r.commit()
+    assert r.relation == "none" and loan_cases.cases(uid, cid) == []
+
+
+def test_undo_restores_the_replaced_value():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    _say(uid, cid, "Customer monthly income is 1.5 lakh")
+    r = _say(uid, cid, "Income is 2 lakh")
+    assert r.undo_action() == {"label": "Undo: Monthly Income back to ₹1,50,000",
+                               "text": case_memory.UNDO_TEXT, "send": True}
+    u = _say(uid, cid, case_memory.UNDO_TEXT)
+    assert u.relation == "undo" and "Monthly Income: back to ₹1,50,000 (removed ₹2,00,000)" in u.undo_reply()
+    case = loan_cases.cases(uid, cid)[0]
+    assert case.facts["monthly_income"] == "₹1,50,000"
+    assert [h["value"] for h in case.history if h["field"] == "monthly_income"] == ["₹1,50,000"]
+    u2 = _say(uid, cid, "undo")                                        # the value before it: removed
+    assert "Monthly Income: removed (₹1,50,000)" in u2.undo_reply()
+    assert "monthly_income" not in loan_cases.cases(uid, cid)[0].facts
+
+
+def test_undo_with_nothing_to_take_back():
+    uid, cid = _user_conv()
+    r = _say(uid, cid, "undo")
+    assert r.relation == "none"
 
 
 def test_a_stated_change_replaces_the_value_and_says_so():
@@ -208,11 +272,37 @@ def test_an_unrelated_question_does_not_get_the_case():
     assert after.case.ordinal == 1 and after.applies                   # the case is still there afterwards
 
 
-def test_a_new_product_question_opens_its_own_context():
+def test_a_general_question_about_another_product_pauses_the_case_without_opening_one():
     uid, cid = _user_conv()
     _say(uid, cid, LAP)
+    _say(uid, cid, "Customer monthly income is 2 lakh")
     r = _say(uid, cid, "Now tell me about a Home Loan")
-    assert r.relation == "new" and r.case.facts == {"loan_type": "Home Loan"}
+    assert r.relation == "general" and not r.applies and r.section() is None
+    assert r.event()["paused"] and r.event()["label"] == "LAP · Self-employed · Pune"
+    cases = loan_cases.cases(uid, cid)
+    assert len(cases) == 1 and cases[0].paused                       # no near-empty Home Loan case
+    nxt = _say(uid, cid, "What is the minimum CIBIL?")               # still general: not this customer's
+    assert nxt.relation == "general" and nxt.calc_question("x") == "x"
+    back = _say(uid, cid, "For the customer, what is the maximum LTV?")
+    assert back.relation == "followup" and back.case.ordinal == 1 and not back.case.paused
+    assert back.search_context()["loan_type"] == "LAP"
+
+
+def test_a_detail_takes_the_paused_case_up_again():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    _say(uid, cid, "HDFC home loan ROI?")
+    r = _say(uid, cid, "Property value is 1 crore.")
+    assert r.relation == "followup" and r.case.ordinal == 1 and not loan_cases.cases(uid, cid)[0].paused
+    assert r.case.facts["property_value"] == "₹1,00,00,000"
+
+
+def test_naming_the_first_customer_takes_a_paused_case_up_again():
+    uid, cid = _user_conv()
+    _say(uid, cid, LAP)
+    _say(uid, cid, "Now tell me about a Home Loan")
+    r = _say(uid, cid, "What is the maximum LTV for the first customer?")
+    assert r.relation == "followup" and r.applies and not loan_cases.cases(uid, cid)[0].paused
 
 
 # ------------------------------------------------------------------ Test 8: the search uses the case
@@ -324,6 +414,56 @@ def test_the_stream_gives_the_stored_figures_to_the_calculation(monkeypatch):
     _ask(c, cid, "Calculate eligibility", h)
     assert asked and "Monthly Income: ₹2,00,000" in asked[-1] and "Property Value: ₹1,00,00,000" in asked[-1]
     assert "Loan Type: LAP" in asked[-1]
+
+
+def _kb_fakes(monkeypatch):
+    llm = FakeLLM()
+    monkeypatch.setattr(chat, "get_llm", lambda kind="fast", max_tokens=None: llm)
+    monkeypatch.setattr(retrieval, "vector_hits", lambda q, k, lt, banks=None: [(DOCS[0], 0.8)])
+    monkeypatch.setattr(retrieval, "keyword_hits", lambda q, k, exact: [])
+    return llm
+
+
+H = [{"role": "user", "text": LAP}, {"role": "assistant", "text": "Bank A [S1]."}]
+
+
+def test_the_stream_stores_nothing_when_the_router_reads_a_what_if(monkeypatch):
+    llm = _kb_fakes(monkeypatch)
+    from app.rag import followup
+    c, u, cid = _client()
+    _ask(c, cid, LAP)
+    _ask(c, cid, "Customer monthly income is 2 lakh.", H)
+    monkeypatch.setattr(chat.followup, "resolve", lambda *a, **k: followup.Route(relation="what_if"))
+    ev = _ask(c, cid, "And with 3 lakh income, which banks?", H)
+    assert loan_cases.cases(u["id"], cid)[0].facts["monthly_income"] == "₹2,00,000"
+    assert dict(ev)["case"]["updated"] == []
+    assert not any(a["label"].startswith("Undo") for a in dict(ev)["state"]["actions"])
+    ev = _ask(c, cid, "And with 3 lakh income, what CIBIL do self-employed LAP borrowers need?", H)
+    assert "HYPOTHETICAL" in llm.prompts[-1] and "₹3,00,000 instead of ₹2,00,000" in llm.prompts[-1]
+    assert loan_cases.cases(u["id"], cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+def test_the_stream_offers_undo_after_a_change_and_undo_works(monkeypatch):
+    _kb_fakes(monkeypatch)
+    c, u, cid = _client()
+    _ask(c, cid, LAP)
+    ev = _ask(c, cid, "Customer monthly income is 2 lakh.", H)
+    assert dict(ev)["state"]["actions"][0] == {"label": "Undo: remove Monthly Income",
+                                               "text": case_memory.UNDO_TEXT, "send": True}
+    ev = _ask(c, cid, "Income is 2.5 lakh.", H)
+    assert dict(ev)["state"]["actions"][0]["label"] == "Undo: Monthly Income back to ₹2,00,000"
+    ev = _ask(c, cid, case_memory.UNDO_TEXT, H)
+    assert "back to ₹2,00,000" in "".join(p for k, p in ev if k == "token")
+    assert loan_cases.cases(u["id"], cid)[0].facts["monthly_income"] == "₹2,00,000"
+
+
+def test_the_stream_tags_each_answer_with_its_case(monkeypatch):
+    _kb_fakes(monkeypatch)
+    c, u, cid = _client()
+    r = c.post("/api/chat/stream", json={"mode": "kb", "question": LAP, "conversation_id": cid, "message_id": "m-lap"})
+    assert r.status_code == 200
+    case_id = loan_cases.cases(u["id"], cid)[0].id
+    assert loan_cases.message_cases(u["id"], cid) == {"m-lap": case_id}
 
 
 def test_an_unclear_case_is_asked_in_the_stream(monkeypatch):

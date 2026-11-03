@@ -64,7 +64,9 @@ function chatHistory(messages, mode) {
   for (const m of messages) {
     if (m.kind === "result") { if (mode === "ask") out.length = 0; continue; }
     if (m.mode !== mode || !m.text || m.error) continue;
-    if (m.role === "user" || m.kind === "answer") out.push({ role: m.role, text: m.text });
+    // an answer's id: the server knows which loan case it was about, and leaves other cases' turns out
+    if (m.role === "user") out.push({ role: m.role, text: m.text });
+    else if (m.kind === "answer") out.push({ role: m.role, text: m.text, id: m.id });
   }
   return out.slice(-12);
 }
