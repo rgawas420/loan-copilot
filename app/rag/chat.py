@@ -249,7 +249,7 @@ class Prepared:
                                    f"{len(self.rm_cities.cities)} cities; asked for the city (not searched)"}]})
             else:
                 self.lookup = None if self.bankers or self.survey else _table_lookup(question, plan)
-                self.facts = None if self.bankers else _policy_facts(plan)        # approved exact values, if any
+                self.facts = None if self.bankers else _policy_facts(plan, self.memory)   # approved exact values, if any
                 self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
                                                     supporting=bool(self.bankers or self.lookup or self.facts
                                                                     or self.survey or self.calculation))
@@ -485,9 +485,11 @@ def _is_contacts(doc) -> bool:
         return False
 
 
-def _policy_facts(plan):
+def _policy_facts(plan, memory=None):
+    """Approved values for the question; across lenders (no lender named), ranked for the loan case's figures."""
     from app.services import policy_facts
-    return policy_facts.for_question(plan)
+    figures = {**memory.details(), **memory.hypothetical} if memory is not None else {}
+    return policy_facts.for_question(plan, figures)
 
 
 def _survey(question: str, plan) -> Optional["survey.Survey"]:

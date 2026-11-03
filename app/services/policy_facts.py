@@ -387,8 +387,56 @@ def _conflicts(rows: List[dict]) -> List[str]:
     return out
 
 
-def for_question(plan) -> Optional[Document]:
-    """A STRUCTURED FACTS passage for a question naming a lender and a fact that approved rows hold, else None."""
+HEADER = ["Source: Structured policy facts | Approved by admins",
+          "Document: Structured policy facts (approved values)",
+          "STRUCTURED FACTS: exact values approved by the knowledge-base admins, each with its source document, "
+          "page and the dates it applies; only values in force today are listed. A value marked 'Check with the "
+          "lender' must be quoted with that warning. Where sources differ (CONFLICT), give each value with its "
+          "source; do not pick one."]
+
+
+def passage(lines: List[str]) -> Document:
+    return Document(id="policy-facts", page_content="\n".join(lines),
+                    metadata={"source": "Structured policy facts", "title": "Structured policy facts (approved)",
+                              "section": "Approved values", "lookup": True, "corpus": "urban_money"})
+
+
+def line(r: dict, changing: set, extra: List[str] = ()) -> str:
+    """One approved value with its source, dates and official-page status (extra: the app's notes for it)."""
+    bits = [f"Lender: {r['lender']}", f"Product: {r['product'] or 'all products'}", f"{FACTS[r['fact']]}: {r['value']}"
+            + (f" {r['unit']}" if r["unit"] else ""), *extra]
+    slab = _slab(r.get("amount_min"), r.get("amount_max"))
+    bits += [f"{k}: {v}" for k, v in (("Customer", r["customer_category"]), ("Loan amount", slab),
+                                     ("Effective from", r["effective_from"]),
+                                     ("Effective until", r["effective_until"]), ("Document", r["source"]),
+                                     ("Page", r["page"]), ("Published", r.get("published_on")),
+                                     ("URL", r.get("source_url"))) if v]
+    if r.get("source_type"):
+        bits.append(f"Source type: {SOURCE_TYPES.get(r['source_type'], r['source_type'])}")
+    if r.get("source_type") == PUBLIC:
+        bits.append("Partially verified: public source only, confirm with the lender")
+    if r.get("last_seen") and not r.get("missing_since"):
+        bits.append(f"Last confirmed on the official page: {r['last_seen'][:10]}")
+    if r["fact_id"] in changing:
+        bits.append("Check with the lender: the official page now states a different value, not yet checked "
+                    "by admins")
+    elif r.get("missing_since"):
+        bits.append(f"Check with the lender: the official page no longer states this value "
+                    f"(since {r['missing_since'][:10]})")
+    return " | ".join(bits)
+
+
+def for_question(plan, figures: Optional[dict] = None) -> Optional[Document]:
+    """A STRUCTURED FACTS passage for a question naming a lender and a fact that approved rows hold, else None. A
+    question naming no lender gets the approved values across lenders, ranked by the app for the customer's
+    figures (the chat's loan case), from app/services/fact_search.py."""
+    if not plan.banks:
+        from app.services import fact_search
+        try:
+            return fact_search.across_lenders(plan, figures or {})
+        except Exception:
+            log.exception("Policy facts search failed")
+            return None
     facts = list(dict.fromkeys(FACT_FOR_METRIC[m] for m in plan.metrics if m in FACT_FOR_METRIC))
     try:
         rows = current(plan.banks, facts, plan.products[0] if plan.products else "")
@@ -397,36 +445,5 @@ def for_question(plan) -> Optional[Document]:
         return None
     if not rows:
         return None
-    lines = ["Source: Structured policy facts | Approved by admins",
-             "Document: Structured policy facts (approved values)",
-             "STRUCTURED FACTS: exact values approved by the knowledge-base admins, each with its source document, "
-             "page and the dates it applies; only values in force today are listed. A value marked 'Check with the "
-             "lender' must be quoted with that warning. Where sources differ (CONFLICT), give each value with its "
-             "source; do not pick one."]
     changing = _changing([r["fact_id"] for r in rows])
-    for r in rows:
-        bits = [f"Lender: {r['lender']}", f"Product: {r['product'] or 'all products'}", f"{FACTS[r['fact']]}: {r['value']}"
-                + (f" {r['unit']}" if r["unit"] else "")]
-        slab = _slab(r.get("amount_min"), r.get("amount_max"))
-        bits += [f"{k}: {v}" for k, v in (("Customer", r["customer_category"]), ("Loan amount", slab),
-                                         ("Effective from", r["effective_from"]),
-                                         ("Effective until", r["effective_until"]), ("Document", r["source"]),
-                                         ("Page", r["page"]), ("Published", r.get("published_on")),
-                                         ("URL", r.get("source_url"))) if v]
-        if r.get("source_type"):
-            bits.append(f"Source type: {SOURCE_TYPES.get(r['source_type'], r['source_type'])}")
-        if r.get("source_type") == PUBLIC:
-            bits.append("Partially verified: public source only, confirm with the lender")
-        if r.get("last_seen") and not r.get("missing_since"):
-            bits.append(f"Last confirmed on the official page: {r['last_seen'][:10]}")
-        if r["fact_id"] in changing:
-            bits.append("Check with the lender: the official page now states a different value, not yet checked "
-                        "by admins")
-        elif r.get("missing_since"):
-            bits.append(f"Check with the lender: the official page no longer states this value "
-                        f"(since {r['missing_since'][:10]})")
-        lines.append(" | ".join(bits))
-    lines += _conflicts(rows)
-    return Document(id="policy-facts", page_content="\n".join(lines),
-                    metadata={"source": "Structured policy facts", "title": "Structured policy facts (approved)",
-                              "section": "Approved values", "lookup": True, "corpus": "urban_money"})
+    return passage(HEADER + [line(r, changing) for r in rows] + _conflicts(rows))
