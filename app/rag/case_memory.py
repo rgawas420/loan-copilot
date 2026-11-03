@@ -1,0 +1,572 @@
+"""Loan-case memory for New Chat: which loan case a message is about, the details it gives, and the case context
+the search and the answer get, so a partner never has to repeat the loan type, customer or figures.
+
+    "Which bank gives LAP to a self-employed customer in Pune?"     opens case 1: LAP, Self-employed, Pune
+    "What is the minimum CIBIL?"                                    follow-up: searched as LAP / self-employed
+    "Customer monthly income is 2 lakh."                            stored on case 1 (the app notes it; no search)
+    "Sorry, actual income is 2.5 lakh"                              replaces it; the old value stays in the history
+    "What if the property is commercial?"                           a scenario for this answer: nothing stored
+    "Now a salaried customer in Mumbai wants a home loan"           opens case 2 (a different product)
+    "What is the max LTV for the first customer?"                   back to case 1
+    "Explain mutual funds"                                          not a loan question: no case is applied
+
+Everything here is deterministic (patterns and the app's own vocabulary, no model call), so the same message is
+always read the same way. Only details the partner typed are stored; a figure is never inferred. A detail in a
+question ("which banks accept commercial property?") is what the question asks about, not a fact about the
+customer, unless it opens the case or is stated as one ("the property is commercial"). The case's details reach
+the answer as a labelled section and, for calculations, as the partner's figures (app/rag/typed_calc.py), which
+the formula library computes. The store is app/services/loan_cases.py.
+"""
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from app.rag import entities, spelling
+from app.services import loan_cases
+from app.services.loan_cases import LoanCase, label
+
+log = logging.getLogger(__name__)
+
+# ------------------------------------------------------------------ reading a message
+_UNIT = r"(crores?|cr|lakhs?|lacs?|lac|lpa|l|k|thousand)"
+_AMT = rf"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*{_UNIT}?(?![\w%])"
+_MULT = {"cr": 1e7, "crore": 1e7, "crores": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "l": 1e5,
+         "lpa": 1e5, "k": 1e3, "thousand": 1e3}
+
+
+def _figure(words: str) -> re.Pattern:
+    return re.compile(rf"\b(?:{words})\b[^\d₹\n?]{{0,25}}?{_AMT}", re.I)
+
+
+# field -> pattern; first match wins, in this order (co-applicant income before income, EMI before income ...)
+_FIGURES: List[Tuple[str, re.Pattern]] = [
+    ("co_applicant_income", _figure(r"co[- ]?applicant(?:'s)? (?:income|salary)")),
+    ("existing_emi", _figure(r"existing emis?|current emis?|running emis?|emi obligations?|obligations?|emis?(?= *(?:is|of|are|=|:)? *(?:₹|rs|inr)? *\d)")),
+    ("annual_turnover", _figure(r"turn ?over|annual sales|gross receipts")),
+    ("annual_income", re.compile(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lpa)\b", re.I)),          # "12 lpa"
+    ("monthly_income", _figure(r"monthly income|monthly salary|net salary|take[- ]home|in[- ]?hand|income|salary|earns?|earning")),
+    # "85k in hand", "2 lakh monthly income"
+    ("monthly_income", re.compile(rf"{_AMT}\s*(?:per month |a month |monthly |pm )?(?:in[- ]?hand|net salary|salary|income)\b",
+                                  re.I)),
+    ("loan_amount", re.compile(rf"\b(?:home loan|loan against property|lap|personal loan|business loan|loan)\s*"
+                               rf"(?:of|for|amount|requirement)?\s*(?:is\s*)?{_AMT}", re.I)),     # "home loan 60 lakh"
+    ("property_value", _figure(r"property (?:value|valuation|worth|cost|price)|market value|valuation|value of (?:the )?property|"
+                               r"property is worth|agreement value")),
+    ("loan_amount", _figure(r"loan amount|loan requirement|required loan|loan required|requirement|needs?|wants?|"
+                            r"requires?|looking for|loan of")),
+    ("existing_outstanding", _figure(r"outstanding|pos|principal outstanding")),
+]
+_ANNUAL = re.compile(r"\b(per annum|p\.?a\.?|annual(?:ly)?|yearly|a year|per year|lpa)\b", re.I)
+_CIBIL = re.compile(r"\b(?:cibil|credit score|bureau score|cibil score)\b\D{0,15}?(\d{3})\b", re.I)
+_AGE = re.compile(r"\bage(?:d)?\b\D{0,8}(\d{2})\b|\b(\d{2})\s*(?:years?|yrs?)\s*old\b", re.I)
+_TENURE = re.compile(r"\btenure\b\D{0,15}?(\d{1,2})\s*(years?|yrs?|months?)\b", re.I)
+_ROI = re.compile(r"\b(?:roi|interest rate|rate of interest)\b\D{0,12}?(\d{1,2}(?:\.\d+)?)\s*%", re.I)
+_VINTAGE = re.compile(r"\b(?:vintage|in business (?:for|since)|business (?:of|for|since))\D{0,10}?(\d{1,2})\s*(?:\+\s*)?"
+                      r"(?:years?|yrs?)|\b(\d{1,2})\s*(?:\+\s*)?(?:years?|yrs?)\s*(?:of\s+)?(?:business|vintage)\b", re.I)
+
+_EMPLOYMENT = [
+    ("Self-employed professional", re.compile(r"\b(self[- ]?employed professionals?|sep|doctors?|chartered accountants?|"
+                                              r"architects?)\b", re.I)),
+    ("Self-employed", re.compile(r"\b(self[- ]?employed|senp|businessm[ae]n|business ?owners?|proprietor\w*|"
+                                 r"own business|traders?|shop ?keepers?)\b", re.I)),
+    ("Salaried", re.compile(r"\b(salaried|salary person|service class|employed with|working (?:in|with|at) (?:a |an )?"
+                            r"(?:company|mnc|firm|bank)|job holder)\b", re.I)),
+]
+_PROPERTY = re.compile(r"\b(residential|commercial|industrial|mixed[- ]use)\b", re.I)
+_CITIES = ["Mumbai", "Navi Mumbai", "Thane", "Pune", "Nashik", "Nagpur", "Aurangabad", "Kolhapur", "Solapur", "Satara",
+           "Sangli", "Delhi", "New Delhi", "Noida", "Gurugram", "Gurgaon", "Faridabad", "Ghaziabad", "Bengaluru",
+           "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Ahmedabad", "Surat", "Vadodara", "Rajkot", "Jaipur",
+           "Lucknow", "Kanpur", "Indore", "Bhopal", "Chandigarh", "Ludhiana", "Coimbatore", "Kochi", "Goa", "Patna",
+           "Bhubaneswar", "Visakhapatnam", "Mysuru", "Mysore", "Raipur", "Ranchi", "Dehradun", "Vijayawada", "Madurai"]
+_CITY_ALIAS = {"Bangalore": "Bengaluru", "Gurgaon": "Gurugram", "Mysore": "Mysuru", "New Delhi": "Delhi"}
+_NOT_LOAN_TYPES = {"Balance Transfer", "CGTMSE", "Bank Guarantee / LC", "Invoice Discounting"}
+
+_HYPOTHETICAL = re.compile(r"\b(what if|what about if|if (?:the |his |her |their |it |its )?(?:customer|client|property|"
+                           r"income|salary|cibil|loan|it|he|she|they)\b|suppose|supposing|assum\w*|hypothetical\w*|"
+                           r"in case|agar|maan lo|would (?:he|she|they|it|the customer) (?:get|be))", re.I)
+_CORRECTION = re.compile(r"\b(sorry|actually|correction|correct(?:ed)? (?:value|figure|amount|income)|instead of|typo|"
+                         r"mistake|wrong(?:ly)?|my bad|revised|not .{1,25} but|update(?:d)? (?:it |the )?(?:to|as)|"
+                         r"change(?:d)? (?:it |that )?to|read (?:it )?as)\b", re.I)
+_QUESTION_START = re.compile(r"^\s*(which|what|whats|who|whom|where|when|why|how|is|are|can|could|does|do|did|will|"
+                             r"would|should|shall|may|tell|show|list|give|share|send|find|suggest|recommend|explain|"
+                             r"compare|calculate|check)\b", re.I)
+_ASKS = re.compile(r"\b(calculat\w*|compute|work out|eligib\w*|which|what|tell me|show|list|find|give|share|send|"
+                   r"suggest\w*|recommend\w*|explain|compare|check|how much|how many|can (?:he|she|they|we|i|the customer)|"
+                   r"is (?:he|she|it|the customer) eligible|possible|kitna|kitni)\b", re.I)
+_REQUEST = re.compile(r"\b(need|want|looking for|bankers?|rms?|lenders?|banks?|nbfcs?|options?|contacts?)\b", re.I)
+_ASSERTS = re.compile(r"\b(customer|client|applicant|borrower|he|she|they|it|property|the property|business)\s+"
+                      r"(?:is|are|was|has|have|being)\b", re.I)
+_LOAN_WORDS = re.compile(r"\b(loans?|emis?|cibil|credit score|ltv|foir|tenure|roi|interest|rates?|documents?|kyc|banks?|"
+                         r"lenders?|nbfcs?|hfcs?|eligib\w*|propert\w*|income|salary|turnover|itr|sanction\w*|"
+                         r"disburs\w*|processing fee|foreclos\w*|prepay\w*|codes?|payouts?|rms?|bankers?|"
+                         r"mortgage|collateral|co[- ]?applicant|guarantor|top[- ]?up|balance transfer|bt)\b", re.I)
+
+# which case a message points at
+_ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5,
+             "5th": 5}
+_WHO = r"(?:customer|client|case|applicant|borrower|profile|one|party)"
+_ORDINAL = re.compile(rf"\b({'|'.join(_ORDINALS)})\s+{_WHO}\b|\b(?:customer|client|case)\s*(?:#|no\.?|number)?\s*(\d{{1,2}})\b",
+                      re.I)
+_OTHER = re.compile(rf"\b(?:the|that)\s+other\s+{_WHO}\b|\b(?:previous|earlier|last|old|original)\s+{_WHO}\b", re.I)
+_NEW = re.compile(rf"\b(?:another|new|different|next|one more|separate)\s+{_WHO}\b|\bnew case\b|"
+                  r"\bstart (?:a )?(?:new|fresh)\b|\bfresh case\b", re.I)
+_SAME = re.compile(rf"\b(?:same|this|that|above|my|our)\s+{_WHO}\b|\bfor (?:him|her|them)\b|\bthe customer\b|"
+                   r"\b(?:he|she)\b", re.I)
+
+# a new case copies these from the same customer's other case ("same customer, now home loan"); never property details
+_CUSTOMER_FIELDS = ("employment", "property_location", "monthly_income", "annual_income", "annual_turnover",
+                    "business_vintage", "cibil", "existing_emi", "age", "co_applicant_income")
+_SUBJECT = loan_cases.CHIP              # what a case is about (stored only when opening it or stated as a fact)
+_FIGURE_FIELDS = ("monthly_income", "annual_income", "annual_turnover", "property_value", "loan_amount", "existing_emi",
+                  "existing_outstanding", "co_applicant_income")
+
+
+def inr(x: float) -> str:
+    """₹2,00,000 (Indian grouping)."""
+    s = str(int(round(x)))
+    if len(s) <= 3:
+        return f"₹{s}"
+    head, tail = s[:-3], s[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return "₹" + ",".join(([head] if head else []) + groups + [tail])
+
+
+def rupees(num: str, unit: Optional[str]) -> Optional[float]:
+    try:
+        n = float(num.replace(",", ""))
+    except ValueError:
+        return None
+    return n * _MULT.get((unit or "").lower().rstrip("."), 1)
+
+
+def amount_of(text: str) -> Optional[float]:
+    """The first amount in a value as written ("₹1,45,000", "98 lakh"), or None."""
+    m = re.search(_AMT, str(text or ""), re.I)
+    return rupees(m.group(1), m.group(2)) if m else None
+
+
+def _city(text: str) -> str:
+    """A city the message names as a word (the banker directory's cities and aliases, else the main cities). The
+    directory's spelling-tolerant match is not used: a stored location must be one the partner wrote."""
+    low = " " + re.sub(r"[^a-z]+", " ", text.lower()) + " "
+    try:
+        from app.services import banker_directory
+        c = banker_directory.known_city(text)
+        names = [c] + [a for a, v in {**banker_directory.CITY_ALIASES, **banker_directory.ADMIN_CITY_ALIASES}.items()
+                       if v == c] if c else []
+        if any(f" {re.sub(r'[^a-z]+', ' ', n.lower()).strip()} " in low for n in names):
+            return c
+    except Exception:
+        pass
+    hits = [c for c in _CITIES if f" {c.lower()} " in low]
+    if not hits:
+        return ""
+    c = max(hits, key=len)
+    return _CITY_ALIAS.get(c, c)
+
+
+def _loan_type(text: str) -> str:
+    products = [p for p in entities.find_products(text) if p not in _NOT_LOAN_TYPES]
+    return products[0] if len(products) == 1 else ""
+
+
+def _employment(text: str) -> str:
+    found = [name for name, rx in _EMPLOYMENT if rx.search(text)]
+    if "Self-employed professional" in found:
+        found = [f for f in found if f != "Self-employed"]
+    return found[0] if len(found) == 1 else ""            # "salaried or self-employed?": neither
+
+
+def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
+    """The loan and customer details a message names: (field -> value as shown, field -> amount)."""
+    t = spelling.fix(text or "")
+    facts, amounts = {}, {}
+    if lt := _loan_type(t):
+        facts["loan_type"] = lt
+    if emp := _employment(t):
+        facts["employment"] = emp
+    if city := _city(t):
+        facts["property_location"] = city
+    kinds = {m.group(1).lower().replace(" ", "-") for m in _PROPERTY.finditer(t)}
+    if len(kinds) == 1:
+        facts["property_type"] = kinds.pop().capitalize()
+    taken: List[Tuple[int, int]] = []
+    for key, rx in _FIGURES:
+        for m in rx.finditer(t):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            value = rupees(m.group(1), m.group(2))
+            if value is None or value <= 0:
+                continue
+            k = key
+            if key == "monthly_income" and (_ANNUAL.search(m.group(0)) or _ANNUAL.search(t[m.end():m.end() + 20])
+                                            or (m.group(2) or "").lower() == "lpa"):
+                k = "annual_income"
+            if k in facts:
+                continue
+            if not m.group(2) and value < 1000 and k != "existing_emi":     # "income 2" is no amount
+                continue
+            facts[k], amounts[k] = inr(value), value
+            taken.append((m.start(), m.end()))
+            break
+    if m := _CIBIL.search(t):
+        score = int(m.group(1))
+        if 300 <= score <= 900:
+            facts["cibil"], amounts["cibil"] = str(score), float(score)
+    if m := _AGE.search(t):
+        age = int(m.group(1) or m.group(2))
+        if 18 <= age <= 80:
+            facts["age"], amounts["age"] = f"{age} years", float(age)
+    if m := _TENURE.search(t):
+        facts["tenure"] = f"{m.group(1)} {m.group(2).lower()}"
+    if m := _ROI.search(t):
+        facts["interest_rate"] = f"{m.group(1)}%"
+    if m := _VINTAGE.search(t):
+        facts["business_vintage"] = f"{m.group(1) or m.group(2)} years"
+    return facts, amounts
+
+
+def is_question(text: str) -> bool:
+    return "?" in text or bool(_QUESTION_START.search(text))
+
+
+def loan_related(text: str, facts: Dict[str, str]) -> bool:
+    return bool(facts or _LOAN_WORDS.search(text) or entities.find_banks(text) or entities.find_metrics(text))
+
+
+# ------------------------------------------------------------------ resolution
+@dataclass
+class Resolution:
+    """How a message relates to the conversation's loan cases, and what it changes.
+
+    relation:  followup   about the active case (or the case it names: switched)
+               new        opens a new case
+               general    not a loan question (no case is applied)
+               clarify    names a case that cannot be told apart: one short question back (direct)
+               none       nothing to apply (no case yet, nothing that opens one)
+    """
+    question: str
+    relation: str = "none"
+    case: Optional[LoanCase] = None                 # the case this message is about (after commit: as stored)
+    cases: List[LoanCase] = field(default_factory=list)
+    switched: bool = False                          # the message named another case of the chat
+    stated: Dict[str, str] = field(default_factory=dict)        # details to store on the case
+    amounts: Dict[str, float] = field(default_factory=dict)
+    asked: Dict[str, str] = field(default_factory=dict)         # details the question asks about (not stored)
+    hypothetical: Dict[str, str] = field(default_factory=dict)  # what-if values (never stored)
+    carried: Dict[str, str] = field(default_factory=dict)       # copied from the same customer's other case
+    correction: bool = False
+    changes: List[loan_cases.Change] = field(default_factory=list)
+    direct: str = ""
+    options: List[str] = field(default_factory=list)
+    reason: str = ""
+    user_id: Optional[int] = None
+    conversation_id: Optional[str] = None
+    committed: bool = False
+
+    # -------------------------------------------------------------- what the answer gets
+    @property
+    def applies(self) -> bool:
+        """The case is used for this message (search, answer, calculation)."""
+        return self.case is not None and self.relation in ("followup", "new")
+
+    @property
+    def facts_only(self) -> bool:
+        """The message only gives details ("Customer monthly income is 2 lakh."): the app notes them, nothing is
+        searched."""
+        q = self.question
+        return (self.applies and bool(self.stated) and not self.hypothetical and not is_question(q)
+                and not _ASKS.search(q) and not entities.find_banks(q))
+
+    def details(self) -> Dict[str, str]:
+        """The case's current details (stored, or for a case that could not be stored, this message's)."""
+        if not self.case:
+            return {}
+        return {**self.case.facts}
+
+    def search_context(self) -> Dict[str, str]:
+        """What the knowledge-base search adds to a follow-up: the case's subject, with what this message asks about
+        (or supposes) in its place. Never a figure."""
+        if not self.applies:
+            return {}
+        out = {k: v for k, v in self.details().items() if k in _SUBJECT}
+        for k, v in {**self.asked, **self.hypothetical}.items():
+            if k in _SUBJECT:
+                out[k] = v
+        return out
+
+    def loan_type(self) -> str:
+        from app.rag.questionnaire import LOAN_TYPES
+        lt = self.search_context().get("loan_type", "")
+        return lt if lt in LOAN_TYPES else ""
+
+    def figures_line(self) -> str:
+        """The partner's figures for this case, as they stated them ("Loan type: LAP; Monthly Income: ₹2,00,000")."""
+        d = self.details()
+        d.update({k: v for k, v in self.hypothetical.items()})
+        parts = [f"{label(k)}: {d[k]}" for k, _ in loan_cases.FIELDS if d.get(k)]
+        return "; ".join(parts)
+
+    def calc_question(self, question: str) -> str:
+        """A calculation request with the case's figures the partner gave earlier ("Calculate eligibility" ->
+        "... (case details given earlier in this chat: Loan Type: LAP; Monthly Income: ₹2,00,000 ...)")."""
+        line = self.figures_line()
+        has_figure = any(self.details().get(k) for k in _FIGURE_FIELDS + ("cibil",))
+        return f"{question}\n(Case details given earlier in this chat: {line})" if self.applies and has_figure else question
+
+    def section(self) -> Optional[Tuple[str, str]]:
+        if not self.applies:
+            return None
+        case, d = self.case, self.details()
+        total = max(len(self.cases), case.ordinal)
+        lines = [f"Case {case.ordinal}" + (f" of {total}" if total > 1 else "") + f": {case.label()}"]
+        if case.original_question and case.original_question.strip() != self.question.strip():
+            lines.append(f"Original question: {case.original_question[:400]}")
+        for k, _ in loan_cases.FIELDS:
+            if d.get(k):
+                note = " (carried from the same customer's other case)" if k in self.carried else ""
+                lines.append(f"- {label(k)}: {d[k]}{note}")
+        if case.missing():
+            lines.append(f"- Not given yet (never assume them): {', '.join(case.missing())}")
+        if self.changes:
+            upd = [c.text() for c in self.changes if c.old is not None]
+            if upd:
+                lines.append("Updated by this message (the earlier value is no longer used): " + "; ".join(upd)
+                             + ". Mention this update in one short line at the start of the answer.")
+        if self.asked:
+            lines.append("This message asks about: " + "; ".join(
+                f"{label(k)} {v}" + (f" (the case's recorded {label(k).lower()} is {d[k]})" if d.get(k) and d[k] != v else "")
+                for k, v in self.asked.items()) + ". Answer for what it asks; the case's details are unchanged.")
+        if self.hypothetical:
+            lines.append("HYPOTHETICAL in this message (not the customer's recorded details; label the answer as a "
+                         "scenario): " + "; ".join(f"{label(k)} {v}" + (f" instead of {d[k]}" if d.get(k) else "")
+                                                   for k, v in self.hypothetical.items()))
+        lines.append("Answer the new message for this case. Use only these case details for the customer; details of "
+                     "other customers or cases in the conversation do not apply. Lender conditions come only from the "
+                     "knowledge-base passages, separately for each lender.")
+        return "ACTIVE LOAN CASE (from this conversation; the partner does not need to repeat it)", "\n".join(lines)
+
+    def text(self) -> str:
+        s = self.section()
+        return s[1] if s else ""
+
+    def noted_reply(self) -> str:
+        """The app's reply to a message that only gives details."""
+        case = self.case
+        total = max(len(self.cases), case.ordinal)
+        head = f"Noted for Case {case.ordinal}" + (f" of {total}" if total > 1 else "") + f" ({case.label()}):"
+        new = [c for c in self.changes if c.old is None]
+        upd = [c for c in self.changes if c.old is not None]
+        lines = [head] + [f"- {label(c.field)}: {c.value}" for c in new]
+        lines += [f"- {label(c.field)} updated: {c.old} → {c.value} (the earlier value is kept in the case history "
+                  "and no longer used)" for c in upd]
+        if not self.changes:
+            lines.append("- No change: " + "; ".join(f"{label(k)} {v}" for k, v in self.stated.items())
+                         + " (already recorded).")
+        missing = case.missing()
+        nxt = ("\n\nAsk me to calculate eligibility, or any lender question for this case."
+               + (f" Still not given: {', '.join(missing)}." if missing else ""))
+        return "\n".join(lines) + nxt
+
+    def event(self) -> Optional[dict]:
+        """The chat's context indicator (subject only; no customer figures)."""
+        if not self.applies:
+            return None
+        total = max(len(self.cases), self.case.ordinal)
+        out = self.case.chip(total)
+        out["updated"] = [label(c.field) for c in self.changes]
+        out["new"] = self.relation == "new"
+        out["switched"] = self.switched
+        return out
+
+    def trace(self) -> dict:
+        return {"relation": self.relation, "reason": self.reason, "case": self.case.id if self.case else None,
+                "ordinal": self.case.ordinal if self.case else None, "switched": self.switched,
+                "stated": sorted(self.stated), "asked": self.asked, "hypothetical": sorted(self.hypothetical),
+                "carried": sorted(self.carried), "correction": self.correction,
+                "changes": [{"field": c.field, "replaced": c.old is not None, "kind": c.kind} for c in self.changes],
+                "search_context": self.search_context()}
+
+    # -------------------------------------------------------------- adjustments before commit
+    def suppose(self):
+        """The follow-up router read the message as a what-if: its details are a scenario, not stored."""
+        for k, v in self.stated.items():
+            self.hypothetical.setdefault(k, v)
+        self.stated, self.amounts = {}, {}
+
+    def absorb(self, fields: Dict[str, str], new_customer: bool = False):
+        """Details the customer-profile reader extracted (a better reading than the patterns for a whole profile).
+        new_customer: the message describes a customer; if it contradicts the active case's details it is a new case
+        (a partner describes the next customer without saying "another")."""
+        if self.committed or self.relation in ("general", "clarify"):
+            return
+        mapped = {("property_location" if k == "location" else k): str(v).strip() for k, v in (fields or {}).items()
+                  if k in loan_cases.LABELS or k == "location"}
+        mapped = {k: v for k, v in mapped.items() if v and v.lower() not in ("none", "not provided", "nil", "no")}
+        if not mapped:
+            return
+        if new_customer and self.relation == "followup" and self.case and not self.correction and not _SAME.search(self.question):
+            cur = self.case.facts
+            clash = [k for k, v in mapped.items() if cur.get(k) and loan_cases._norm(cur[k]) != loan_cases._norm(v)
+                     and not (k in self.amounts and self.case.amounts.get(k) == amount_of(v))]
+            if clash:
+                self.relation, self.case, self.switched = "new", None, False
+                self.reason = "a customer profile that differs from the active case: " + ", ".join(clash)
+                self.stated, self.amounts, self.asked = {}, {}, {}
+        for k, v in mapped.items():
+            if k not in self.stated or new_customer:
+                self.stated[k] = v
+                a = amount_of(v) if k in _FIGURE_FIELDS else None
+                if a is not None:
+                    self.amounts[k] = a
+            self.asked.pop(k, None)
+        if self.relation == "none":
+            self.relation, self.reason = "new", "a customer profile"
+
+    def detachable(self) -> bool:
+        """A follow-up that adds nothing to the case and names no case: the router may still read it as a separate
+        question ("explain FOIR"), and then the case is not applied."""
+        return self.relation == "followup" and not self.switched and not self.changes and not self.stated
+
+    def detach(self, why: str):
+        self.relation, self.reason = "general", why
+
+    def add(self, fields: Dict[str, str]):
+        """After commit: details read later in the answer (the customer-profile reader, the follow-up router's
+        updated customer) are stored on the case too."""
+        if not (self.committed and self.applies and self.case and self.case.id):
+            return
+        mapped = {("property_location" if k == "location" else k): str(v).strip() for k, v in (fields or {}).items()
+                  if (k in loan_cases.LABELS or k == "location") and str(v).strip()
+                  and str(v).strip().lower() not in ("none", "not provided", "nil", "no")}
+        mapped = {k: v for k, v in mapped.items() if not (k in self.case.facts and k in self.stated)}
+        amounts = {k: a for k, v in mapped.items() if k in _FIGURE_FIELDS and (a := amount_of(v)) is not None}
+        got = loan_cases.record(self.user_id, self.conversation_id, self.case.id, mapped, amounts,
+                                kind="correction" if self.correction else "stated", source=self.question)
+        if got:
+            self.changes += got
+            fresh = loan_cases.cases(self.user_id, self.conversation_id)
+            self.cases = fresh or self.cases
+            self.case = next((c for c in fresh if c.id == self.case.id), self.case)
+
+    # -------------------------------------------------------------- storing
+    def commit(self) -> "Resolution":
+        """Store what the message changes (a new case, a switched case, the stated details) and reload the case.
+        Without a stored conversation the case lives for this message only."""
+        if self.committed:
+            return self
+        self.committed = True
+        uid, cid = self.user_id, self.conversation_id
+        if self.relation == "new":
+            created = loan_cases.create(uid, cid, self.question)
+            base = self.case
+            self.case = created or LoanCase(id="", ordinal=len(self.cases) + 1, original_question=self.question,
+                                            active=True)
+            if created:
+                self.cases = self.cases + [created]
+            if self.carried and created:
+                loan_cases.record(uid, cid, created.id, self.carried, kind="carried",
+                                  source=f"same customer as case {base.ordinal}" if base else "")
+        elif self.relation == "followup" and self.switched and self.case and self.case.id:
+            loan_cases.activate(uid, cid, self.case.id)
+        if self.relation in ("followup", "new") and self.case is not None:
+            if self.case.id:
+                self.changes = loan_cases.record(uid, cid, self.case.id, self.stated, self.amounts,
+                                                 kind="correction" if self.correction else "stated",
+                                                 source=self.question)
+                fresh = loan_cases.cases(uid, cid)
+                self.cases = fresh or self.cases
+                self.case = next((c for c in fresh if c.id == self.case.id), self.case)
+            else:                                   # not stored (no conversation): this message's details only
+                self.case.facts.update({**self.carried, **self.stated})
+                self.changes = [loan_cases.Change(field=k, value=v) for k, v in self.stated.items()]
+        return self
+
+
+def _pick(cases: List[LoanCase], active: Optional[LoanCase], question: str) -> Tuple[str, Optional[LoanCase], str]:
+    """(relation, case, why) for a message that points at a case by number, "the other one" or "another customer"."""
+    m = _ORDINAL.search(question)
+    if m:
+        n = _ORDINALS.get((m.group(1) or "").lower()) or int(m.group(2))
+        if 1 <= n <= len(cases):
+            return "followup", cases[n - 1], f"names case {n}"
+        if n == len(cases) + 1:
+            return "new", None, f"names case {n}, a new one"
+        return "clarify", None, f"names case {n}; the chat has {len(cases)}"
+    if _OTHER.search(question) and cases:
+        others = [c for c in cases if active is None or c.id != active.id]
+        if len(others) == 1:
+            return "followup", others[0], "the other case"
+        return "clarify", None, "'the other / earlier customer' with several cases"
+    if _NEW.search(question):
+        return "new", None, "a new customer or case"
+    return "", None, ""
+
+
+def _clarify_text(cases: List[LoanCase]) -> Tuple[str, List[str]]:
+    listed = "; ".join(f"Case {c.ordinal}: {c.label()}" for c in cases)
+    return (f"Which customer do you mean? This chat has {len(cases)} cases: {listed}.",
+            [f"Case {c.ordinal}: {c.label()}"[:40] for c in cases[:3]])
+
+
+def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optional[str] = None) -> Resolution:
+    """Place a New Chat message against the conversation's loan cases (nothing is stored until commit())."""
+    cases = loan_cases.cases(user_id, conversation_id)
+    active = next((c for c in cases if c.active), cases[-1] if cases else None)
+    res = Resolution(question=question, cases=cases, case=active, user_id=user_id, conversation_id=conversation_id)
+    q = spelling.fix(question or "")
+    facts, amounts = read(q)
+    hypo = bool(_HYPOTHETICAL.search(q))
+    res.correction = bool(_CORRECTION.search(q)) and not hypo
+
+    rel, target, why = _pick(cases, active, q)
+    if rel == "clarify":
+        res.relation, res.case, res.reason = "clarify", None, why
+        res.direct, res.options = _clarify_text(cases)
+        return res
+    if rel == "followup":
+        res.relation, res.case, res.reason = "followup", target, why
+        res.switched = active is None or target.id != active.id
+    elif rel == "new":
+        res.relation, res.case, res.reason = "new", None, why
+    elif not loan_related(q, facts):
+        res.relation, res.reason = ("general" if cases else "none"), "not a loan question"
+        return res
+    elif active is None:
+        opens = facts.get("loan_type") or any(k in facts for k in _FIGURE_FIELDS + ("cibil",)) or \
+            (facts.get("employment") and facts.get("property_location"))
+        res.relation, res.reason = ("new", "opens the first case") if opens else ("none", "nothing that opens a case")
+        if not opens:
+            return res
+    else:
+        lt, cur = facts.get("loan_type"), active.get("loan_type")
+        if lt and cur and lt != cur and not hypo and not _SAME.search(q):
+            res.relation, res.case, res.reason = "new", None, f"another product ({lt}; the case is {cur})"
+        elif lt and cur and lt != cur and not hypo:
+            res.relation, res.case, res.reason = "new", None, f"the same customer for {lt}"
+            res.carried = {k: v for k, v in active.facts.items() if k in _CUSTOMER_FIELDS}
+        else:
+            res.relation, res.reason = "followup", "about the active case"
+
+    if hypo:
+        res.hypothetical = facts
+        return res
+    opening = res.relation == "new" or (res.case is not None and not res.case.facts)
+    # "the property is commercial" states a fact; "which banks accept commercial property?" or "need bankers in
+    # Mumbai" asks about one
+    asserted = bool(_ASSERTS.search(q)) or not (is_question(q) or _ASKS.search(q) or _REQUEST.search(q))
+    for k, v in facts.items():
+        if k in _SUBJECT and not opening and not asserted:
+            if not res.case or res.case.get(k) != v:
+                res.asked[k] = v                  # "which banks accept commercial property?"
+        else:
+            res.stated[k] = v
+            if k in amounts:
+                res.amounts[k] = amounts[k]
+    if res.relation == "new" and res.carried:
+        res.carried = {k: v for k, v in res.carried.items() if k not in res.stated}
+    return res

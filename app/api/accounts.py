@@ -165,6 +165,18 @@ def conversation_get(cid: str, user=Depends(current_user)):
     return {**conv, "data": source_policy.conversation_for(user, conv["data"])}   # also cleans chats saved earlier
 
 
+@router.get("/conversations/{cid}/cases")
+def conversation_cases(cid: str, user=Depends(current_user)):
+    """The chat's loan cases (app/services/loan_cases.py): the active one's context chip, and every case's details
+    with their history, for the chat's owner only."""
+    if not accounts.owns_conversation(user["id"], cid):
+        raise HTTPException(404, "Conversation not found.")
+    from app.services import loan_cases
+    cases = loan_cases.cases(user["id"], cid)
+    act = next((c for c in cases if c.active), None)
+    return {"active": act.chip(len(cases)) if act else None, "cases": [c.public() for c in cases]}
+
+
 @router.patch("/conversations/{cid}")
 def conversation_update(cid: str, body: ConversationPatch, user=Depends(current_user)):
     try:

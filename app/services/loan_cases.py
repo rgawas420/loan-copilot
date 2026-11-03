@@ -1,0 +1,287 @@
+"""Loan cases of a New Chat conversation: the structured memory of each customer / loan the partner discusses, kept
+apart from the chat messages themselves (which the conversation keeps, unchanged).
+
+A case is a set of facts (loan type, employment, city, income, property value ...), each with the message it came
+from and when. A changed value never overwrites the old one: the old row is marked superseded by the new one, so
+the case's history shows every value it had. What-if values are never stored (app/rag/case_memory.py decides).
+One case per conversation is active: the one the latest loan question was about.
+
+Cases belong to one user and one conversation: every read and write filters by both, and nothing is written for a
+conversation the user does not own. Deleting the conversation (or the user) deletes its cases. Without a
+conversation id (API, golden tests) nothing is stored.
+"""
+import logging
+import re
+import uuid
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+from app.services import accounts, sqldb
+
+log = logging.getLogger(__name__)
+_ready = False
+MAX_CASES = 20                      # per conversation; the oldest stay readable, a new one is still added
+
+# field -> label, in the order a case is shown
+FIELDS = [("loan_type", "Loan Type"), ("employment", "Employment"), ("property_location", "Location"),
+          ("monthly_income", "Monthly Income"), ("annual_income", "Annual Income"),
+          ("annual_turnover", "Annual Turnover"), ("business_vintage", "Business Vintage"),
+          ("property_type", "Property Type"), ("property_value", "Property Value"),
+          ("loan_amount", "Required Loan"), ("cibil", "CIBIL"), ("existing_emi", "Existing EMI"),
+          ("existing_outstanding", "Existing Loan Outstanding"), ("tenure", "Tenure"),
+          ("interest_rate", "Interest Rate / ROI"), ("age", "Age"), ("co_applicant_income", "Co-applicant Income")]
+LABELS = dict(FIELDS)
+# shown in the chat's context chip: what the case is about, never a customer's figures
+CHIP = ("loan_type", "employment", "property_location", "property_type")
+# not yet given: asked about when an answer needs them (an eligibility calculation, a lender's criteria)
+WANTED = ("monthly_income", "cibil", "existing_emi", "loan_amount", "property_value", "property_type")
+
+
+def init_db():
+    global _ready
+    with closing(accounts._conn()) as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS loan_cases(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+            conversation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, original_question TEXT,
+            active INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, updated TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS loan_cases_conv ON loan_cases(user_id, conversation_id, ordinal);
+        CREATE TABLE IF NOT EXISTS loan_case_facts(id TEXT PRIMARY KEY, case_id TEXT NOT NULL, user_id INTEGER NOT NULL,
+            field TEXT NOT NULL, value TEXT NOT NULL, amount REAL, kind TEXT NOT NULL, source TEXT,
+            created TEXT NOT NULL, superseded_by TEXT, superseded_at TEXT);
+        CREATE INDEX IF NOT EXISTS loan_case_facts_case ON loan_case_facts(case_id, created);
+        """)
+        c.commit()
+    _ready = True
+
+
+def _ensure():
+    if not _ready:
+        init_db()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def label(key: str) -> str:
+    return LABELS.get(key, key.replace("_", " ").title())
+
+
+@dataclass
+class Change:
+    """One fact written by a message: new (old is None) or a replaced value."""
+    field: str
+    value: str
+    old: Optional[str] = None
+    kind: str = "stated"            # stated | correction | carried (copied from another case of this customer)
+
+    def text(self) -> str:
+        return (f"{label(self.field)} {self.old} → {self.value}" if self.old is not None
+                else f"{label(self.field)} {self.value}")
+
+
+@dataclass
+class LoanCase:
+    id: str
+    ordinal: int
+    original_question: str = ""
+    active: bool = False
+    created: str = ""
+    updated: str = ""
+    facts: Dict[str, str] = field(default_factory=dict)          # field -> current value
+    amounts: Dict[str, float] = field(default_factory=dict)      # field -> current value in rupees / number
+    history: List[dict] = field(default_factory=list)            # every fact row, oldest first
+
+    def get(self, key: str) -> str:
+        return self.facts.get(key, "")
+
+    def label(self) -> str:
+        """"LAP · Self-employed · Pune": what the case is about (no figures)."""
+        return " · ".join(self.facts[k] for k in CHIP if self.facts.get(k)) or f"Case {self.ordinal}"
+
+    def figures(self) -> Dict[str, str]:
+        return {k: v for k, v in self.facts.items() if k not in CHIP}
+
+    def missing(self) -> List[str]:
+        return [label(k) for k in WANTED if not self.facts.get(k)]
+
+    def replaced(self) -> List[dict]:
+        """Earlier values that a later one replaced (field, value, when, by)."""
+        return [h for h in self.history if h["superseded_by"]]
+
+    def public(self) -> dict:
+        """For the case's owner (API): the facts, their sources and what was replaced."""
+        return {"id": self.id, "ordinal": self.ordinal, "label": self.label(), "active": self.active,
+                "original_question": self.original_question, "created": self.created, "updated": self.updated,
+                "facts": [{"field": k, "label": label(k), "value": self.facts[k]} for k, _ in FIELDS if k in self.facts],
+                "history": [{"field": h["field"], "label": label(h["field"]), "value": h["value"], "kind": h["kind"],
+                             "source": h["source"], "created": h["created"],
+                             "superseded": bool(h["superseded_by"]), "superseded_at": h["superseded_at"]}
+                            for h in self.history]}
+
+    def chip(self, total: int) -> dict:
+        """The chat's context indicator: the case's subject only, never income or other figures."""
+        return {"id": self.id, "ordinal": self.ordinal, "total": total, "label": self.label(),
+                "items": [{"label": label(k), "value": self.facts[k]} for k in CHIP if self.facts.get(k)]}
+
+
+def _owned(user_id: Optional[int], conversation_id: Optional[str]) -> bool:
+    return bool(user_id and conversation_id and accounts.owns_conversation(user_id, conversation_id))
+
+
+def _load(c, rows) -> List[LoanCase]:
+    cases = {r["id"]: LoanCase(id=r["id"], ordinal=r["ordinal"], original_question=r["original_question"] or "",
+                               active=bool(r["active"]), created=r["created"], updated=r["updated"]) for r in rows}
+    if not cases:
+        return []
+    marks = ",".join("?" * len(cases))
+    for f in c.execute(f"SELECT * FROM loan_case_facts WHERE case_id IN ({marks}) ORDER BY created",
+                       list(cases)).fetchall():
+        case = cases[f["case_id"]]
+        case.history.append({k: f[k] for k in ("id", "field", "value", "amount", "kind", "source", "created",
+                                                "superseded_by", "superseded_at")})
+        if not f["superseded_by"]:
+            case.facts[f["field"]] = f["value"]
+            if f["amount"] is not None:
+                case.amounts[f["field"]] = f["amount"]
+            else:
+                case.amounts.pop(f["field"], None)
+    return sorted(cases.values(), key=lambda x: x.ordinal)
+
+
+def cases(user_id: Optional[int], conversation_id: Optional[str]) -> List[LoanCase]:
+    """The conversation's cases, first one first (this user's only)."""
+    if not user_id or not conversation_id:
+        return []
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            rows = c.execute("SELECT * FROM loan_cases WHERE user_id=? AND conversation_id=? ORDER BY ordinal",
+                             (user_id, conversation_id)).fetchall()
+            return _load(c, rows)
+    except Exception:
+        log.exception("Could not read the loan cases")
+        return []
+
+
+def create(user_id: Optional[int], conversation_id: Optional[str], question: str) -> Optional[LoanCase]:
+    """A new case, made the active one; None without an owned conversation (or when storing failed: storing never
+    breaks an answer)."""
+    if not _owned(user_id, conversation_id):
+        return None
+    try:
+        _ensure()
+        now = _now()
+        with closing(accounts._conn()) as c:
+            n = c.execute("SELECT COALESCE(MAX(ordinal), 0) AS n FROM loan_cases WHERE user_id=? AND conversation_id=?",
+                          (user_id, conversation_id)).fetchone()["n"]
+            c.execute("UPDATE loan_cases SET active=0 WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
+            cid = uuid.uuid4().hex
+            c.execute("INSERT INTO loan_cases(id, user_id, conversation_id, ordinal, original_question, active, created, "
+                      "updated) VALUES (?,?,?,?,?,1,?,?)",
+                      (cid, user_id, conversation_id, n + 1, question[:2000], now, now))
+            c.commit()
+        return LoanCase(id=cid, ordinal=n + 1, original_question=question[:2000], active=True, created=now, updated=now)
+    except Exception:
+        log.exception("Could not create the loan case")
+        return None
+
+
+def activate(user_id: Optional[int], conversation_id: Optional[str], case_id: str) -> bool:
+    if not _owned(user_id, conversation_id):
+        return False
+    try:
+        _ensure()
+        with closing(accounts._conn()) as c:
+            if c.execute("SELECT 1 FROM loan_cases WHERE id=? AND user_id=? AND conversation_id=?",
+                         (case_id, user_id, conversation_id)).fetchone() is None:
+                return False
+            c.execute("UPDATE loan_cases SET active=CASE WHEN id=? THEN 1 ELSE 0 END WHERE user_id=? AND conversation_id=?",
+                      (case_id, user_id, conversation_id))
+            c.commit()
+        return True
+    except Exception:
+        log.exception("Could not switch the active loan case")
+        return False
+
+
+def _norm(v: str) -> str:
+    return re.sub(r"[\s,₹.\-_/]+", "", str(v).lower()).replace("rs", "")
+
+
+def record(user_id: Optional[int], conversation_id: Optional[str], case_id: str, facts: Dict[str, str],
+           amounts: Optional[Dict[str, float]] = None, kind: str = "stated", source: str = "") -> List[Change]:
+    """Write facts to a case. A value equal to the current one changes nothing; a different one supersedes it
+    (kept in the history). Returns what changed."""
+    if not facts or not _owned(user_id, conversation_id):
+        return []
+    amounts = amounts or {}
+    out: List[Change] = []
+    try:
+        _ensure()
+        now = _now()
+        with closing(accounts._conn()) as c:
+            if c.execute("SELECT 1 FROM loan_cases WHERE id=? AND user_id=? AND conversation_id=?",
+                         (case_id, user_id, conversation_id)).fetchone() is None:
+                return []
+            for key, value in facts.items():
+                value = str(value).strip()[:200]
+                if not value:
+                    continue
+                cur = c.execute("SELECT id, value, amount FROM loan_case_facts WHERE case_id=? AND field=? AND "
+                                "superseded_by IS NULL", (case_id, key)).fetchone()
+                amount = amounts.get(key)
+                if cur is not None and (_norm(cur["value"]) == _norm(value) or
+                                        (amount is not None and cur["amount"] is not None and
+                                         abs(cur["amount"] - amount) < 0.5)):
+                    continue
+                fid = uuid.uuid4().hex
+                c.execute("INSERT INTO loan_case_facts(id, case_id, user_id, field, value, amount, kind, source, created) "
+                          "VALUES (?,?,?,?,?,?,?,?,?)", (fid, case_id, user_id, key, value, amount, kind,
+                                                         source[:500], now))
+                if cur is not None:
+                    c.execute("UPDATE loan_case_facts SET superseded_by=?, superseded_at=? WHERE id=?",
+                              (fid, now, cur["id"]))
+                out.append(Change(field=key, value=value, old=cur["value"] if cur is not None else None, kind=kind))
+            if out:
+                c.execute("UPDATE loan_cases SET updated=? WHERE id=?", (now, case_id))
+            c.commit()
+    except Exception:
+        log.exception("Could not store the loan case details")
+        return []
+    return out
+
+
+def forget(user_id: int, conversation_id: str, c=None):
+    """Delete a conversation's cases (when the conversation is deleted). c: the caller's open connection."""
+    def run(conn):
+        if not sqldb.table_exists(conn, "loan_cases"):
+            return
+        ids = [r["id"] for r in conn.execute("SELECT id FROM loan_cases WHERE user_id=? AND conversation_id=?",
+                                             (user_id, conversation_id)).fetchall()]
+        if ids:
+            conn.execute(f"DELETE FROM loan_case_facts WHERE case_id IN ({','.join('?' * len(ids))})", ids)
+        conn.execute("DELETE FROM loan_cases WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
+    if c is not None:
+        run(c)
+        return
+    with closing(accounts._conn()) as conn:
+        run(conn)
+        conn.commit()
+
+
+def forget_user(user_id: int, c=None):
+    """Delete every case of a user (when the account is deleted)."""
+    def run(conn):
+        if not sqldb.table_exists(conn, "loan_cases"):
+            return
+        conn.execute("DELETE FROM loan_case_facts WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM loan_cases WHERE user_id=?", (user_id,))
+    if c is not None:
+        run(c)
+        return
+    with closing(accounts._conn()) as conn:
+        run(conn)
+        conn.commit()

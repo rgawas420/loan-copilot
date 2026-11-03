@@ -65,6 +65,7 @@ class Plan:
     rewrite: str = "none"                       # none | rules | llm | llm rejected: <why> | llm failed
     loan_type: Optional[str] = None
     carried: Dict[str, List[str]] = field(default_factory=dict)
+    case: Dict[str, str] = field(default_factory=dict)      # the chat's loan case applied (app/rag/case_memory.py)
 
     def to_dict(self):
         return asdict(self)
@@ -132,30 +133,55 @@ def _rewrite_ok(question: str, history_text: str, new: str, translated: bool = F
     return None
 
 
+def _case_bits(case: Dict[str, str]) -> List[str]:
+    """"LAP", "Self-employed customer", "Commercial property", "Pune": the case's subject as search words."""
+    bits = [case.get("loan_type", "")]
+    bits.append(f"{case['employment']} customer" if case.get("employment") else "")
+    bits.append(f"{case['property_type']} property" if case.get("property_type") else "")
+    bits.append(case.get("property_location", ""))
+    return [b for b in bits if b]
+
+
 def understand(question: str, history: Optional[list] = None, loan_type: Optional[str] = None,
-               use_llm: bool = True) -> Plan:
+               use_llm: bool = True, case: Optional[Dict[str, str]] = None) -> Plan:
+    """case: the subject of the chat's loan case this question belongs to (loan type, employment, property type,
+    city; never a figure). A follow-up that names no product is searched for the case's product, and the case's
+    product wins over one carried from the conversation (which may be another customer's)."""
     known = _known()
     banks = entities.find_banks(question, known["banks"])
     products = entities.find_products(question, known["products"])
     metrics = entities.find_metrics(question)
     followup = entities.is_followup(question, history)
     standalone, how, carried = question.strip(), "none", {}
+    case = {k: v for k, v in (case or {}).items() if v}
+    case_bits = _case_bits(case)
+    if case_bits:
+        if not products and (p := entities.find_products(case.get("loan_type", ""))):
+            carried["products"] = p[:1]
+            products = products + p[:1]
+        missing = [b for b in case_bits if b.lower() not in question.lower()]
+        if missing:
+            standalone = f"{question.strip()} (for the loan case in this chat: {', '.join(missing)})"
+            how = "rules"
     prior = _user_turns(history)
     if followup and prior:
         prior_text = " ".join(prior)
+        hist = {}
         if not banks and (b := entities.find_banks(prior_text, known["banks"])):
-            carried["banks"] = b[-1:]
+            hist["banks"] = b[-1:]
         if not products and (p := entities.find_products(prior_text, known["products"])):
-            carried["products"] = p[-1:]
+            hist["products"] = p[-1:]
         if not metrics and (m := entities.find_metrics(prior[-1])):
-            carried["metrics"] = m
-        if carried:
-            banks = banks + carried.get("banks", [])
-            products = products + carried.get("products", [])
-            metrics = metrics + carried.get("metrics", [])
+            hist["metrics"] = m
+        if hist:
+            banks = banks + hist.get("banks", [])
+            products = products + hist.get("products", [])
+            metrics = metrics + hist.get("metrics", [])
+            carried.update(hist)
             about = "; ".join(f"{k[:-1]}: {', '.join(METRICS[x]['search'] if k == 'metrics' else x for x in v)}"
                               for k, v in carried.items())
-            standalone = f"{question.strip()} (follow-up to: {prior[-1]}; {about})"
+            case_note = standalone[len(question.strip()):] if case_bits else ""
+            standalone = f"{question.strip()} (follow-up to: {prior[-1]}; {about}){case_note}"
             how = "rules"
 
     queries = []
@@ -164,9 +190,12 @@ def understand(question: str, history: Optional[list] = None, loan_type: Optiona
     llm = get_llm("fast") if use_llm and s.rag_query_rewrite else None
     from app.rag import language
     translate = language.needs_translation(language.detect(question))   # the knowledge base is in English
-    if llm is not None and ((followup and prior) or translate or _needs_llm_rewrite(question, banks, products, metrics)):
+    if llm is not None and ((followup and prior) or translate or _needs_llm_rewrite(question, banks, products, metrics)
+                            or (case_bits and how == "rules")):
         conv = "\n".join(f"{m.get('role', 'user').upper()}: {str(m.get('text', ''))[:400]}"
                          for m in (history or [])[-MAX_HISTORY_TURNS:])
+        case_line = (f"\nLOAN CASE THIS QUESTION BELONGS TO (from earlier in the chat): {', '.join(case_bits)}\n"
+                     if case_bits else "")
         try:
             from app.rag.metering import purpose
             with purpose("query_rewrite"):
@@ -182,14 +211,17 @@ Rules:
 - search_query: the important keywords (bank, product, the fact asked for), no filler words.
 - If the question is not in English (e.g. Marathi or Hindi), translate it: write standalone_question and
   search_query in English, with bank and product names in their usual English form.
+- If a LOAN CASE is given and the question is about it (it names no other product or customer), resolve the
+  question for that case: its loan product, customer type and property type. Add no amounts or figures.
 
 CONVERSATION:
 {conv or '(none)'}
-
+{case_line}
 QUESTION: {question}
 
 Return JSON only: {{"standalone_question": "...", "search_query": "..."}}""")
-            why = _rewrite_ok(question, " ".join(prior), r.standalone_question + " " + r.search_query, translate)
+            why = _rewrite_ok(question, " ".join(prior + case_bits), r.standalone_question + " " + r.search_query,
+                              translate)
             if why:
                 how = f"llm rejected: {why}"
             else:
@@ -202,11 +234,14 @@ Return JSON only: {{"standalone_question": "...", "search_query": "..."}}""")
             log.warning("Query rewrite failed: %s", e)
             how = how if how != "none" else "llm failed"
     banks, products, metrics = (list(dict.fromkeys(x)) for x in (banks, products, metrics))
-    rules_query = _search_query(standalone if how == "llm" else question + " " + " ".join(carried.get("banks", []) + carried.get("products", [])),
-                                banks, products, metrics, loan_type)
+    # the case's customer / property type are search words; its city is not (policies rarely name one)
+    case_words = [b for b in case_bits if b != case.get("property_location")]
+    rules_query = _search_query(standalone if how == "llm" else " ".join(
+        [question] + carried.get("banks", []) + carried.get("products", []) + case_words), banks, products, metrics,
+        loan_type)
     queries = [q for q in dict.fromkeys([question.strip() if how == "none" else standalone, *queries, rules_query]) if q]
     return Plan(question=question.strip(), standalone=standalone, queries=queries[:3], banks=banks, products=products,
-                metrics=metrics, followup=followup, rewrite=how, loan_type=loan_type, carried=carried)
+                metrics=metrics, followup=followup, rewrite=how, loan_type=loan_type, carried=carried, case=case)
 
 
 # ------------------------------------------------------------------ candidates

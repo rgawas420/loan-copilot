@@ -19,8 +19,8 @@ from app.api.support import router as support_router
 from app.api.answer_quality import router as answer_quality_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
-from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, rag_debug,
-                          recommendations, spend, support, teams, usage)
+from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, loan_cases,
+                          rag_debug, recommendations, spend, support, teams, usage)
 from app.services.audit import init_db
 
 setup_logging()
@@ -39,6 +39,7 @@ rag_debug.init_db()
 feedback.init_db()
 ads.init_db()
 recommendations.init_db()
+loan_cases.init_db()                  # New Chat loan case memory
 support.init_db()                     # Help & Support conversations (after accounts and teams: it joins their tables)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)

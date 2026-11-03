@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (attachment_search, bankers, calc_question, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (attachment_search, bankers, calc_question, case_memory, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, policy_gap, retrieval, smalltalk, states, typed_calc, websearch)
 from langchain_core.documents import Document
 
@@ -141,10 +141,13 @@ class Prepared:
     """Everything decided before generation: retrieval, context, prompt and whether to answer at all."""
 
     def __init__(self, mode, question, case, result, loan_type, history, attachments, partial, use_llm=True, profile=None,
-                 lang=None, asked=None, typed=None):
+                 lang=None, asked=None, typed=None, memory=None):
         # lang / asked: a Marathi or Hindi question arrives here translated to English (routing and search need
         # English); lang is the language to answer in, asked the partner's own words
+        # memory: the chat's loan case this question is about (app/rag/case_memory.py), or None
         self.asked = asked or question
+        self.memory = memory if memory is not None and memory.applies else None
+        self.case_trace = memory.trace() if memory is not None else None     # also when no case applied (why not)
         self.mode, self.question, self.profile, self.bankers, self.facts = mode, question, profile, None, None
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
@@ -208,8 +211,9 @@ class Prepared:
                 self.retrieval = retrieval.retrieve(profile.search, [], profile.loan_type or loan_type, use_llm,
                                                     supporting=True)
         else:
-            lt = loan_type or self.case.get("loan_type")
-            plan = retrieval.understand(question, self.history, lt, use_llm)
+            lt = loan_type or self.case.get("loan_type") or (self.memory.loan_type() if self.memory else "") or None
+            plan = retrieval.understand(question, self.history, lt, use_llm,
+                                        case=self.memory.search_context() if self.memory else None)
             # "Bajaj home loan RM in Pune": the banker directory answers (de-duplicated, newest list first)
             # instead of raw spreadsheet rows, which repeat each banker once per monthly list and copy. Otherwise
             # a question asking for rows (codes, payouts, counts) gets the exact rows. Both are decided before the
@@ -306,7 +310,9 @@ class Prepared:
         if self.survey and self.survey.bankers:
             bankers.number(self.survey.bankers, self.refs)
         profile = self.profile
-        sections = ((_ask_sections(self.case, self._result or {}) if self.mode == "ask" else [])
+        held = self.memory.section() if self.memory and not profile else None   # a profile shows its own table
+        sections = (([held] if held else [])
+                    + (_ask_sections(self.case, self._result or {}) if self.mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
                     + ([self.calculation.section()] if self.calculation else [])
                     + ([self.statement.section()] if self.statement else [])
@@ -362,7 +368,8 @@ class Prepared:
             sources = ([r for r in sources if not r.get("uncited")] if att else sources) + att
         if not self.not_found:
             sources = sources + self._app_sources()
-        allowed = self.question + "\n" + "\n".join(str(m.get("text", "")) for m in self.history) + "\n" + self.extra_text
+        allowed = (self.question + "\n" + "\n".join(str(m.get("text", "")) for m in self.history) + "\n" + self.extra_text
+                   + "\n" + (self.memory.case.original_question if self.memory else ""))
         figures = [] if self.not_found else grounding.verify_figures(answer, self.context, allowed)
         contacts = [] if self.not_found else grounding.verify_contacts(answer, self.context)
         return {"sources": sources, "unsupported_figures": figures, "contact_mismatches": contacts,
@@ -408,6 +415,7 @@ class Prepared:
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
+                "case_memory": self.case_trace,
                 "calculation": self.calculation.trace() if self.calculation else None,
                 "language": self.language, "draft": self.draft,
                 "asked": self.asked if self.asked != self.question else None,
@@ -814,6 +822,26 @@ def _route(mode: str, question: str, history, attachments, partial: str, user_id
     return route, history
 
 
+def _case_memory(mode: str, question: str, attachments, partial: str, user_id: Optional[int]):
+    """The chat's loan case for a knowledge-base message (app/rag/case_memory.py); None when not applicable or
+    reading the cases failed (then the message is answered as before)."""
+    if mode != "kb" or partial or attachments:
+        return None
+    try:
+        return case_memory.resolve(question, user_id, _conversation_id())
+    except Exception:
+        log.exception("Could not read the chat's loan cases")
+        return None
+
+
+def _case_direct(mode, question, memory, text, state, actions, user_id) -> Tuple[str, dict]:
+    """The app's own reply about the loan case (details noted, which case is meant)."""
+    info = {"state": state, "retry": False, "notice": "", "actions": actions}
+    _record_direct(mode, question, f"case memory: {memory.relation}", text, 0.0, user_id, "chat",
+                   extra={"case_memory": memory.trace(), "state": info})
+    return text, info
+
+
 def _conversation_id() -> Optional[str]:
     from app.services import rag_debug
     try:
@@ -938,20 +966,63 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if not partial and websearch.available() and websearch.is_web_question(question, attachments):
         yield from _stream_web(mode, question, history, user_id, llm, lang)
         return
-    typed = None
-    if _typed_calc(mode, question, history, attachments, partial):
-        yield "status", {"stage": "search", "text": "Working out the calculation"}
-        typed = typed_calc.run(question, history, asked)
+    # the chat's loan case: which one this message is about, and the details it gives (app/rag/case_memory.py)
+    memory = _case_memory(mode, question, attachments, partial, user_id)
+    if memory is not None and memory.relation == "clarify":
+        text, info = _case_direct(mode, question, memory, memory.direct, states.CLARIFICATION_REQUIRED,
+                                  [states.action(o, o) for o in memory.options], user_id)
+        yield "token", text
+        yield "sources", []
+        yield "state", info
+        return
+    calc_q = memory.calc_question(question) if memory is not None and memory.applies else question
+    calc_history = [] if memory is not None and memory.applies and len(memory.cases) > 1 else history
+    wants_calc = _typed_calc(mode, calc_q, calc_history, attachments, partial)
     prof, route = None, None
-    if typed is None and _is_profile(mode, question, attachments, partial):
+    profile_msg = not wants_calc and _is_profile(mode, question, attachments, partial)
+    if profile_msg:
         yield "status", {"stage": "search", "text": "Reading the customer profile"}
         prof = _read_profile(question)
+        if prof is not None and memory is not None:
+            memory.absorb(prof.fields, new_customer=True)
+    if memory is not None:
+        memory.commit()
+        if memory.applies:
+            calc_q = memory.calc_question(question)
+            if memory.case.id:                     # a stored case (a saved chat): the chat's context indicator
+                yield "case", memory.event()
+        if (not wants_calc and prof is None and memory.facts_only
+                and followup.active(history) is None):     # after a bankers answer the router updates the customer
+            text, info = _case_direct(mode, question, memory, memory.noted_reply(), states.MORE_INFORMATION_REQUIRED,
+                                      [states.action("Calculate eligibility", "Calculate eligibility"),
+                                       states.action("Suitable lenders", "Which lenders suit this case?")], user_id)
+            yield "token", text
+            yield "sources", []
+            yield "state", info
+            return
+    typed = None
+    if wants_calc:
+        yield "status", {"stage": "search", "text": "Working out the calculation"}
+        typed = typed_calc.run(calc_q, calc_history, asked)
+        if typed is None and _is_profile(mode, question, attachments, partial):     # nothing to compute after all
+            profile_msg = True
+            yield "status", {"stage": "search", "text": "Reading the customer profile"}
+            prof = _read_profile(question)
+            if prof is not None and memory is not None:
+                memory.add(prof.fields)
+    if profile_msg:
+        pass
     elif typed is None and mode == "kb" and not partial and not attachments:
         if history:
             yield "status", {"stage": "search", "text": "Reading the conversation"}
         route, history = _route(mode, question, history, attachments, partial, user_id)
         prof = route.profile if route else None
         question = route.question if route is not None and route.question else question
+        if memory is not None and route is not None:
+            if route.relation in ("update_profile", "loan_type_change") and prof is not None:
+                memory.add(prof.fields)            # the customer's details, as the router's profile has them
+            elif route.relation == "new" and memory.detachable():
+                memory.detach("the follow-up router read it as a new, independent question")
         if route is not None and route.direct:
             text, info, _ = _direct_route(mode, question, route, user_id, "chat")
             yield "token", text
@@ -968,7 +1039,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
     prep = Prepared(mode, question, case, result, loan_type, history, attachments, partial, profile=prof,
-                    lang=lang, asked=asked, typed=typed)
+                    lang=lang, asked=asked, typed=typed, memory=memory)
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
     official, web_note = _official_target(prep, llm), ""

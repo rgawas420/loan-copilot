@@ -466,7 +466,7 @@ async function readEvents(path, body, onEvent, signal) {
  * Resolves when the server sends 'done'. Rejects with .network when the stream breaks off,
  * with .server for an error the server reported, or with an AbortError when stopped.
  */
-export async function streamChat(body, { onStatus, onToken, onReplace, onSources, onVerification, onConfidence, onState, onPlaces, onUsage, onAd, signal }) {
+export async function streamChat(body, { onStatus, onToken, onReplace, onSources, onVerification, onConfidence, onState, onPlaces, onCase, onUsage, onAd, signal }) {
   let done = false;
   await readEvents("/api/chat/stream", body, (kind, data) => {
     if (kind === "status") onStatus?.(data);
@@ -477,6 +477,7 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
     else if (kind === "confidence") onConfidence?.(data);    // high / medium / low, after the claim check
     else if (kind === "state") onState?.(data);              // {state, retry, notice, actions} (app/rag/states.py)
     else if (kind === "places") onPlaces?.(data);          // lender branches for a map (customer profiles)
+    else if (kind === "case") onCase?.(data);              // the chat's loan case this answer is about (no figures)
     else if (kind === "ad") onAd?.(data);
     else if (kind === "usage") onUsage?.(data);
     else if (kind === "done") { done = true; return false; }

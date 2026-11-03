@@ -569,6 +569,21 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
   );
 }
 
+/** The loan case the chat is on ("Case 1 of 2 · LAP · Self-employed · Pune"): what follow-ups are answered for.
+ *  Subject only; the customer's figures stay on the server. */
+function LoanCaseChip({ lc }) {
+  const items = lc.items?.length ? lc.items.map((i) => i.value).join(" · ") : "Details not given yet";
+  const updated = lc.updated?.length ? `Updated: ${lc.updated.join(", ")}` : "";
+  return (
+    <div className="loan-case" role="status" aria-live="polite"
+         title="Follow-up questions are answered for this case. Name another customer or product to switch.">
+      <span className="loan-case-tag">{lc.total > 1 ? `Case ${lc.ordinal} of ${lc.total}` : "Active case"}</span>
+      <span className="loan-case-items">{items}</span>
+      {updated && <span className="loan-case-note">{updated}</span>}
+    </div>
+  );
+}
+
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
                                    onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport }) {
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -733,6 +748,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             </div>
           )}
           <UsageWarning usage={usage} onView={onViewUsage} />
+          {data.loanCase && c.status === "ready" && <LoanCaseChip lc={data.loanCase} />}
           {composer}
           <p className="fineprint">AI answers can be wrong. Lender matches are indicative, not a sanction.</p>
         </div>
