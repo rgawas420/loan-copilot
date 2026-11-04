@@ -395,36 +395,77 @@ PLACEHOLDER = {"money": "e.g. 12.5 lakh or 45,000", "money_list": "e.g. 40 lakh 
                "year": "e.g. 2021", "date": "e.g. 15-03-2026", "months": "e.g. 60, or 5 years", "text": ""}
 
 
+# Typed answers to option questions: words partners use for an option ("neft" -> Bank Transfer, "haan" -> Yes).
+# An alias is used only when its option is offered by the question.
+_YES = {"y", "yes", "yeah", "yep", "haan", "ha", "han", "ho", "true", "available"}
+_NO = {"n", "no", "nope", "nahi", "nai", "na", "false", "none", "nil"}
+_DK = {"dk", "dont know", "do not know", "not sure", "unknown", "pata nahi", "maybe", "not known"}
+_ALIASES = {"neft": "Bank Transfer", "imps": "Bank Transfer", "rtgs": "Bank Transfer", "bank": "Bank Transfer",
+            "account transfer": "Bank Transfer", "online": "Bank Transfer", "transfer": "Bank Transfer",
+            "chq": "Cheque", "check": "Cheque", "hl": "Home Loan", "pl": "Personal Loan", "bl": "Business Loan",
+            "wc": "Working Capital", "cc": "Working Capital", "od": "Working Capital", "lap": "LAP",
+            "car": "Car Loan", "car loan": "Car Loan", "salary": "Salaried", "job": "Salaried", "service": "Salaried",
+            "ready": "Ready Possession", "uc": "Under Construction", "rp": "Ready Possession"}
+
+
+def match_option(options: List[str], value: str):
+    """The option a typed answer means: the option itself (any case), a known alias, or the one option the words
+    start or appear in. None when no option, or more than one, fits."""
+    raw = re.sub(r"\s+", " ", value.lower()).strip()
+    exact = next((o for o in options if o.lower() == raw), None)
+    if exact:
+        return exact
+    v = re.sub(r"\s+", " ", re.sub(r"[^\w%+/ -]", "", raw)).strip()
+    lowered = {o.lower(): o for o in options}
+    for words, target in ((_YES, "yes"), (_NO, "no"), (_DK, "do not know")):
+        if v in words and target in lowered:
+            return lowered[target]
+    if v in _ALIASES and _ALIASES[v].lower() in lowered:
+        return lowered[_ALIASES[v].lower()]
+    if len(v) >= 3:
+        starts = [o for o in options if o.lower().startswith(v)]
+        if len(starts) == 1:
+            return starts[0]
+        within = [o for o in options if re.search(rf"\b{re.escape(v)}\b", o.lower())]
+        if len(within) == 1:
+            return within[0]
+    return None
+
+
 def validate(q: Q, value):
     """Return (normalised value, error message or None)."""
     from app.rag.eligibility import num, num_list
     v = str(value if value is not None else "").strip()
     kind = kind_of(q)
     if not v:
-        return None, "Enter an answer, or skip this question."
+        return None, "This question is required. Enter an answer."
     if len(v) > 300:
         return None, "Keep the answer under 300 characters."
     if kind == "choice":
         options = q.options + LOAN_TYPES if q.key == "loan_type" else q.options   # saved cases: New Car, Used Car
-        match = next((o for o in options if o.lower() == v.lower()), None)
-        return (match, None) if match else (None, "Choose one of the options.")
+        match = match_option(options, v)
+        return (match, None) if match else (None, "Choose one of: " + ", ".join(q.options) + ".")
     if kind == "mobile":
         d = re.sub(r"\D", "", v)
-        d = d[2:] if len(d) == 12 and d.startswith("91") else d
-        return (d, None) if re.fullmatch(r"[6-9]\d{9}", d) else (None, "Enter a valid 10-digit Indian mobile number.")
+        d = d[2:] if len(d) == 12 and d.startswith("91") else d[1:] if len(d) == 11 and d.startswith("0") else d
+        return (d, None) if re.fullmatch(r"[6-9]\d{9}", d) else (
+            None, "Enter a valid 10-digit Indian mobile number starting with 6-9, e.g. 98765 43210.")
     if kind == "pin":
-        return (v, None) if re.fullmatch(r"[1-9]\d{5}", v) else (None, "PIN code must be 6 digits.")
+        p = re.sub(r"\s", "", v)
+        return (p, None) if re.fullmatch(r"[1-9]\d{5}", p) else (
+            None, "PIN code must be 6 digits and cannot start with 0, e.g. 411001.")
     if kind == "cibil":
         if _NOT_CHECKED.fullmatch(v):
             return "Not Checked", None
         n = num(v)
         if n is not None and 300 <= n <= 900:
             return str(int(n)), None
-        return None, "CIBIL must be between 300 and 900, or 'Not Checked'."
+        return None, "CIBIL must be between 300 and 900, or 'Not Checked', e.g. 750."
     n = num(v)
     if kind == "age":
         lo, hi = (15, 60) if q.key == "student_age" else (18, 80)
-        return (str(int(n)), None) if n is not None and lo <= n <= hi else (None, f"Age must be between {lo} and {hi}.")
+        return (str(int(n)), None) if n is not None and lo <= n <= hi else (
+            None, f"Age must be between {lo} and {hi} years, e.g. 35.")
     if kind == "year":
         return (str(int(n)), None) if n is not None and 1980 <= n <= 2100 else (None, "Enter a 4-digit year.")
     if kind == "years":
@@ -451,6 +492,87 @@ def validate(q: Q, value):
 
 
 # ---------------------------------------------------------------------------
+# Checks against the rest of the case. A hard error is refused; an unusual answer is asked back once and stored
+# when the partner sends the same answer again (apply_answer confirm=True).
+# ---------------------------------------------------------------------------
+class NeedsConfirm(str):
+    """An answer that is valid but unusual: the message asks the partner to check it."""
+
+
+# The usual loan amount per product (rupees). Outside it the amount is asked back, never refused: lenders differ.
+AMOUNT_RANGE = {
+    "Home Loan": (3e5, 15e7), "LAP": (5e5, 25e7), "Working Capital": (5e5, 100e7), "Business Loan": (1e5, 1e7),
+    "Personal Loan": (5e4, 5e6), "Professional Loan": (1e5, 2e7), "Machinery Loan": (1e5, 25e7),
+    "Car Loan": (1e5, 2e7), "New Car": (1e5, 2e7), "Used Car": (5e4, 1e7), "Commercial Vehicle": (2e5, 5e7),
+    "Construction Equipment": (5e5, 1e8), "Education Loan": (5e4, 2e7), "LRD": (25e5, 500e7),
+    "Construction Finance": (1e7, 1000e7),
+}
+MONTHLY_INCOME_KEYS = ("net_salary", "gross_salary", "income_amt", "biz_income")
+_WORK_YEARS = ("current_job_years", "total_exp_years", "business_years", "practice_years")
+MIN_WORKING_AGE = 18
+
+
+def amount_words(n: float) -> str:
+    """₹5,55,55,500 (5.56 crore): the figure in Indian grouping, and in lakh / crore."""
+    from app.rag.rules import rupees
+    if n >= 1e7:
+        return f"{rupees(n)} ({n / 1e7:.2f} crore)"
+    if n >= 1e5:
+        return f"{rupees(n)} ({n / 1e5:.2f} lakh)"
+    return rupees(n)
+
+
+def _check(q: Q, norm: str, case: dict):
+    """(hard error, warning) for an answer, from the answers already given."""
+    from app.rag.eligibility import num
+    n, key, get = num(norm), q.key, lambda k: num(case.get(k))
+    kind = kind_of(q)
+    if key == "loan_amount" and n:
+        lt = case.get("loan_type")
+        lo, hi = AMOUNT_RANGE.get(lt, (None, None))
+        if lo and not lo <= n <= hi:
+            side = "high" if n > hi else "low"
+            return None, (f"{amount_words(n)} looks {side} for a {lt} (usual range {amount_words(lo)} to "
+                          f"{amount_words(hi)}). Check the amount; if it is correct, send it again.")
+    if key in MONTHLY_INCOME_KEYS and n is not None:
+        if n > 20e5:
+            return None, (f"{amount_words(n)} a month is unusually high. This question asks for the MONTHLY figure; "
+                          f"if it is correct, send it again.")
+        if 0 < n < 5000:
+            return None, f"{amount_words(n)} a month is unusually low. Check it; if it is correct, send it again."
+    if key == "net_salary" and n and get("gross_salary") and n > get("gross_salary"):
+        return None, (f"In-hand salary {amount_words(n)} is more than the gross salary "
+                      f"{amount_words(get('gross_salary'))}. Check it; if it is correct, send it again.")
+    if key == "gross_salary" and n and get("net_salary") and get("net_salary") > n:
+        return None, (f"Gross salary {amount_words(n)} is less than the in-hand salary "
+                      f"{amount_words(get('net_salary'))}. Check it; if it is correct, send it again.")
+    income = next((get(k) for k in ("net_salary", "income_amt", "biz_income") if get(k)), None)
+    emi_now = n if key == "existing_emi" else get("existing_emi")
+    if key in ("existing_emi", "net_salary", "income_amt", "biz_income") and emi_now and income is not None:
+        income_now = n if key in ("net_salary", "income_amt", "biz_income") else income
+        if income_now and emi_now >= income_now:
+            return None, (f"Existing EMIs {amount_words(emi_now)} are equal to or more than the monthly income "
+                          f"{amount_words(income_now)}. Check both; if they are correct, send this answer again.")
+    if kind == "years" and n is not None:
+        age = get("age")
+        if key in _WORK_YEARS and age and n > age - MIN_WORKING_AGE + 4:
+            return (f"{n:g} years is not possible for a customer aged {age:g}. Enter the number of years, "
+                    f"e.g. 3 or 2.5."), None
+        if key == "current_job_years" and get("total_exp_years") is not None and n > get("total_exp_years"):
+            return (f"Years in the current company ({n:g}) cannot be more than the total experience "
+                    f"({get('total_exp_years'):g}). Enter the years in the current company, e.g. 2."), None
+        if key == "total_exp_years" and get("current_job_years") is not None and n < get("current_job_years"):
+            return (f"Total experience ({n:g}) cannot be less than the years in the current company "
+                    f"({get('current_job_years'):g}). Enter the total experience, e.g. 6."), None
+    if key == "age" and n:
+        worked = max((get(k) or 0) for k in _WORK_YEARS)
+        if worked and worked > n - MIN_WORKING_AGE + 4:
+            return (f"Age {n:g} does not fit {worked:g} years of work already entered. Enter the age in years, "
+                    f"e.g. 35."), None
+    return None, None
+
+
+# ---------------------------------------------------------------------------
 # Readiness gate: minimum critical information per loan type
 # ---------------------------------------------------------------------------
 MIN_COMMON = ["loan_type", "loan_amount", "age", "profile", "cibil", "overdue", "settled", "existing_emi", "pin"]
@@ -472,6 +594,8 @@ MIN_BY_LOAN = {
 
 
 def critical_keys(case):
+    """What the rules engine needs to match lenders (asked first, tagged "Needed to match lenders"). Every other
+    applicable question is mandatory too: see unanswered()."""
     if car_intake.is_car(case):
         return car_intake.required_keys(case)
     need = list(MIN_COMMON) + MIN_BY_LOAN.get(case.get("loan_type"), [])
@@ -487,12 +611,28 @@ def missing_critical(case):
 
 
 def enough_info(case):
+    """The recommendation engine's gate (app/rag/workflow.py): the details lenders are matched on. The case
+    questionnaire offers matching only when every question is answered (intake_complete)."""
     if car_intake.is_car(case):
         return car_intake.ready(case), car_intake.status_message(case)
     m = missing_critical(case)
     if not m:
         return True, "We have enough information to find suitable lenders."
     return False, "More information required: " + ", ".join(label_of(k) for k in m)
+
+
+def unanswered(case):
+    """Every applicable question not answered yet: all of them are mandatory."""
+    return [q.key for q in applicable(case) if not _answered(case, q.key)]
+
+
+def intake_complete(case):
+    """(complete, message): every applicable question answered, and the engine's gate passed."""
+    left = unanswered(case)
+    if left:
+        return False, (f"{len(left)} more question{'' if len(left) == 1 else 's'} to answer before lenders can be "
+                       f"matched. Every question is required.")
+    return enough_info(case)
 
 
 # ---------------------------------------------------------------------------
@@ -519,9 +659,8 @@ def skipped(case):
 
 
 def next_question(case):
-    """Critical questions first (so the partner reaches 'ready' quickly), then the optional ones.
-    Skipped questions are not asked again."""
-    qs = [q for q in applicable(case) if not _answered(case, q.key) and q.key not in skipped(case)]
+    """The questions lenders are matched on first, then the rest; every question is asked (none can be skipped)."""
+    qs = [q for q in applicable(case) if not _answered(case, q.key)]
     if car_intake.is_car(case):
         return qs[0] if qs else None                     # the car intake follows the flowchart's order
     crit = set(critical_keys(case))
@@ -534,7 +673,7 @@ def find_question(case, key):
 
 def progress(case):
     qs = applicable(case)
-    done = sum(1 for q in qs if _answered(case, q.key) or q.key in skipped(case))
+    done = sum(1 for q in qs if _answered(case, q.key))
     return done, len(qs)
 
 
@@ -546,66 +685,62 @@ def label_of(key):
 
 
 def prune_case(case):
-    """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys."""
-    case = car_intake.sync(case)
+    """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys. Skips recorded by
+    older versions are dropped too, so those questions are asked again."""
+    case = car_intake.sync({k: v for k, v in case.items() if k != "_skipped"})
     keys = {q.key for q in applicable(case)} | (car_intake.DERIVED_KEYS if car_intake.is_car(case) else set())
-    out = {k: v for k, v in case.items() if k in keys and v not in (None, "")}
-    sk = sorted(k for k in skipped(case) if k in keys and k not in out)
-    if sk:
-        out["_skipped"] = sk
-    return out
+    return {k: v for k, v in case.items() if k in keys and v not in (None, "")}
 
 
-def apply_answer(case, key, value=None, skip=False):
-    """Validate one answer and return (new case, error). Critical questions cannot be skipped."""
+NO_SKIP = ("Every question is required, so it cannot be skipped. If the customer does not know, choose "
+           "'Do Not Know' where it is offered, or find out and answer.")
+
+
+def apply_answer(case, key, value=None, skip=False, confirm=False):
+    """Validate one answer and return (new case, error). No question can be skipped. An unusual answer returns a
+    NeedsConfirm error; sent again with confirm=True it is stored."""
     case = dict(case)
     q = find_question(case, key)
     if q is None:
         return case, "That question does not apply to this case."
     if skip:
-        if key in critical_keys(case):
-            return case, "This question is needed to match lenders, so it cannot be skipped."
-        case.pop(key, None)
-        case["_skipped"] = sorted(skipped(case) | {key})
-        return prune_case(case), None
+        return case, NO_SKIP
     norm, err = validate(q, value)
     if err:
         return case, err
+    hard, warn = _check(q, norm, case)
+    if hard:
+        return case, hard
+    if warn and not confirm:
+        return case, NeedsConfirm(warn)
     case[key] = norm
-    case["_skipped"] = sorted(skipped(case) - {key})
     return prune_case(case), None
 
 
 def answered_summary(case):
-    out = []
-    for q in applicable(case):
-        if _answered(case, q.key):
-            out.append({"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False,
-                        "section": q.section})
-        elif q.key in skipped(case):
-            out.append({"key": q.key, "label": label_of(q.key), "value": "Skipped", "skipped": True,
-                        "section": q.section})
-    return out
+    return [{"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False,
+             "section": q.section} for q in applicable(case) if _answered(case, q.key)]
 
 
 def question_payload(q, case):
     if q is None:
         return None
     kind = kind_of(q)
+    note = (car_intake.required_note(q.key) if q.key in critical_keys(case) or q.key in car_intake.META_KEYS
+            else "Required for the case")
     return {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
-            "placeholder": PLACEHOLDER.get(kind, ""), "required": q.key in critical_keys(case),
-            "required_note": car_intake.required_note(q.key)}
+            "placeholder": PLACEHOLDER.get(kind, ""), "required": True, "required_note": note}
 
 
 def next_payload(case):
     q = next_question(case)
     done, total = progress(case)
-    ready, msg = enough_info(case)
+    ready, msg = intake_complete(case)
     return {
         "question": question_payload(q, case),
         "answered": done, "total": total,
         "ready": ready, "message": msg,
-        "missing": [] if ready else missing_critical(case),
+        "missing": [] if ready else (unanswered(case) or missing_critical(case)),
         "summary": answered_summary(case),
         "check": car_intake.check(case) if car_intake.is_car(case) else None,
     }

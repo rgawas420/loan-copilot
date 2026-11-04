@@ -469,19 +469,19 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   );
 });
 
-function QuestionActions({ question, canGoBack, onChoose, onSkip, onBack }) {
+// Every question is required (none can be skipped); the tag says why it is asked.
+function QuestionActions({ question, canGoBack, onChoose, onBack }) {
   return (
     <div className="q-actions">
-      {question.required && <span className="req">{question.required_note || "Needed to match lenders"}</span>}
+      <span className="req">{question.required_note || "Required"}</span>
       {question.options && (
         <div className="chips" role="group" aria-label="Options">
           {question.options.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
         </div>
       )}
-      {(canGoBack || !question.required) && (
+      {canGoBack && (
         <div className="chips subtle">
-          {canGoBack && <button className="chip ghost" onClick={onBack}><Icon name="back" size={14} />Back</button>}
-          {!question.required && <button className="chip ghost" onClick={onSkip}>Skip this question</button>}
+          <button className="chip ghost" onClick={onBack}><Icon name="back" size={14} />Back</button>
         </div>
       )}
     </div>
@@ -503,7 +503,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink 
     return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} supportLink={supportLink} />;
   }
   // A recommendation card or an error (not a plan-limit card) can be sent to support too.
-  const askable = m.id && actions.askSupport && (m.kind === "result" || (m.kind === "error" && !m.limit));
+  const askable = m.id && actions.askSupport && (m.kind === "result" || (m.kind === "error" && !m.limit && !m.check));
   return (
     <div className={`msg assistant kind-${m.kind}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className="logo" aria-hidden="true"></span>
@@ -515,10 +515,18 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink 
          </> :
          m.kind === "error" && m.limit ? (m.limit.code === "byok_failed" ? <OwnKeyFailCard fail={m.limit} /> : <LimitCard limit={m.limit} />) :
          m.kind === "error" ? (
-           <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.text}</p></div></div>
+           <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div>
+             <b>{m.check ? (m.confirm ? "Please check this answer." : "This answer needs a change.") : "Something went wrong."}</b>
+             <p>{m.text}</p>
+             {m.confirm && last && c.view.question?.key === m.confirm.key && (
+               <div className="chips subtle">
+                 <button className="chip" disabled={!!c.busy} onClick={() => c.confirm(m.confirm.value)}>Yes, {m.confirm.value} is correct</button>
+               </div>
+             )}
+           </div></div>
          ) : <Markdown text={m.text} />}
         {active && <QuestionActions question={c.view.question} canGoBack={c.canGoBack}
-                                    onChoose={(o) => c.choose(o)} onSkip={c.skip} onBack={c.back} />}
+                                    onChoose={(o) => c.choose(o)} onBack={c.back} />}
         {m.kind === "result" && last && !c.busy && c.resultCurrent && m.result.top_lender && (
           <div className="chips subtle">
             {FOLLOW_UPS.map((s) => <button key={s} className="chip" onClick={() => onSuggest(s)}>{s}</button>)}

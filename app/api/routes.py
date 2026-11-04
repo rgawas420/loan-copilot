@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import llm, metering, policies
 from app.rag.providers import ByokError
-from app.rag.questionnaire import LOAN_TYPES, apply_answer, next_payload, prune_case
+from app.rag.questionnaire import LOAN_TYPES, NeedsConfirm, apply_answer, next_payload, prune_case
 from app.services import accounts, audit, byok, source_policy, usage
 from app.services.ingestion import ALLOWED_EXTENSIONS, POLICY_EXTENSIONS, file_hash, load_and_chunk
 
@@ -40,7 +40,8 @@ class AnswerIn(BaseModel):
     case: Dict[str, Any]
     key: str
     value: Optional[str] = None
-    skip: bool = False
+    skip: bool = False                # refused: every question is required (kept so old clients get a clear error)
+    confirm: bool = False             # the partner checked an unusual answer and sent it again
 
 
 class IntakeIn(BaseModel):
@@ -142,8 +143,11 @@ def questionnaire_next(body: CaseIn):
 
 @router.post("/questionnaire/answer")
 def questionnaire_answer(body: AnswerIn):
-    """Validate one answer (or skip an optional question) and return the updated case and next question."""
-    case, err = apply_answer(prune_case(body.case), body.key, body.value, body.skip)
+    """Validate one answer and return the updated case and next question. An unusual answer (a Personal Loan of
+    5 crore) is answered with 422 code "confirm_answer": the same answer sent again with confirm=true is stored."""
+    case, err = apply_answer(prune_case(body.case), body.key, body.value, body.skip, body.confirm)
+    if isinstance(err, NeedsConfirm):
+        raise HTTPException(422, {"code": "confirm_answer", "message": str(err), "key": body.key, "value": body.value})
     if err:
         raise HTTPException(422, err)
     return {"case": case, **next_payload(case)}

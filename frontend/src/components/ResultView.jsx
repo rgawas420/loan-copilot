@@ -110,6 +110,7 @@ const pct = (v) => (typeof v === "number" ? `${Math.round(v * 1000) / 10}%` : nu
 // C. Eligibility calculation: the inputs and assumptions the app used, then the result against the request.
 function Eligibility({ r }) {
   const e = r.eligibility_calc || {};
+  const f = r.foir_with_loan;
   const max = e.indicative_max_loan, asked = e.requested;
   const rows = [
     ["Monthly income used", typeof e.monthly_income_used === "number"
@@ -121,6 +122,9 @@ function Eligibility({ r }) {
     e.assumed_tenure_yrs != null && ["Tenure", `${e.assumed_tenure_yrs} years`],
     ["Indicative maximum loan", <strong>{money(max)}</strong>],
     asked ? ["Requested loan", money(asked)] : null,
+    f ? ["EMI on the requested loan", <>{money(f.new_emi)} <span className="muted">(at an assumed {f.roi}% for {f.years} years)</span></>] : null,
+    f ? ["FOIR with this loan", <>(existing EMIs {money(f.existing_emi)} + new EMI {money(f.new_emi)}) ÷ income {money(f.income)} = <strong>{pct(f.foir)}</strong>
+      {typeof f.usual === "number" && <span className="muted"> (usual limit {pct(f.usual)})</span>}</>] : null,
   ].filter(Boolean);
   if (!e.method && !r.indicative_eligibility) return <p>Eligibility was not computed for this case.</p>;
   return (
@@ -301,6 +305,13 @@ export default function ResultView({ result: r, isAdmin = false }) {
       {missing.length ? <ul>{missing.map((x, i) => <li key={i}>{x}</li>)}</ul>
         : <p>Nothing essential is missing for an initial lender discussion.</p>}
 
+      {r.red_flags?.length > 0 && (
+        <>
+          <h3 className="md-h">Points to check before logging the file</h3>
+          <ul className="red-flags">{r.red_flags.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </>
+      )}
+
       <h3 className="md-h">Eligibility calculation</h3>
       <Eligibility r={r} />
 
@@ -322,7 +333,13 @@ export default function ResultView({ result: r, isAdmin = false }) {
           {concerns.length > 0 && <ul>{concerns.map((x, i) => <li key={i}>{x}</li>)}</ul>}
         </>
       )}
-      {ruledOut.length > 0 && <p className="muted">Not suitable: {ruledOut.map((a) => `${a.lender} (${a.program})`).join(", ")}.</p>}
+      {r.not_suitable?.length > 0 ? (
+        <Fold title={`Not suitable (${r.not_suitable.length}) and why`}>
+          <Table head={["Lender", "Why not, from the loaded rules"]}
+                 rows={r.not_suitable.map((n) => [<><strong>{n.lender}</strong>{n.program && <><br /><span className="muted">{n.program}</span></>}</>,
+                   n.reasons.length ? n.reasons.join("; ") : "Did not meet the program's rules"])} />
+        </Fold>
+      ) : ruledOut.length > 0 && <p className="muted">Not suitable: {ruledOut.map((a) => `${a.lender} (${a.program})`).join(", ")}.</p>}
       {r.next_steps?.length > 0 && (
         <>
           <p><strong>Next steps:</strong></p>

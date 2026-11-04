@@ -33,8 +33,9 @@ const qs = (filters) => new URLSearchParams(Object.entries(filters).filter(([, v
 export const api = {
   health: () => request("/api/health"),
   next: (caseData) => request("/api/questionnaire/next", { body: { case: caseData } }),
-  answer: (caseData, key, value, skip = false) =>
-    request("/api/questionnaire/answer", { body: { case: caseData, key, value: skip ? null : String(value), skip } }),
+  // confirm: the partner checked an unusual answer (422 code "confirm_answer") and sends it again
+  answer: (caseData, key, value, confirm = false) =>
+    request("/api/questionnaire/answer", { body: { case: caseData, key, value: String(value), confirm } }),
   intake: (caseData, text, conversationId, usePlan = false) =>
     request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null, use_plan: usePlan } }),
   // a chat loan case's details into the case sheet (the questionnaire checks them; existing answers are kept)

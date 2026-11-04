@@ -47,7 +47,7 @@ REFI = {"car_txn": "Refinance / top-up", "reg_date": "03-2022", "valuation": "5 
         "private_only": "Yes", "attached_operation": "No"}
 
 
-def run(answers, skip=()):
+def run(answers):
     """Answer the intake question by question, in the order it asks; return (case, keys asked)."""
     case, err = apply_answer({}, "loan_type", "Car Loan")
     assert err is None
@@ -55,7 +55,7 @@ def run(answers, skip=()):
     while (q := next_question(case)) is not None:
         asked.append(q.key)
         assert len(asked) < 200
-        case, err = apply_answer(case, q.key, skip=True) if q.key in skip else apply_answer(case, q.key, answers[q.key])
+        case, err = apply_answer(case, q.key, answers[q.key])
         assert err is None, (q.key, err)
     return case, asked
 
@@ -105,33 +105,34 @@ def test_branch_questions_per_residence_and_use():
     assert "property_owner" in asked and "rent_agreement" not in asked and "fleet_total" in asked
 
 
-def test_skipped_questions_are_open_items_that_still_allow_matching():
-    case, asked = run({**BASE, **SALARIED, **RENTED, **NEW}, skip=("restructured",))
-    assert {"missing_owner", "missing_due"} <= set(asked)
-    p = next_payload(case)
-    assert p["ready"] and p["check"]["status"] == "gaps" and "open item" in p["message"]
-    assert p["check"]["skipped"] == ["Restructuring / guarantor default"] and p["check"]["owner"] == "Customer"
-    assert "Ready to match, with open items" in p["check"]["note"]
-    case, err = apply_answer(case, "restructured", "No")               # answered later: complete, no owner question
-    assert err is None and next_payload(case)["check"]["status"] == "ready" and "missing_owner" not in case
+def test_skips_saved_by_older_versions_are_asked_again():
+    case, _ = run({**BASE, **SALARIED, **RENTED, **NEW})
+    old = prune_case({**{k: v for k, v in case.items() if k != "restructured"}, "_skipped": ["restructured"]})
+    assert "_skipped" not in old and next_question(old).key == "restructured"
+    p = next_payload(old)
+    assert not p["ready"] and p["check"]["status"] == "in_progress" and p["missing"] == ["restructured"]
+    case, err = apply_answer(old, "restructured", "No")
+    assert err is None and next_payload(case)["ready"] and next_payload(case)["check"]["status"] == "ready"
 
 
-def test_owner_and_date_must_be_recorded_before_matching_with_gaps():
-    case, _ = run({**BASE, **SALARIED, **RENTED, **NEW}, skip=("restructured",))
+def test_owner_and_date_must_be_recorded_for_documents_to_follow():
+    case, _ = run({**BASE, **SALARIED, **RENTED, **NEW, "rent_proof": "Will provide later"})
     case = prune_case({k: v for k, v in case.items() if k != "missing_due"})
     assert not enough_info(case)[0] and next_question(case).key == "missing_due"
     assert next_payload(case)["question"]["required_note"] == "Needed to complete the case"
 
 
-def test_required_questions_cannot_be_skipped():
+def test_no_question_can_be_skipped():
     case = prune_case({"loan_type": "Car Loan", **{k: BASE[k] for k in ("name", "mobile")}})
-    for key in ("pin", "loan_amount", "existing_emi", "bureau_consent"):
+    for key in ("pin", "loan_amount", "existing_emi", "bureau_consent", "city"):
         assert "cannot be skipped" in apply_answer(case, key, skip=True)[1]
-    assert apply_answer(case, "city", skip=True)[1] is None
     car = prune_case({**case, "car_txn": "New car purchase", "vehicle_use": ci.PERSONAL})
-    for key in ("car_make", "car_model", "attached_operation"):
+    for key in ("car_make", "car_model", "attached_operation", "fuel_type"):
         assert "cannot be skipped" in apply_answer(car, key, skip=True)[1]
-    assert next_payload(car)["question"]["required_note"] == "Needed to match lenders"
+    p = next_payload(car)
+    assert p["question"]["required"] and p["question"]["required_note"] == "Required for the case"   # city
+    car = prune_case({**car, "city": "Pune"})
+    assert next_payload(car)["question"]["required_note"] == "Needed to match lenders"              # pin
 
 
 def test_documents_to_follow_need_an_owner_and_date_but_do_not_block():

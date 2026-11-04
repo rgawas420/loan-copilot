@@ -79,14 +79,10 @@ def more_info(state: AgentState):
 
 
 def compute_eligibility(state: AgentState):
+    from app.rag.case_flags import red_flags
     c = state["case"]
     e = indicative_eligibility(c)
-    flags = []
-    if c.get("overdue") == "Yes": flags.append("Customer reports current overdue/DPD")
-    if c.get("settled") == "Yes": flags.append("Customer reports a settled/written-off account")
-    if str(c.get("cibil", "")).lower().startswith("not"): flags.append("CIBIL not checked")
-    if "Do Not Know" in (c.get("overdue"), c.get("settled")): flags.append("Overdue/settlement history unknown")
-    return {"eligibility": e, "flags": flags,
+    return {"eligibility": e, "flags": red_flags(c, e),
             "trace": [f"Indicative eligibility ({e['method']}) -> max {rupees(e['indicative_max_loan'])} "
                       f"vs requested {rupees(e['requested'])}"]}
 
@@ -390,15 +386,37 @@ def _decided(result: dict) -> dict:
     return {**result, "rules_decision": rules_decision(result), "rules_decision_note": DECISION_NOTE}
 
 
-def run_recommendation(case: dict) -> dict:
+def not_suitable(result: dict) -> list:
+    """The programs the rules engine ruled out, each with the rules it failed (never a guessed reason)."""
+    out = []
+    for r in result.get("comparison") or []:
+        if r.get("status") == "Not Suitable":
+            fails = [f"{c['criterion']}: {c['detail']}" for c in r.get("checks", []) if c.get("result") == FAIL]
+            out.append({"lender": r.get("lender"), "program": r.get("program"), "reasons": fails})
+    return out
+
+
+def _finish(result: dict, case: dict) -> dict:
+    """The final result: sections E and F, the rules decision, and the case-level checks worked out by code (red
+    flags, FOIR with the new loan, why programs were ruled out)."""
+    from app.rag.case_flags import foir_with_loan, red_flags
     from app.rag.case_sections import add
+    out = _decided(add(result, case))
+    if out and not out.get("missing_fields"):            # not when the gate stopped for missing answers
+        e = out.get("eligibility_calc") or indicative_eligibility(case)
+        out["red_flags"] = red_flags(case, e)
+        out["foir_with_loan"] = foir_with_loan(case, e)
+        out["not_suitable"] = not_suitable(out)
+    return out
+
+
+def run_recommendation(case: dict) -> dict:
     final = build_graph().invoke(_initial(case))
-    return {**_decided(add(final["result"], final["case"])), "trace": final["trace"]}
+    return {**_finish(final["result"], final["case"]), "trace": final["trace"]}
 
 
 def stream_recommendation(case: dict) -> Iterator[Tuple[str, object]]:
     """Yield ('step', trace line) as each node finishes, then ('result', final result)."""
-    from app.rag.case_sections import add
     trace, result, start = [], {}, _initial(case)
     for update in build_graph().stream(start, stream_mode="updates"):
         for node_update in update.values():
@@ -407,4 +425,4 @@ def stream_recommendation(case: dict) -> Iterator[Tuple[str, object]]:
                 yield "step", line
             if (node_update or {}).get("result"):
                 result = node_update["result"]
-    yield "result", {**_decided(add(result, start["case"])), "trace": trace}
+    yield "result", {**_finish(result, start["case"]), "trace": trace}

@@ -43,14 +43,20 @@ def test_next_question_flow():
     assert r["question"]["key"] == "loan_amount" and r["question"]["kind"] == "money" and not r["ready"]
 
 
-def test_answer_endpoint_validates_and_skips():
+def test_answer_endpoint_validates_refuses_skips_and_confirms():
     r = client.post("/api/questionnaire/answer", json={"case": {"loan_type": "Home Loan"}, "key": "cibil", "value": "999"})
     assert r.status_code == 422 and "CIBIL" in r.json()["detail"]
     r = client.post("/api/questionnaire/answer", json={"case": {"loan_type": "Home Loan"}, "key": "loan_amount",
                                                        "value": "45 lakh"}).json()
     assert r["case"]["loan_amount"] == "45 lakh"
-    r = client.post("/api/questionnaire/answer", json={"case": {"loan_type": "Home Loan"}, "key": "name", "skip": True}).json()
-    assert r["case"]["_skipped"] == ["name"] and any(s["skipped"] for s in r["summary"])
+    r = client.post("/api/questionnaire/answer", json={"case": {"loan_type": "Home Loan"}, "key": "name", "skip": True})
+    assert r.status_code == 422 and "cannot be skipped" in r.json()["detail"]
+    pl = {"case": {"loan_type": "Personal Loan"}, "key": "loan_amount", "value": "55555500"}
+    r = client.post("/api/questionnaire/answer", json=pl)
+    d = r.json()["detail"]
+    assert r.status_code == 422 and d["code"] == "confirm_answer" and "5.56 crore" in d["message"]
+    r = client.post("/api/questionnaire/answer", json={**pl, "confirm": True}).json()
+    assert r["case"]["loan_amount"] == "55555500" and not r["ready"]
 
 
 def test_saved_case_needs_its_token():

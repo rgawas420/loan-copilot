@@ -42,8 +42,7 @@ const readyMsg = (before, after) =>
     role: "assistant", kind: "note",
     text: `${after.check?.note || after.message}
 
-Select **Find suitable banks** when you are ready` +
-      (after.question ? ", or answer a few optional questions to sharpen the match." : "."),
+Select **Find suitable banks** when you are ready.`,             // every question is answered by then
   };
 // The car intake reached its end with gaps: say what is missing (the flowchart's "Not complete").
 const incompleteMsg = (before, after) =>
@@ -91,6 +90,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
   const creating = useRef(new Map());    // draft key -> Promise<id>
   const timers = useRef(new Map());
   const currentKey = useRef(null);
+  const pendingConfirm = useRef(null);   // {key, value}: an unusual answer the server asked the partner to check
   const [current, setCurrent] = useState(() => ({ key: null, id: null, ...entryFor(emptyData()) }));
 
   const resolve = (key) => alias.current.get(key) || key;
@@ -202,6 +202,27 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
   const fail = (key, err) => patch(key, (e) => ({ data: withMessages(e.data,
     { role: "assistant", kind: "error", text: err.message, limit: limitOf(err) }) }));
 
+  /** Send the answer to the open question q. A refused answer (422) is shown as "check this answer"; an unusual one
+   *  (code "confirm_answer") is stored when the same answer is sent again, or confirmed with its button. */
+  const submitAnswer = async (key, q, value, confirmed = false) => {
+    const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+    const p = pendingConfirm.current;
+    const confirm = confirmed || (!!p && p.key === q.key && same(p.value, value));
+    try {
+      const r = await api.answer(get(key).data.case, q.key, value, confirm);
+      pendingConfirm.current = null;
+      const v = viewOf(r);
+      patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, stack: [...x.data.stack, q.key] },
+        readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
+    } catch (err) {
+      if (err.status !== 422) throw err;
+      const ask = err.code === "confirm_answer";
+      pendingConfirm.current = ask ? { key: q.key, value: String(value) } : null;
+      patch(key, (e) => ({ data: withMessages(e.data, { role: "assistant", kind: "error", check: true, text: err.message,
+                                                        confirm: ask ? { key: q.key, value: String(value) } : null }) }));
+    }
+  };
+
   /** Stream an AI answer into message msgId. continueFrom: text already there, to be continued. usePlan: answer on
    *  the Urban Money plan although the user chose their own API key (after that key failed). */
   const streamInto = useCallback(async (key, msgId, continueFrom = "", usePlan = false) => {
@@ -305,10 +326,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       } else {
         const q = e.view.question;
         if (!q) throw new Error("There is no open question right now.");
-        const r = await api.answer(e.data.case, q.key, text);
-        const v = viewOf(r);
-        patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, stack: [...x.data.stack, q.key] },
-          readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
+        await submitAnswer(key, q, text);
       }
     } catch (err) { fail(key, err); }
     finally { end(key); }
@@ -391,18 +409,16 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     if (!isDraft(id)) api.feedback(id, msgId, "down", reason, comment).catch(() => {});
   }, [updateMsg]);
 
-  /** Click on an option chip, or Skip, for the open question. */
-  const choose = useCallback(async (value, skip = false) => {
+  /** An answer to the open question (an option chip or typed). Every question is required; an unusual answer
+   *  (422 "confirm_answer") is asked back, and stored when the same answer is sent again or confirmed. */
+  const choose = useCallback(async (value, confirmed = false) => {
     const key = currentKey.current;
     const q = get(key)?.view.question;
     if (!q || !begin(key, "answer")) return;
-    patch(key, (e) => ({ data: withMessages(e.data, { role: "user", text: skip ? "Skip this question" : value, mode: "answer", skipped: skip }) }));
+    patch(key, (e) => ({ data: withMessages(e.data, { role: "user", text: String(value), mode: "answer" }) }));
     try {
-      await ensureId(key, skip ? "New case" : titleFor("answer", value));
-      const r = await api.answer(get(key).data.case, q.key, value, skip);
-      const v = viewOf(r);
-      patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, stack: [...x.data.stack, q.key] },
-        readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
+      await ensureId(key, titleFor("answer", value));
+      await submitAnswer(key, q, value, confirmed);
     } catch (err) { fail(key, err); }
     finally { end(key); }
   }, [patch, ensureId]);
@@ -487,7 +503,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     streaming: current.busy === "stream" || current.busy === "recommend",
     canFind: view.ready && !resultCurrent,
     canGoBack: data.stack.length > 0,
-    newChat, open, forget, send, choose, skip: () => choose(null, true), back, change, find, rename,
+    newChat, open, forget, send, choose, confirm: (v) => choose(v, true), back, change, find, rename,
     regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
   };
 }

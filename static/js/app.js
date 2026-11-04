@@ -21,7 +21,12 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`);
+    if (!res.ok) {
+      const d = data.detail;
+      const err = new Error(typeof d === "string" ? d : d?.message || `Request failed (${res.status})`);
+      err.code = d?.code;
+      throw err;
+    }
     return data;
   }
 
@@ -43,13 +48,13 @@
     opts.replaceChildren(); $("#qhint").textContent = ""; $("#qerr").textContent = ""; $("#savemsg").textContent = "";
     $("#btn-back").disabled = S.stack.length === 0;
     if (!q) {
-      $("#qtext").textContent = "All applicable questions are answered or skipped.";
-      input.hidden = true; $("#btn-next").hidden = true; $("#btn-skip").hidden = true; $("#qreq").hidden = true;
+      $("#qtext").textContent = "All applicable questions are answered.";
+      input.hidden = true; $("#btn-next").hidden = true; $("#qreq").hidden = true;
       return;
     }
     $("#qtext").textContent = q.text;
-    $("#qreq").hidden = !q.required;
-    $("#btn-skip").hidden = q.required;
+    $("#qreq").hidden = !q.required;              // every question is required: none can be skipped
+    $("#qreq").textContent = q.required_note || "Required";
     if (q.options) {
       input.hidden = true; $("#btn-next").hidden = true;
       q.options.forEach((o) => opts.append(h("button", { type: "button", class: S.case[q.key] === o ? "sel" : "" }, o)));
@@ -63,24 +68,29 @@
     }
   }
 
-  async function answer(value, skip = false) {
+  // Every question is required. An unusual answer (code "confirm_answer") is stored when it is sent again.
+  let pending = null;
+  async function answer(value) {
     if (!S.q) return;
-    const key = S.q.key;
+    const key = S.q.key, v = String(value);
+    const confirm = !!pending && pending.key === key && pending.value.trim().toLowerCase() === v.trim().toLowerCase();
     try {
-      const r = await api("/api/questionnaire/answer", { case: S.case, key, value: skip ? null : String(value), skip });
+      const r = await api("/api/questionnaire/answer", { case: S.case, key, value: v, confirm });
+      pending = null;
       S.stack.push(key);
       apply(r);
-    } catch (e) { $("#qerr").textContent = e.message; }
+    } catch (e) {
+      pending = e.code === "confirm_answer" ? { key, value: v } : null;
+      $("#qerr").textContent = e.message;
+    }
   }
 
   function forget(key) {
     delete S.case[key];
-    if (S.case._skipped) S.case._skipped = S.case._skipped.filter((k) => k !== key);
   }
 
   $("#qopts").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") answer(e.target.textContent); });
   $("#qform").addEventListener("submit", (e) => { e.preventDefault(); answer($("#qinput").value); });
-  $("#btn-skip").addEventListener("click", () => answer(null, true));
   $("#btn-back").addEventListener("click", () => { const k = S.stack.pop(); if (k) { forget(k); loadNext(); } });
 
   // PIN auto-fill hint
