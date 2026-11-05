@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon.jsx";
 import { UsageMeter } from "./Usage.jsx";
 import { useInstallPrompt } from "../pwa.js";
+import { THEMES, getTheme, setTheme } from "../theme.js";
 
 function groupOf(iso) {
   const d = new Date(iso), now = new Date();
@@ -95,6 +96,22 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
   );
 }
 
+/** Light, Dark or System, on this browser. The menu stays open, so the choice can be seen and changed. */
+function ThemePicker() {
+  const [theme, pick] = useState(getTheme);
+  return (
+    <div className="theme-row" role="group" aria-label="Theme">
+      <span>Theme</span>
+      <div className="theme-opts">
+        {THEMES.map(([id, name, icon]) => (
+          <button key={id} type="button" role="menuitemradio" aria-checked={theme === id} aria-label={`${name} theme`} title={name}
+                  className={theme === id ? "on" : ""} onClick={() => { setTheme(id); pick(id); }}><Icon name={icon} size={16} /></button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling, onKeys }) {
   const [open, setOpen] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
@@ -107,6 +124,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
       {open && (
         <div className="menu up" role="menu">
           <div className="menu-head"><b>{user.name}</b><span>{user.email}</span></div>
+          <ThemePicker />
           {user.role === "admin" && (page === "admin"
             ? <button role="menuitem" onClick={() => { setOpen(false); onChat(); }}><Icon name="compose" />Back to chats</button>
             : <button role="menuitem" onClick={() => { setOpen(false); onAdmin(); }}><Icon name="shield" />Admin console</button>)}

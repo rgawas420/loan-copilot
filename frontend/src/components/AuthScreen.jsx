@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import logo from "../assets/logo.png";
+import { isDark } from "../theme.js";
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
 let gsiLoading = null;
@@ -30,12 +31,10 @@ function GoogleButton({ clientId, register, disabled, onCredential, onError }) {
       if (!live || !box.current) return;
       google.accounts.id.initialize({ client_id: clientId, callback: (r) => latest.current(r.credential),
                                       ux_mode: "popup", cancel_on_tap_outside: true });
-      const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches
-        && document.documentElement.dataset.theme !== "light";
       box.current.innerHTML = "";
       google.accounts.id.renderButton(box.current, {
         type: "standard", size: "large", shape: "pill", logo_alignment: "center",
-        theme: dark ? "filled_black" : "outline", text: register ? "signup_with" : "continue_with",
+        theme: isDark() ? "filled_black" : "outline", text: register ? "signup_with" : "continue_with",
         width: Math.min(380, box.current.offsetWidth || 380),
       });
     }).catch((e) => live && onError(e.message));
