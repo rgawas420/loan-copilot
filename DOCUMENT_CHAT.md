@@ -623,6 +623,21 @@ holder's accounts is not counted twice as turnover), combined gross and adjusted
 accounts' monthly ABBs added, as lenders do for consolidated banking) over the full months every statement covers.
 Before 2026-10-23 only the first statement was analysed.
 
+**How a bank statement answer is laid out** (`Analysis.doc_section`, `statement.DOC_RULES`; Document Chat only, the
+Loan Assistant keeps `Analysis.section` and `statement.RULES`): a one-line view with the ABB, the source file and
+pages, the account and period, then **ABB calculation** (every calendar day's closing balance, a day without entries
+carrying the last balance: full period, latest 180 and 90 days, last six and three complete months), **Month-wise
+banking** (ABB, credits, debits; part months marked), **Banking summary** and **Credit perspective**. BTO, cheque, EMI
+and overdraft tables are added when the question names them; the summary always carries their headline figures.
+
+- The daily ABB is for presentation. The sample-date ABB (5th, 10th, 15th, 20th, 25th, last day) is still the figure
+  given to calculations, lender checks and cross-checks, and it is a row of the banking summary.
+- The view and the signals are computed in `_credit_view`, so the model only presents them. Liquidity: closing below
+  ₹5,000 (`LOW_BALANCE`) on 50% of days or more is weak, 25% or more is moderate. An account with a limit or overdrawn
+  days is read on those instead. Other signals: last complete month's credits down 30% or more on the month before,
+  credits of ₹20,000 or more (`PASS_THROUGH_MIN`) paid out within a day for the same amount, minimum balance charges.
+- "All N transactions reconcile" is said only when no line failed the running balance and the printed totals agree.
+
 **A statement whose transactions cannot be read** (a scan, an unusual layout) gets the whole-period route without
 data: the files go whole when they fit, and the model may give only totals printed in the statement itself; it says
 a computed total needs a readable statement. It never totals a sample.

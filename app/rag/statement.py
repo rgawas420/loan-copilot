@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 MIN_TRANSACTIONS = 10
 SAMPLE_DAYS = (5, 10, 15, 20, 25)           # plus the last day of the month; lenders differ (see the method line)
 NEAR_5L = (490000, 525000)                  # transfers just under / around ₹5 lakh, repeated to one counterparty
+LOW_BALANCE = 5000.0                        # Document Chat's liquidity line: days closing below this
+PASS_THROUGH_MIN = 20000.0                  # a credit paid straight out; below this, round sums match by chance
 MAX_LABEL_GROUPS = 120                      # groups sent to the model, largest first; the rest keep their default
 _MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_abbr) if m}
 _DATE = re.compile(r"(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})(?!\d)"
@@ -39,11 +41,12 @@ _AMOUNT = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{2,3})+|\d+)\.(\d{2})(?![\d])(\s*
 _BOUNCE = re.compile(r"\b(return\w*|rtn|retd|bounce\w*|dishono\w*|unpaid|insuff\w*|i/w chq ret|o/w chq ret|"
                      r"chq ret|ecs ret|nach ret|ach ret|funds insufficient)\b", re.I)
 _CHARGE = re.compile(r"\b(charges?|chrg|chgs?|fee|fees|gst)\b", re.I)
-_CASH = re.compile(r"\b(cash dep\w*|by cash|cash|csh dep)\b|cashdep", re.I)
+_CASH = re.compile(r"\b(cash dep\w*|by cash|cash|csh dep)\b|cashdep|cshdep", re.I)
 _CHEQUE = re.compile(r"\b(chq|cheque|clg|cts|clearing)\b", re.I)
 _AUTO_DEBIT = re.compile(r"^\s*(cms|nach|ach|ecs|si)\b|\b(nach|ach dr|ecs|standing instruction|auto ?debit)\b", re.I)
 _EMI_WORD = re.compile(r"EMI(?:PAID|PAY|S)?(?![A-Z])")
 _FOOTER = re.compile(r"(?i)generated on\s*:|page \d+ of \d+|^\s*(s\.?\s?no|sr\.?\s?no)\b.*balance")
+_MIN_BALANCE = re.compile(r"min\w*\.?\s*(?:avg\.?\s*|average\s*)?bal|\b(?:mab|amb|qab)\b|non[- ]?maint|low\s*bal", re.I)
 _ASK = re.compile(r"\b(bank statement|statement|abb|average bank balance|bounces?|bounced|cheque returns?|returns?|"
                   r"bto|banking turnover|turnover|credits?|debits?|banking|analy[sz]e|analysis|nach|emi debits?|emis?)\b",
                   re.I)
@@ -98,12 +101,21 @@ class Analysis:
     bounces: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     labelled_by: str = "rules"               # "rules" or "rules+model"
+    doc_blocks: List[Tuple[str, str]] = field(default_factory=list)  # Document Chat's layout (see _doc_blocks)
 
     def section(self, question: str = "") -> Tuple[str, str]:
         """The analysis as a prompt section; with a question that names topics (ABB, BTO, cheques, EMI...), only
         those tables besides the account, headline figures, flags and checks. Without one, everything."""
         keep = _blocks_for(question)
         body = "\n\n".join(f"#### {name}\n{text}" for name, text in self.blocks if text and (keep is None or name in keep))
+        return ("STATEMENT ANALYSIS (built by the app from the uploaded statement; copy exactly)", body)
+
+    def doc_section(self, question: str = "", source: str = "") -> Tuple[str, str]:
+        """The analysis as Document Chat presents it (DOC_RULES): daily closing ABB, month-wise banking, the banking
+        summary and the credit perspective always, and a detail table only when the question names its topic."""
+        details = _details_for(question)
+        blocks = [("SOURCE", source)] + self.doc_blocks + [(n, t) for n, t in self.blocks if n in details or n in _DOC_ALWAYS]
+        body = "\n\n".join(f"#### {name}\n{text}" for name, text in blocks if text)
         return ("STATEMENT ANALYSIS (built by the app from the uploaded statement; copy exactly)", body)
 
     def trace(self) -> dict:
@@ -130,6 +142,23 @@ def _blocks_for(question: str) -> Optional[set]:
     return (wanted | _ALWAYS) if wanted else None
 
 
+_DOC_ALWAYS = {"UNRECONCILED", "NEXT STEP"}
+_DOC_DETAILS = {"BTO TABLE", "CREDIT MIX TABLE", "OWN-ACCOUNT NOTE", "CHEQUE TABLE", "EMI TABLE", "THIRD-PARTY EMI TABLE",
+                "OD / CREDIT-LINE TABLE", "EMI TOTAL", "OVERDRAFT", "UNCLEAR"}
+_CREDIT_VIEW_WORDS = re.compile(r"\bcredit\s+(?:perspective|view|angle|insights?|point of view|opinion|assessment)\b", re.I)
+
+
+def _details_for(question: str) -> set:
+    """The detail tables a Document Chat question names. "Credit perspective" is not a question about credits."""
+    q = _CREDIT_VIEW_WORDS.sub(" ", question or "")
+    out = (_blocks_for(q) or set()) & _DOC_DETAILS
+    if re.search(r"sample|\b5th\b|\b10th\b", q, re.I):
+        out |= {"ABB TABLE", "ABB METHOD"}
+    if re.search(r"month[- ]?end|entries|\bcounts?\b|how many|number of", q, re.I):
+        out.add("MONTHLY TABLE")
+    return out
+
+
 # ------------------------------------------------------------------ parsing
 def _date(text: str) -> Optional[date]:
     m = _DATE.search(text or "")
@@ -147,10 +176,10 @@ def _date(text: str) -> Optional[date]:
 
 
 def _amount(text: str) -> Optional[float]:
-    """'1,25,430.50' -> 125430.5; '500.00 Dr' and '- 1055674.64' (a wrapped minus) -> negative; None when there is
+    """'1,25,430.50' -> 125430.5; '.99' -> 0.99; '500.00 Dr' and '- 1055674.64' (a wrapped minus) -> negative; None when there is
     no amount."""
     s = re.sub(r"^-\s+", "-", (text or "").strip())
-    m = re.search(r"-?\d[\d,]*(?:\.\d+)?", s)
+    m = re.search(r"-?(?:\d[\d,]*(?:\.\d+)?|\.\d+)", s)
     if not m:
         return None
     v = float(m.group().replace(",", ""))
@@ -174,7 +203,7 @@ def _from_row(line: str):
     if len(cells) < 3:
         return None
     when = _date(_field(cells, r"date", r"value") or _field(cells, r"txn|tran|post", r"id|ref|no\b|value") or "")
-    bal = _amount(_field(cells, r"balance") or "")
+    bal = _amount(_field(cells, r"balance|total\s*amount|running\s*total") or "")
     if when is None or bal is None:
         return None
     credit = _amount(_field(cells, r"deposit|credit|\bcr\b", r"balance") or "")
@@ -403,7 +432,10 @@ def _header(text: str) -> dict:
             value = m.group(2).strip() or next((ln.strip() for ln in lines[i + 1:i + 3] if ln.strip()), "")
             value = re.split(r"(?i)\s{2,}|\s\|\s|\b(account\s*(type|number|no)|ifsc|customer id|address)\b", value)[0]
             out["holder"] = re.sub(r"[^A-Za-z0-9&.\s]", " ", value).strip()[:80]
-        t = re.search(r"(?i)\baccount\s*type\s*[:\-]?\s*([A-Za-z ]{3,30})", line)
+        k = re.search(r"CKYC\s+No\.?\s*:\s*([A-Z][A-Z0-9&. ]{2,70}?)\s*:", line)
+        if k and not out["holder"]:
+            out["holder"] = k.group(1).strip()
+        t = re.search(r"(?i)\baccount\s*type[\s:|\-]*([A-Za-z ]{3,30})", line)
         if t and not out["account_type"]:
             out["account_type"] = re.split(r"\s{2,}|\s+account\s+(?:currency|number|no)\b", t.group(1).strip(),
                                            flags=re.I)[0].strip()
@@ -412,6 +444,40 @@ def _header(text: str) -> dict:
         if lim and out["limit"] is None:
             out["limit"] = float(lim.group(2).replace(",", ""))
     return out
+
+
+_IFSC_BANKS = {"PJSB": "G P Parsik Sahakari Bank", "HDFC": "HDFC Bank", "ICIC": "ICICI Bank", "SBIN": "State Bank of India",
+               "UTIB": "Axis Bank", "KKBK": "Kotak Mahindra Bank", "PUNB": "Punjab National Bank", "BARB": "Bank of Baroda",
+               "CNRB": "Canara Bank", "UBIN": "Union Bank of India", "IDIB": "Indian Bank", "BKID": "Bank of India",
+               "MAHB": "Bank of Maharashtra", "INDB": "IndusInd Bank", "YESB": "YES Bank", "IDFB": "IDFC FIRST Bank",
+               "SVCB": "SVC Co-operative Bank", "TJSB": "TJSB Sahakari Bank", "COSB": "Cosmos Co-operative Bank",
+               "SRCB": "Saraswat Co-operative Bank"}
+
+
+def _account_ref(text: str) -> Tuple[str, str, str]:
+    """(bank name, branch, last four digits of the account number) when the statement's first lines print them. A
+    bank that prints no name is told by the IFSC printed in the account details (never one inside a narration)."""
+    bank = tail = branch = ""
+    lines = (text or "").splitlines()[:80]
+    for line in lines:
+        if not bank:
+            m = re.search(r"(?<![\w-])((?:[A-Z][\w.&'-]*\s+){1,5}(?:Bank|BANK)(?:\s+(?:Ltd\.?|LTD\.?|Limited|LIMITED))?)\b", line)
+            bank = re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+        if not branch:
+            m = re.search(r"(?i)branch\s*name[\s:|]*([A-Za-z][A-Za-z .]{2,30})", line)
+            branch = m.group(1).strip().title() if m else ""
+        if not tail:
+            m = (re.search(r"(?i)\b(?:account|a/c|acct)\.?\s*(?:no|number|num)\b\.?\s*[:\-]?\s*([X*\d][X*\d -]{3,24})", line)
+                 or re.search(r"(?i)ccount\s*ref(?:erence)?\b[\s|:]*(\d{8,})", line))
+            digits = re.sub(r"\D", "", m.group(1)) if m else ""
+            tail = digits[-4:] if len(digits) >= 4 else ""
+    if not bank:
+        for line in lines:
+            m = re.search(r"\bIFSC\b.*?\b([A-Z]{4})0[A-Z0-9]{6}\b", line)
+            if m:
+                bank = _IFSC_BANKS.get(m.group(1), "")
+                break
+    return bank, branch, tail
 
 
 # ------------------------------------------------------------------ counterparties and categories
@@ -687,6 +753,12 @@ def _full_months(txns: List[Txn]) -> List[str]:
     return out
 
 
+def paise(v: float) -> str:
+    """Rupees with paise, Indian grouping: the daily ABB and banking tables show the statement's own precision."""
+    whole, frac = f"{abs(v):.2f}".split(".")
+    return ("-" if v < 0 else "") + rupees(int(whole)) + "." + frac
+
+
 def _table(head: List[str], rows: List[List[str]], right_from: int = 1) -> str:
     align = ["---" if i < right_from else "---:" for i in range(len(head))]
     return "\n".join(["| " + " | ".join(head) + " |", "| " + " | ".join(align) + " |"]
@@ -695,6 +767,7 @@ def _table(head: List[str], rows: List[List[str]], right_from: int = 1) -> str:
 
 _PRINTED = {"opening": r"opening\s+balance", "closing": r"closing\s+balance",
             "credits": r"total\s+(?:credits?|deposits?|cr\b)", "debits": r"total\s+(?:debits?|withdrawals?|dr\b)"}
+_PRINTED_CELLS = {"credits": r"credit amount in inr", "debits": r"debit amount in inr", "count": r"total transactions"}
 _DATE_IN_LINE = re.compile(r"\b\d{1,2}[/.-](?:\d{1,2}|[A-Za-z]{3})[/.-]\d{2,4}\b")
 _PRINTED_AMOUNT = r"\s*(?:\(?\s*(?:rs\.?|inr|₹)\s*\)?)?\s*[:=-]?\s*(?:rs\.?|inr|₹)?\s*(-?\s?\d[\d,]*\.\d{2}(?:\s*(?:dr|cr)\b)?)"
 
@@ -710,6 +783,10 @@ def printed_totals(text: str) -> Dict[str, float]:
         found = [v for v in found if v is not None]
         if found:
             out[key] = found[0] if key == "opening" else found[-1]
+    for key, label in _PRINTED_CELLS.items():            # a summary row of labelled cells
+        found = re.findall(label + r"\s*:\s*([\d,]+(?:\.\d+)?)", text or "", re.I)
+        if found:
+            out[key] = float(found[-1].replace(",", ""))
     return out
 
 
@@ -727,6 +804,8 @@ def _totals_check(text: str, txns: List[Txn]) -> List[str]:
             if abs(abs(p[key]) - read) > tol(p[key]):
                 out.append(f"The statement prints total {key} of {rupees(abs(p[key]))}; the transactions read add up to "
                            f"{rupees(read)}: some entries may be missing or unclassified")
+    if "count" in p and int(p["count"]) != len(txns):
+        out.append(f"The statement prints {int(p['count'])} transactions; {len(txns)} were read: some entries may be missing")
     return out
 
 
@@ -955,7 +1034,190 @@ def analyse(text: str, use_llm: bool = False) -> Optional[Analysis]:
         ("UNRECONCILED", "\n".join(f"- {r}" for r in recon)),
         ("NEXT STEP", next_step),
     ]
+    a.doc_blocks = _doc_blocks(a, text, eod, full, months, recon, abb.value, adjusted / n,
+                               f"{len(inward)} / {len(outward)} / {len(a.bounces)}", emi_total)
+    a.doc_blocks.append(("FLAGS", "\n".join(f"- {f}" for f in flags if not f.startswith("Cash deposits are"))))
     return a
+
+
+def _who(t: Txn) -> str:
+    """The counterparty as a person reads it: the first field of the narration that is a name, not a payment rail,
+    reference, IFSC, UPI handle or app note."""
+    for part in t.narration.split("/"):
+        p = part.strip()
+        if re.search(r"[A-Za-z]{3}", p) and p.upper() not in _CHANNEL | {"IMPSCR", "IMPSDR"} and "@" not in p \
+                and not re.match(r"[A-Z]{4}0|(?i:sent using|payment from|pay to)", p):
+            return p
+    return t.narration[:40]
+
+
+def _pass_through(txns: List[Txn]) -> List[Tuple[Txn, Txn]]:
+    """Credits paid straight out: a debit of the same amount later that day or the next. Each debit is used once;
+    reversals, returns and transfers between the holder's own accounts are not counted."""
+    def plain(t: Txn) -> bool:
+        return t.category not in ("reversal", "own_transfer") and not _BOUNCE.search(t.narration)
+
+    pairs, used = [], set()
+    for i, c in enumerate(txns):
+        if c.direction != "C" or c.amount < PASS_THROUGH_MIN or not plain(c):
+            continue
+        for j in range(i + 1, len(txns)):
+            d = txns[j]
+            if (d.when - c.when).days > 1:
+                break
+            if j not in used and d.direction == "D" and abs(d.amount - c.amount) < 0.005 and plain(d):
+                used.add(j)
+                pairs.append((c, d))
+                break
+    return pairs
+
+
+def _credit_view(a: Analysis, eod: Dict[date, float], months: List[str], full: List[str], low_days: int,
+                 overdrawn: int) -> Tuple[str, List[str]]:
+    """(the one-sentence view, the signals behind it): every figure computed here, so the model only presents them.
+    Liquidity reads the days closing below LOW_BALANCE; an OD / CC account runs low by design, so it reads overdrawn
+    days instead. Indicative only: the lender's own banking analysis decides."""
+    known = [t for t in a.txns if t.direction]
+    credit = [t for t in known if t.direction == "C"]
+    per_month = {m: sum(t.amount for t in credit if _month(t.when) == m) for m in months}
+    silent = [m for m in months if not per_month[m]]
+    activity = ("Banking activity is regular" if not silent
+                else f"Credits are irregular ({len(silent)} of {len(months)} months have none)")
+    days = sum(1 for v in eod.values() if v is not None)
+    low_share = low_days / days
+    credit_line = bool(a.limit or overdrawn)
+    if credit_line:
+        view = f"{activity}; the account closed overdrawn on {overdrawn} day(s), so the limit's use needs review."
+    elif low_share >= 0.5:
+        view = f"{activity}, but retained liquidity is weak, which limits the repayment comfort this statement provides."
+    elif low_share >= 0.25:
+        view = f"{activity}, with a moderate liquidity cushion: balances run low for part of the period."
+    else:
+        view = f"{activity}, and balances are held through most of the period."
+
+    signals = []
+    if not credit_line and low_share >= 0.25:
+        signals.append(f"**Low liquidity cushion:** Balances closed below {rupees(LOW_BALANCE)} on "
+                       f"{low_days} of {days} days ({low_share:.2%}).")
+    if len(full) >= 2 and per_month[full[-2]]:
+        now, before = per_month[full[-1]], per_month[full[-2]]
+        drop = (before - now) / before
+        if drop >= 0.3:
+            signals.append(f"**Recent weakening:** {_month_name(full[-1])} credits fell to {paise(now)} from {paise(before)} "
+                           f"in {_month_name(full[-2])}, a {drop:.2%} decline. {_month_name(full[-1])} ABB was "
+                           f"{paise(_daily_abb(eod, full[-1]))}.")
+    total = sum(t.amount for t in credit)
+    cash = sum(t.amount for t in credit if t.category == "cash_deposit")
+    signals.append(f"**Credits need turnover reconciliation:** {paise(total)} is gross bank inflow, not verified business "
+                   "sales. Match it to GST returns or the books before treating it as turnover."
+                   + (f" Cash deposits are {cash / total:.2%} of credits." if total and cash / total >= 0.2 else ""))
+    pairs = _pass_through(a.txns)
+    if pairs:
+        big = sorted(pairs, key=lambda p: -p[0].amount)[:2]
+        examples = "; ".join(f"{paise(c.amount)} from {_who(c)} on {c.when:%d %b %Y}, paid to {_who(d)} on "
+                             f"{d.when:%d %b %Y}" for c, d in big)
+        signals.append(f"**Some funds move out immediately:** {len(pairs)} credit(s) totalling "
+                       f"{paise(sum(c.amount for c, _ in pairs))} were followed within a day by a debit of the same amount "
+                       f"({examples}). These need explaining before counting them as operating receipts.")
+    charges = [t for t in known if t.direction == "D" and _MIN_BALANCE.search(t.narration) and t.category != "reversal"]
+    if charges:
+        when = ", ".join(dict.fromkeys(f"{t.when:%b %Y}" for t in charges))
+        signals.append(f"**Minimum balance charges:** {paise(sum(t.amount for t in charges))} across {len(charges)} "
+                       f"entr{'y' if len(charges) == 1 else 'ies'} ({when}).")
+    return view, signals
+
+
+def _month_name(m: str) -> str:
+    y, mo = m.split("-")
+    return f"{calendar.month_abbr[int(mo)]} {y}"
+
+
+def _daily_abb(eod: Dict[date, float], m: str) -> Optional[float]:
+    """The average closing balance of every calendar day of the month the statement covers."""
+    got = [v for d, v in eod.items() if v is not None and _month(d) == m]
+    return sum(got) / len(got) if got else None
+
+
+def _doc_blocks(a: Analysis, text: str, eod: Dict[date, float], full: List[str], months: List[str], recon: List[str],
+                sample_abb: Optional[float], adjusted_month: float, cheques: str, emi_total: float) -> List[Tuple[str, str]]:
+    """Document Chat's presentation: ABB over every calendar day (a day without entries carries the previous closing
+    balance), month-wise banking, a banking summary and the credit view. The sample-date ABB stays the figure the
+    calculators and lender checks use; it is shown here beside the daily one."""
+    known = [t for t in a.txns if t.direction]
+    credit = [t for t in known if t.direction == "C"]
+    debit = [t for t in known if t.direction == "D"]
+    days = sorted(d for d, v in eod.items() if v is not None)
+    closing = [eod[d] for d in days]
+    average = lambda ds: sum(eod[d] for d in ds) / len(ds)
+    overall = sum(closing) / len(closing)
+
+    abb_rows = [[f"Full statement period — {len(days)} days", f"**{paise(overall)}**"]]
+    abb_rows += [[f"Latest {k} days", paise(average(days[-k:]))] for k in (180, 90) if len(days) > k]
+    for k, word in ((6, "Six"), (3, "Three")):
+        if len(full) >= k:
+            span = full[-k:]
+            abb_rows.append([f"{word} complete months: {_month_name(span[0])} to {_month_name(span[-1])}",
+                             paise(average([d for d in days if _month(d) in span]))])
+
+    month_rows = []
+    for m in months:
+        inside = [d for d in days if _month(d) == m]
+        label = _month_name(m)
+        if m not in full:
+            start = f"from {inside[0]:%d %b}" if m == months[0] else ""
+            end = f"to {inside[-1]:%d %b}" if m == months[-1] else ""
+            label += f" ({' '.join(x for x in (start, end) if x)})" if start or end else ""
+        month_rows.append([label, paise(_daily_abb(eod, m)),
+                           paise(sum(t.amount for t in credit if _month(t.when) == m)),
+                           paise(sum(t.amount for t in debit if _month(t.when) == m))])
+
+    overdrawn = sum(1 for v in closing if v < 0)
+    low = sum(1 for v in closing if v < LOW_BALANCE)
+    total_c = sum(t.amount for t in credit)
+    cash = [t for t in credit if t.category == "cash_deposit"]
+    cash_total = sum(t.amount for t in cash)
+    first = a.txns[0]
+    rows = [["Total credits / gross banking inflow", f"**{paise(total_c)}**"],
+            ["Total debits", paise(sum(t.amount for t in debit))],
+            ["Credit entries", str(len(credit))], ["Debit entries", str(len(debit))]]
+    if first.direction:
+        rows.append(["Opening balance", paise(first.balance - (first.amount if first.direction == "C" else -first.amount))])
+    rows += [["Closing balance", paise(a.txns[-1].balance)],
+             ["Cash deposits", f"{paise(cash_total)} across {len(cash)} entr{'y' if len(cash) == 1 else 'ies'}"],
+             ["Cash share of total credits", f"{cash_total / total_c:.2%}" if total_c else "-"],
+             ["Lowest / highest daily closing balance", f"{paise(min(closing))} / {paise(max(closing))}"]]
+    if not (a.limit or overdrawn):
+        rows.append([f"Days with closing balance below {rupees(LOW_BALANCE)}",
+                     f"{low} of {len(days)} days — {low / len(days):.2%}"])
+    rows += [["Negative daily closing balances", f"{overdrawn} day(s)" if overdrawn else "None"],
+             ["Adjusted BTO per month (business credits)", paise(adjusted_month)],
+             ["Cheques in / out / returned", cheques],
+             ["Indicative fixed EMI", rupees(emi_total) if emi_total else "none found"],
+             ["Sample-date ABB (5th, 10th, 15th, 20th, 25th and last day)",
+              paise(sample_abb) if sample_abb is not None else "Unverified"]]
+
+    if recon:
+        reconciled = "Not fully reconciled: see the points in the credit perspective."
+    else:
+        printed = {"credits", "debits"} & set(printed_totals(text))
+        reconciled = (f"All {len(a.txns):,} transactions reconcile with the running balances"
+                      + (" and the totals printed on the statement." if printed else "."))
+    view, signals = _credit_view(a, eod, months, full, low, overdrawn)
+    bank, branch, tail = _account_ref(text)
+    kind = re.sub(r"(?i)\s*a/?c(?:count)?\s*$", "", a.account_type or "").strip().lower()
+    account = ", ".join(x for x in (a.holder, bank, branch) if x)
+    number = " ".join(x for x in (kind + " account" if kind else ("account" if tail else ""),
+                                  f"ending {tail}" if tail else "") if x)
+    return [("HEADLINE", f"**The account's daily closing ABB is {paise(overall)}.** {view}"),
+            ("ACCOUNT DETAILS", " — ".join(x for x in (account, number) if x)),
+            ("PERIOD", f"{days[0]:%d %B %Y} to {days[-1]:%d %B %Y}, covering {len(days)} days"),
+            ("DAILY ABB METHOD", "ABB is calculated using **every calendar day's closing balance**, carrying forward the "
+                                 "previous balance on days without transactions."),
+            ("DAILY ABB TABLE", _table(["Period", "Daily closing ABB"], abb_rows)),
+            ("MONTH-WISE TABLE", _table(["Month", "ABB", "Total credits", "Total debits"], month_rows)),
+            ("BANKING SUMMARY", _table(["Parameter", "Finding"], rows)),
+            ("RECONCILIATION", reconciled),
+            ("CREDIT SIGNALS", "\n".join(f"- {x}" for x in signals))]
 
 
 def _monthly_abb(txns: List[Txn], m: str) -> Optional[float]:
@@ -1005,16 +1267,23 @@ def combine(analyses: List[Tuple[str, "Analysis"]]) -> Optional[Tuple[str, str]]
         span = f"{_month_label(common[0])} to {_month_label(common[-1])}" if k > 1 else _month_label(common[0])
         rows.append([f"**Total, full months in every statement ({span})**"] + [""] * len(names)
                      + [f"**{rupees(tot[0])}**", f"**{rupees(tot[1])}**", f"**{rupees(tot[2])}**"])
-        abbs = []
+        abbs, daily = [], []
+        eods = [_eod(a.txns) for _, a in analyses]
         for m in common:
             vals = [_monthly_abb(a.txns, m) for _, a in analyses]
             if all(v is not None for v in vals):
                 abbs.append(sum(vals))
+            per_day = [_daily_abb(e, m) for e in eods]
+            if all(v is not None for v in per_day):
+                daily.append(sum(per_day))
+        if daily:
+            lines.append(f"- Combined daily closing ABB (each account's every-day average added, then averaged over the "
+                         f"months): {paise(sum(daily) / len(daily))} over {len(daily)} month{'s' if len(daily) != 1 else ''}")
         lines += [f"- Combined gross BTO: {rupees(tot[0])} over {k} month{'s' if k != 1 else ''} "
                   f"({rupees(tot[0] / k)} a month)",
                   f"- Combined adjusted BTO (business credits; own-account transfers excluded): {rupees(tot[2])} "
                   f"({rupees(tot[2] / k)} a month)",
-                  "- Combined ABB (the accounts' monthly ABBs added, then averaged over the months): "
+                  "- Combined sample-date ABB (the accounts' monthly ABBs added, then averaged over the months): "
                   + (f"{rupees(sum(abbs) / len(abbs))} over {len(abbs)} month{'s' if len(abbs) != 1 else ''}"
                      if abbs else "Unverified (no month has sample-date balances in every statement)")]
     else:
@@ -1069,3 +1338,32 @@ Never calculate, add, round or change a figure, and never add a figure that is n
 Never call a counterparty a related party, a lender or an EMI unless the analysis does. Do not judge the
 borrower ("good banking", "eligible"). Indicative only: the lender's own banking analysis decides. No sources
 section."""
+
+
+DOC_RULES = """Additional rules: the user uploaded a bank statement to Document Chat. The app has already analysed it
+(STATEMENT ANALYSIS); you present it. These rules take precedence over rule 5 and rule 19.
+
+If the question asks for one specific thing, answer it in one sentence first, then continue. Answer in exactly this
+structure (Markdown), and nothing else:
+
+1. The HEADLINE as given, keeping its bold (no heading).
+2. "**Source:**" then the SOURCE line, when given.
+3. "**Account:**" then ACCOUNT DETAILS, when given. On the next line "**Period analysed:**" then PERIOD.
+4. "### ABB calculation" then the DAILY ABB METHOD line (keeping its bold) and the DAILY ABB TABLE exactly as given.
+5. "### Month-wise banking" then the MONTH-WISE TABLE exactly as given.
+6. "### Banking summary" then the BANKING SUMMARY exactly as given, then the RECONCILIATION line.
+7. Only for the tables sent, each exactly as given: "### Banking turnover (BTO)" (BTO TABLE, CREDIT MIX TABLE,
+   OWN-ACCOUNT NOTE), "### Monthly entries" (MONTHLY TABLE), "### Sample-date ABB" (ABB TABLE, ABB METHOD),
+   "### Cheques" (CHEQUE TABLE), "### Loan EMIs and repayments" (EMI TABLE, THIRD-PARTY EMI TABLE,
+   OD / CREDIT-LINE TABLE, EMI TOTAL), "### Overdraft" (OVERDRAFT).
+8. "### Credit perspective" then the CREDIT SIGNALS, then the FLAGS, UNCLEAR and UNRECONCILED lines, one bullet each,
+   worded exactly as given, keeping their bold labels. Leave out a flag that repeats a signal.
+9. "**Next step:**" then the NEXT STEP line as given.
+
+With several statements, give items 1 to 8 for each under "## " and its file name, then "## Combined banking" with
+the COMBINED BANKING section as given, then one Next step.
+
+Never calculate, add, round or change a figure, and never add a figure that is not in the STATEMENT ANALYSIS.
+Never call a counterparty a related party, a lender or an EMI unless the analysis does. The HEADLINE and the CREDIT
+SIGNALS are the only credit opinion: add none of your own, and never say eligible, approved or rejected. Indicative
+only: the lender's own banking analysis decides. No sources section."""

@@ -1,6 +1,8 @@
 """Bank statement analysis from an upload: both text layouts parse, direction comes from the running balance or
 the columns, multi-page statement tables keep their header, every credit gets a category, and ABB / BTO / cheques
 / EMIs / flags are computed by the app; anything that does not reconcile is reported."""
+from datetime import date
+
 import app.rag.calc_question as cq
 import app.rag.chat as chat
 import app.rag.retrieval as retrieval
@@ -360,3 +362,197 @@ def test_the_analysis_sent_is_the_part_the_question_needs():
     assert len(a.section("What is the ABB?")[1]) < len(a.section("")[1]) * 0.7
     both = names("cheque bounces and EMI")
     assert "CHEQUE TABLE" in both and "EMI TABLE" in both and "ABB TABLE" not in both
+
+
+def _year_statement():
+    """A current account closing low most days, with a pass-through credit, a minimum balance charge and a weak last
+    full month: 15 Jan to 10 Apr 2026."""
+    rows = [("15/01/26", "NEFT CR-ABC TRADERS-INV 1", 20000.00, 23000.00),
+            ("15/01/26", "RTGS TO SUPPLIER PQR", 20000.00, 3000.00),
+            ("02/02/26", "NEFT CR-ABC TRADERS-INV 2", 50000.00, 53000.00),
+            ("03/02/26", "RTGS TO SUPPLIER LMN", 49000.00, 4000.00),
+            ("10/02/26", "BY CASH DEPOSIT", 1000.00, 5000.00),
+            ("20/02/26", "UPI-RENT PAYMENT", 1500.00, 3500.00),
+            ("02/03/26", "NEFT CR-ABC TRADERS-INV 3", 10000.00, 13500.00),
+            ("03/03/26", "RTGS TO SUPPLIER LMN", 9500.00, 4000.00),
+            ("05/03/26", "MIN BAL CHARGES MAR", 590.00, 3410.00),
+            ("20/03/26", "UPI-RENT PAYMENT", 1500.00, 1910.00),
+            ("02/04/26", "NEFT CR-ABC TRADERS-INV 4", 5000.00, 6910.00),
+            ("10/04/26", "UPI-RENT PAYMENT", 1500.00, 5410.00)]
+    head = ("GOOD FAITH BANK LTD   Statement of account\nAccount Name : RAJ TRADERS\nAccount Type : Current Account\n"
+            "Account No : XXXXXXXX0139\nOpening Balance 3,000.00\n")
+    return head + "\n".join(f"{d} {n}    {a:,.2f}   {b:,.2f}" for d, n, a, b in rows) + "\n"
+
+
+def _doc_block(a, name):
+    return dict(a.doc_blocks)[name]
+
+
+def test_document_chat_abb_averages_every_calendar_day():
+    a = statement.analyse(_year_statement())
+    eod = statement._eod(a.txns)
+    days = (a.txns[-1].when - a.txns[0].when).days + 1
+    assert len(eod) == days == 86
+    overall = sum(eod.values()) / days
+    assert f"**{statement.paise(overall)}**" in _doc_block(a, "DAILY ABB TABLE")
+    assert statement.paise(overall) in _doc_block(a, "HEADLINE")
+    assert "Latest 90 days" not in _doc_block(a, "DAILY ABB TABLE")      # the statement is shorter than that
+    feb = sum(v for d, v in eod.items() if d.month == 2) / 28
+    line = next(ln for ln in _doc_block(a, "MONTH-WISE TABLE").splitlines() if ln.startswith("| Feb 2026 |"))
+    assert statement.paise(feb) in line and "₹51,000.00" in line and "₹50,500.00" in line
+
+
+def test_document_chat_marks_part_months_and_the_account():
+    a = statement.analyse(_year_statement())
+    table = _doc_block(a, "MONTH-WISE TABLE")
+    assert "| Jan 2026 (from 15 Jan) |" in table and "| Apr 2026 (to 10 Apr) |" in table
+    assert _doc_block(a, "ACCOUNT DETAILS") == "RAJ TRADERS, GOOD FAITH BANK LTD — current account ending 0139"
+    assert _doc_block(a, "PERIOD") == "15 January 2026 to 10 April 2026, covering 86 days"
+
+
+def test_document_chat_credit_signals_are_computed():
+    a = statement.analyse(_year_statement())
+    signals = _doc_block(a, "CREDIT SIGNALS")
+    low = sum(1 for v in statement._eod(a.txns).values() if v < statement.LOW_BALANCE)
+    assert f"on {low} of 86 days" in signals
+    assert "**Recent weakening:** Mar 2026 credits fell to ₹10,000.00 from ₹51,000.00 in Feb 2026, a 80.39% decline" in signals
+    assert "**Some funds move out immediately:** 1 credit(s) totalling ₹20,000.00" in signals   # only the same-amount one
+    assert "**Minimum balance charges:** ₹590.00 across 1 entry (Mar 2026)" in signals
+    assert "not verified business sales" in signals
+    assert "retained liquidity is weak" in _doc_block(a, "HEADLINE")
+
+
+def test_an_overdraft_account_is_not_called_low_on_liquidity():
+    a = statement.analyse(ICICI)
+    assert any(v < 0 for v in statement._eod(a.txns).values())
+    assert "below ₹5,000" not in _doc_block(a, "BANKING SUMMARY")
+    assert "Low liquidity cushion" not in _doc_block(a, "CREDIT SIGNALS")
+    assert "overdrawn on" in _doc_block(a, "HEADLINE")
+
+
+def test_reconciliation_is_claimed_only_when_it_holds():
+    good = statement.analyse(_year_statement())
+    assert _doc_block(good, "RECONCILIATION") == "All 12 transactions reconcile with the running balances."
+    broken = _year_statement().replace("5,410.00", "9,410.00")
+    assert _doc_block(statement.analyse(broken), "RECONCILIATION").startswith("Not fully reconciled")
+
+
+def test_a_returned_cheque_is_not_a_pass_through():
+    txns = [statement.Txn(date(2026, 4, 1), "CHQ DEP 123", 40000.0, 90000.0, "C"),
+            statement.Txn(date(2026, 4, 1), "I/W CHQ RET 123 FUNDS INSUFFICIENT", 40000.0, 50000.0, "D")]
+    assert statement._pass_through(txns) == []
+
+
+def test_document_chat_section_sends_detail_only_when_named():
+    a = statement.analyse(ICICI)
+    names = lambda q: [ln[5:] for ln in a.doc_section(q, "x.pdf, 7 pages")[1].splitlines() if ln.startswith("#### ")]
+    base = names("Analyse this statement")
+    for block in ("SOURCE", "HEADLINE", "DAILY ABB TABLE", "MONTH-WISE TABLE", "BANKING SUMMARY", "CREDIT SIGNALS", "NEXT STEP"):
+        assert block in base
+    assert "BTO TABLE" not in base and "CHEQUE TABLE" not in base and "EMI TABLE" not in base
+    assert "BTO TABLE" not in names("Provide ABB and banking insight on credit perspective")
+    assert "BTO TABLE" in names("What is the BTO?") and "CHEQUE TABLE" in names("any cheque bounces?")
+    assert "EMI TABLE" in names("list the EMIs") and "ABB TABLE" in names("ABB on sample dates")
+
+
+def test_the_loan_assistant_keeps_its_own_analysis():
+    a = statement.analyse(ICICI)
+    assert "DAILY ABB TABLE" not in a.section("")[1] and "CREDIT SIGNALS" not in a.section("")[1]
+    assert "Credit perspective" not in statement.RULES
+    assert "Sample-date ABB" in _doc_block(a, "BANKING SUMMARY") and statement.rupees(a.results[0].value)[1:] in a.section("")[1]
+
+
+def test_paise():
+    assert statement.paise(1349022.784) == "₹13,49,022.78"
+    assert statement.paise(-0.5) == "-₹0.50"
+    assert statement.paise(733.3) == "₹733.30"
+
+
+def test_a_co_operative_banks_name_is_read_whole():
+    assert statement._account_ref("THE SAMPLE CO-OPERATIVE BANK LTD\nA/c No. 000000000139\n") == \
+        ("THE SAMPLE CO-OPERATIVE BANK LTD", "", "0139")
+    assert statement._account_ref("Account statement\nno details here\n") == ("", "", "")
+
+
+PARSIK_HEAD = """Page 1
+ACCOUNT STATEMENT
+Opening Balance : 1,000.00 Transaction Details :
+1275531 CKYC No. : RAJ TRADERS: 6 SHANTI RESIDENCY, PUNE | Account Branch: Ad
+Account Branch: Branch Name | :: : | TALEGAON
+Account Branch: IFSC | :: : | PJSB0000075
+Account Branch: A | ccount Reference | :: : | 077011300000139
+Account Branch: Account Type | :: : | Current Account
+Withdraw: (DR Amount) | Deposit: (CR Amount)
+"""
+
+
+def _parsik(count=12):
+    bal, rows = 1000.0, []
+    for i in range(1, count + 1):
+        amt = 500.0 + i
+        w, d = (amt, 0.0) if i % 2 == 0 else (0.0, amt)
+        bal += d - w
+        rows.append(f"Transaction Date: {i:02d}/04/2026 | Description: UPI/DR/1234{i}/AJAY KUMAR/UNBA000BHPE/0288 | "
+                    f"Withdraw: {w:,.2f} | Deposit: {d:,.2f} | Total Amount: {bal:,.2f}")
+    credits = sum(500.0 + i for i in range(1, count + 1, 2))
+    debits = sum(500.0 + i for i in range(2, count + 1, 2))
+    return PARSIK_HEAD + "\n".join(rows) + (f"\nTotal Transactions: {count} | Number of Credits: 6 | Number of Debits: 6 | "
+                                            f"Debit Amount in INR: {debits:,.2f} | Credit Amount in INR: {credits:,.2f}\n")
+
+
+def test_a_balance_column_called_total_amount_is_read():
+    """CA 139.pdf (2026-11-05): the bank prints its running balance as "Total Amount", so no transaction was read and
+    the ABB came back Unverified."""
+    txns, unreconciled = statement.parse(_parsik())
+    assert len(txns) == 12 and unreconciled == 0
+    assert txns[0].direction == "C" and txns[1].direction == "D" and txns[0].balance == 1501.0
+
+
+def test_the_header_of_a_bank_that_prints_no_name():
+    a = statement.analyse(_parsik())
+    assert _doc_block(a, "ACCOUNT DETAILS") == "RAJ TRADERS, G P Parsik Sahakari Bank, Talegaon — current account ending 0139"
+
+
+def test_the_printed_summary_row_is_checked():
+    text = _parsik()
+    assert statement.printed_totals(text)["count"] == 12
+    assert _doc_block(statement.analyse(text), "RECONCILIATION") == \
+        "All 12 transactions reconcile with the running balances and the totals printed on the statement."
+    short = text.replace("Total Transactions: 12", "Total Transactions: 13")
+    assert any("prints 13 transactions" in w for w in statement.analyse(short).warnings)
+
+
+def test_paise_without_a_leading_zero():
+    """CA 139.pdf prints GST on a folio charge as ".99": read as ₹99 it broke the running balance and the debit total."""
+    assert statement._amount(".99") == 0.99 and statement._amount("1,069.00") == 1069.0 and statement._amount("") is None
+    row = ("Transaction Date: 28/02/2026 | Description: CGST Folio Charges | Withdraw: .99 | Deposit: 0.00 | "
+           "Total Amount: 278.23")
+    assert statement._from_row(row)[3] == 0.99
+
+
+def test_a_self_cash_deposit_is_cash():
+    t = statement.Txn(date(2025, 11, 18), "CSHDEP 077 SELF", 2200.0, 5000.0, "C")
+    assert statement._rule(t, "")[0] == "cash_deposit"
+
+
+def test_names_in_narrations():
+    who = lambda n: statement._who(statement.Txn(date(2026, 1, 1), n, 1.0, 1.0, "C"))
+    assert who("UPI/CR/530421015674/Razorpay/RATN00001 56/3301/NRP30304233 TEJAS TUSHAR SHETH/8329494349@pt") == "Razorpay"
+    assert who("UPI/DR/391540645894/TEJAS TUSHAR SHETH/UTIB0002137/9496/Sent using Paytm UPI/8329494349@pt") == "TEJAS TUSHAR SHETH"
+    assert who("IMPSCR/532328023891/EQUITY CAPITAL ADVISORS INDIA/9176/XX0139/") == "EQUITY CAPITAL ADVISORS INDIA"
+    assert who("CSHWDL 077 EKNATH BADSHAH") == "CSHWDL 077 EKNATH BADSHAH"
+
+
+def test_round_sums_matching_by_chance_are_not_pass_through():
+    pair = lambda amt: [statement.Txn(date(2026, 4, 1), "IMPSCR/1/ABC", amt, 1.0, "C"),
+                        statement.Txn(date(2026, 4, 1), "UPI/DR/2/XYZ", amt, 1.0, "D")]
+    assert statement._pass_through(pair(10000.0)) == [] and len(statement._pass_through(pair(28500.0))) == 1
+
+
+def test_document_chat_states_one_cash_share():
+    text = _parsik().replace("UPI/DR/12341/AJAY KUMAR/UNBA000BHPE/0288", "CSHDEP 077 CASH DEPOSIT").replace("UPI/DR/12343/AJAY KUMAR/UNBA000BHPE/0288", "CSHDEP 077 SELF")
+    a = statement.analyse(text)
+    body = a.doc_section("Analyse this statement")[1]
+    assert "Cash deposits are" not in dict(a.doc_blocks)["FLAGS"]
+    share = next(ln for ln in _doc_block(a, "BANKING SUMMARY").splitlines() if ln.startswith("| Cash share"))
+    assert share.split("|")[2].strip() in body.split("#### CREDIT SIGNALS")[1]

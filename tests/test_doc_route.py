@@ -60,7 +60,7 @@ def test_a_monthly_summary_of_a_large_statement_uses_every_transaction_not_passa
     _ask(c, sid, "Give me a monthly summary")
     meta, prompt = _meta(u, sid), llm.prompts[0]
     assert meta["route"] == "whole_period" and meta["statements"] == 1
-    assert "#### MONTHLY TABLE" in prompt and "WHOLE-PERIOD QUESTION" in prompt
+    assert "#### MONTH-WISE TABLE" in prompt and "WHOLE-PERIOD QUESTION" in prompt
     assert f"the app read ALL {exp['rows']} transactions" in prompt
     assert meta["search_chars"] == doc_chat_search.BUDGET_CHARS and not meta["sent_whole"]   # passages only to cite
     assert "calc" not in meta
@@ -87,7 +87,7 @@ def test_abb_is_the_statement_analysis_not_a_one_formula_plan(monkeypatch):
     monkeypatch.setattr(doc_calc, "run", no_plan)
     c, u, sid, llm = _setup(monkeypatch, files=(("hdfc.txt", daily_statement(*A, "HDFC")),))
     _ask(c, sid, "What is the ABB?")
-    assert "#### ABB TABLE" in llm.prompts[0]
+    assert "#### DAILY ABB TABLE" in llm.prompts[0]
 
 
 def test_calculate_the_statement_figures_is_the_statement_analysis(monkeypatch):
@@ -100,8 +100,22 @@ def test_calculate_the_statement_figures_is_the_statement_analysis(monkeypatch):
     _ask(c, sid, "Read attached bank statement and calculate average bank balance (ABB), banking turnover (BTO), "
                  "inward and outward cheque count, loan emi, monthly credit and debit entries")
     prompt = llm.prompts[0]
-    for block in ("#### ABB TABLE", "#### BTO TABLE", "#### CHEQUE TABLE", "#### EMI TOTAL", "#### MONTHLY TABLE"):
+    for block in ("#### DAILY ABB TABLE", "#### BTO TABLE", "#### CHEQUE TABLE", "#### EMI TOTAL", "#### MONTHLY TABLE"):
         assert block in prompt, block
+    assert _meta(u, sid)["route"] == "whole_period"
+
+
+def test_the_customers_question_on_a_total_amount_statement_is_the_analysis(monkeypatch):
+    """The question asked of CA 139.pdf on 2026-11-05: it must reach the analysis, not a formula with missing inputs."""
+    from tests.test_statement import _parsik
+
+    def no_plan(*a, **k):
+        raise AssertionError("statement figures come from the statement analysis")
+    monkeypatch.setattr(doc_calc, "run", no_plan)
+    c, u, sid, llm = _setup(monkeypatch, files=(("CA 139.txt", _parsik().encode()),))
+    _ask(c, sid, "Read bank statement and provide ABB, and banking related insight on credit perspective")
+    assert "#### DAILY ABB TABLE" in llm.prompts[0] and "#### CREDIT SIGNALS" in llm.prompts[0]
+    assert "#### BTO TABLE" not in llm.prompts[0]
     assert _meta(u, sid)["route"] == "whole_period"
 
 

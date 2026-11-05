@@ -203,13 +203,15 @@ def _analysis(question: str, files: List[dict], use_llm: bool, fin: Optional[lis
     if fin:
         return [financials.analyse(financials.merge(fin), question).section()], financials.RULES
     if force or statement.wanted(question, False):
-        found = [(f["name"], a) for f in files for a in [doc_calc.statement_of(f, use_llm)] if a]
+        read = [(f, a) for f in files for a in [doc_calc.statement_of(f, use_llm)] if a]
+        found = [(f["name"], a) for f, a in read]
         if found:
-            secs = [a.section(question) for _, a in found]
+            secs = [a.doc_section(question, f["name"] + (f", {f['pages']} pages" if f.get("pages") else ""))
+                    for f, a in read]
             if len(found) > 1:                            # say which statement each analysis is
                 secs = [(f"{title} — {name}", body) for (title, body), (name, _) in zip(secs, found)]
             both = statement.combine(found)
-            return secs + ([both] if both else []), statement.RULES
+            return secs + ([both] if both else []), statement.DOC_RULES
     return [], ""
 
 

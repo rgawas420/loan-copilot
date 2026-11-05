@@ -103,7 +103,7 @@ def test_a_misspelt_abb_question_gets_the_statement_analysis_over_every_transact
     _ask(c, sid, "calculate avrage bank balnce")
     assert _meta(u, sid)["route"] == "whole_period"
     prompt = llm.prompts[0]
-    assert "#### ABB TABLE" in prompt and "WHOLE-PERIOD QUESTION" in prompt
+    assert "#### DAILY ABB TABLE" in prompt and "WHOLE-PERIOD QUESTION" in prompt
     assert "calculate avrage bank balnce" in prompt          # the model reads the user's own words
 
 
