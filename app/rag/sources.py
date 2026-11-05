@@ -227,12 +227,25 @@ def _edits(a: str, b: str) -> int:
     return prev[-1]
 
 
+# Brands that are everyday words: "capital-market.com" says nothing about Capital Small Finance Bank.
+_WORD_BRANDS = {"capital", "unity", "slice", "cosmos", "dhan", "jana", "shubham"}
+
+
+def _brand_counts(brand: str) -> bool:
+    """Whether a domain's first label identifies its owner when it appears in another site's name. A code of three
+    letters counts only for the built-in lenders (sbi, pnb): an added lender's (mas, svc, rgb) starts too many names."""
+    if brand in _WORD_BRANDS or brand in ("gov", "nic", "mca", "gst") or len(brand) < 3:
+        return False
+    return len(brand) > 3 or any(d.split(".")[0] == brand for ds in LENDER_DOMAINS.values() for d in ds)
+
+
 def lookalike(url: str) -> Optional[str]:
     """The official domain a non-official host imitates, else None: one typo away from it ("hdfcbnk.com"), or its
     brand name with a hyphen or digits added ("hdfcbank-loans.in", "sbihomeloan24.com"). A lender's group sites
-    without such marks (kotaksecurities.com) are not look-alikes, only Public."""
+    without such marks (kotaksecurities.com) are not look-alikes, only Public. Nor is an address under .bank.in, which
+    only licensed banks can register: southindianbank.bank.in merely contains indianbank.bank.in."""
     h = host(url)
-    if not h or web_label(url) == OFFICIAL:
+    if not h or web_label(url) == OFFICIAL or h.endswith(".bank.in"):
         return None
     for dom in _all_official():
         if dom + "." in h + "." and not _matches(h, dom):          # "icicibank.com.offers.example"
@@ -240,7 +253,7 @@ def lookalike(url: str) -> Optional[str]:
         if len(dom) >= 8 and _edits(h, dom) == 1:
             return dom
         brand, label = dom.split(".")[0], h.split(".")[0]
-        if len(brand) < 3 or brand in ("gov", "nic", "mca", "gst"):
+        if not _brand_counts(brand):
             continue
         named = label.startswith(brand) or f"-{brand}" in label        # the brand starts a word, not "taxis"
         if named and ("-" in label or re.search(r"\d", label)):

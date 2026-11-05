@@ -226,6 +226,19 @@ def test_look_alike_sites_are_recognised_and_group_sites_are_not():
     assert sources.kind("https://www.rbi.org.in/x") == "official"
 
 
+def test_added_lenders_with_everyday_names_do_not_make_ordinary_sites_look_alikes(monkeypatch):
+    added = {"Capital SFB": ["capital.bank.in"], "Unity SFB": ["unity.bank.in"], "MAS": ["mas.co.in"],
+             "Indian Bank": ["indianbank.bank.in"], "Ujjivan": ["ujjivansfb.bank.in"]}
+    monkeypatch.setattr(sources, "_admin_sites", (added, set()))
+    for fine in ("https://capital-market.com", "https://home-capital24.com", "https://unity-finance.com",
+                 "https://mas-consulting.in", "https://southindianbank.bank.in"):
+        assert sources.lookalike(fine) is None, fine
+    assert sources.lookalike("https://ujjivansfb-loans.in") == "ujjivansfb.bank.in"      # a distinctive added brand
+    assert sources.lookalike("https://sbi-loans.in") == "sbi.co.in"                      # a built-in lender's code
+    assert sources.lookalike("https://myhdfc.bank.in.offers.example") == "hdfc.bank.in"  # not really under .bank.in
+    assert sources.lookalike("https://indianbank.bank.in.example.com") == "indianbank.bank.in"
+
+
 def test_page_dates_freshness_and_tiers_reach_the_model(monkeypatch):
     assert ws.page_date("Rates. Last updated: 12 Aug 2026. From 8.5%") == "2026-08-12"
     assert ws.page_date("w.e.f. 01/10/2026 the MCLR is") == "2026-10-01"
