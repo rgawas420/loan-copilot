@@ -24,6 +24,29 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+// Instant support alerts for admins (app/services/admin_push.py): shown even when no tab is open, and they stay until
+// dismissed. One popup per ticket: a new message replaces it and alerts again.
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data.json(); } catch { /* an unreadable alert still says something arrived */ }
+  event.waitUntil(self.registration.showNotification(d.title || "9paisa support", {
+    body: d.body || "", tag: d.tag || "support", renotify: true, requireInteraction: true,
+    icon: "/icons/icon-192.png", data: { url: d.url || "/#/admin/support" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/#/admin/support", self.location.origin).href;
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const tab = open.find((c) => new URL(c.url).origin === self.location.origin);
+    if (!tab) { await self.clients.openWindow(target); return; }
+    await tab.focus();
+    try { await tab.navigate(target); } catch { await self.clients.openWindow(target); }
+  })());
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;

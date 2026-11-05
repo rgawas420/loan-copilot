@@ -8,6 +8,9 @@ from and when. A changed value never overwrites the old one: the old row is mark
 the case's history shows every value it had. What-if values are never stored (app/rag/case_memory.py decides).
 One case per conversation is active: the one the latest loan question was about.
 
+Each fact and case remembers the answer message it came with, so editing a sent question can take back exactly what the
+removed messages wrote (rewind). Rows from before that have only their source text, which is matched instead.
+
 Cases belong to one user and one conversation: every read and write filters by both, and nothing is written for a
 conversation the user does not own. Deleting the conversation (or the user) deletes its cases. Without a
 conversation id (API, golden tests) nothing is stored.
@@ -63,6 +66,9 @@ def init_db():
         """)
         if "paused" not in {r["name"] for r in c.execute("PRAGMA table_info(loan_cases)")}:   # added after the first build
             c.execute("ALTER TABLE loan_cases ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+        for table in ("loan_cases", "loan_case_facts"):                # added for editing a sent question
+            if "message_id" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN message_id TEXT")
         c.commit()
     _ready = True
 
@@ -74,6 +80,12 @@ def _ensure():
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _message_id() -> Optional[str]:
+    """The chat answer this request is producing (app/api/routes.py sets it), None outside one."""
+    from app.services import rag_debug
+    return rag_debug.message_link.get()[1]
 
 
 def label(key: str) -> str:
@@ -221,8 +233,8 @@ def create(user_id: Optional[int], conversation_id: Optional[str], question: str
             c.execute("UPDATE loan_cases SET active=0 WHERE user_id=? AND conversation_id=?", (user_id, conversation_id))
             cid = uuid.uuid4().hex
             c.execute("INSERT INTO loan_cases(id, user_id, conversation_id, ordinal, original_question, active, created, "
-                      "updated) VALUES (?,?,?,?,?,1,?,?)",
-                      (cid, user_id, conversation_id, n + 1, question[:2000], now, now))
+                      "updated, message_id) VALUES (?,?,?,?,?,1,?,?,?)",
+                      (cid, user_id, conversation_id, n + 1, question[:2000], now, now, _message_id()))
             c.commit()
         return LoanCase(id=cid, ordinal=n + 1, original_question=question[:2000], active=True, created=now, updated=now)
     except Exception:
@@ -329,6 +341,63 @@ def undo(user_id: Optional[int], conversation_id: Optional[str], case_id: str) -
     return out
 
 
+def rewind(user_id: int, conversation_id: str, removed_ids: List[str] = (), removed_questions: List[str] = (),
+           kept_questions: List[str] = (), since: Optional[str] = None):
+    """A sent question was edited: forget what its messages and the removed ones wrote. A value they replaced is current
+    again, a case they created goes, and the case of the latest remaining answer is the active one. Case sheet values
+    stay: the sheet is not rewound, and would not write them again. Raises on failure: an edit must not go ahead with
+    the old facts still in place. since: also everything written from this moment on (Document Chat replaces only its
+    last exchange, so a time is exact there, whatever language the question was typed in)."""
+    if not _owned(user_id, conversation_id):
+        return
+    _ensure()
+    ids = set(removed_ids)
+    kept = set(kept_questions)
+    old = {q for q in removed_questions if q and q not in kept}        # rows from before facts knew their message
+    old_sources = {q[:500] for q in old}
+    old_cases = {q[:2000] for q in old}
+    with closing(accounts._conn()) as c:
+        rows = c.execute("SELECT * FROM loan_cases WHERE user_id=? AND conversation_id=? ORDER BY ordinal",
+                         (user_id, conversation_id)).fetchall()
+        if rows:
+            marks = ",".join("?" * len(rows))
+            facts = c.execute(f"SELECT * FROM loan_case_facts WHERE case_id IN ({marks}) ORDER BY created DESC",
+                              [r["id"] for r in rows]).fetchall()
+            for f in facts:                                            # newest first, so a chain unwinds in order
+                written_by_removed = (f["message_id"] in ids if f["message_id"] else f["source"] in old_sources)                     or bool(since and f["created"] >= since)
+                if f["kind"] == "case_sheet" or not written_by_removed:
+                    continue
+                now = c.execute("SELECT superseded_by, superseded_at FROM loan_case_facts WHERE id=?", (f["id"],)).fetchone()
+                c.execute("UPDATE loan_case_facts SET superseded_by=?, superseded_at=? WHERE superseded_by=?",
+                          (now["superseded_by"], now["superseded_at"], f["id"]))
+                c.execute("DELETE FROM loan_case_facts WHERE id=?", (f["id"],))
+            linked = c.execute("SELECT case_id FROM loan_case_sheet WHERE user_id=? AND conversation_id=?",
+                               (user_id, conversation_id)).fetchone()
+            left = []
+            for r in rows:
+                made_by_removed = (r["message_id"] in ids if r["message_id"] else r["original_question"] in old_cases)                     or bool(since and r["created"] >= since)
+                empty = c.execute("SELECT 1 FROM loan_case_facts WHERE case_id=? LIMIT 1", (r["id"],)).fetchone() is None
+                if made_by_removed and empty and not (linked and linked["case_id"] == r["id"]):
+                    c.execute("DELETE FROM loan_cases WHERE id=?", (r["id"],))
+                    c.execute("DELETE FROM loan_case_messages WHERE case_id=?", (r["id"],))
+                else:
+                    left.append(r)
+        else:
+            left = []
+        if ids:
+            c.execute(f"DELETE FROM loan_case_messages WHERE user_id=? AND conversation_id=? AND message_id IN "
+                      f"({','.join('?' * len(ids))})", (user_id, conversation_id, *ids))
+        if left:
+            last = c.execute("SELECT case_id FROM loan_case_messages WHERE user_id=? AND conversation_id=? "
+                             "ORDER BY created DESC LIMIT 1", (user_id, conversation_id)).fetchone()
+            names = {r["id"] for r in left}
+            target = last["case_id"] if last and last["case_id"] in names else \
+                next((r["id"] for r in left if r["active"]), left[-1]["id"])
+            c.execute("UPDATE loan_cases SET active=CASE WHEN id=? THEN 1 ELSE 0 END, paused=0, updated=? "
+                      "WHERE user_id=? AND conversation_id=?", (target, _now(), user_id, conversation_id))
+        c.commit()
+
+
 def sheet_link(user_id: Optional[int], conversation_id: Optional[str]) -> Optional[Tuple[str, Dict[str, str]]]:
     """(the case the chat's case sheet is linked to, the sheet details last copied into it), or None."""
     if not user_id or not conversation_id:
@@ -390,9 +459,9 @@ def record(user_id: Optional[int], conversation_id: Optional[str], case_id: str,
                                          abs(cur["amount"] - amount) < 0.5)):
                     continue
                 fid = uuid.uuid4().hex
-                c.execute("INSERT INTO loan_case_facts(id, case_id, user_id, field, value, amount, kind, source, created) "
-                          "VALUES (?,?,?,?,?,?,?,?,?)", (fid, case_id, user_id, key, value, amount, kind,
-                                                         source[:500], now))
+                c.execute("INSERT INTO loan_case_facts(id, case_id, user_id, field, value, amount, kind, source, created, "
+                          "message_id) VALUES (?,?,?,?,?,?,?,?,?,?)", (fid, case_id, user_id, key, value, amount, kind,
+                                                                       source[:500], now, _message_id()))
                 if cur is not None:
                     c.execute("UPDATE loan_case_facts SET superseded_by=?, superseded_at=? WHERE id=?",
                               (fid, now, cur["id"]))

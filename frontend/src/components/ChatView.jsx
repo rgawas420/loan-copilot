@@ -424,6 +424,16 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {!m.streaming && m.state?.notice && (
           <p className="verify-note" role="note"><Icon name="alert" size={15} /><span>{m.state.notice}</span></p>
         )}
+        {!m.streaming && !m.error && m.state?.state === "KNOWLEDGE_BASE_GAP" && actions.askSupport && !supportLink && (
+          <div className="kb-gap-help">
+            <p>Need this answer? Our support team can find it for you.</p>
+            <div className="kb-gap-actions">
+              <button className="btn btn-primary btn-sm" onClick={() => actions.askSupport(m.id)}>
+                <Icon name="chat" size={15} />Chat with support</button>
+              <a className="btn btn-ghost btn-sm" href="#/support">Help &amp; Support</a>
+            </div>
+          </div>
+        )}
         {!m.streaming && !m.error && m.state?.retry && (
           <button className="btn btn-ghost btn-sm state-retry" disabled={!!busy} onClick={() => actions.retry(m.id)}>
             <Icon name="refresh" size={14} />Try again</button>
@@ -488,16 +498,86 @@ function QuestionActions({ question, canGoBack, onChoose, onBack }) {
   );
 }
 
-function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink }) {
-  if (m.role === "user") {
-    return (
-      <div className={`msg user${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
-        <div className="user-col">
-          {m.attachments?.length > 0 && <SentFiles files={m.attachments} />}
-          <div className={`bubble${m.skipped ? " skipped" : ""}`}>{m.text}</div>
-        </div>
+/** A sent question: Copy, and Edit when it can be edited (questions after intake answers or a recommendation can't). */
+function UserMessage({ m, editable, hasLater, busy, onEdit }) {
+  const [draft, setDraft] = useState(null);           // the text being edited, null when not editing
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const root = useRef(null);
+  const box = useRef(null);
+  const editBtn = useRef(null);
+  const editing = draft !== null;
+  useEffect(() => {
+    if (!editing) return;
+    box.current?.focus();
+    box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
+    root.current?.scrollIntoView({ block: "nearest" });
+  }, [editing]);
+  useLayoutEffect(() => {                                // the box grows with the text
+    const el = box.current;
+    if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight + 2}px`; }
+  }, [draft]);
+  const cancel = () => { setDraft(null); setError(""); requestAnimationFrame(() => editBtn.current?.focus()); };
+  const clean = (draft || "").trim();
+  const ready = editing && !!clean && clean !== m.text.trim() && !busy && !saving;
+  async function submit() {
+    if (!ready) return;
+    setSaving(true); setError("");
+    try {
+      await onEdit(m.id, clean, () => {
+        setDraft(null);
+        requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+      });
+    } catch (e) { setError(e.message || "That did not work. Try again."); }
+    finally { setSaving(false); }
+  }
+  function copy() {
+    navigator.clipboard?.writeText(m.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  }
+  return (
+    <div ref={root} className={`msg user${editing ? " editing" : ""}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
+      <div className="user-col">
+        {m.attachments?.length > 0 && <SentFiles files={m.attachments} />}
+        {editing ? (
+          <form className="q-edit" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <label className="sr-only" htmlFor={`q-edit-${m.id}`}>Edit your question</label>
+            <textarea id={`q-edit-${m.id}`} ref={box} rows={1} value={draft} disabled={saving}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") { e.preventDefault(); cancel(); }
+                        else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+                      }} />
+            {hasLater && <p className="q-edit-note">Later messages in this chat will be replaced.</p>}
+            {error && <p className="err" role="alert">{error}</p>}
+            <div className="q-edit-bar">
+              <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={cancel}>Cancel</button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!ready}>{saving ? "Sending…" : "Send"}</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div className={`bubble${m.skipped ? " skipped" : ""}`}>{m.text}</div>
+            {m.text && (
+              <div className="msg-actions user-actions">
+                <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy question"} title={copied ? "Copied" : "Copy"}
+                        onClick={copy}><Icon name={copied ? "check" : "copy"} size={16} /></button>
+                {editable && (
+                  <button ref={editBtn} className="icon-btn subtle" aria-label="Edit question" title="Edit" disabled={!!busy}
+                          onClick={() => { setDraft(m.text); setError(""); }}><Icon name="edit" size={16} /></button>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
-    );
+    </div>
+  );
+}
+
+function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink, editable, hasLater }) {
+  if (m.role === "user") {
+    return <UserMessage m={m} editable={editable && !!actions.editQuestion} hasLater={hasLater} busy={c.busy} onEdit={actions.editQuestion} />;
   }
   if (m.kind === "answer") {
     return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} supportLink={supportLink} />;
@@ -657,8 +737,20 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);
   const supportLinks = useSupportLinks({ conversation_id: c.id || "" });     // "Sent to support" under responses
+  // Questions that can be edited: typed, with only chat after them (app/services/question_edit.py checks this too).
+  const editableIds = useMemo(() => {
+    const ids = new Set();
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      const typed = m.role === "user" && (m.mode === "ask" || m.mode === "kb");
+      if (typed) ids.add(m.id);
+      else if (m.kind !== "answer" && m.kind !== "error") break;
+    }
+    return ids;
+  }, [messages]);
   const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
                                     rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest,
+                                    editQuestion: c.id ? c.editQuestion : null,
                                     askSupport: c.id ? onAskSupport : null }),
     [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport]);
 
@@ -739,7 +831,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             {messages.map((m, i) => (
               <Message key={m.id} m={m} c={c} active={i === activeQ} last={i === messages.length - 1}
                        onSuggest={(s) => c.send(s, "ask")} isAdmin={isAdmin} actions={actions}
-                       supportLink={supportLinks[m.id]} />
+                       supportLink={supportLinks[m.id]} editable={editableIds.has(m.id)} hasLater={i + 2 < messages.length} />
             ))}
             {repeatQ && (
               <Message m={{ id: "open-q", role: "assistant", kind: "question", text: view.question.text, detail: view.question.detail }} c={c} active

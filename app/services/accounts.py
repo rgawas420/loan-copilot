@@ -208,6 +208,9 @@ def list_users() -> list:
     return [{**public_user(r), "conversations": r["conversations"]} for r in rows]
 
 
+ROLES = ("user", "admin", "support_manager")     # support_manager: Help & Support only (app/api/deps.py support_staff)
+
+
 def _admin_count(c) -> int:
     return c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0]
 
@@ -217,14 +220,15 @@ def update_user(user_id: int, actor_id: int, role=None, active=None, password=No
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         if row is None:
             raise LookupError("User not found.")
-        losing_admin = row["role"] == "admin" and row["active"] and (role == "user" or active is False)
+        was_staff = row["role"] in ("admin", "support_manager") and bool(row["active"])
+        losing_admin = row["role"] == "admin" and row["active"] and (role not in (None, "admin") or active is False)
         if losing_admin and user_id == actor_id:
             raise AccountError("You cannot remove your own admin access or disable your own account.")
         if losing_admin and _admin_count(c) <= 1:
             raise AccountError("Keep at least one active admin.")
         if role is not None:
-            if role not in ("user", "admin"):
-                raise AccountError("Role must be user or admin.")
+            if role not in ROLES:
+                raise AccountError("Role must be user, admin or support_manager.")
             c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
         if active is not None:
             c.execute("UPDATE users SET active=? WHERE id=?", (1 if active else 0, user_id))
@@ -236,6 +240,9 @@ def update_user(user_id: int, actor_id: int, role=None, active=None, password=No
             c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if was_staff and (row["role"] == "user" or not row["active"]):
+        from app.services import support
+        support.release_assignee(user_id)              # their open tickets go back to the team
     return public_user(row)
 
 
@@ -347,6 +354,10 @@ def get_conversation(user_id: int, cid: str):
     return {**_summary(r), "data": json.loads(r["data"])} if r else None
 
 
+class StaleConversation(Exception):
+    """A save from a copy older than the last edit of a sent question (another tab): it would bring removed messages back."""
+
+
 def update_conversation(user_id: int, cid: str, title: str | None = None, data: dict | None = None,
                         pinned: bool | None = None, archived: bool | None = None):
     """Only new messages (data) move a chat up the history; renaming, pinning and archiving do not."""
@@ -354,8 +365,11 @@ def update_conversation(user_id: int, cid: str, title: str | None = None, data: 
         r = c.execute("SELECT * FROM conversations WHERE id=? AND user_id=?", (cid, user_id)).fetchone()
         if r is None:
             return None
+        stored = json.loads(r["data"])
+        if data is not None and int(data.get("rev") or 0) < int(stored.get("rev") or 0):
+            raise StaleConversation()
         new_title = (title.strip()[:120] or r["title"]) if title is not None else r["title"]
-        new_data = data if data is not None else json.loads(r["data"])
+        new_data = data if data is not None else stored
         c.execute("""UPDATE conversations SET title=?, data=?, search_text=?, updated=?, pinned=?, archived=?
                      WHERE id=? AND user_id=?""",
                   (new_title, _encode(new_data), _search_text(new_title, new_data),

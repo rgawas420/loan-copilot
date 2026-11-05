@@ -3,6 +3,7 @@ import { api, setUnauthorizedHandler } from "./api.js";
 import { useConversation } from "./useConversation.js";
 import AuthScreen from "./components/AuthScreen.jsx";
 import ChatView from "./components/ChatView.jsx";
+import Icon from "./components/Icon.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 
@@ -25,7 +26,10 @@ function parseRoute(hash = window.location.hash) {
       : null;
     return { page: "support", id: s[1] || null, about };
   }
-  if (hash === "#/admin/support") return { page: "admin", tab: "support" };
+  const desk = hash.match(/^#\/support-desk(?:\/(\d+))?$/);          // Support Managers' inbox
+  if (desk) return { page: "desk", supportId: desk[1] ? Number(desk[1]) : null };
+  const ticket = hash.match(/^#\/admin\/support(?:\/(\d+))?$/);     // /<id>: from an instant alert
+  if (ticket) return { page: "admin", tab: "support", supportId: ticket[1] ? Number(ticket[1]) : null };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
@@ -45,6 +49,8 @@ const BillingPage = lazy(() => import("./components/BillingPage.jsx"));
 const ApiKeys = lazy(() => import("./components/ApiKeys.jsx"));
 const DocumentChat = lazy(() => import("./components/DocumentChat.jsx"));
 const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
+const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
+const SUPPORT_STAFF = ["admin", "support_manager"];
 const SUPPORT_POLL_MS = 30000;                   // unread replies (and, for admins, the support inbox) for the badges
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
 
@@ -57,13 +63,26 @@ function MonitoringNotice() {
   const [error, setError] = useState("");
   useEffect(() => { api.monitoringNotice().then(setN).catch(() => {}); }, []);
   if (!n?.active || n.acknowledged) return null;
+  // The admins' wording, unchanged: only laid out. With three sentences or more the last one stands out as the tip.
+  const parts = (n.text.match(/[^.!?]+[.!?]+(?=\s|$)/g) || [n.text]).map((x) => x.trim());
+  const tip = parts.length >= 3 ? parts.pop() : "";
   return (
-    <div className="monitor-notice" role="region" aria-label="How your chats are used">
-      <p><b>How your chats are used.</b> {n.text}</p>
-      {error && <p className="err">{error}</p>}
-      <button className="btn btn-primary btn-sm" onClick={() => api.monitoringAck(n.version).then(setN)
-        .catch((e) => setError(e.message))}>I understand</button>
-    </div>
+    <section className="monitor-notice" role="region" aria-labelledby="monitor-notice-title">
+      <header className="monitor-head">
+        <span className="monitor-badge" aria-hidden="true"><Icon name="shield" size={20} /></span>
+        <div>
+          <h2 id="monitor-notice-title">How your chats are used</h2>
+          <span className="monitor-kicker">Privacy notice</span>
+        </div>
+      </header>
+      <div className="monitor-body">{parts.map((x, i) => <p key={i}>{x}</p>)}</div>
+      {tip && <p className="monitor-tip"><Icon name="alert" size={16} /><span>{tip}</span></p>}
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="monitor-actions">
+        <button className="btn btn-primary" onClick={() => api.monitoringAck(n.version).then(setN)
+          .catch((e) => setError(e.message))}>I understand</button>
+      </div>
+    </section>
   );
 }
 const byUpdated = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updated || "").localeCompare(a.updated || "");
@@ -105,7 +124,7 @@ function Workspace({ user, onLogout }) {
   const refreshSupport = useCallback(() => {
     if (document.visibilityState !== "visible") return;
     api.supportUnread().then((r) => setSupportUnread(r.unread)).catch(() => {});
-    if (user.role === "admin") api.adminSupportSummary().then((r) => setInboxUnread(r.counts.unread)).catch(() => {});
+    if (SUPPORT_STAFF.includes(user.role)) api.adminSupportSummary().then((r) => setInboxUnread(r.counts.unread)).catch(() => {});
   }, [user.role]);
   useEffect(() => {
     refreshSupport();
@@ -151,7 +170,8 @@ function Workspace({ user, onLogout }) {
 
   // Route changes (sidebar clicks, back/forward) open the matching chat.
   const handleRoute = useCallback(async (r) => {
-    if (r.page === "admin" && user.role !== "admin") r = { page: "chat", id: null };
+    if (r.page === "admin" && r.tab === "support" && user.role === "support_manager") r = { page: "desk", supportId: r.supportId };
+    if ((r.page === "admin" && user.role !== "admin") || (r.page === "desk" && !SUPPORT_STAFF.includes(user.role))) r = { page: "chat", id: null };
     setRoute(r);
     if (r.page !== "chat") return;
     if (r.id) { open(r.id); return; }
@@ -263,7 +283,7 @@ function Workspace({ user, onLogout }) {
                    onKeys={ownKeys ? () => go("#/keys") : null}
                    onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
-                   onInbox={() => go("#/admin/support")}
+                   onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
                    activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
                    onPassword={() => setPwOpen(true)}
                    onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
@@ -274,7 +294,9 @@ function Workspace({ user, onLogout }) {
       <Suspense fallback={<PageLoading />}>
       {route.page === "admin" && user.role === "admin"
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
-                        initialTab={route.tab || "overview"} supportUnread={inboxUnread} />
+                        initialTab={route.tab || "overview"} supportUnread={inboxUnread} supportId={route.supportId} />
+        : route.page === "desk" && SUPPORT_STAFF.includes(user.role)
+        ? <SupportDesk me={user} ticket={route.supportId} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
         : route.page === "support"
         ? <SupportPage route={route} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                        onUnreadChanged={refreshSupport} go={go} />

@@ -144,6 +144,9 @@
 .sup-context h3{margin:0;font-size:.9rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .sup-context p{margin:0}
 .sup-q{font-size:.9rem;overflow-wrap:anywhere}
+.sup-history{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;font-size:.84rem}
+.sup-history li{overflow-wrap:anywhere;white-space:pre-wrap}
+.sup-history .from-ai{color:var(--muted)}
 .sup-answer{font-size:.88rem;overflow-wrap:anywhere;max-height:9.5em;overflow:hidden;color:var(--muted);
   -webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
 .sup-thread .sup-answer{color:var(--wa-meta)}
@@ -290,3 +293,10 @@
 @media (pointer:coarse){
   .sup-pending .icon-btn{width:36px;height:36px}
 }
+
+/* instant alerts switch, above the admins' inbox */
+.sup-push{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 14px;margin-bottom:10px;border:1px solid var(--line,#e5e7eb);border-radius:10px;font-size:.88rem}
+.sup-tracking{margin:0 0 10px}
+
+/* Support Managers' page: the admins' inbox without the Admin console around it */
+.sup-desk-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px;overflow:auto}

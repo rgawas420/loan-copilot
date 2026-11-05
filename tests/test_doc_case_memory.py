@@ -202,3 +202,38 @@ def test_a_report_without_a_case_keeps_its_old_layout(monkeypatch):
     ev, _, _ = _ask(c, sid, "What is the processing fee?")
     text = _pdf_text(c, sid, dict(ev)["message"]["id"])
     assert "Customer case" not in text and "02 | Question" in text
+
+
+def _replace(c, sid, q):
+    r = c.post(f"/api/doc-chat/sessions/{sid}/ask", json={"question": q, "replace_last": True})
+    assert r.status_code == 200, r.text
+
+
+def test_editing_the_last_question_forgets_what_the_old_wording_said(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, LAP)
+    _ask(c, sid, "Customer's CIBIL score is 720.")
+    _replace(c, sid, "Customer's CIBIL score is 750.")
+    case = _case(u, sid)
+    assert case.facts["cibil"] == "750" and "720" not in str([h["value"] for h in case.history])
+    _replace(c, sid, "What is the average monthly bank balance?")
+    case = _case(u, sid)
+    assert "cibil" not in case.facts and case.facts["loan_type"] == "LAP"    # the earlier question's details stay
+
+
+def test_a_correction_edited_away_brings_back_the_value_it_replaced(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, LAP)
+    _ask(c, sid, "Customer's CIBIL score is 720.")
+    _ask(c, sid, "Sorry, the CIBIL score is 680.")
+    assert _case(u, sid).facts["cibil"] == "680"
+    _replace(c, sid, "What is the average monthly bank balance?")
+    assert _case(u, sid).facts["cibil"] == "720"
+
+
+def test_regenerating_keeps_the_case_as_it_was(monkeypatch):
+    c, u, sid, llm = _setup(monkeypatch)
+    _ask(c, sid, LAP)
+    _replace(c, sid, LAP)
+    case = _case(u, sid)
+    assert case.facts["loan_type"] == "LAP" and len(loan_cases.cases(u["id"], loan_cases.doc_scope(sid))) == 1

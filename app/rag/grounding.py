@@ -12,10 +12,11 @@ from langchain_core.documents import Document
 
 from app.services.ingestion import strip_header
 
-PROMPT_VERSION = "grounded-v17"
-NOT_FOUND = ("I couldn't find this information in the available knowledge base.\n\n"
-             "Please ask the administrator to add or update the relevant source document.")
-NOT_FOUND_MARK = "couldn't find this information in the available knowledge base"
+PROMPT_VERSION = "grounded-v18"
+NOT_FOUND = ("I don't have this information yet.\n\n"
+             "Our support team can help you with this. Chat with them from Help & Support.")
+NOT_FOUND_MARK = "i don't have this information yet"
+OLD_NOT_FOUND_MARK = "couldn't find this information in the available knowledge base"   # answers saved before 2026-11-05
 
 SYSTEM_PROMPT = """You are a document-grounded AI assistant for 9paisa channel partners (loan DSAs).
 The documents may use the older name "Urban Money" (e.g. "Urban Money code"); in your answer always say "9paisa".
@@ -45,8 +46,8 @@ eligibility rules or assert loan approval from them.
    stated in the source. Do not convert units (₹50 lakh stays ₹50 lakh), round, or calculate new figures
    unless the user asks for a calculation, and then show the source figures you used.
 5. If the context does not contain enough information to answer the question, reply exactly:
-   "I couldn't find this information in the available knowledge base. Please ask the administrator to add or
-   update the relevant source document." If only part of the question is answered by the context, answer that
+   "I don't have this information yet. Our support team can help you with this. Chat with them from Help &
+   Support." If only part of the question is answered by the context, answer that
    part and say which part was not found.
 6. Values for different programs, products, schemes, segments, cities or conditions are not a conflict: answer
    the question (e.g. the overall maximum) and list each value with the condition it applies to. A placeholder
@@ -248,7 +249,7 @@ def invalid_citations(answer: str, refs: List[dict]) -> List[str]:
 def is_not_found(answer: str) -> bool:
     from app.rag.language import NOT_FOUND_MARKS            # the same reply in Marathi / Hindi
     a = answer.lower().replace("’", "'")
-    return NOT_FOUND_MARK in a or any(m in a for m in NOT_FOUND_MARKS)
+    return NOT_FOUND_MARK in a or OLD_NOT_FOUND_MARK in a or any(m in a for m in NOT_FOUND_MARKS)
 
 
 # ------------------------------------------------------------------ figure check

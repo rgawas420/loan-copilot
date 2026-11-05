@@ -750,6 +750,16 @@ def messages(owner: int, sid: str, limit: int = 200) -> List[dict]:
              "meta": json.loads(r["meta"]), "created": r["created"]} for r in reversed(rows)]
 
 
+def last_question_at(owner: int, sid: str) -> Optional[str]:
+    """When the chat's last question was asked (UTC, the format loan_cases stores its times in), None without one."""
+    from datetime import datetime, timezone
+    with closing(_conn()) as c:
+        _session_row(c, owner, sid)
+        r = c.execute("SELECT created FROM doc_messages WHERE session_id=? AND owner=? AND role='user' ORDER BY id DESC "
+                      "LIMIT 1", (sid, owner)).fetchone()
+    return datetime.fromtimestamp(r["created"], timezone.utc).isoformat(timespec="microseconds") if r else None
+
+
 def drop_last_exchange(owner: int, sid: str) -> int:
     """Regenerate or edit the last question: that question and everything after it are deleted, so the new answer
     takes their place (in the chat and in the history later questions see). Returns how many messages went."""

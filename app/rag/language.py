@@ -77,14 +77,14 @@ def needs_translation(lang: Optional[str]) -> bool:
 
 # The app's own "not found" replies (written by the app, not the model), in the partner's language.
 NOT_FOUND = {
-    "mr": ("उपलब्ध नॉलेज बेसमध्ये ही माहिती सापडली नाही.\n\n"
-           "कृपया संबंधित स्रोत दस्तऐवज जोडण्यासाठी किंवा अद्ययावत करण्यासाठी ॲडमिनिस्ट्रेटरला सांगा."),
-    "mr-latn": ("Hi mahiti available knowledge base madhe sapadli nahi.\n\n"
-                "Krupaya relevant source document add kiva update karayla administrator la sanga."),
-    "hi": ("उपलब्ध नॉलेज बेस में यह जानकारी नहीं मिली।\n\n"
-           "कृपया संबंधित स्रोत दस्तावेज़ जोड़ने या अपडेट करने के लिए एडमिनिस्ट्रेटर से कहें।"),
-    "hi-latn": ("Yeh jaankari available knowledge base mein nahi mili.\n\n"
-                "Kripya relevant source document add ya update karne ke liye administrator se kahiye."),
+    "mr": ("ही माहिती सध्या आमच्याकडे उपलब्ध नाही.\n\n"
+           "आमची सपोर्ट टीम तुम्हाला मदत करू शकते. Help & Support मधून त्यांच्याशी चॅट करा."),
+    "mr-latn": ("Hi mahiti sadhya amchyakade available nahi.\n\n"
+                "Amchi support team tumhala madat karu shakte. Help & Support madhun tyanchyashi chat kara."),
+    "hi": ("यह जानकारी अभी हमारे पास उपलब्ध नहीं है।\n\n"
+           "हमारी सपोर्ट टीम आपकी मदद कर सकती है। Help & Support से उनसे चैट करें।"),
+    "hi-latn": ("Yeh jaankari abhi hamare paas available nahi hai.\n\n"
+                "Hamari support team aapki madad kar sakti hai. Help & Support se unse chat karein."),
 }
 WEB_NOT_FOUND = {
     "mr": "वेब सर्च निकालांमध्ये ही माहिती सापडली नाही.",
@@ -93,7 +93,9 @@ WEB_NOT_FOUND = {
     "hi-latn": "Web search results mein yeh jaankari nahi mili.",
 }
 # First line of each, lower case: recognised as a "not found" answer like the English one.
-NOT_FOUND_MARKS = [t.split("\n")[0].lower() for t in NOT_FOUND.values()]
+NOT_FOUND_MARKS = [t.split("\n")[0].lower() for t in NOT_FOUND.values()] + [
+    "उपलब्ध नॉलेज बेसमध्ये ही माहिती सापडली नाही.", "hi mahiti available knowledge base madhe sapadli nahi.",   # answers saved
+    "उपलब्ध नॉलेज बेस में यह जानकारी नहीं मिली।", "yeh jaankari available knowledge base mein nahi mili."]      # before 2026-11-05
 
 
 def not_found(lang: Optional[str], english: str) -> str:

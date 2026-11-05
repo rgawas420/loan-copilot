@@ -65,7 +65,7 @@ export function fileProblem(file, config) {
   return "";
 }
 
-const KIND_TITLE = { answer: "About this AI answer", result: "About this lender recommendation", error: "About this error",
+const KIND_TITLE = { answer: "About this 9paisa answer", result: "About this lender recommendation", error: "About this error",
                      doc_answer: "About this Document Chat answer" };
 const money = (n) => (typeof n === "number" ? `Rs ${n.toLocaleString("en-IN")}` : n || "—");
 
@@ -90,6 +90,15 @@ function ResultSummary({ s }) {
   );
 }
 
+/** The messages before the question, as they were saved (identifiers already hidden by the server). */
+export function EarlierMessages({ items }) {
+  return (
+    <ol className="sup-history">{items.map((m, i) => (
+      <li key={i} className={m.role === "user" ? "from-user" : "from-ai"}><b>{m.role === "user" ? "Partner" : "AI"}:</b> {m.text}</li>
+    ))}</ol>
+  );
+}
+
 /** What a conversation is about: the response (answer, recommendation, error or Document Chat answer) and what
  *  came with it. Used for the saved context and, before sending, for the preview built from the same fields. */
 export function ContextBody({ ctx, viewer = "user" }) {
@@ -98,8 +107,13 @@ export function ContextBody({ ctx, viewer = "user" }) {
   const from = ctx.conversation_title || ctx.doc_session_title;
   return (
     <>
-      <h3><Icon name={ctx.source === "doc" ? "file" : "spark"} size={15} />{KIND_TITLE[ctx.kind] || "About this AI answer"}
+      <h3><Icon name={ctx.source === "doc" ? "file" : "spark"} size={15} />{KIND_TITLE[ctx.kind] || "About this 9paisa answer"}
         {from && <span className="muted small"> · {ctx.source === "doc" ? "Document Chat" : "from"} “{from}”</span>}</h3>
+      {ctx.history?.length > 0 && (
+        <details className="sup-details" open={viewer === "admin"}><summary className="small">Earlier in this chat ({ctx.history.length})</summary>
+          <EarlierMessages items={ctx.history} />
+        </details>
+      )}
       {ctx.question && <p className="sup-q"><b>Question:</b> {ctx.question}</p>}
       {ctx.result_summary ? <ResultSummary s={ctx.result_summary} /> : ctx.answer && <>
         <div className={`sup-answer${open || !long ? " open" : ""}`}><Markdown text={ctx.answer} /></div>

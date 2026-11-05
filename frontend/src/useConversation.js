@@ -52,7 +52,7 @@ const resultText = (r) =>
   [r.status, r.top_lender && `${r.top_lender}: ${r.program}`, r.summary || r.message].filter(Boolean).join(" · ");
 
 function titleFor(mode, text) {
-  const t = text.replace(/\s+/g, " ").trim();
+  const t = text.replace(/\*\*|__|`/g, "").replace(/^\s*#+\s*/, "").replace(/\s+/g, " ").trim();   // pasted Markdown
   if (mode === "answer" && t.length < 40) return `${t} case`;
   return t.length > 60 ? `${t.slice(0, 57).trimEnd()}…` : t;
 }
@@ -91,6 +91,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
   const timers = useRef(new Map());
   const currentKey = useRef(null);
   const pendingConfirm = useRef(null);   // {key, value}: an unusual answer the server asked the partner to check
+  const reloadChat = useRef(null);       // open(): a chat edited in another tab is read again
   const [current, setCurrent] = useState(() => ({ key: null, id: null, ...entryFor(emptyData()) }));
 
   const resolve = (key) => alias.current.get(key) || key;
@@ -111,7 +112,12 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       const e = store.current.get(id);
       if (!e) return;
       try { onSaved?.(await api.updateConversation(id, { data: e.data })); }
-      catch (err) { if (err.status !== 404) console.warn("Could not save the conversation", err); }
+      catch (err) {
+        if (err.status === 409) {                // a sent question was edited in another tab: its copy is the chat now
+          store.current.delete(id);
+          if (resolve(currentKey.current) === id) reloadChat.current?.(id);
+        } else if (err.status !== 404) console.warn("Could not save the conversation", err);
+      }
     }, SAVE_DELAY_MS));
   }, [onSaved]);
 
@@ -183,6 +189,8 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       show(id);
     }
   }, [show]);
+
+  reloadChat.current = open;
 
   const forget = useCallback((id) => {
     store.current.get(id)?.abort?.abort();
@@ -362,6 +370,36 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     await streamInto(key, msgId);
   }, [streamInto]);
 
+  /** Edit a sent question: the server checks everything first (a refusal throws and changes nothing), rewinds the
+   *  loan case and saves the shortened chat; the new answer then streams under a new id. onStart: the chat has changed. */
+  const editQuestion = useCallback(async (userId, text, onStart) => {
+    const key = currentKey.current;
+    const id = resolve(key);
+    const e = get(key);
+    const msgs = e?.data.messages || [];
+    const i = msgs.findIndex((m) => m.id === userId);
+    if (i < 0 || isDraft(id) || !begin(key, "stream")) return;
+    const replyId = uid();
+    const mode = msgs[i].mode;
+    try {
+      clearTimeout(timers.current.get(id));
+      timers.current.delete(id);
+      await api.updateConversation(id, { data: e.data });      // the server edits what the partner sees
+      const r = await api.editQuestion(id, { message_id: userId, text, title: titleFor(mode, text),
+                                             auto_title: titleFor(mode, msgs[i].text) });
+      onSaved?.(r.conversation);
+      patch(key, (x) => ({ data: withMessages({ ...x.data, rev: r.rev, loanCase: r.loan_case,
+        messages: [...x.data.messages.slice(0, i), { ...x.data.messages[i], text }] },
+        { id: replyId, role: "assistant", kind: "answer", mode, text: "", streaming: true, stages: [], replyTo: userId }) }));
+      onStart?.();
+    } catch (err) {
+      end(key);
+      if (limitOf(err)) onUsage?.(null);
+      throw err;
+    }
+    await streamInto(key, replyId);
+  }, [streamInto, patch, onSaved, onUsage]);
+
   /** The user's own API key failed: answer the same question on their Urban Money plan (only when they ask). */
   const retryOnPlan = useCallback(async (msgId) => {
     const key = currentKey.current;
@@ -504,6 +542,6 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canFind: view.ready && !resultCurrent,
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, confirm: (v) => choose(v, true), back, change, find, rename,
-    regenerate, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
+    regenerate, editQuestion, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
   };
 }

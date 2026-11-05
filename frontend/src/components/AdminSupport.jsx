@@ -3,6 +3,7 @@
 // files both ways, and status / priority / category / assignee. New messages arrive by polling.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
+import { disablePush, enablePush, pushState } from "../adminPush.js";
 import Icon from "./Icon.jsx";
 import SupportThread, { StatusTag, initials, listTime, usePoll, when } from "./SupportThread.jsx";
 
@@ -39,7 +40,23 @@ function Controls({ conv, meta, me, onChange, busy }) {
       {conv.assigned_admin_id !== me.id && (
         <button className="link small" disabled={busy} onClick={() => onChange({ assigned_admin_id: me.id })}>Assign to me</button>
       )}
+      <p className="muted small">First reply: {conv.first_response_at ? when(conv.first_response_at) : "not yet"}
+        {conv.resolved_at && <> · Resolved: {when(conv.resolved_at)}</>}</p>
     </div>
+  );
+}
+
+const span = (m) => (m == null ? "no data yet" : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} hours` : `${(m / 1440).toFixed(1)} days`);
+
+/** How the team is doing: what is waiting now, and response times over the last days. */
+function Tracking({ meta }) {
+  if (!meta?.timing) return null;
+  const { counts: n, timing: t } = meta;
+  return (
+    <p className="sup-tracking muted small">
+      {n.waiting_admin} waiting on support · {n.waiting_user} waiting on the partner · {n.resolved} resolved in all.
+      {" "}Last {t.days} days: first reply {span(t.first_response_minutes)}, resolved in {span(t.resolution_minutes)} on average.
+    </p>
   );
 }
 
@@ -79,7 +96,42 @@ function Inbox({ items, total, activeId, onOpen, onMore, loading }) {
   );
 }
 
-export default function AdminSupport({ me }) {
+/** Instant alerts for this browser. Turned on by a click: browsers ask for the permission only then. */
+function PushAlerts() {
+  const [state, setState] = useState(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { pushState().then(setState).catch(() => setState("unsupported")); }, []);
+  async function run(work) {
+    setBusy(true); setNote("");
+    try { await work(); } catch (e) { setNote(e.message || "That did not work. Try again."); }
+    finally { setBusy(false); }
+  }
+  const test = () => run(async () => {
+    const r = await api.adminPushTest();
+    setNote(r.sent ? "Test sent. It should appear in a moment." : "The test could not be delivered. Turn alerts off and on again.");
+  });
+  if (!state) return null;
+  return (
+    <div className="sup-push" role="region" aria-label="Instant alerts">
+      <Icon name="alert" size={16} />
+      {state === "on" && <>
+        <span>Instant alerts are on for this browser.</span>
+        <button className="link small" disabled={busy} onClick={test}>Send a test</button>
+        <button className="link small" disabled={busy} onClick={() => run(async () => setState(await disablePush()))}>Turn off</button>
+      </>}
+      {state === "off" && <>
+        <span>Get a popup the moment a partner raises a ticket, even with this tab closed.</span>
+        <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(async () => setState(await enablePush()))}>Turn on instant alerts</button>
+      </>}
+      {state === "blocked" && <span>Alerts are blocked for this site. Allow notifications in the browser’s site settings, then reload this page.</span>}
+      {state === "unsupported" && <span>This browser can’t show instant alerts.</span>}
+      {note && <span className="muted small" role="status">{note}</span>}
+    </div>
+  );
+}
+
+export default function AdminSupport({ me, ticket = null }) {
   const [meta, setMeta] = useState(null);                 // counts, admins, labels
   const [config, setConfig] = useState(null);
   const [f, setF] = useState(EMPTY);
@@ -98,6 +150,7 @@ export default function AdminSupport({ me }) {
   const [info, setInfo] = useState(false);                // the "Conversation info" panel (status, assignee ...)
   const [showFilters, setShowFilters] = useState(false);
   useEffect(() => { setInfo(false); }, [openId]);
+  useEffect(() => { if (ticket) setOpenId(ticket); }, [ticket]);       // opened from an instant alert
   useEffect(() => {
     if (!info) return;
     const esc = (e) => e.key === "Escape" && setInfo(false);
@@ -154,6 +207,8 @@ export default function AdminSupport({ me }) {
   return (
     <section className={`sup-admin-wrap${focus ? " focus" : ""}`}>
       {error && <p className="err" role="alert">{error}</p>}
+      <PushAlerts />
+      <Tracking meta={meta} />
 
       <div className={`sup-admin${openId ? " has-open" : ""}${focus ? " wide" : ""}`}>
         <div className="sup-admin-list">

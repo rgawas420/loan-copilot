@@ -346,6 +346,31 @@ def _sponsored(user, body, answer: str, state: str = ""):
         return None
 
 
+class QuestionEditIn(BaseModel):
+    message_id: str = Field(max_length=64)                      # the question (a user message of this chat)
+    text: str = Field(min_length=2, max_length=2000)
+    title: str = Field(default="", max_length=200)              # the title the new text gives, and the one the old
+    auto_title: str = Field(default="", max_length=200)         # text gave: a chat's title changes only if it is that
+
+
+@router.post("/conversations/{cid}/edit", dependencies=[Depends(rate_limited)])
+def question_edit(cid: str, body: QuestionEditIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
+    """Edit a sent question (app/services/question_edit.py). Everything is checked first, the plan's limits included,
+    so a refused edit changes nothing; the new answer is then asked for as usual, under a new message id."""
+    from app.services import question_edit as qe
+    try:
+        conv, index = qe.locate(user["id"], cid, body.message_id, body.text)
+    except qe.EditError as e:
+        raise HTTPException(e.status, str(e))
+    usage.settle(_reserve(user, "chat", _size(body.text), cid, None, needs_rag=True, session=um_session), "refused")
+    try:
+        out = qe.apply(user["id"], conv, index, body.text, body.title, body.auto_title)
+    except accounts.AccountError as e:
+        raise HTTPException(413, str(e))
+    accounts.log(user["id"], "question_edited", cid)
+    return out
+
+
 @router.post("/chat/stream", dependencies=[Depends(rate_limited)])
 def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
     """Server-sent events for the chat UI: 'status' as each retrieval step starts, 'token' for each piece of

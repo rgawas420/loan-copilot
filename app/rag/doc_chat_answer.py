@@ -338,8 +338,12 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     answer to the same question is never reused (the user asked for a new one)."""
     t0 = time.perf_counter()
     budget = budget or store.conf()["context_chars"]
+    since = store.last_question_at(owner, sid) if replace_last else None
     if replace_last and store.drop_last_exchange(owner, sid):
         store.record("answer_regenerated", owner, sid)
+        if since:                                         # what the replaced question told the customer's case goes too
+            from app.services import loan_cases
+            loan_cases.rewind(owner, loan_cases.doc_scope(sid), since=since)
     history = [m for m in store.messages(owner, sid, limit=HISTORY_TURNS * 2) if m["role"] in ("user", "assistant")]
     store.add_message(owner, sid, "user", question)
     files = store.session_files(owner, sid, only_ready=True)

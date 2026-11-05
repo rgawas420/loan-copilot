@@ -162,6 +162,7 @@ export const api = {
     request(`/api/conversations?q=${encodeURIComponent(q)}${archived ? "&archived=true" : ""}`),
   conversation: (id) => request(`/api/conversations/${encodeURIComponent(id)}`),
   createConversation: (title, data) => request("/api/conversations", { body: { title, data } }),
+  editQuestion: (id, body) => request(`/api/conversations/${encodeURIComponent(id)}/edit`, { body }),
   updateConversation: (id, patch) =>
     request(`/api/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: patch }),
   deleteConversation: (id) => request(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -188,9 +189,15 @@ export const api = {
   supportLinks: (chat) => request(`/api/support/links?${new URLSearchParams(chat)}`),
   supportCasePreview: (conversationId) =>
     request(`/api/support/case-preview?conversation_id=${encodeURIComponent(conversationId)}`),
+  // chat: { conversation_id, message_id } or { doc_session_id, doc_message_id }
+  supportHistoryPreview: (chat) => request(`/api/support/history-preview?${new URLSearchParams(chat)}`),
   supportFileUrl: (aid, inline = false) => `/api/support/attachments/${encodeURIComponent(aid)}/download${inline ? "?inline=true" : ""}`,
   // the admins' support inbox
   adminSupportSummary: () => request("/api/admin/support/summary"),
+  adminPushKey: () => request("/api/admin/support/push"),
+  adminPushSubscribe: (sub) => request("/api/admin/support/push/subscribe", { body: sub }),
+  adminPushUnsubscribe: (endpoint) => request("/api/admin/support/push/unsubscribe", { body: { endpoint } }),
+  adminPushTest: () => request("/api/admin/support/push/test", { method: "POST" }),
   adminSupportList: (filters = {}) => {
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== "" && v != null)).toString();
     return request(`/api/admin/support/conversations${qs ? `?${qs}` : ""}`);

@@ -4,16 +4,16 @@
 Partner routes act only on the caller's own conversations (another user's id is "not found"); admin routes need a
 signed-in admin, never the shared ADMIN_API_KEY, so every reply, note and change is someone's. Messages and uploads
 are rate limited per user."""
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user, current_user
+from app.api.deps import current_user, support_staff
 from app.core.config import get_settings
 from app.core.ratelimit import _hit
-from app.services import accounts, support
+from app.services import accounts, admin_push, support
 
 router = APIRouter(prefix="/api")
 
@@ -37,6 +37,7 @@ class ConversationIn(BaseModel):
     ai_conversation_id: str = Field(default="", max_length=80)       # "Ask support about this answer"
     ai_message_id: str = Field(default="", max_length=80)
     include_case: bool = False                                       # the chat's case details (no personal data)
+    include_history: bool = False                                    # the messages before the answer (details hidden)
     doc_session_id: str = Field(default="", max_length=40)           # Document Chat: "Ask support about this answer"
     doc_message_id: Optional[int] = Field(default=None, ge=1)
     doc_file_ids: List[str] = Field(default_factory=list, max_length=support.MAX_DOC_FILES)   # explicit opt-in
@@ -45,6 +46,15 @@ class ConversationIn(BaseModel):
 class MessageIn(BaseModel):
     text: str = Field(default="", max_length=support.MAX_TEXT)
     attachment_ids: List[str] = Field(default_factory=list, max_length=support.MAX_FILES_PER_MESSAGE)
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: Dict[str, str] = Field(default_factory=dict)
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
 
 
 class AdminMessageIn(MessageIn):
@@ -82,7 +92,8 @@ def create(body: ConversationIn, user=Depends(current_user)):
     _limited(user)
     _hit(f"support-new:{user['id']}", 5, message="You have started several conversations just now. Wait a minute.")
     conv = _call(support.create, user, body.category, body.text, body.subject, body.ai_conversation_id,
-                 body.ai_message_id, body.doc_session_id, body.doc_message_id, body.include_case, body.doc_file_ids)
+                 body.ai_message_id, body.doc_session_id, body.doc_message_id, body.include_case, body.doc_file_ids,
+                 body.include_history)
     about = (f" about chat {body.ai_conversation_id}/{body.ai_message_id}" if body.ai_message_id else
              f" about doc {body.doc_session_id}/{body.doc_message_id}" if body.doc_message_id else "")
     files = f" +{len(body.doc_file_ids)} doc files" if body.doc_file_ids else ""
@@ -102,6 +113,14 @@ def links(conversation_id: str = Query(default="", max_length=80), doc_session_i
 def case_preview(conversation_id: str = Query(max_length=80), user=Depends(current_user)):
     """The case fields "Include the case details" would share from this chat (personal data never included)."""
     return {"fields": _call(support.case_preview, user["id"], conversation_id)}
+
+
+@router.get("/support/history-preview")
+def history_preview(conversation_id: str = Query(default="", max_length=80), message_id: str = Query(default="", max_length=80),
+                    doc_session_id: str = Query(default="", max_length=40), doc_message_id: Optional[int] = Query(default=None, ge=1),
+                    user=Depends(current_user)):
+    """The earlier messages "Include the earlier messages" would share, as they would be saved."""
+    return {"messages": _call(support.history_preview, user["id"], conversation_id, message_id, doc_session_id, doc_message_id)}
 
 
 @router.get("/support/conversations/{cid}")
@@ -145,8 +164,32 @@ def download(aid: str, inline: bool = False, user=Depends(current_user)):
 
 
 # ------------------------------------------------------------------ admin inbox
+@router.get("/admin/support/push")
+def push_key(user=Depends(support_staff)):
+    """The key this browser subscribes to instant alerts with."""
+    return {"public_key": _call(admin_push.public_key)}
+
+
+@router.post("/admin/support/push/subscribe")
+def push_subscribe(body: PushSubscriptionIn, user=Depends(support_staff)):
+    _call(admin_push.subscribe, user["id"], body.endpoint, body.keys.get("p256dh", ""), body.keys.get("auth", ""))
+    return {"ok": True}
+
+
+@router.post("/admin/support/push/unsubscribe")
+def push_unsubscribe(body: PushEndpointIn, user=Depends(support_staff)):
+    _call(admin_push.unsubscribe, user["id"], body.endpoint)
+    return {"ok": True}
+
+
+@router.post("/admin/support/push/test")
+def push_test(user=Depends(support_staff)):
+    _hit(f"support-push-test:{user['id']}", 5, message="Wait a minute before sending another test.")
+    return _call(admin_push.test, user["id"])
+
+
 @router.get("/admin/support/summary")
-def admin_summary(user=Depends(admin_user)):
+def admin_summary(user=Depends(support_staff)):
     return {**support.admin_summary(user["id"]), "categories": support.CATEGORIES,
             "statuses": support.ADMIN_STATUS_LABELS, "priorities": support.PRIORITIES, "sources": support.SOURCES}
 
@@ -157,33 +200,33 @@ def admin_conversations(bucket: str = "all", status: str = "", priority: str = "
                         q: str = Query(default="", max_length=200), date_from: str = "", date_to: str = "",
                         sort: str = "recent", offset: int = Query(default=0, ge=0),
                         limit: int = Query(default=50, ge=1, le=200),
-                        source: str = Query(default="", description="chat, doc or none"), user=Depends(admin_user)):
+                        source: str = Query(default="", description="chat, doc or none"), user=Depends(support_staff)):
     return _call(support.list_for_admin, user["id"], bucket, status, priority, category, assignee, q, date_from,
                  date_to, sort, offset, limit, source)
 
 
 @router.get("/admin/support/conversations/{cid}")
-def admin_conversation(cid: int, user=Depends(admin_user)):
+def admin_conversation(cid: int, user=Depends(support_staff)):
     return _call(support.get_for_admin, user["id"], cid)
 
 
 @router.post("/admin/support/conversations/{cid}/messages")
-def admin_send(cid: int, body: AdminMessageIn, user=Depends(admin_user)):
+def admin_send(cid: int, body: AdminMessageIn, user=Depends(support_staff)):
     m = _call(support.send, cid, user, body.text, body.attachment_ids, as_admin=True, internal=body.internal)
     accounts.log(user["id"], "support_note" if body.internal else "support_reply", support.number(cid))
     return m
 
 
 @router.post("/admin/support/conversations/{cid}/attachments")
-def admin_upload(cid: int, file: UploadFile = File(...), user=Depends(admin_user)):
+def admin_upload(cid: int, file: UploadFile = File(...), user=Depends(support_staff)):
     return _call(support.upload, cid, user, file.filename or "", file.file, as_admin=True)
 
 
 @router.patch("/admin/support/conversations/{cid}")
-def admin_update(cid: int, body: ConversationPatch, user=Depends(admin_user)):
+def admin_update(cid: int, body: ConversationPatch, user=Depends(support_staff)):
     return _call(support.update, cid, user, body.model_dump(include=body.model_fields_set))
 
 
 @router.post("/admin/support/conversations/{cid}/read")
-def admin_read(cid: int, user=Depends(admin_user)):
+def admin_read(cid: int, user=Depends(support_staff)):
     return _call(support.mark_read, cid, user["id"], as_admin=True)

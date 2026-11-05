@@ -1,8 +1,9 @@
 """Help & Support: partners' conversations with the 9paisa support team (the admins), with files both ways.
 
 Separate from the AI chat: nothing from an AI conversation reaches support unless the partner picks one answer
-("Ask support about this answer"), and then only that answer's snapshot, built here from the partner's own saved
-conversation (never from text the browser sends).
+("Ask support about this answer"), and then only that answer's snapshot and, unless they untick it, the messages
+before it with personal details hidden, built here from the partner's own saved conversation (never from text the
+browser sends).
 
 Every partner query filters by the conversation's owner, so another user's conversation is "not found". Internal
 notes (and assignment / priority changes) are support-only: every partner query leaves out messages that are not
@@ -23,7 +24,7 @@ import shutil
 import threading
 import time
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, Iterable, List, Optional
 
@@ -110,6 +111,8 @@ _ADDED_COLUMNS = {"source": "TEXT", "doc_message_id": "INTEGER"}
 _ADDED_INDEXES = """
 CREATE INDEX IF NOT EXISTS support_conv_ai ON support_conversations(user_id, ai_conversation_id, ai_message_id);
 CREATE INDEX IF NOT EXISTS support_conv_doc ON support_conversations(user_id, doc_session_id, doc_message_id);
+CREATE TABLE IF NOT EXISTS admin_push_subscriptions(endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+    p256dh TEXT NOT NULL, auth TEXT NOT NULL, created TEXT NOT NULL);
 """
 
 
@@ -167,9 +170,13 @@ def _row(c, cid: int, user_id: int, as_admin: bool):
 
 # ------------------------------------------------------------------ AI answer and Document Chat context
 # Every snapshot is built here, from what the partner owns; nothing the browser sends is taken as the answer.
+STAFF_ROLES = ("admin", "support_manager")                 # who works the inbox (app/api/deps.py support_staff)
+_STAFF_SQL = "role IN ('admin', 'support_manager')"
 SUPPORTED_KINDS = ("answer", "result", "error")            # New Chat messages that can be sent (not the intake questions)
 MAX_DOC_SOURCES = 8
 MAX_DOC_FILES = 5
+MAX_HISTORY = 12                                           # earlier messages copied with a response
+MAX_HISTORY_USER, MAX_HISTORY_AI = 1000, 800               # characters of each
 # Never shared even when the partner includes the case: identity and contact details (questionnaire.llm_safe_case
 # already keeps only known, non-personal fields; this is a second fence).
 _PERSONAL_KEY = re.compile(r"pan|aadhaar|aadhar|email|mobile|phone|address|dob|birth|name|gstin|account|ifsc", re.I)
@@ -213,7 +220,59 @@ def case_preview(user_id: int, ai_conversation_id: str) -> List[dict]:
     return case_details((conv.get("data") or {}).get("case"))
 
 
-def _ai_context(user_id: int, ai_conversation_id: str, ai_message_id: str, include_case: bool = False) -> dict:
+def _earlier(msgs: List[dict], index: int, personal: Iterable[str] = ()) -> List[dict]:
+    """The messages before the question of msgs[index], so support can read what the question refers to: the latest
+    MAX_HISTORY, shortened, with identifiers and the case's personal answers hidden (answer_log.redact)."""
+    from app.services import answer_log
+    asked = next((n for n in range(index - 1, -1, -1) if msgs[n].get("role") == "user"), 0)
+    out = []
+    for m in msgs[:asked]:
+        role = m.get("role")
+        text = str(m.get("text") or "").strip()
+        if not text and m.get("kind") == "result":
+            text = "(A lender recommendation was shown.)"
+        if role not in ("user", "assistant") or not text or m.get("kind") == "error":
+            continue
+        limit = MAX_HISTORY_USER if role == "user" else MAX_HISTORY_AI
+        shown = answer_log.redact(text, personal)
+        out.append({"role": role, "text": shown[:limit] + ("…" if len(shown) > limit else "")})
+    return out[-MAX_HISTORY:]
+
+
+def _chat_history(conv: dict, ai_message_id: str) -> List[dict]:
+    from app.services import answer_log
+    data = conv.get("data") or {}
+    msgs = data.get("messages") or []
+    i = next(n for n, m in enumerate(msgs) if str(m.get("id")) == ai_message_id)
+    return _earlier(msgs, i, answer_log.personal_values(data.get("case")))
+
+
+def _doc_messages(user_id: int, doc_session_id: str, doc_message_id: int):
+    """(the chat's messages, the answer's position) of the partner's own Document Chat."""
+    from app.services import doc_chat_store
+    try:
+        msgs = doc_chat_store.messages(user_id, doc_session_id)
+    except doc_chat_store.DocChatError:
+        raise SupportError("That Document Chat was not found or has expired.", 404)
+    i = next((n for n, m in enumerate(msgs) if m["id"] == doc_message_id), None)
+    if i is None or msgs[i]["role"] != "assistant":
+        raise SupportError("That Document Chat answer was not found.", 404)
+    return msgs, i
+
+
+def history_preview(user_id: int, ai_conversation_id: str = "", ai_message_id: str = "", doc_session_id: str = "",
+                    doc_message_id: Optional[int] = None) -> List[dict]:
+    """What "Include the earlier messages" would share, exactly as it would be saved (shown before sending)."""
+    if ai_conversation_id and ai_message_id:
+        conv, _ = _chat_message(user_id, ai_conversation_id, ai_message_id)
+        return _chat_history(conv, ai_message_id)
+    if doc_session_id and doc_message_id is not None:
+        return _earlier(*_doc_messages(user_id, doc_session_id, doc_message_id))
+    raise SupportError("Pick the answer to ask about.")
+
+
+def _ai_context(user_id: int, ai_conversation_id: str, ai_message_id: str, include_case: bool = False,
+                include_history: bool = False) -> dict:
     """The chosen response and the question before it, from the partner's own saved New Chat conversation: a text
     answer (the feedback snapshot, with its trace), a recommendation card (its summary), or an error."""
     from app.services import feedback
@@ -228,6 +287,8 @@ def _ai_context(user_id: int, ai_conversation_id: str, ai_message_id: str, inclu
         out["result_summary"] = _result_summary(msg.get("result") or {})
     if include_case:
         out["case"] = case_details((conv.get("data") or {}).get("case"))
+    if include_history:
+        out["history"] = _chat_history(conv, ai_message_id)
     return out
 
 
@@ -241,24 +302,24 @@ def _doc_context(user_id: int, doc_session_id: str) -> dict:
     return {"source": "doc", "doc_session_title": s.get("title") or "Document Chat"}
 
 
-def _doc_answer_context(user_id: int, doc_session_id: str, doc_message_id: int) -> dict:
+def _doc_answer_context(user_id: int, doc_session_id: str, doc_message_id: int, include_history: bool = False) -> dict:
     """One Document Chat answer, copied now (the chat expires): the question before it, the answer, the passages
     it cites (short excerpts with file and page) and the names of the chat's files. Never the files themselves."""
     from app.services import doc_chat_store
+    msgs, i = _doc_messages(user_id, doc_session_id, doc_message_id)
     try:
-        msgs = doc_chat_store.messages(user_id, doc_session_id)
         files = doc_chat_store.session_files(user_id, doc_session_id, only_ready=False)
     except doc_chat_store.DocChatError:
         raise SupportError("That Document Chat was not found or has expired.", 404)
-    i = next((n for n, m in enumerate(msgs) if m["id"] == doc_message_id), None)
-    if i is None or msgs[i]["role"] != "assistant":
-        raise SupportError("That Document Chat answer was not found.", 404)
     question = next((m["text"] for m in reversed(msgs[:i]) if m["role"] == "user"), "")
     sources = [{"ref": s.get("ref"), "file": s.get("file"), "label": s.get("label"),
                 "excerpt": (s.get("excerpt") or "")[:400]} for s in (msgs[i]["sources"] or [])[:MAX_DOC_SOURCES]]
-    return {**_doc_context(user_id, doc_session_id), "kind": "doc_answer", "question": question[:2000],
-            "answer": msgs[i]["text"][:20000], "doc_sources": sources, "doc_files": [f["name"] for f in files],
-            "answered_at": msgs[i]["created"], "doc_message_id": doc_message_id}
+    out = {**_doc_context(user_id, doc_session_id), "kind": "doc_answer", "question": question[:2000],
+           "answer": msgs[i]["text"][:20000], "doc_sources": sources, "doc_files": [f["name"] for f in files],
+           "answered_at": msgs[i]["created"], "doc_message_id": doc_message_id}
+    if include_history:
+        out["history"] = _earlier(msgs, i)
+    return out
 
 
 _STAFF_ONLY = ("trace_id", "doc_message_id", "doc_session_id")
@@ -300,10 +361,19 @@ def links(user_id: int, ai_conversation_id: str = "", doc_session_id: str = "") 
                             "status_label": STATUSES.get(r["status"], r["status"])} for r in rows}
 
 
+def _alert_admins(cid: int, sender: dict, text: str, new: bool):
+    """The popup on the support team's browsers (app/services/admin_push.py), with identifiers hidden: it can show on
+    a locked screen."""
+    from app.services import admin_push, answer_log
+    said = answer_log.redact(text).replace("\n", " ")[:120] or "sent a file"
+    admin_push.notify(f"New ticket {number(cid)}" if new else f"New message on {number(cid)}",
+                      f"{sender.get('name') or 'A partner'}: {said}", f"/#/admin/support/{cid}", f"sup-{cid}")
+
+
 # ------------------------------------------------------------------ conversations
 def create(user: dict, category: str, text: str, subject: str = "", ai_conversation_id: str = "",
            ai_message_id: str = "", doc_session_id: str = "", doc_message_id: Optional[int] = None,
-           include_case: bool = False, doc_file_ids: Iterable[str] = ()) -> dict:
+           include_case: bool = False, doc_file_ids: Iterable[str] = (), include_history: bool = False) -> dict:
     """A new conversation, optionally about one response. When the partner already has an open conversation about
     the same response, the message goes there instead ("existing": true). doc_file_ids: files of that Document
     Chat the partner chose to send too (copied through the same checks as any upload)."""
@@ -323,9 +393,10 @@ def create(user: dict, category: str, text: str, subject: str = "", ai_conversat
     if ai_conversation_id or ai_message_id:
         if not (ai_conversation_id and ai_message_id):
             raise SupportError("Pick the AI answer to ask about.")
-        context.update(_ai_context(user["id"], ai_conversation_id, ai_message_id, include_case))
+        context.update(_ai_context(user["id"], ai_conversation_id, ai_message_id, include_case, include_history))
     if doc_session_id:
-        context.update(_doc_answer_context(user["id"], doc_session_id, doc_message_id) if doc_message_id is not None
+        context.update(_doc_answer_context(user["id"], doc_session_id, doc_message_id, include_history)
+                       if doc_message_id is not None
                        else _doc_context(user["id"], doc_session_id))
     subject = _clean(subject, MAX_SUBJECT).replace("\n", " ") or body.replace("\n", " ")[:80]
     t = _now()
@@ -351,6 +422,8 @@ def create(user: dict, category: str, text: str, subject: str = "", ai_conversat
     if existing is not None:
         cid = existing
         send(cid, user, body)
+    else:
+        _alert_admins(cid, user, body, True)
     errors = _copy_doc_files(cid, user, doc_session_id, file_ids) if file_ids else []
     return {**get_for_user(user["id"], cid), "existing": existing is not None, "file_errors": errors}
 
@@ -441,6 +514,8 @@ def send(cid: int, sender: dict, text: str = "", attachment_ids: Iterable[str] =
                       (role, preview, t, t, status, status, role, t, cid))
         else:
             c.execute("UPDATE support_conversations SET updated=? WHERE id=?", (t, cid))
+    if not as_admin:
+        _alert_admins(cid, sender, body, False)
     return message_view(cid, mid, as_admin)
 
 
@@ -466,7 +541,8 @@ def _messages(c, cid: int, as_admin: bool, mid: Optional[int] = None) -> List[di
     if mid is not None:
         where += " AND m.id=?"
         args.append(mid)
-    rows = c.execute(f"SELECT m.*, u.name AS sender_name FROM support_messages m LEFT JOIN users u ON u.id=m.sender_id "
+    rows = c.execute(f"SELECT m.*, u.name AS sender_name, u.role AS sender_account_role FROM support_messages m "
+                     f"LEFT JOIN users u ON u.id=m.sender_id "
                      f"WHERE {where} ORDER BY m.id", args).fetchall()
     ids = [r["id"] for r in rows]
     by_msg: dict = {}
@@ -478,7 +554,9 @@ def _messages(c, cid: int, as_admin: bool, mid: Optional[int] = None) -> List[di
     for r in rows:
         name = r["sender_name"] or ""
         if r["sender_role"] == "admin" and not as_admin:
-            name = f"{name.split(' ')[0]} (9paisa Support)" if name else "9paisa Support"
+            # an admin signs with a first name; a Support Manager (or a former one) only as the team
+            name = f"{name.split(' ')[0]} (9paisa Support)" if name and r["sender_account_role"] == "admin" \
+                else "9paisa Support"
         out.append({"id": r["id"], "sender_role": r["sender_role"], "sender_name": name, "kind": r["kind"],
                     "text": r["body"], "created": r["created"], "internal": not r["visible_to_user"],
                     "attachments": by_msg.get(r["id"], [])})
@@ -509,6 +587,7 @@ def _summary(r, as_admin: bool) -> dict:
            "source": _source(r)}
     if as_admin:
         out.update({"priority": r["priority"], "assigned_admin_id": r["assigned_admin_id"],
+                    "first_response_at": r["first_response_at"],
                     "assignee_name": r["assignee_name"], "user_id": r["user_id"], "user_name": r["user_name"],
                     "user_email": r["user_email"], "org_name": r["org_name"]})
     return out
@@ -575,7 +654,11 @@ def get_for_user(user_id: int, cid: int) -> dict:
 
 def get_for_admin(admin_id: int, cid: int) -> dict:
     with read() as c:
-        return _detail(c, _any_row(c, cid), admin_id, True)
+        out = _detail(c, _any_row(c, cid), admin_id, True)
+        who = c.execute("SELECT role FROM users WHERE id=?", (admin_id,)).fetchone()
+    if out["context"] and (who is None or who["role"] != "admin"):
+        out["context"].pop("trace_id", None)           # it leads to RAG quality, which is for admins
+    return out
 
 
 # ------------------------------------------------------------------ admin inbox
@@ -659,6 +742,19 @@ def list_for_admin(admin_id: int, bucket: str = "all", status: str = "", priorit
             "offset": offset, "limit": limit}
 
 
+def _timing(c, days: int = 30) -> dict:
+    """Average time to the first reply and to resolution, in minutes, for tickets raised in the last `days` days."""
+    rows = c.execute("SELECT created, first_response_at, resolved_at FROM support_conversations WHERE created >= ?",
+                     (iso(now() - timedelta(days=days)),)).fetchall()
+
+    def minutes(col):
+        spans = [(datetime.fromisoformat(r[col]) - datetime.fromisoformat(r["created"])).total_seconds() / 60
+                 for r in rows if r[col]]
+        return round(sum(spans) / len(spans), 1) if spans else None
+    return {"days": days, "tickets": len(rows), "first_response_minutes": minutes("first_response_at"),
+            "resolution_minutes": minutes("resolved_at"), "resolved": sum(1 for r in rows if r["resolved_at"])}
+
+
 def admin_summary(admin_id: int) -> dict:
     with read() as c:
         r = c.execute("SELECT COUNT(*) AS total, "
@@ -675,11 +771,12 @@ def admin_summary(admin_id: int) -> dict:
         u = c.execute(f"SELECT COUNT(*) AS conversations, COALESCE(SUM(x.unread), 0) AS messages FROM "
                       f"(SELECT {_ADMIN_UNREAD} AS unread FROM support_conversations s) x WHERE x.unread > 0",
                       (admin_id,)).fetchone()
-        admins = [dict(a) for a in c.execute("SELECT id, name, email FROM users WHERE role='admin' AND active=1 "
+        admins = [dict(a) for a in c.execute(f"SELECT id, name, email FROM users WHERE {_STAFF_SQL} AND active=1 "
                                              "ORDER BY name")]
+        timing = _timing(c)
     counts = {k: int(r[k] or 0) for k in r.keys()}
     counts.update({"unread": int(u["conversations"]), "unread_messages": int(u["messages"])})
-    return {"counts": counts, "admins": admins}
+    return {"counts": counts, "admins": admins, "timing": timing}
 
 
 def update(cid: int, admin: dict, fields: dict) -> dict:
@@ -711,9 +808,9 @@ def update(cid: int, admin: dict, fields: dict) -> dict:
             if aid is None:
                 changes.append(("assignee", "Unassigned", False))
             else:
-                a = c.execute("SELECT name FROM users WHERE id=? AND role='admin' AND active=1", (aid,)).fetchone()
+                a = c.execute(f"SELECT name FROM users WHERE id=? AND {_STAFF_SQL} AND active=1", (aid,)).fetchone()
                 if a is None:
-                    raise SupportError("Assign the conversation to an active admin.")
+                    raise SupportError("Assign the conversation to an active support staff member.")
                 changes.append(("assignee", f"Assigned to {a['name']}", False))
             sets["assigned_admin_id"] = aid
         if sets:
@@ -821,7 +918,7 @@ def discard(aid: str, user_id: int) -> dict:
 def file_for(aid: str, user: dict) -> tuple:
     """(path, name, mime) of an attachment the user may download: an admin any sent file (and their own unsent
     ones); a partner the files of their own conversations' messages they can see, and their own unsent uploads."""
-    as_admin = user["role"] == "admin"
+    as_admin = user["role"] in STAFF_ROLES
     with read() as c:
         a = c.execute("SELECT a.*, s.user_id AS owner, m.visible_to_user FROM support_attachments a "
                       "JOIN support_conversations s ON s.id=a.conversation_id "
@@ -877,6 +974,19 @@ def sweep() -> dict:
     for a in [*pending, *old]:
         _unlink(a["path"])
     return {"unsent_removed": len(pending), "expired_removed": len(old)}
+
+
+def release_assignee(user_id: int):
+    """Someone left the support team: their unfinished tickets return to Unassigned, so none waits on a person who
+    can no longer open it. Noted in each conversation for the team only."""
+    t = _now()
+    with transaction() as c:
+        rows = c.execute("SELECT id, status FROM support_conversations WHERE assigned_admin_id=?", (user_id,)).fetchall()
+        c.execute("UPDATE support_conversations SET assigned_admin_id=NULL WHERE assigned_admin_id=?", (user_id,))
+        for r in rows:
+            if r["status"] not in DONE:
+                _insert_message(c, r["id"], None, "system", "system_event", "Unassigned: no longer on the support team",
+                                False, t)
 
 
 def forget_user(user_id: int):

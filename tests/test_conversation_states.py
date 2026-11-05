@@ -339,3 +339,20 @@ def test_only_a_shown_bankers_conflict_is_a_source_conflict(monkeypatch, no_sear
     assert states.decide(prep, post, {"level": "high"})["state"] == states.ANSWER_VERIFIED
     prep.bankers.top[0].notes.append("verify: also listed as 9000000000")
     assert states.decide(prep, post, {"level": "high"})["state"] == states.SOURCE_CONFLICT
+
+
+def test_the_not_found_reply_points_to_support_and_old_replies_are_still_recognised():
+    from app.rag import grounding, language
+    assert "Help & Support" in grounding.NOT_FOUND
+    for old in ("knowledge base", "administrator", "source document"):
+        assert old not in grounding.NOT_FOUND
+    for lang, text in language.NOT_FOUND.items():
+        assert "Help & Support" in text and grounding.is_not_found(text), lang
+        assert "administrator" not in text.lower() and "knowledge base" not in text.lower(), lang
+    assert grounding.is_not_found(grounding.NOT_FOUND) and grounding.is_not_found("I don’t have this information yet.")
+    assert grounding.is_not_found("I couldn't find this information in the available knowledge base.")   # saved answers
+    assert grounding.is_not_found("उपलब्ध नॉलेज बेस में यह जानकारी नहीं मिली।")
+    assert grounding.is_not_found("Hi mahiti available knowledge base madhe sapadli nahi.")
+    assert not grounding.is_not_found("The rate is 8.5% for this home loan.")
+    assert "I don't have this information yet." in grounding.SYSTEM_PROMPT       # the model says the same words
+    assert "ask the administrator" not in grounding.SYSTEM_PROMPT

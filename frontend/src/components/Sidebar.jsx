@@ -129,7 +129,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
       )}
       <button className="user-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="avatar">{initials}</span>
-        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}</span>
+        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}{user.role === "support_manager" && <small>Support</small>}</span>
       </button>
     </div>
   );
@@ -139,7 +139,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
-                                  onSupport, supportUnread = 0, inboxUnread = 0, onInbox }) {
+                                  onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk }) {
   const docsPage = page === "docs";
   const groups = [];
   for (const c of conversations) {
@@ -170,6 +170,13 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                 aria-label={supportUnread ? `Help & Support, ${supportUnread} unread` : undefined}>
           <Icon name="chat" /><span>Help &amp; Support</span>
           {supportUnread > 0 && <span className="sup-count" aria-hidden="true">{supportUnread}</span>}
+        </button>
+      )}
+      {user.role === "support_manager" && (
+        <button className={`side-link${page === "desk" ? " active" : ""}`} onClick={onDesk}
+                aria-label={inboxUnread ? `Support desk, ${inboxUnread} conversations unread` : undefined}>
+          <Icon name="shield" /><span>Support desk</span>
+          {inboxUnread > 0 && <span className="sup-count" aria-hidden="true">{inboxUnread}</span>}
         </button>
       )}
       {user.role === "admin" && (

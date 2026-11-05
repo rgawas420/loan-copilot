@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadSupportFile } from "../api.js";
 import Icon from "./Icon.jsx";
-import SupportThread, { ContextBody, PendingFiles, StatusTag, fileProblem, listTime, useDrop, usePoll } from "./SupportThread.jsx";
+import SupportThread, { ContextBody, EarlierMessages, PendingFiles, StatusTag, fileProblem, listTime, useDrop, usePoll } from "./SupportThread.jsx";
 
 const BUCKETS = [["all", "All"], ["unread", "Unread replies"], ["open", "Open"], ["resolved", "Resolved"]];
 const OPEN_POLL_MS = 5000;
@@ -93,6 +93,26 @@ function CaseOption({ conv, on, onChange }) {
   );
 }
 
+/** The earlier messages, shown as the server would save them. Ticked by default: support needs them to understand
+ *  a follow-up question. Nothing shows when the question was the first in the chat. */
+function HistoryOption({ about, on, onChange }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    const chat = about.kind === "chat" ? { conversation_id: about.conv, message_id: about.msg }
+      : { doc_session_id: about.doc, doc_message_id: about.dmsg };
+    api.supportHistoryPreview(chat).then((r) => setItems(r.messages)).catch(() => setItems([]));
+  }, [about.kind, about.conv, about.msg, about.doc, about.dmsg]);
+  if (!items?.length) return null;
+  return (
+    <div className="sup-option">
+      <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+        Include the earlier messages in this chat ({items.length})</label>
+      <p className="muted small">Helps support understand your question. Phone numbers, emails, PAN, Aadhaar, GSTIN and account numbers are hidden. Names you typed may still show: untick this if they should not be shared.</p>
+      {on && <details className="sup-details"><summary className="small">See what will be shared</summary><EarlierMessages items={items} /></details>}
+    </div>
+  );
+}
+
 function DocFilesOption({ files, chosen, onChange }) {
   if (!files?.length) return null;
   const toggle = (id) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
@@ -115,6 +135,7 @@ function NewConversation({ config, about, onCreated, onCancel }) {
   const [text, setText] = useState("");
   const [attach, setAttach] = useState(!!about);
   const [includeCase, setIncludeCase] = useState(false);
+  const [includeHistory, setIncludeHistory] = useState(true);
   const [docFiles, setDocFiles] = useState([]);
   const [queued, setQueued] = useState([]);           // files sent once the conversation exists
   const [busy, setBusy] = useState("");
@@ -142,8 +163,8 @@ function NewConversation({ config, about, onCreated, onCancel }) {
     if (!text.trim()) { setError("Write your question or describe the problem."); return; }
     setError(""); setBusy("Sending…");
     const target = !sending ? {} : about.kind === "chat"
-      ? { ai_conversation_id: about.conv, ai_message_id: about.msg, include_case: includeCase }
-      : { doc_session_id: about.doc, doc_message_id: about.dmsg, doc_file_ids: docFiles };
+      ? { ai_conversation_id: about.conv, ai_message_id: about.msg, include_case: includeCase, include_history: includeHistory }
+      : { doc_session_id: about.doc, doc_message_id: about.dmsg, doc_file_ids: docFiles, include_history: includeHistory };
     let conv;
     try {
       conv = await api.supportCreate({ category, subject: subject.trim(), text: text.trim(), ...target });
@@ -188,7 +209,8 @@ function NewConversation({ config, about, onCreated, onCancel }) {
               <p className="sup-open-note small">You already have an open conversation about this:{" "}
                 <a href={`#/support/${preview.open.id}`}>{preview.open.number} · {preview.open.status_label}</a>. Your message will be added to it.</p>
             )}
-            <p className="muted small">Only this response{about.kind === "doc" ? ", the passages it cites and the file names are" : " and its question are"} shared with support, not the rest of the chat.</p>
+            <p className="muted small">This response{about.kind === "doc" ? ", the passages it cites and the file names are" : " and its question are"} shared with support{includeHistory ? ", with the earlier messages if you keep them ticked below." : ", not the rest of the chat."}</p>
+            {sending && <HistoryOption about={about} on={includeHistory} onChange={setIncludeHistory} />}
             {sending && about.kind === "chat" && preview.hasCase && <CaseOption conv={about.conv} on={includeCase} onChange={setIncludeCase} />}
             {sending && about.kind === "doc" && <DocFilesOption files={preview.files} chosen={docFiles} onChange={setDocFiles} />}
             <button type="button" className="link small" onClick={() => setAttach(false)}>Don’t attach this response</button>

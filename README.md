@@ -593,3 +593,24 @@ Searchable records retain their approval status. Pending records are reference e
 External delivery intake is configured in `data/Urban_Money_RAG_Data/delivery_sources.json` and runs before every full startup/manual KB sync. Run `python import_data_deliveries.py --sync` to import and index on demand. This uses startup/manual background sync, not a live filesystem watcher. Missing source folders are reported without removing imported data.
 
 Intake checks file SHA-256 hashes and stable record IDs, preferring JSONL over CSV. New business records are published as immutable delta batches with CSV mirrors for specialized lookups. Identical records are skipped; changed records with an existing ID are reported as conflicts for review and do not overwrite existing data. New supported policy documents are content-deduplicated into the configured policy folder, where the existing extraction, chunking, metadata, embedding and vector-sync pipeline handles them. Operational files retain their batch subfolders. Staging rows stay archived and outside shared retrieval. Content-addressed import reports are written under the package's `reports/` folder.
+
+## Roles
+
+| Role | Can do | Set by |
+|---|---|---|
+| `user` | Chat, Document Chat, their own Help & Support conversations | Default |
+| `support_manager` | The above, plus the **Support desk** (`#/support-desk`): every user's tickets, replies, internal notes, status, priority, category, assignment, files, response times and instant alerts. No Admin console, no answer sources in their own chats | An admin, in Admin console > Users |
+| `admin` | Everything, including the same support inbox in Admin console > Support | An admin |
+
+Only `/api/admin/support/*` accepts a Support Manager (`support_staff` in `app/api/deps.py`); use it nowhere else. Partners
+see a Support Manager's replies as "9paisa Support". When someone leaves the support team, their unfinished tickets return
+to Unassigned and their instant alerts stop. Team roles in `app/services/teams.py` are a separate thing.
+
+## Editing a sent question
+
+In New Chat a typed question can be edited while only chat follows it (`app/services/question_edit.py`): not an intake
+answer, and not a question with intake answers or a recommendation after it, because the case sheet would no longer match
+the chat. `POST /api/conversations/{id}/edit` checks everything first, the plan's limits included, then forgets what the
+removed messages told the loan case (`loan_cases.rewind`) and saves the shorter chat with a higher `data.rev`, so an older
+tab's save is refused (409). The new answer is an ordinary request under a new message id. Support tickets, ratings and
+traces of removed answers stay. Document Chat edits its last question with `replace_last`, which rewinds the same way.

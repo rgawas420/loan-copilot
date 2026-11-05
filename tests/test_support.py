@@ -458,3 +458,79 @@ def test_the_new_columns_are_on_the_table():
         cols = {r["name"] for r in c.execute("PRAGMA table_info(support_conversations)")}
     assert {"source", "doc_message_id"} <= cols
     support.init_db()                                       # again: nothing added twice, nothing lost
+
+
+CHAT = {"case": {"name": "Sunita Patil"}, "messages": [
+    {"id": "q0", "role": "user", "text": "I have a customer with a school business, annual turnover 2 crore"},
+    {"id": "a0", "role": "assistant", "text": "Noted. Which loan type?"},
+    {"id": "q1", "role": "user", "text": "LAP for Sunita Patil, PAN ABCDE1234F, mobile 9876543210"},
+    {"id": "e1", "role": "assistant", "kind": "error", "text": "Something went wrong"},
+    {"id": "a1", "role": "assistant", "text": "LAP noted."},
+    {"id": "q2", "role": "user", "text": "what is home loan"},
+    {"id": "a2", "role": "assistant", "text": "I don't have this information yet."},
+    {"id": "q3", "role": "user", "text": "a later question"},
+    {"id": "a3", "role": "assistant", "text": "A later answer."}]}
+
+
+def _chat(p):
+    return p.post("/api/conversations", json={"title": "School case", "data": CHAT}).json()
+
+
+def test_support_sees_the_earlier_messages_with_personal_details_hidden():
+    p, _ = _user()
+    chat = _chat(p)
+    conv = _new(p, "give me ans", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a2", include_history=True)
+    a, _ = _admin()
+    ctx = a.get(f"/api/admin/support/conversations/{conv['id']}").json()["context"]
+    assert ctx["question"] == "what is home loan"
+    texts = [m["text"] for m in ctx["history"]]
+    assert [m["role"] for m in ctx["history"]] == ["user", "assistant", "user", "assistant"]
+    assert "school business" in texts[0] and texts[-1] == "LAP noted."
+    joined = " ".join(texts)
+    for private in ("ABCDE1234F", "9876543210", "Sunita Patil"):
+        assert private not in joined
+    assert "[PAN]" in joined and "[phone]" in joined and "[personal detail]" in joined
+    assert "Something went wrong" not in joined                    # errors are not conversation
+    assert "what is home loan" not in joined and "later" not in joined   # not the question, nothing after it
+
+
+def test_earlier_messages_are_sent_only_when_kept_and_the_preview_matches():
+    p, _ = _user()
+    chat = _chat(p)
+    conv = _new(p, "no history", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a2")
+    assert "history" not in conv["context"]                        # not asked for: nothing beyond the answer
+    shown = p.get("/api/support/history-preview", params={"conversation_id": chat["id"], "message_id": "a2"}).json()
+    saved = _new(p, "with history", "ai_answer", ai_conversation_id=chat["id"], ai_message_id="a3", include_history=True)
+    assert shown["messages"] == saved["context"]["history"][:4]
+    first = p.get("/api/support/history-preview", params={"conversation_id": chat["id"], "message_id": "a0"}).json()
+    assert first["messages"] == []                                 # the first question has nothing before it
+    other, _ = _user("Other")
+    assert other.get("/api/support/history-preview", params={"conversation_id": chat["id"], "message_id": "a2"}).status_code == 404
+    assert p.get("/api/support/history-preview").status_code == 400
+
+
+def test_earlier_messages_are_short_and_only_the_latest():
+    p, _ = _user()
+    msgs = []
+    for n in range(10):
+        msgs += [{"id": f"q{n}", "role": "user", "text": f"question {n} " + "x" * 3000},
+                 {"id": f"a{n}", "role": "assistant", "text": f"answer {n} " + "y" * 3000}]
+    chat = p.post("/api/conversations", json={"title": "Long", "data": {"messages": msgs}}).json()
+    got = p.get("/api/support/history-preview", params={"conversation_id": chat["id"], "message_id": "a9"}).json()["messages"]
+    assert len(got) == support.MAX_HISTORY and got[-1]["text"].startswith("answer 8")
+    assert all(len(m["text"]) <= support.MAX_HISTORY_USER + 1 for m in got)
+
+
+def test_a_document_chat_ticket_carries_the_earlier_messages():
+    from app.services import doc_chat_store as store
+    p, pu = _user()
+    s, mid, _, _ = _doc_chat(pu["id"])
+    store.add_message(pu["id"], s["id"], "user", "and for the co-applicant, 9876543210?", [], {})
+    later = store.add_message(pu["id"], s["id"], "assistant", "The co-applicant earns 40,000.", [], {})
+    conv = _new(p, "please check", "documents", doc_session_id=s["id"], doc_message_id=later, include_history=True)
+    got = conv["context"]["history"]
+    assert [m["role"] for m in got] == ["user", "assistant"] and got[0]["text"] == "What is the net salary?"
+    assert "58,000" in got[1]["text"] and conv["context"]["question"].startswith("and for the co-applicant")
+    shown = p.get("/api/support/history-preview", params={"doc_session_id": s["id"], "doc_message_id": later}).json()
+    assert shown["messages"] == got
+    assert "history" not in _new(p, "first one", "documents", doc_session_id=s["id"], doc_message_id=mid)["context"]

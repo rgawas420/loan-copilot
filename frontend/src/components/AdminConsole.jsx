@@ -293,7 +293,7 @@ function UserRow({ u, me, onChanged, onActivity }) {
           <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.email}</label>
           <select id={`role-${u.id}`} value={u.role} disabled={self}
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { role: e.target.value }))}>
-            <option value="user">User</option><option value="admin">Admin</option>
+            <option value="user">User</option><option value="support_manager">Support Manager</option><option value="admin">Admin</option>
           </select>
         </td>
         <td data-label="Status"><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
@@ -389,9 +389,10 @@ function Activity({ user, onClear }) {
   );
 }
 
-export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0 }) {
+export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0, supportId = null }) {
   const [tab, setTab] = useState(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
+  useEffect(() => { if (supportId) setTab("support"); }, [supportId]);
   const [activityUser, setActivityUser] = useState(null);
   const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
   const [picker, setPicker] = useState(false);          // phones: the section list opens as a bottom sheet
@@ -447,7 +448,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
             </div>
             <div key={`${tab}-${reload}`} className="console-body">
               {tab === "overview" && <Overview onAll={() => { setActivityUser(null); open("activity"); }} />}
-              {tab === "support" && <AdminSupport me={me} />}
+              {tab === "support" && <AdminSupport me={me} ticket={supportId} />}
               {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }} />}
               {tab === "billing" && <AdminBilling />}
               {tab === "kb" && <KnowledgeBase />}

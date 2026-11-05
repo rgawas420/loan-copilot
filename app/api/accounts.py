@@ -206,6 +206,8 @@ def conversation_update(cid: str, body: ConversationPatch, user=Depends(current_
     try:
         conv = accounts.update_conversation(user["id"], cid, body.title, source_policy.conversation_for(user, body.data),
                                             body.pinned, body.archived)
+    except accounts.StaleConversation:
+        raise HTTPException(409, "This chat changed in another tab. Reload it.")
     except accounts.AccountError as e:
         raise HTTPException(413, str(e))
     if conv is None:
