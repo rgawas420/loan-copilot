@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     # "not confirmed by Urban Money" (app/rag/official_answer.py; needs TAVILY_API_KEY). Off until the golden tests
     # have been run with it on.
     official_web_fallback: bool = False
+    # The shared layer over the chats (app/intelligence): off, shadow (records each turn's context, changes no answer)
+    # or on. Not part of rag_debug.config(): shadow changes no answer, so it must not trigger a golden re-run.
+    ai_engine: str = "off"
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

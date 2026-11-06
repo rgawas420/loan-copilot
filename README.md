@@ -594,6 +594,16 @@ External delivery intake is configured in `data/Urban_Money_RAG_Data/delivery_so
 
 Intake checks file SHA-256 hashes and stable record IDs, preferring JSONL over CSV. New business records are published as immutable delta batches with CSV mirrors for specialized lookups. Identical records are skipped; changed records with an existing ID are reported as conflicts for review and do not overwrite existing data. New supported policy documents are content-deduplicated into the configured policy folder, where the existing extraction, chunking, metadata, embedding and vector-sync pipeline handles them. Operational files retain their batch subfolders. Staging rows stay archived and outside shared retrieval. Content-addressed import reports are written under the package's `reports/` folder.
 
+## AI Intelligence (Admin console)
+
+Admins control how answers are presented and how lenders are ordered, without changing code. Rules can change neither
+figures, nor who is eligible, nor who can see what. `AI_ENGINE` is `off` by default: `shadow` records each turn, and `on`
+applies published rules, orders lenders by eligibility band, checks lender claims and shows partners a verification status.
+Rules can be tried on a made-up customer in the Playground, also with the engine off.
+
+The code is in `app/intelligence/`. See [AI_INTELLIGENCE.md](AI_INTELLIGENCE.md) (admin guide) and
+[AI_INTELLIGENCE_RELEASE.md](AI_INTELLIGENCE_RELEASE.md) (rollout, rollback and what to watch).
+
 ## Roles
 
 | Role | Can do | Set by |

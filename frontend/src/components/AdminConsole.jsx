@@ -10,6 +10,8 @@ import DocChatAdmin from "./DocChatAdmin.jsx";
 import AdminSupport from "./AdminSupport.jsx";
 import AnswerQuality from "./AnswerQuality.jsx";
 import Institutions from "./Institutions.jsx";
+import AIRules from "./AIRules.jsx";
+import AIPlayground from "./AIPlayground.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -30,6 +32,11 @@ const GROUPS = [
     { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
     { id: "institutions", label: "Institutions", icon: "book", desc: "Banks, NBFCs and HFCs: official domains and the pages to monitor." },
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
+  ] },
+  { label: "AI Intelligence", tabs: [
+    { id: "ai_response", label: "Instructions", title: "Response instructions", icon: "spark", desc: "How answers are presented. Never their figures, results or permissions." },
+    { id: "ai_lender", label: "Lender preferences", icon: "sheet", desc: "The order of lenders inside an eligibility band. Never who is eligible." },
+    { id: "ai_playground", label: "Playground", icon: "shield", desc: "Try a draft on a made-up customer before publishing it." },
   ] },
   { label: "Quality", tabs: [
     { id: "quality", label: "Answer quality", icon: "check", desc: "Monitored answers, feedback and gaps to fix." },
@@ -56,6 +63,9 @@ const ACTIONS = {
   admin_doc_chat_settings: "Changed Document Chat settings", admin_doc_chat_cleanup: "Ran the Document Chat cleanup",
   support_new: "Opened a support conversation", support_reply: "Replied to a support conversation",
   support_note: "Added a support note", support_update: "Changed a support conversation",
+  ai_rule_created: "Created an AI rule", ai_rule_draft_saved: "Saved an AI rule draft", ai_rule_draft_discarded: "Discarded an AI rule draft",
+  ai_rule_published: "Published an AI rule", ai_rule_deactivated: "Deactivated an AI rule", ai_rule_rolled_back: "Rolled back an AI rule",
+  ai_playground_run: "Ran the AI Playground with AI",
   monitoring_settings: "Changed answer monitoring settings", monitoring_notice_approved: "Approved the monitoring notice",
   answer_log_view: "Opened a monitored answer", answer_log_export: "Exported monitored answers",
   answer_review: "Reviewed answers", answer_golden: "Added a golden test from an answer",
@@ -417,7 +427,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
       </div>
     ))
   );
-  const title = tab === "activity" && activityUser ? `Activity: ${activityUser.name}` : cur.label;
+  const title = tab === "activity" && activityUser ? `Activity: ${activityUser.name}` : cur.title || cur.label;
   return (
     <div className="chat-main admin-main console">
       <header className="topbar console-top">
@@ -452,6 +462,9 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }} />}
               {tab === "billing" && <AdminBilling />}
               {tab === "kb" && <KnowledgeBase />}
+              {tab === "ai_response" && <AIRules kind="response" />}
+              {tab === "ai_lender" && <AIRules kind="lender" />}
+              {tab === "ai_playground" && <AIPlayground />}
               {tab === "quality" && <AnswerQuality />}
               {tab === "rag" && <RagQuality />}
               {tab === "data" && <DataQuality />}

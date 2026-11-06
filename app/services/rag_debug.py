@@ -145,6 +145,7 @@ message_link: contextvars.ContextVar = contextvars.ContextVar("rag_message_link"
 def record(data: dict, user_id: Optional[int] = None, origin: str = "chat") -> Optional[str]:
     if not get_settings().rag_debug_log and origin == "chat":
         return None
+    from app import intelligence
     tid = uuid.uuid4().hex[:16]
     cid, mid = message_link.get()
     try:
@@ -156,7 +157,7 @@ def record(data: dict, user_id: Optional[int] = None, origin: str = "chat") -> O
                        int(bool((data.get("retrieval") or {}).get("validation", {}).get("sufficient"))),
                        int(bool(data.get("not_found"))), int(bool(data.get("unsupported_figures"))),
                        (data.get("generation") or {}).get("model"), (data.get("config") or {}).get("hash"),
-                       json.dumps(data, default=str, ensure_ascii=False), cid, mid))
+                       json.dumps(intelligence.traced(data), default=str, ensure_ascii=False), cid, mid))
             if next(_recorded) % TRIM_EVERY == 0:      # trimming walks the whole index: not on every answer
                 keep = get_settings().rag_trace_keep
                 c.execute("DELETE FROM rag_traces WHERE id IN (SELECT id FROM rag_traces ORDER BY ts DESC LIMIT -1 OFFSET ?)", (keep,))

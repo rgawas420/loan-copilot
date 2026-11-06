@@ -208,8 +208,10 @@ def case_load(case_id: str, x_case_token: str | None = Header(default=None)):
 
 # ------------------------------------------------------------------ recommendation
 def _audit(case_id, case, result, user=None):
+    from app import intelligence
     audit.log_recommendation(case_id, case.get("loan_type"), result.get("status"),
-                             result.get("evidence_source"), result.get("trace", []))
+                             result.get("evidence_source"), result.get("trace", []),
+                             intelligence.for_recommendation(case_id, case, result))
     _activity(user, "recommendation", f"{case.get('loan_type')}: {result.get('status')}")
 
 

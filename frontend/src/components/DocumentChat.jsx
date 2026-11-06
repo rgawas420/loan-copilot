@@ -4,6 +4,7 @@ import { withoutCites } from "../sources.js";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
+import VerificationStatus from "./VerificationStatus.jsx";
 import "./document-chat.css";
 
 // Document Chat: questions about the user's own uploaded documents, answered only from them, with citations to
@@ -121,6 +122,7 @@ function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownloa
           <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{m.stage || "Thinking"}</p>
         )}
         {text && <Markdown text={text} streaming={m.streaming} onCite={m.streaming || !isAdmin ? null : openCite} />}
+        {!m.streaming && <VerificationStatus v={m.verification_status} />}
         {m.unsupported?.length > 0 && (
           <p className="msg-flag">Check these figures against the document: {m.unsupported.join(", ")}</p>
         )}
@@ -535,7 +537,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
       await streamDocChat(id, question, {
         signal: ctrl.signal,
         replaceLast,
-        onMessage: (d) => patch(() => ({ id: d.id, files: d.files || [] })),
+        onMessage: (d) => patch(() => ({ id: d.id, files: d.files || [], verification_status: d.verification_status })),
         onCase: (c) => setLoanCase(c),
         onStatus: (s) => patch(() => ({ stage: s.text })),
         onToken: (t) => patch((x) => ({ text: x.text + t })),

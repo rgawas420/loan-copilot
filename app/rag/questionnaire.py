@@ -607,7 +607,10 @@ def critical_keys(case):
 def missing_critical(case):
     if car_intake.is_car(case):
         return car_intake.open_keys(case)
-    return [k for k in critical_keys(case) if case.get(k) in (None, "")]
+    from app.intelligence import context
+    from app.rag.eligibility import num
+    zero = context.mode() == context.ON and num(case.get("loan_amount")) == 0       # "0" is not an answer
+    return [k for k in critical_keys(case) if case.get(k) in (None, "") or (zero and k == "loan_amount")]
 
 
 def enough_info(case):

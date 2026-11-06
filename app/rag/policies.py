@@ -13,6 +13,9 @@ from app.core.config import get_settings
 log = logging.getLogger(__name__)
 
 
+PROPERTY_CATEGORIES = ("Residential", "Commercial", "Industrial", "Agricultural", "Plot")
+
+
 class Program(BaseModel):
     id: str
     lender: str = ""
@@ -40,6 +43,11 @@ class Program(BaseModel):
     legal_case_to_case: List[str] = Field(default_factory=list)
     rera_required_under_construction: bool = False
     salary_modes: Optional[List[str]] = None
+    # Blank = the policy says nothing, which is neither a pass nor a fail. Property types: PROPERTY_CATEGORIES.
+    property_types_allowed: Optional[List[str]] = None
+    property_types_excluded: List[str] = Field(default_factory=list)
+    locations_allowed: Optional[List[str]] = None
+    locations_excluded: List[str] = Field(default_factory=list)
     max_unsecured_loans: Optional[int] = None
     max_enquiries_3m: Optional[int] = None
     no_bounces: bool = False

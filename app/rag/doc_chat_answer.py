@@ -27,6 +27,8 @@ from typing import Iterator, List, Optional, Tuple
 from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_lenders,
                      doc_policy,
                      doc_route, financials, grounding, gst, income_docs, language, spelling, statement)
+from app import intelligence
+from app.intelligence import instructions, validator
 from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -329,6 +331,20 @@ def _messages(context: str, extra: str, rules: str, history: List[dict], questio
                                  + f"QUESTION:\n{question}" + (f"\n(Interpreted as: {q})" if q != question else ""))]
 
 
+def _lender_issues(answer: str, lend, evidence: str, question: str) -> list:
+    """Only an answer the app matched lenders for: elsewhere a rate belongs to the user's own documents, whose pages do
+    not always name the lender, so a line-by-line check would be wrong."""
+    if lend is None or not lend.results:
+        return []
+    try:
+        known = {r["lender"]: r.get("band") for r in lend.results}
+        return validator.check(answer, validator.truths(answer, known, lend.fields.get("loan_type") or "", evidence.splitlines()),
+                               question)
+    except Exception:
+        log.exception("Lender check failed")
+        return []
+
+
 def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, budget: Optional[int] = None,
                   replace_last: bool = False) -> Iterator[Tuple[str, object]]:
     """('status', ...), ('token', text), ('replace', text), ('sources', [...]), ('verification', ...) and
@@ -358,15 +374,17 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         return
     sig = _signature(files)
     case_ver = _case_version(owner, sid)                  # an answer is reused only while the typed details are unchanged
+    rules_sig = instructions.signature()                  # ... and the admin's published rules are the same
     for m in [] if replace_last else reversed(history):   # the same question about the same files: reuse
         if m["role"] == "assistant" and m["meta"].get("q") == _norm(question) and m["meta"].get("files") == sig \
-                and m["meta"].get("case", "") == case_ver:
+                and m["meta"].get("case", "") == case_ver and m["meta"].get("rules", "") == rules_sig:
             meta = {k: v for k, v in m["meta"].items() if k != "feedback"}
             mid = store.add_message(owner, sid, "assistant", m["text"], m["sources"], {**meta, "cached": True})
             store.record("answer_cached", owner, sid)
             yield "token", m["text"]
             yield "sources", m["sources"]
-            yield "message", {"id": mid}
+            yield "message", {"id": mid, **({"verification_status": meta["verification_status"]}
+                                            if meta.get("verification_status") else {})}
             return
     yield "status", {"stage": "understand", "text": "Reading the question"}
     # A question in Hindi or Marathi (Devanagari or English letters) is routed and searched in English, as in New
@@ -556,7 +574,14 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     if route.kind == doc_route.WHOLE_PERIOD:             # totals from the full data only, never from a sample
         unreadable = route.reason.endswith("not readable")
         rules = "\n\n".join(x for x in (rules, doc_route.NO_DATA_RULE if unreadable else doc_route.RULES) if x)
-    rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question))) if x)
+    typed_case = memory.case.facts if memory is not None and memory.case else {}
+    applied = instructions.for_turn(instructions.Turn("document_chat", intelligence.document_intent({
+        "lenders": matched, "policy": checked, "calc": calc, "gst": gst_an is not None, "financials": show_fin,
+        "income": inc_an is not None, "cross_check": cross is not None, "analysis": bool(analysis)}),
+        typed_case.get("loan_type") or (lend.fields.get("loan_type") if lend else "") or "",
+        instructions.customer_profile(typed_case)))
+    rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question)),
+                                     applied.text if applied else "") if x)
     max_tokens = ANALYSIS_TOKENS if show_fin or gst_an or inc_an or cross or period_data else ANSWER_TOKENS
     fit = None
     if not calc:                                          # the sections are known now: the passages must fit beside them
@@ -647,12 +672,37 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     if calc and figures:
         answer, figures, template_used = calc.template(cite), [], True
         yield "replace", answer
+    # Lender claims checked against the app's match (AI_ENGINE=on): one rewrite, then the failing lines are removed.
+    removed, status = 0, None
+    if intelligence.mode() == "on":
+        issues = _lender_issues(answer, lend, evidence, question)
+        if issues:
+            try:
+                from langchain_core.messages import AIMessage, HumanMessage
+                with purpose("answer_check"):
+                    fixed = llm.invoke(msgs + [AIMessage(content=answer), HumanMessage(content=(
+                        "These lender details in your answer do not match the app's results: "
+                        + "; ".join(i.text for i in issues) + ". Rewrite the complete answer with each lender's outcome "
+                        "and values exactly as LENDER MATCHING gives them, and remove what is not there. Reply with the "
+                        "corrected answer only."))]).content.strip()
+                left = _lender_issues(fixed, lend, evidence, question)
+                if fixed and len(left) < len(issues):
+                    answer, issues = grounding.normalize_citations(fixed), left
+                    yield "replace", answer
+            except Exception as e:
+                log.warning("Answer correction failed: %s", type(e).__name__)
+        if issues:
+            removed, answer = len(issues), validator.repair(answer, issues)
+            yield "replace", answer
+        status = validator.for_document(NOT_FOUND.lower()[:30] in answer.lower(), figures, removed)
     sources = _sources(answer, passages)
     # which of the user's own files the answer used (cited passages and calculation inputs): shown under the answer
     calc_files = {v.file for c in (calc.calcs if calc else []) for v in c.inputs.values() if getattr(v, "file", None)}
     used_files = sorted({s["file"] for s in sources} | {f["name"] for f in files if f["id"] in calc_files})
     meta = {"q": _norm(question), "files": sig, "standalone": q if q != question else "",
             "case": _case_version(owner, sid), "used_files": used_files,
+            **({"rules": rules_sig} if rules_sig else {}),
+            **({"verification_status": status} if status else {}),
             **({"case_memory": memory.trace()} if memory is not None else {}),
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
             "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "cross_check": cross is not None, "shrunk": shrunk,
@@ -673,6 +723,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             "input_tokens": usage.get("input_tokens"),
             "cached_tokens": (usage.get("input_token_details") or {}).get("cache_read"),
             "not_found": NOT_FOUND.lower()[:30] in answer.lower()}
+    meta.update(intelligence.for_document_answer(
+        meta, typed_case.get("loan_type") or "", applied.trace() if applied else None,
+        lend.plan.trace() if lend is not None and lend.plan else None))
     mid = store.add_message(owner, sid, "assistant", answer, sources, meta)
     store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
                                                                                  "search_s", "first_token_s", "not_found",
@@ -682,4 +735,4 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     yield "sources", sources
     if figures:
         yield "verification", {"unsupported": figures}
-    yield "message", {"id": mid, "files": used_files}
+    yield "message", {"id": mid, "files": used_files, **({"verification_status": status} if status else {})}

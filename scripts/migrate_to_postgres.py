@@ -34,10 +34,12 @@ def create_main_schema(url: str):
     """The main database's tables, by the same code the app runs at startup (app/main.py)."""
     from app.services import (accounts, ads, answer_log, audit, billing, byok, commercial, doc_checklist, feedback,
                               institutions, invoices, loan_cases, rag_debug, site_monitor, page_extraction, official_kb, recommendations, spend, support, teams, usage)
+    from app.intelligence import rule_store
     s = get_settings()
     s.database_url = url
     for module in (audit, accounts, billing, teams, invoices, commercial, doc_checklist, usage, spend, rag_debug,
-                   feedback, ads, recommendations, loan_cases, institutions, site_monitor, page_extraction, official_kb, support, answer_log, byok):
+                   feedback, ads, recommendations, loan_cases, institutions, site_monitor, page_extraction, official_kb, support, answer_log, byok,
+                   rule_store):
         module.init_db()
 
 

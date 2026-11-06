@@ -17,6 +17,7 @@ from typing import Iterator, Literal, Tuple
 from langgraph.graph import END, START, StateGraph
 
 from app.core.config import get_settings
+from app.intelligence import preference
 from app.rag.llm import get_llm, structured
 from app.rag.questionnaire import enough_info, llm_safe_case, missing_critical, prune_case
 from app.rag.rules import DEV, FAIL, PASS, UNKNOWN, WARN, match, rupees
@@ -89,7 +90,7 @@ def compute_eligibility(state: AgentState):
 
 # ---------------------------------------------------------------- structured path
 def match_policies(state: AgentState):
-    m = match(state["case"])
+    m = preference.for_programs(match(state["case"]), state["case"])[0]
     if not m:
         return {"matches": [], "trace": ["Rules engine -> no structured policy for this loan type"]}
     counts = {s: sum(r["status"] == s for r in m) for s in ("Strong Match", "Possible - Credit Check Required", "Not Suitable")}
@@ -407,6 +408,9 @@ def _finish(result: dict, case: dict) -> dict:
         out["red_flags"] = red_flags(case, e)
         out["foir_with_loan"] = foir_with_loan(case, e)
         out["not_suitable"] = not_suitable(out)
+        plan = preference.plan_for(case) if out.get("comparison") else None
+        if plan is not None:
+            out["lender_order_note"] = plan.note         # the rule itself stays in the audit log (admin side)
     return out
 
 

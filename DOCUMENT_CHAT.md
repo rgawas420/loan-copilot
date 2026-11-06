@@ -733,3 +733,21 @@ stood when that answer was written** (`LoanCase.as_of`, from the case history), 
 shows a later correction. It is labelled as typed by the partner, not read from the documents, and is shown to
 everyone (it is the partner's own input); sources and the document trail stay admin-only. A chat without a case keeps
 the report's earlier layout.
+
+## 16. AI Intelligence in Document Chat
+
+With `AI_ENGINE=on` (off by default; see [AI_INTELLIGENCE.md](AI_INTELLIGENCE.md)):
+
+- **Response Instructions** go under "RULES FOR THIS QUESTION", after the documents, so the provider's prompt cache keeps
+  working. The system prompt does not change.
+- **Saved answers** are reused only while the published rules are the same (`rules` in the answer's meta, beside `case`).
+- **Lender matching** is ordered by eligibility band, then any preference rule. Figures read from documents keep a lender
+  at Conditional at best.
+- **The lender check** runs only on lender-matching answers. Elsewhere a rate belongs to the user's own document, whose
+  pages do not always name the lender. A failed check gets one rewrite (one extra model call, only on failure), then the
+  line is removed.
+- **The status** is kept in the answer's meta (`verification_status`) and sent with the `message` event. It stops at
+  Conditional, because Document Chat checks figures, not each statement.
+
+Document Chat still never searches the knowledge base. Tests: `tests/test_validator.py`, `tests/test_response_instructions.py`,
+`tests/test_ai_security.py`.

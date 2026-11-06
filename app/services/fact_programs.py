@@ -52,8 +52,27 @@ def _amounts(v: str) -> List[float]:
     return [x for x in (num(p) for p in parts) if x is not None and x >= 1000]
 
 
+_LISTS = {"property_types": "property_types_allowed", "property_excluded": "property_types_excluded",
+          "locations": "locations_allowed", "locations_excluded": "locations_excluded"}
+
+
+def _names(fact: str, value: str) -> tuple:
+    """The listed property types or places, sorted. A property type the app does not know makes the value unreadable."""
+    from app.rag.policies import PROPERTY_CATEGORIES
+    names = [" ".join(x.split()) for x in re.split(r"[,;/|]|\band\b", value or "") if x.strip()]
+    if fact.startswith("property"):
+        known = {c.lower(): c for c in PROPERTY_CATEGORIES}
+        if any(n.lower() not in known for n in names):
+            return ()
+        names = [known[n.lower()] for n in names]
+    return tuple(sorted(set(names)))
+
+
 def parse(fact: str, value: str) -> Dict[str, float]:
     """Program fields for one fact value; {} when the value cannot be read safely."""
+    if fact in _LISTS:
+        names = _names(fact, value)
+        return {_LISTS[fact]: names} if names else {}
     v = value or ""
     if fact == "min_cibil":
         scores = [int(x) for x in re.findall(r"(?<!\d)([3-9]\d{2})(?!\d)", v)]
@@ -177,7 +196,7 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
     if profiles:
         p["profiles"] = profiles
     for k, v in fields.items():
-        p[k] = int(v) if k in ("min_cibil", "age_min", "age_max") else v
+        p[k] = list(v) if isinstance(v, tuple) else int(v) if k in ("min_cibil", "age_min", "age_max") else v
     if verified:
         p["policy_last_verified"] = verified
     return p

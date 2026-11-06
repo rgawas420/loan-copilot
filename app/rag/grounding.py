@@ -192,6 +192,7 @@ def build_context(docs: List[Document]) -> Tuple[str, List[dict]]:
             r["edition"] = a.get("label") or a.get("effective_from") or ""
             r["effective_from"] = a.get("effective_from")
             r["warnings"] = list(a.get("notes") or [])          # "OCR, not verified", "expired 2026-09-30" (admin cards)
+            r["source_type"] = a.get("source_type")
         refs.append(r)
         head = [f"[S{i}] {r['title']}"]
         if r["version"]:

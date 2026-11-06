@@ -27,6 +27,8 @@ from app.rag import (attachment_search, bankers, calc_question, case_memory, dra
                      official_answer, policy_gap, retrieval, smalltalk, states, typed_calc, websearch)
 from langchain_core.documents import Document
 
+from app import intelligence
+from app.intelligence import instructions, preference, validator
 from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -158,6 +160,8 @@ class Prepared:
         self.gap = None                     # no policy for the lender's product: what is held instead (policy_gap.py)
         self.banker_table = False           # a question asking only for bankers: the app's table is the answer
         self.state = None                   # set here when decided before generation (app/rag/states.py)
+        self.lender_plan = None             # the lender order, when AI_ENGINE=on (app/intelligence/preference.py)
+        self.removed = 0                    # lender claims taken out of the answer (app/intelligence/validator.py)
         self.state_info = None              # the final state, with its actions
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
         self.direct = profile.ask_answer() if profile and profile.missing_for_bankers() else ""
@@ -199,6 +203,9 @@ class Prepared:
                                   if l not in first.lenders]
                     self.bankers = first
             profile.eligibility = lender_eligibility.evaluate_all(profile.fields, self.bankers.lenders + profile.explain)
+            self.bankers, profile.eligibility, self.lender_plan = preference.for_chat(profile.fields, self.bankers,
+                                                                                      profile.eligibility)
+            profile.order_note = self.lender_plan.note if self.lender_plan else ""
             stop = _profile_stop(profile, self.bankers)
             if stop:           # the app answers itself: no further lenders, or the RM lists could not be read
                 self.direct, self.state = stop
@@ -294,13 +301,40 @@ class Prepared:
                  else survey.rules(self.survey) if self.survey
                  else financials.UPLOAD_RULES if self.focus else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
-        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language)) if x)
+        self.instructions = None if self.direct or self.not_found or self.banker_table else self._instructions()
+        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language),
+                                               self.instructions.text if self.instructions else "") if x)
         self._result, self._partial = result, partial
         self._compose(docs)
         if self.banker_table:      # after _compose: each banker's [S#] is known
             paths = {b.path for b in self.bankers.top}
             pending = any("approv" in w for r in self.refs if r.get("source") in paths for w in r.get("warnings") or [])
             self.direct = bankers.answer(self.bankers, pending)
+
+    def _instructions(self):
+        """The admin's presentation rule for this answer (app/intelligence/instructions.py), when one applies."""
+        if intelligence.mode() != "on":
+            return None
+        plan = self.retrieval.plan
+        fields = self.profile.fields if self.profile else (self.memory.case.facts if self.memory and self.memory.case else {})
+        return instructions.for_turn(instructions.Turn(
+            "new_chat" if self.mode == "kb" else "recommendation_follow_up",
+            intelligence.chat_intent({"calculation": self.calculation, "profile": self.profile, "bankers": self.bankers,
+                                      "rm_cities": self.rm_cities, "lookup": self.lookup, "survey": self.survey,
+                                      "statement": self.statement, "financials": self.financials}),
+            (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), ""),
+            instructions.customer_profile(fields)))
+
+    def anchored(self, answer: str, post: Optional[dict] = None) -> str:
+        """The answer as it goes out: lender claims still failing after the one rewrite removed, and what follow-ups
+        read back kept in a customer-case answer shaped by an admin rule."""
+        issues = (post or {}).get("lender_issues") or []
+        if issues:
+            self.removed = len(issues)
+            answer = validator.repair(answer, issues)
+        if not (self.instructions and self.profile and answer):
+            return answer
+        return instructions.keep_anchors(answer, self.profile, self.bankers)
 
     def _compose(self, docs: List[Document]):
         """The numbered passages, the extra sections and the messages for the model, from these passages."""
@@ -372,7 +406,9 @@ class Prepared:
                    + "\n" + (self.memory.case.original_question if self.memory else ""))
         figures = [] if self.not_found else grounding.verify_figures(answer, self.context, allowed)
         contacts = [] if self.not_found else grounding.verify_contacts(answer, self.context)
+        issues = [] if self.not_found else self._lender_issues(answer, allowed)
         return {"sources": sources, "unsupported_figures": figures, "contact_mismatches": contacts,
+                "lender_issues": issues,
                 "invalid_citations": grounding.invalid_citations(answer, self.refs),
                 "not_found": self.not_found or grounding.is_not_found(answer)}
 
@@ -398,7 +434,33 @@ class Prepared:
 
     @staticmethod
     def problems(post: dict) -> int:
-        return len(post["unsupported_figures"]) + len(post["invalid_citations"]) + len(post.get("contact_mismatches", []))
+        return (len(post["unsupported_figures"]) + len(post["invalid_citations"]) + len(post.get("contact_mismatches", []))
+                + len(post.get("lender_issues", [])))
+
+    def _lender_issues(self, answer: str, typed: str) -> list:
+        """Lender claims the app cannot stand behind (AI_ENGINE=on). A failure here leaves the answer as it is."""
+        if intelligence.mode() != "on":
+            return []
+        try:
+            rows = self.profile.eligibility if self.profile else []
+            plan = self.retrieval.plan
+            product = (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), "")
+            evidence = [d.page_content for d in self.docs] + self.extra_text.splitlines()
+            known = {r["lender"]: r.get("band") for r in rows}
+            return validator.check(answer, validator.truths(answer, known, product, evidence), typed)
+        except Exception:
+            log.exception("Lender check failed")
+            return []
+
+    def verification(self, post: dict, state: str, conf: Optional[dict]) -> Optional[dict]:
+        """The answer's verification status (AI_ENGINE=on); None for a reply the app wrote itself."""
+        if intelligence.mode() != "on" or (self.direct and not post.get("not_found")):
+            return None
+        if self.not_found:
+            return validator.view(validator.NOT_VERIFIED, ["The knowledge base does not hold this"])
+        strength = (self.facts.metadata.get("fact_strength") or "") if self.facts else ""
+        shown = [r["band"] for r in (self.profile.eligibility if self.profile else []) if r.get("band")]
+        return validator.for_chat(post, state, conf, strength, shown, self.removed, state == states.SOURCE_CONFLICT)
 
     def trace(self, answer: str, post: dict, generation: Optional[dict], timings: dict) -> dict:
         from app.services import rag_debug
@@ -415,6 +477,9 @@ class Prepared:
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
+                "lender_outcomes": self.profile.eligibility if self.profile else None,
+                "response_rule": self.instructions.trace() if self.instructions else None,
+                "lender_rule": self.lender_plan.trace() if self.lender_plan else None,
                 "case_memory": self.case_trace,
                 "calculation": self.calculation.trace() if self.calculation else None,
                 "language": self.language, "draft": self.draft,
@@ -512,12 +577,13 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
     """One rewrite of an answer that failed the source check. Returns (answer, post, what happened); the
     rewrite is used only if it has fewer problems and still answers (it is not a 'not found' reply)."""
     keys = ("unsupported_figures", "invalid_citations", "contact_mismatches")
-    info = {"original": answer, "before": {k: post[k] for k in keys},
+    claims = [i.text for i in post.get("lender_issues", [])]
+    info = {"original": answer, "before": {**{k: post[k] for k in keys}, "lender_issues": claims},
             "accepted": False}
     try:
         with purpose("answer_check"):
             msgs = grounding.correction_messages(prep.messages, answer, post["unsupported_figures"], post["invalid_citations"],
-                                                 post["contact_mismatches"])
+                                                 post["contact_mismatches"], claims)
             fixed = grounding.normalize_citations(llm.invoke(msgs).content.strip())
     except Exception as e:
         log.warning("Answer correction failed: %s", e)
@@ -1152,6 +1218,10 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             if checked != answer:
                 answer = checked
                 yield "replace", answer
+        kept = prep.anchored(answer, post)
+        if kept != answer:
+            answer, post = kept, prep.finish(kept)
+            yield "replace", answer
     finally:
         if post is None:
             answer = (partial or "") + "".join(parts)
@@ -1272,6 +1342,9 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     if llm is not None and generation is not None and live_check.enabled():
         answer, post, live, conf = _live_check(llm, prep, answer, post)
     if generation is not None:
+        kept = prep.anchored(answer, post)
+        if kept != answer:
+            answer, post = kept, prep.finish(kept)
         generation = _generation(llm, correction=correction, live=live)
     prep.state_info = states.decide(prep, post, conf)
     tid, data = _record(prep, answer, post, generation, {"generate_s": round(time.perf_counter() - t0, 3)}, user_id, origin)
@@ -1279,6 +1352,33 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
     return {"answer": answer, "sources": post["sources"], "unsupported_figures": post["unsupported_figures"],
             "contact_mismatches": post["contact_mismatches"], "not_found": post["not_found"], "llm_skipped": llm is None and not prep.not_found,
             "confidence": conf, "state": prep.state_info, "trace_id": tid, "trace": data}
+
+
+def preview_prep(question: str, fields: Optional[dict] = None) -> Prepared:
+    """The AI Playground: what the app would prepare for a made-up customer, without a model. Nothing is stored."""
+    if not fields:
+        return Prepared("kb", question, {}, {}, None, [], [], "", use_llm=False)
+    prof = profiles.Profile(question=question, fields=dict(fields))
+    prof.calc = profiles.compute(prof.fields)
+    return Prepared("kb", question, {}, {}, None, [], [], "", use_llm=False, profile=prof)
+
+
+def preview_answer(prep: Prepared) -> dict:
+    """The AI Playground: the model's answer with every check a partner's answer gets. Unlike run(), nothing is stored."""
+    llm = _llm()
+    with purpose("answer", prep.breakdown()):
+        answer = _invoke_fitting(llm, prep)
+    post, conf = prep.finish(answer), None
+    issues = [i.text for i in post.get("lender_issues", [])]
+    if prep.problems(post):
+        answer, post, _ = _correct(llm, prep, answer, post)
+    if live_check.enabled():
+        answer, post, _, conf = _live_check(llm, prep, answer, post)
+    kept = prep.anchored(answer, post)
+    if kept != answer:
+        answer, post = kept, prep.finish(kept)
+    return {"answer": answer, "lender_issues": issues,
+            "verification": states.decide(prep, post, conf).get("verification")}
 
 
 def answer(question: str, case: dict, result: dict, history: List[dict]) -> str:

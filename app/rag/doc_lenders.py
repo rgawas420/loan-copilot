@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from app.intelligence import preference
 from app.rag import bankers, lender_eligibility as le
 from app.rag.case_memory import inr
 
@@ -75,6 +76,7 @@ class Outcome:
     ask: str = ""                   # the app's question when the loan type or city is missing
     values: List[str] = field(default_factory=list)     # the approved lender values table (app/services/fact_search)
     valued: set = field(default_factory=set)            # lenders (fact_programs.lender_group) with approved values
+    plan: Optional[object] = None                       # the lender order, when AI_ENGINE=on (app/intelligence/preference.py)
 
     def table(self) -> str:
         rows = ["| Detail | Value | Source | Status |", "|---|---|---|---|"]
@@ -100,6 +102,8 @@ class Outcome:
                  "", "CUSTOMER PROFILE (built by the app):", self.table()]
         if m is not None and m.error:
             lines += ["", "The RM lists could not be read, so the lender search is incomplete."]
+        if self.plan is not None:
+            lines += ["", "LENDER ORDER (state it in one line): " + self.plan.note]
         if self.results:
             rows = ["| Lender | Outcome (rules engine) | Reason |", "|---|---|---|"]
             for r in self.results:
@@ -230,6 +234,8 @@ def run(typed: Dict[str, str], files: List[dict], use_llm: bool = True) -> Outco
     out.match = bankers.find(fields["loan_type"], fields["property_location"])
     lenders = list(dict.fromkeys(out.match.lenders + list(out.match.also)))[:SHOWN_LENDERS]
     out.results = le.evaluate_all(fields, lenders)
+    guessed = bool({b.field for b in basis if b.inferred} & {"monthly_income", "existing_emi", "annual_income", "employment"})
+    out.match, out.results, out.plan = preference.for_chat(fields, out.match, out.results, guessed)
     try:
         from app.services import fact_search
         out.values, out.valued = fact_search.for_lenders(lenders, fields["loan_type"], fields)

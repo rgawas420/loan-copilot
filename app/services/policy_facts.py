@@ -41,7 +41,9 @@ log = logging.getLogger(__name__)
 FACTS = {"roi": "Rate of interest", "payout": "Payout", "processing_fee": "Processing fee",
          "max_amount": "Maximum loan amount", "min_amount": "Minimum loan amount", "tenure": "Maximum tenure",
          "ltv": "Maximum LTV", "foir": "Maximum FOIR", "min_cibil": "Minimum CIBIL", "min_income": "Minimum income",
-         "age": "Age limits", "documents": "Documents required"}
+         "age": "Age limits", "documents": "Documents required", "property_types": "Property types accepted",
+         "property_excluded": "Property types not accepted", "locations": "Locations accepted",
+         "locations_excluded": "Locations not accepted"}
 FACT_FOR_METRIC = {"roi": "roi", "payout": "payout", "processing_fee": "processing_fee", "max_amount": "max_amount",
                    "min_amount": "min_amount", "tenure": "tenure", "ltv": "ltv", "foir": "foir", "cibil": "min_cibil",
                    "min_income": "min_income", "age": "age", "documents": "documents"}
@@ -458,4 +460,6 @@ def for_question(plan, figures: Optional[dict] = None) -> Optional[Document]:
     if not rows:
         return None
     changing = _changing([r["fact_id"] for r in rows])
-    return passage(HEADER + [line(r, changing) for r in rows] + _conflicts(rows))
+    doc = passage(HEADER + [line(r, changing) for r in rows] + _conflicts(rows))
+    doc.metadata["fact_strength"] = "official" if all(r.get("source_type") in (REGULATOR, LENDER_OFFICIAL) for r in rows) else ""
+    return doc

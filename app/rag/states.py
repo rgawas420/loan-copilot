@@ -167,6 +167,9 @@ def decide(prep, post: dict, conf: Optional[dict]) -> dict:
     elif prof is not None and prep.bankers is not None and state not in RETRY:
         acts = customer_actions(prof, has_rules)
     info = {"state": state, "retry": state in RETRY, "notice": NOTICES.get(state, ""), "actions": acts}
+    status = prep.verification(post, state, conf) if hasattr(prep, "verification") else None
+    if status:
+        info["verification"] = status
     # more bankers matched than the answer shows: the UI's "Show more bankers" pages through them (no model call)
     more = prep.bankers.more() if prep.bankers is not None and state not in RETRY and not post.get("not_found") else None
     if more:

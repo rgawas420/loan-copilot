@@ -9,6 +9,7 @@ import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
+import VerificationStatus from "./VerificationStatus.jsx";
 
 const SUGGESTIONS = [
   { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
@@ -413,6 +414,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
           </div>
         )}
 
+        {!m.streaming && <VerificationStatus v={m.state?.verification} />}
         {!m.streaming && m.confidence && <Confidence c={m.confidence} />}
         {!m.streaming && !m.confidence && m.verification?.unsupported?.length > 0 && (
           <p className="verify-note" role="note">

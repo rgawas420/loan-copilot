@@ -45,7 +45,8 @@ def case_from_profile(fields: Dict[str, str]) -> dict:
     kind = _profile_type(fields.get("employment", ""))
     case = {"loan_type": fields.get("loan_type"), "profile": kind, "cibil": fields.get("cibil"),
             "age": fields.get("age"), "loan_amount": num(fields.get("loan_amount")),
-            "existing_emi": fields.get("existing_emi"),
+            "existing_emi": fields.get("existing_emi"), "property_type": fields.get("property_type"),
+            "property_location": fields.get("property_location"),
             "property_value": fields.get("property_value") or fields.get("agreement_value"),
             "agreement_value": fields.get("agreement_value")}
     income = fields.get("monthly_income")
@@ -83,6 +84,7 @@ def evaluate_lender(fields: Dict[str, str], lender: str) -> dict:
             "failed": [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] == FAIL],
             "missing": [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] == UNKNOWN],
             "deviations": [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] == DEV],
+            "checked": [c["criterion"] for c in checks], "warnings": [c["detail"] for c in checks if c["result"] == "warn"],
             "programs": [r["program"] for r in results]}
 
 

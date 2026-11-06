@@ -143,6 +143,8 @@ def _stream(monkeypatch, question, english, docs=(), calc=None):
     monkeypatch.setattr(language, "_translate", lambda q: seen.append(q) or english)
     monkeypatch.setattr(retrieval, "vector_hits", lambda q, k, lt, banks=None: [(d, 0.8) for d in docs])
     monkeypatch.setattr(retrieval, "keyword_hits", lambda q, k, exact: [])
+    monkeypatch.setattr(retrieval, "bank_keyword_hits", lambda q, k, banks: [])     # other tests leave pages in the index
+    monkeypatch.setattr(retrieval, "raw_hits", lambda q, k: [])
     monkeypatch.setattr(cq, "compute", lambda q, use_llm=True: calc(q) if calc else None)
     llm = _FakeLLM()
     monkeypatch.setattr(chat, "_llm", lambda required=True: llm)

@@ -22,7 +22,9 @@ from app.services import policy_facts
 
 log = logging.getLogger(__name__)
 DOC_TYPES = ("Rate sheet", "Eligibility", "Policy")
-FACT_KINDS = [k for k in policy_facts.FACTS if k not in ("payout",)]   # payouts come from the payout grids
+# payouts come from the payout grids; what a lender accepts is entered by an admin from its policy, never read by a model
+FACT_KINDS = [k for k in policy_facts.FACTS if k not in ("payout", "property_types", "property_excluded", "locations",
+                                                         "locations_excluded")]
 WINDOW = 9000                       # characters of document text per model call
 BY = "system (sheet extraction)"
 MAX_RETRIES = 6

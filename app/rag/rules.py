@@ -7,17 +7,73 @@ Each check is pass / fail / deviation / unknown / warn. Program status:
 'warn' (stale or sample policy) is shown as a concern but does not change the status.
 The LLM never decides status, lender, contacts or codes; it only explains these results.
 """
+import re
 from datetime import date
 from typing import List, Optional
 
 from app.core.config import get_settings
-from app.rag.eligibility import _latest, indicative_eligibility, monthly_income, num
+from app.intelligence import context
+from app.rag.eligibility import MAX_PLAUSIBLE_MONTHLY_INCOME, _latest, indicative_eligibility, monthly_income, num
 from app.rag.policies import Program, programs_for
 
 PASS, FAIL, DEV, UNKNOWN, WARN = "pass", "fail", "deviation", "unknown", "warn"
 STATUS_ORDER = {"Strong Match": 0, "Possible - Credit Check Required": 1, "Not Suitable": 2}
 LEGAL_ALIASES = {"GP": "Gram Panchayat"}
 LTV_BASE_KEYS = ["agreement_value", "market_value", "valuation", "onroad", "veh_cost", "equip_cost", "invoice_amt"]
+PROPERTY_CHECK, LOCATION_CHECK = "Property type", "Location"
+_PROPERTY_WORDS = [("Agricultural", r"agri|sheti|farm"), ("Industrial", r"industr|factory|warehouse|godown"),
+                   ("Commercial", r"commerc|shop|office|showroom"), ("Plot", r"\bplot|\bland\b"),
+                   ("Residential", r"resi|flat|apartment|house|bungalow|villa|\bhome\b")]
+
+
+def property_text(case: dict) -> str:
+    """The customer's property as written; "Other" says nothing."""
+    for k in ("property_type", "prop_use", "prop_type"):
+        v = str(case.get(k) or "").strip()
+        if v and v.lower() != "other":
+            return v
+    return ""
+
+
+def property_category(text: str) -> Optional[str]:
+    """A category of policies.PROPERTY_CATEGORIES, or None for a kind no rule can be read for ("school building")."""
+    for cat, words in _PROPERTY_WORDS:
+        if re.search(words, text or "", re.I):
+            return cat
+    return None
+
+
+def _property_check(checks, p: Program, case: dict):
+    if p.property_types_allowed is None and not p.property_types_excluded:
+        return
+    text = property_text(case)
+    cat = property_category(text)
+    if not text:
+        checks.append((PROPERTY_CHECK, UNKNOWN, "Property type not captured"))
+    elif cat is None:
+        checks.append((PROPERTY_CHECK, UNKNOWN, f"{text} is not a type the policy lists; confirm with the lender"))
+    elif cat in p.property_types_excluded or (p.property_types_allowed is not None and cat not in p.property_types_allowed):
+        checks.append((PROPERTY_CHECK, FAIL, f"{cat} property not accepted"))
+    else:
+        checks.append((PROPERTY_CHECK, PASS, f"{cat} property accepted"))
+
+
+def _location_check(checks, p: Program, case: dict):
+    if p.locations_allowed is None and not p.locations_excluded:
+        return
+    place = " ".join(str(case.get("property_location") or "").split())
+    allowed = [x.lower() for x in p.locations_allowed] if p.locations_allowed is not None else None
+    if not place:
+        checks.append((LOCATION_CHECK, UNKNOWN, "Property location not captured"))
+    elif place.lower() in [x.lower() for x in p.locations_excluded] or (allowed is not None and place.lower() not in allowed):
+        checks.append((LOCATION_CHECK, FAIL, f"{place} is outside the program's locations"))
+    else:
+        checks.append((LOCATION_CHECK, PASS, f"{place} accepted"))
+
+
+def _pct(x: float, exact: bool) -> str:
+    """exact: never rounded so that a limit looks met (80.3% is not "80%")."""
+    return f"{round(x * 100, 2):g}%" if exact else f"{x:.0%}"
 
 
 def rupees(v) -> str:
@@ -64,6 +120,7 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
     today = today or date.today()
     checks: List[tuple] = []
     req = num(case.get("loan_amount"), 0) or 0
+    on = context.mode() == context.ON           # the corrections below change results, so they wait for the flag
 
     if p.profiles:
         prof = case.get("profile")
@@ -79,7 +136,9 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
             checks.append(("Age", PASS if ok else FAIL, f"Age {age:g} {'within' if ok else 'outside'} {lo:g}-{hi:g}"))
 
     if p.amount_min or p.amount_max:
-        if p.amount_min and req < p.amount_min:
+        if on and not req:                      # no amount given is not a request for nothing
+            checks.append(("Loan amount", UNKNOWN, "Loan amount not captured"))
+        elif p.amount_min and req < p.amount_min:
             checks.append(("Loan amount", FAIL, f"{rupees(req)} is below the program minimum {rupees(p.amount_min)}"))
         elif p.amount_max and req > p.amount_max:
             checks.append(("Loan amount", FAIL, f"{rupees(req)} is above the program maximum {rupees(p.amount_max)}"))
@@ -163,9 +222,9 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
             base = num(case.get(base_key))
             ltv = req / base
             if ltv <= limit:
-                checks.append(("LTV", PASS, f"{ltv:.0%} of {rupees(base)} is within the maximum {limit:.0%}"))
+                checks.append(("LTV", PASS, f"{_pct(ltv, on)} of {rupees(base)} is within the maximum {_pct(limit, on)}"))
             else:
-                checks.append(("LTV", FAIL, f"{ltv:.0%} of {rupees(base)} is above the maximum {limit:.0%}; "
+                checks.append(("LTV", FAIL, f"{_pct(ltv, on)} of {rupees(base)} is above the maximum {_pct(limit, on)}; "
                                             f"loan up to {rupees(base * limit)} fits"))
 
     if p.legal_allowed:
@@ -184,6 +243,13 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
         checks.append(("RERA", PASS if r == "Yes" else FAIL if r == "No" else UNKNOWN,
                        {"Yes": "RERA registered", "No": "Under-construction property must be RERA registered"}
                        .get(r, "RERA status not known; mandatory for under-construction property")))
+
+    _property_check(checks, p, case)
+    _location_check(checks, p, case)
+
+    if on and (monthly_income(case)[0] or 0) > MAX_PLAUSIBLE_MONTHLY_INCOME:
+        checks.append(("Income check", UNKNOWN, f"{rupees(monthly_income(case)[0])} a month is unusually high; "
+                                                "confirm it is monthly, not yearly"))
 
     elig = indicative_eligibility(case, p.foir, p.roi, p.tenure_years)
     mx = elig["indicative_max_loan"]

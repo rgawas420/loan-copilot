@@ -41,6 +41,8 @@ def init_db():
         cols = {r["name"] for r in c.execute("PRAGMA table_info(cases)")}
         if "token_hash" not in cols:            # migrate databases created by the first version
             c.execute("ALTER TABLE cases ADD COLUMN token_hash TEXT")
+        if "intelligence" not in {r["name"] for r in c.execute("PRAGMA table_info(audit)")}:   # app/intelligence
+            c.execute("ALTER TABLE audit ADD COLUMN intelligence TEXT")
         c.commit()
 
 
@@ -53,10 +55,11 @@ def _hash(token: str) -> str:
 
 
 # ------------------------------------------------------------------ audit
-def log_recommendation(case_id, loan_type, status, source, trace):
+def log_recommendation(case_id, loan_type, status, source, trace, intelligence=None):
     with closing(_conn()) as c:
-        c.execute("INSERT INTO audit(ts,case_id,loan_type,status,source,trace) VALUES (?,?,?,?,?,?)",
-                  (_now(), case_id, loan_type, status, source, json.dumps(trace)))
+        c.execute("INSERT INTO audit(ts,case_id,loan_type,status,source,trace,intelligence) VALUES (?,?,?,?,?,?,?)",
+                  (_now(), case_id, loan_type, status, source, json.dumps(trace),
+                   json.dumps(intelligence) if intelligence else None))
         c.commit()
 
 

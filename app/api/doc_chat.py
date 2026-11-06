@@ -156,7 +156,9 @@ def messages(sid: str, user=Depends(current_user)):
                           "sources": source_policy.sources_for(user, m["sources"]),      # admins only
                           # the files an answer used follow the sources rule: admins only
                           "files": (m["meta"].get("used_files") or []) if source_policy.is_admin(user) else [],
-                          "feedback": m["meta"].get("feedback"), "unsupported": m["meta"].get("unsupported") or []}
+                          "feedback": m["meta"].get("feedback"), "unsupported": m["meta"].get("unsupported") or [],
+                          **({"verification_status": m["meta"]["verification_status"]}
+                             if m["meta"].get("verification_status") else {})}
                          for m in msgs],
             "case": cases[0].chip(1) if cases else None}
 

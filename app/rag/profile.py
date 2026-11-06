@@ -176,6 +176,7 @@ class Profile:
     base_id: Optional[str] = None                         # the stored recommendation this one continues
     seen_before: List[str] = field(default_factory=list)  # lenders shown for this customer before this answer
     eligibility: List[dict] = field(default_factory=list)  # per-lender outcomes (app/rag/lender_eligibility.py)
+    order_note: str = ""                                   # why the lenders are in this order, when a rule decided it
     fit: Dict[str, object] = field(default_factory=dict)  # lender -> its passage naming the case's program (find_fit)
 
     @property
@@ -364,6 +365,8 @@ class Profile:
 
     def ranking_basis(self) -> str:
         from app.rag.policies import programs_for
+        if self.order_note:                     # ordered by eligibility band and any preference rule (AI_ENGINE=on)
+            return self.order_note
         if self.loan_type and programs_for(self.loan_type):
             return "ranked by RM availability; check each lender's program status in a full recommendation"
         return ("ranked by RM availability in the knowledge base (newest list first), not by each lender's "
