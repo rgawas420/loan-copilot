@@ -57,6 +57,12 @@ _SIGNALS = [
     re.compile(r"\b(existing emis?|emis?|obligations?|outstanding dues|dues|overdue|dpd)\b|\b(already|existing|running|"
                r"ongoing|current)\b.{0,40}\bloans?\b|\bloans?\b.{0,30}\b(running|ongoing|outstanding)\b", re.I),
     re.compile(r"\b(salaried|self[- ]employed|business ?(?:man|owner)|proprietor|professional|doctor|ca\b)", re.I),
+    # Employer, payroll and residence details partners give for a salaried case ("company is not listed, own house,
+    # pf is deducted").
+    re.compile(r"\b((?:company|employer|firm)\b.{0,20}\b(?:listed|unlisted|categor\w*|cat [abcd])|(?:not|non|un)[- ]?"
+               r"listed|listed (?:company|employer)|mnc|pvt\.? ltd|government (?:employee|job)|govt\.? (?:employee|job)|"
+               r"own(?:ed|s)? (?:house|home|flat|property)|rent(?:ed)? (?:house|home|flat)|stays? on rent|"
+               r"pf|epf|pt|professional tax|salary slips?|job (?:vintage|experience|stability))\b", re.I),
 ]
 
 
@@ -99,6 +105,14 @@ class ExtractedProfile(BaseModel):
     remaining_tenure: Optional[str] = None
     borrower_constitution: Optional[str] = None
     property_owner: Optional[str] = None
+    # equipment / vehicle cases (app/rag/equipment.py)
+    asset_make_model: Optional[str] = None
+    manufacture_year: Optional[str] = None
+    asset_valuation: Optional[str] = None
+    funding_required: Optional[str] = None
+    existing_fleet: Optional[str] = None
+    business_vintage: Optional[str] = None
+    last_loan_date: Optional[str] = None
     other: List[str] = Field(default_factory=list)
 
     @field_validator("other", mode="before")
@@ -128,7 +142,13 @@ EXTRA = [("customer_name", "Customer Name"), ("annual_income", "Annual Income"),
          ("profit_margin", "Profit Margin"), ("property_type", "Property Type"), ("loan_purpose", "Loan Purpose"),
          ("outstanding_dues", "Outstanding Dues"), ("credit_history", "Credit History"),
          ("existing_outstanding", "Existing Loan Outstanding"), ("remaining_tenure", "Remaining Tenure"),
-         ("borrower_constitution", "Borrower"), ("property_owner", "Property Owner")]
+         ("borrower_constitution", "Borrower"), ("property_owner", "Property Owner"),
+         ("asset_make_model", "Make and Model"), ("manufacture_year", "Manufacture Year"),
+         ("asset_valuation", "Machine Valuation"), ("funding_required", "Funding Required"),
+         ("asset_emi", "Machine's Current EMI"), ("existing_fleet", "Existing Fleet"),
+         ("business_vintage", "Business Vintage"), ("vintage_proofs", "Vintage Proofs"),
+         ("own_property", "Own Property"), ("property_ownership_proof", "Ownership Proof"),
+         ("work_order", "Work Order / Agreement"), ("last_loan_date", "Last CV / CE Loan Date")]
 
 # A case lenders fund only under a special program: each lender's best passage naming it is the lender fit
 # (survey.best_by_lender). Topic -> its spellings in the knowledge base.
@@ -139,6 +159,8 @@ CASE_TOPICS: Dict[str, List[str]] = {
     "Hotel / resort": ["hotel", "resort"],
     "Industrial property": ["industrial property", "industrial zone"],
     "Agricultural land": ["agricultural", "agri land", "farm land", "farmhouse"],
+    "Construction equipment": ["construction equipment", "backhoe", "excavator", "equipment refinance",
+                               "earthmoving"],
 }
 _CASE_WORDS = {"School / educational institution": r"school|college|educational|institut|coaching|academy",
                "Hospital": r"hospital|nursing home|clinic",
@@ -201,8 +223,16 @@ class Profile:
 
     def case_topics(self) -> List[str]:
         """The special programs the case needs (CASE_TOPICS), from what the partner said."""
+        if self.equipment:          # the machine is the case; "own site" or a fleet is not a special segment
+            return ["Construction equipment"]
         t = self.case_text.lower()
         return [k for k, words in _CASE_WORDS.items() if re.search(rf"\b(?:{words})", t)]
+
+    @property
+    def equipment(self) -> bool:
+        """A construction equipment case (app/rag/equipment.py answers it as a credit report)."""
+        from app.rag import equipment
+        return equipment.applies(self.loan_type, self.question)
 
     def case_type(self) -> str:
         parts = (["balance transfer (takeover) of the existing loan"] if self.balance_transfer else []) + \
@@ -227,6 +257,9 @@ class Profile:
     @property
     def search(self) -> str:
         """The focused knowledge-base query for the product's policy (bankers come from bankers.py)."""
+        if self.equipment:          # CE policy, refinance, payout and TAT passages
+            return " ".join(x for x in [*self.lenders, "construction equipment loan used equipment refinance payout TAT",
+                                        self.fields.get("asset_make_model") or "", self.city] if x)
         extra = (["balance transfer takeover"] if self.balance_transfer else []) + \
                 [CASE_TOPICS[t][0] for t in self.case_topics()] + [self.fields.get("property_type") or ""]
         return " ".join(x for x in [*self.lenders, self.loan_type, *extra, self.city, "eligibility policy"] if x)
@@ -319,7 +352,7 @@ class Profile:
         out = []
         if not self.loan_type:
             out.append("the loan type (for example Home Loan, LAP, Personal Loan, Business Loan)")
-        if not self.city:
+        if not self.city and not self.equipment:      # a CE report asks the location in its own last section
             out.append("the city where the property is or the loan is needed")
         return out
 
@@ -398,6 +431,9 @@ class Profile:
         return "\n\n".join(out)
 
     def sections(self, match=None) -> List[Tuple[str, str]]:
+        if self.equipment and not (self.hypothetical or self.explain or self.exclude):
+            from app.rag import equipment
+            return equipment.sections(self, match)
         c, out = self.calc, []
         if self.case_type():               # a special case: its own figures too (a plain case has the profile table)
             out.append(("CASE TYPE (found by the app)", self.case_type()))
@@ -636,6 +672,9 @@ RULES
   corporation, gram panchayat, R-zone, red zone, gunthewari, NA plot) goes in other.
 - Fill the matching field for each detail: CIBIL / credit score in cibil, EMIs in existing_emi, the loan needed in
   loan_amount, dues in outstanding_dues. A detail stated as "none" or "no" is still stated: write "None".
+- A machine / vehicle loan: asset_make_model (e.g. "JCB backhoe loader"), manufacture_year, asset_valuation (the
+  machine's value, never property_value), funding_required (e.g. "90% of valuation"), existing_fleet,
+  business_vintage (e.g. "12 yrs"), last_loan_date. An ITR income is annual_income; "obligations" are existing_emi.
 - customer_name only if the message names the customer. Never extract phone numbers.
 - other: a list of any remaining stated details as short phrases.
 
@@ -658,6 +697,9 @@ Return JSON only, with exactly these keys:
             if detail:
                 other.insert(0, f"{label(k)}: {detail}")
                 fields.pop(k) if not place else fields.__setitem__(k, place)
+    from app.rag import equipment
+    if equipment.applies(fields.get("loan_type") or "", question):
+        equipment.fill(question, fields)          # the intake lines the extraction missed ("mfg date: 2019")
     prof = Profile(question=question, fields=fields, other=other[:8])
     prof.calc = compute(prof.fields)
     return prof
@@ -889,6 +931,15 @@ The calculations, tables and profile are the app's own: put no [S#] on them, and
 breaks the table); [S#] appear only where the BANKERS TABLE or a Suitable lenders / Documents cell has them.
 Do not explain loans in general. Keep the answer tight (about 700-1,200 tokens; up to 1,800 when CASE TYPE is
 given)."""
+
+
+def rules_for(prof: Optional[Profile]) -> str:
+    """The answer layout for this customer case: a CE credit report, else the standard customer-case layout. A
+    follow-up that only changes or explains (what-if, why not, other lenders) keeps the standard layout."""
+    if prof is not None and prof.equipment and not (prof.hypothetical or prof.explain or prof.exclude):
+        from app.rag.equipment import EQUIPMENT_RULES
+        return EQUIPMENT_RULES
+    return PROFILE_RULES
 
 
 def _lender_key(name: str) -> str:

@@ -20,6 +20,14 @@ def test_detects_a_described_customer_who_needs_lenders():
     assert profile.detect("Salaried, 32, 85k in hand, wants 40 lakh HL in Pune, CIBIL 760, no EMIs. Which banks should I approach?")
 
 
+def test_employer_and_residence_details_count_as_a_described_customer():
+    # Partner's real question (2026-11-04): only one figure, the rest is employer / payroll / residence detail.
+    assert profile.detect("Please tell me which bank will do loan,salary is 25 thousand company is not listed, "
+                          "customer has own house,pf is deducted")
+    assert profile.detect("Which banks will do salary 40k customer, unlisted company, stays on rent, PF deducted?")
+    assert not profile.detect("Which banks give personal loan to unlisted company employees?")   # no customer
+
+
 def test_a_can_he_get_this_loan_question_is_a_customer_case():
     assert profile.detect("Customer net salary 50k, existing ICICI personal loan of 4 lakh running, requirement 5 lakh "
                           "more. Can this loan be done?")

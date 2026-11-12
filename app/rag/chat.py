@@ -293,7 +293,7 @@ class Prepared:
         if self.not_found and self.retrieval.degraded:
             # the search itself failed (even after its retry): "not found" was not established
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
-        rules = (grounding.ASK_RULES if mode == "ask" else profiles.PROFILE_RULES if profile
+        rules = (grounding.ASK_RULES if mode == "ask" else profiles.rules_for(profile) if profile
                  else getattr(self.calculation, "rules", calc_question.CALC_RULES) if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
                  else statement.RULES if self.statement
