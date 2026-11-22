@@ -2,14 +2,16 @@
 FOIR / ROI / tenure (the rules engine passes the lender's values). Not a sanction."""
 import re
 
-_UNIT = r"\s*(crores?|cr|lakhs?|lacs?|lpa|l|k)?\b"
+_UNITS = r"crores?|cr|lakhs?|lacs?|lpa|l|thousands?|haz+a+r|haja+r|k"     # hazar / hazaar / hajar: Hinglish thousand
+_UNIT = rf"\s*({_UNITS})?\b"
+_MORE = re.compile(rf"\s*(?:and\s+|&\s*)?(\d+(?:\.\d+)?)\s*({_UNITS})\b")      # "5 lakh 50 thousand", "1 cr 20 lakh"
 
 
 def _scale(v: float, unit: str | None) -> float:
     unit = (unit or "").lower()
     if unit.startswith("cr"): return v * 1e7
     if unit.startswith(("lakh", "lac", "lpa")) or unit == "l": return v * 1e5
-    if unit == "k": return v * 1e3
+    if unit == "k" or unit.startswith(("thousand", "haz", "haj")): return v * 1e3
     return v
 
 
@@ -19,10 +21,22 @@ def _clean(x) -> str:
 
 
 def num(x, default=None):
-    """Parse '₹ 12,50,000', '12.5 lakh', '1.2 cr', '45k', '12 LPA' -> float."""
+    """Parse '₹ 12,50,000', '12.5 lakh', '1.2 cr', '45k', '85 thousand', '12 LPA', '5 lakh 50 thousand' -> float.
+    A figure followed by more figures in smaller units adds them up (1 cr 20 lakh); anything else after the first
+    figure is ignored, as before."""
     if x is None: return default
-    m = re.search(r"(-?\d+(?:\.\d+)?)" + _UNIT, _clean(x))
-    return _scale(float(m.group(1)), m.group(2)) if m else default
+    s = _clean(x)
+    m = re.search(r"(-?\d+(?:\.\d+)?)" + _UNIT, s)
+    if not m:
+        return default
+    total, last, pos = _scale(float(m.group(1)), m.group(2)), _scale(1, m.group(2)), m.end()
+    while m.group(2) and last > 1:
+        m = _MORE.match(s, pos)
+        if not m or _scale(1, m.group(2)) >= last:
+            break
+        total += _scale(float(m.group(1)), m.group(2)) * (1 if total >= 0 else -1)
+        last, pos = _scale(1, m.group(2)), m.end()
+    return total
 
 
 def num_list(x):

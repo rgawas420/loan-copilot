@@ -318,7 +318,10 @@ def test_renewal_failed_payment_grace_and_expiry():
     c, u = _user()
     co = c.post("/api/subscription/checkout", json={"plan_id": _paid_plan()["id"]}).json()["checkout"]
     c.post("/api/subscription/mock/complete", json={"checkout_id": co["checkout_id"], "outcome": "success"})
-    sub_id = _age_period(u["id"], 31)                                   # the paid period has ended
+    s = c.get("/api/subscription").json()["subscription"]
+    # the paid period has ended: moved back by its own length (30 or 31 days, whatever this month), so its end stays
+    # on the billing anchor's day; a fixed 31 days broke that in 30-day months and the renewal got a 1-day period
+    sub_id = _age_period(u["id"], (billing.parse(s["current_period_end"]) - billing.parse(s["current_period_start"])).days)
     assert c.get("/api/subscription").json()["subscription"]["status"] == "past_due"
     billing.mock_event(sub_id, "renew")                                 # renewal payment arrives
     s = c.get("/api/subscription").json()["subscription"]

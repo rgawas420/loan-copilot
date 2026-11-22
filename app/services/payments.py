@@ -250,8 +250,12 @@ class RazorpayProvider(Provider):
         return self._call("PATCH", f"/subscriptions/{external_id}", {"plan_id": rzp_plan, "schedule_change_at": "cycle_end"})
 
     def refund(self, external_payment_id, amount_minor=None):
+        """amount_minor None refunds the whole payment; any other amount must be a positive number of paise (an empty
+        body is a FULL refund at Razorpay, so 0 or a negative amount must never reach it)."""
+        if amount_minor is not None and int(amount_minor) <= 0:
+            raise PaymentError("A refund amount must be more than zero.")
         return self._call("POST", f"/payments/{external_payment_id}/refund",
-                          {"amount": amount_minor} if amount_minor else {})
+                          {"amount": int(amount_minor)} if amount_minor is not None else {})
 
     def add_charge(self, external_id, amount_minor, description, key):
         """A Razorpay subscription add-on: charged with the subscription's next invoice."""

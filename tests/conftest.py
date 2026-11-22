@@ -39,6 +39,9 @@ os.environ.update({
     "VECTOR_STORE": "memory",          # never the developer's .env store (tests that need "local" set it themselves)
     "STRUCTURED_DATA_DIR": str(_tmp / "no_structured_package"),   # never the delivered package in data/
     # never the developer's shared services: Document Chat on its SQLite test file, readers and limits in-process
+    # Document Chat's SQLite file and folder: never the developer's var/doc_chat.db (its admin-verified lender
+    # parameters changed test results, and test sessions were written into it)
+    "DOC_CHAT_DB": str(_tmp / "doc_chat.db"), "DOC_CHAT_DIR": str(_tmp / "doc_chat"),
     "DOC_CHAT_DATABASE_URL": "", "REDIS_URL": "", "RERANKER_URL": "", "DOC_CHAT_WORKER": "inline",
     "DATABASE_URL": _TEST_PG,
 })
