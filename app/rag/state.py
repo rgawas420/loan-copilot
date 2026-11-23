@@ -6,6 +6,15 @@ from pydantic import BaseModel, Field
 from langchain_core.documents import Document
 
 STATUSES = ("Strong Match", "Possible - Credit Check Required", "Not Suitable", "More Information Required")
+# What partners see for each status (frontend/src/format.js STATUS_LABEL; keep the two in step). The stored values
+# above never change; every sentence written for a person (summary, "How I decided", what the model is told to
+# write about) uses these names, so one screen never calls a result two things.
+STATUS_LABEL = {"Strong Match": "Policy Match", "Possible - Credit Check Required": "Conditional Match",
+                "Not Suitable": "Not Suitable", "More Information Required": "Unverified"}
+
+
+def status_label(status: str) -> str:
+    return STATUS_LABEL.get(status, status)
 
 
 class EvidenceGrade(BaseModel):

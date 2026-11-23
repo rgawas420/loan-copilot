@@ -16,7 +16,10 @@ const SUGGESTIONS = [
   { mode: "kb", label: "Explain a policy", text: "Explain the payout capping and clawback rules" },
   { mode: "describe", label: "Match lenders", text: "Salaried, 32, 85k in hand, wants 40 lakh for a resale flat in Pune, CIBIL 760, no EMIs" },
 ];
-const FOLLOW_UPS = ["Why is this the best fit?", "Why not the other lenders?", "What would make this a Policy Match?"];
+// Suggested follow-ups under a result with a top lender. "Make this a Policy Match" only fits a Conditional Match: a
+// Policy Match already is one.
+const followUps = (status) => ["Why is this the best fit?", "Why not the other lenders?",
+  status === "Strong Match" ? "What could change this result?" : "What would make this a Policy Match?"];
 const NEAR_BOTTOM = 80;
 
 function useCopy() {
@@ -611,7 +614,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink,
                                     onChoose={(o) => c.choose(o)} onBack={c.back} />}
         {m.kind === "result" && last && !c.busy && c.resultCurrent && m.result.top_lender && (
           <div className="chips subtle">
-            {FOLLOW_UPS.map((s) => <button key={s} className="chip" onClick={() => onSuggest(s)}>{s}</button>)}
+            {followUps(m.result.status).map((s) => <button key={s} className="chip" onClick={() => onSuggest(s)}>{s}</button>)}
           </div>
         )}
         {askable && (supportLink ? <SupportNote link={supportLink} /> : (

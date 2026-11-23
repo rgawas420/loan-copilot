@@ -122,3 +122,43 @@ def test_stream_yields_steps_then_result(monkeypatch):
     events = list(wf.stream_recommendation(HL))
     assert events[0][0] == "step" and events[-1][0] == "result"
     assert events[-1][1]["status"] == "Strong Match" and len(events[-1][1]["trace"]) == len(events) - 1
+
+
+# ------------------------------------------------------------------ one name per status on the partner's screen (UAT 2026-11-23)
+def test_text_for_people_uses_the_screen_names_of_statuses(monkeypatch):
+    """The screens call "Strong Match" a Policy Match; the summary and "How I decided" must not call it something else."""
+    r = run(monkeypatch, HL, docs=())
+    assert r["status"] == "Strong Match"                                  # the stored value is unchanged
+    assert r["summary"].endswith(": Policy Match.")
+    words = " ".join([r["summary"], *r["trace"]])
+    assert "Strong Match" not in words and "Possible - Credit Check Required" not in words
+    assert "1 Policy Match, 0 Conditional Match, 1 Not Suitable" in " ".join(r["trace"])
+    assert r["trace"][-1] == "Explanation (template) -> Policy Match / Sample Lender A"
+    not_suitable = run(monkeypatch, {**HL, "cibil": "600"}, docs=())
+    assert not_suitable["trace"][-1] == "Explanation (template) -> Not Suitable"
+
+
+def test_the_model_is_told_the_screen_names(monkeypatch):
+    llm = FakeLLM()
+    run(monkeypatch, HL, llm=llm)
+    prompt = " ".join(llm.prompts)
+    assert "status Policy Match" in prompt and '"status": "Policy Match"' in prompt
+    assert '"status": "Strong Match"' not in prompt
+
+
+def test_the_general_estimate_says_it_is_not_the_lenders_figure(monkeypatch):
+    """"How I decided" showed a different maximum from the lender table with no explanation."""
+    r = run(monkeypatch, HL, docs=())
+    step = next(t for t in r["trace"] if "eligibility estimate" in t)
+    assert step.startswith("General eligibility estimate (FOIR 55%, 8.75% for 25 yrs, app assumptions) -> max ")
+    assert step.endswith("each lender's maximum below uses its own rules")
+
+
+def test_follow_up_chat_sees_the_screen_names():
+    from app.rag import chat
+    result = {"status": "Strong Match", "top_lender": "Sample Lender A",
+              "comparison": [{"lender": "Sample Lender A", "status": "Strong Match"},
+                             {"lender": "Sample Lender B", "status": "Possible - Credit Check Required"}]}
+    shown = dict(chat._ask_sections(HL, result))["RESULT SHOWN TO THE PARTNER [Result]"]
+    assert '"status": "Policy Match"' in shown and '"status": "Conditional Match"' in shown
+    assert "Strong Match" not in shown and result["status"] == "Strong Match"   # the result itself is not changed

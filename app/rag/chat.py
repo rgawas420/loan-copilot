@@ -33,6 +33,7 @@ from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
 from app.rag.questionnaire import llm_safe_case
+from app.rag.state import status_label
 
 log = logging.getLogger(__name__)
 CONTACT_FIELDS = {"banker_rm", "mobile", "urban_money_code"}
@@ -55,6 +56,11 @@ def _ask_sections(case: dict, result: dict) -> List[Tuple[str, str]]:
     policies = [p.model_dump(mode="json", exclude=CONTACT_FIELDS | {"source"}) for p in programs_for(case.get("loan_type"))]
     slim = {k: result.get(k) for k in ("status", "top_lender", "program", "indicative_eligibility", "comparison",
                                        "evidence_source", "concerns_or_deviations")}
+    # the names on the partner's screen (Policy Match, Conditional Match...), so a follow-up answer uses them too
+    slim["status"] = status_label(slim["status"]) if slim["status"] else slim["status"]
+    if isinstance(slim["comparison"], list):
+        slim["comparison"] = [{**r, "status": status_label(r.get("status"))} if isinstance(r, dict) else r
+                              for r in slim["comparison"]]
     return [("CASE (personal data removed)", json.dumps(llm_safe_case(case), indent=1, default=str)),
             ("LENDER PROGRAM RULES for this loan type (structured policy) [Rules]",
              json.dumps(policies, indent=1, default=str) if policies else "none (recommendation came from policy text or web)"),

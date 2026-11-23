@@ -754,10 +754,13 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
               summarized or drafted into a customer email. Every fact comes from your files, with its file and page.
             </p>
             <div className="hero-composer">{composer}</div>
+            {/* one <span> for the sentence: .doc-privacy is a flex row (icon + text), and loose text around the <b>
+                would otherwise become three separate columns */}
             <p className="doc-privacy">
-              <Icon name="shield" size={14} /> Files are read on our server and are <b>temporary</b>: this chat and its files are
-              deleted {hours} hours after its last use, unless you save a file (pin). To answer, the AI model is sent the
-              document text (the whole document, or the relevant parts of a long one).
+              <Icon name="shield" size={14} />
+              <span>Files are read on our server and are <b>temporary</b>: this chat and its files are
+                deleted {hours} hours after its last use, unless you save a file (pin). To answer, the AI model is sent the
+                document text (the whole document, or the relevant parts of a long one).</span>
             </p>
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (

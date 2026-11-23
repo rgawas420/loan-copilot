@@ -21,7 +21,7 @@ from app.intelligence import preference
 from app.rag.llm import get_llm, structured
 from app.rag.questionnaire import enough_info, llm_safe_case, missing_critical, prune_case
 from app.rag.rules import DEV, FAIL, PASS, UNKNOWN, WARN, match, rupees
-from app.rag.state import AgentState, EvidenceGrade, Explanation, Recommendation, WebGuidance
+from app.rag.state import AgentState, EvidenceGrade, Explanation, Recommendation, WebGuidance, status_label
 from app.rag.eligibility import indicative_eligibility
 
 log = logging.getLogger(__name__)
@@ -83,9 +83,13 @@ def compute_eligibility(state: AgentState):
     from app.rag.case_flags import red_flags
     c = state["case"]
     e = indicative_eligibility(c)
+    # The app's general estimate, before any lender is matched: it can differ from a lender's own maximum (that uses the
+    # lender's FOIR, rate and tenure), so the step says which assumptions it used and that each lender has its own.
+    basis = (f"FOIR {e['assumed_FOIR']:.0%}, {e['assumed_ROI_%']:g}% for {e['assumed_tenure_yrs']:g} yrs"
+             if e.get("method") == "FOIR" and e.get("assumed_FOIR") is not None else e["method"])
     return {"eligibility": e, "flags": red_flags(c, e),
-            "trace": [f"Indicative eligibility ({e['method']}) -> max {rupees(e['indicative_max_loan'])} "
-                      f"vs requested {rupees(e['requested'])}"]}
+            "trace": [f"General eligibility estimate ({basis}, app assumptions) -> max {rupees(e['indicative_max_loan'])} "
+                      f"vs requested {rupees(e['requested'])}; each lender's maximum below uses its own rules"]}
 
 
 # ---------------------------------------------------------------- structured path
@@ -94,8 +98,8 @@ def match_policies(state: AgentState):
     if not m:
         return {"matches": [], "trace": ["Rules engine -> no structured policy for this loan type"]}
     counts = {s: sum(r["status"] == s for r in m) for s in ("Strong Match", "Possible - Credit Check Required", "Not Suitable")}
-    return {"matches": m, "trace": [f"Rules engine -> {len(m)} programs checked: {counts['Strong Match']} strong, "
-                                    f"{counts['Possible - Credit Check Required']} possible, {counts['Not Suitable']} not suitable"]}
+    return {"matches": m, "trace": [f"Rules engine -> {len(m)} programs checked: " +
+                                    ", ".join(f"{n} {status_label(s)}" for s, n in counts.items())]}
 
 
 def route_after_match(state) -> Literal["retrieve_evidence", "build_query"]:
@@ -118,7 +122,7 @@ def _concerns(r):
 
 def _fallback_explanation(top):
     return Explanation(
-        summary=f"{top['lender']} ({top['program']}) is the best fit under the structured rules: {top['status']}.",
+        summary=f"{top['lender']} ({top['program']}) is the best fit under the structured rules: {status_label(top['status'])}.",
         why_suitable=[f"{c['criterion']}: {c['detail']}" for c in top["checks"] if c["result"] == PASS],
         next_steps=[f"Resolve: {c['criterion']}: {c['detail']}" for c in top["checks"] if c["result"] in (DEV, UNKNOWN)])
 
@@ -127,7 +131,7 @@ def explain(state: AgentState):
     m = state["matches"]
     top = m[0]
     fits = top["status"] != "Not Suitable"
-    brief = [{"lender": r["lender"], "program": r["program"], "status": r["status"],
+    brief = [{"lender": r["lender"], "program": r["program"], "status": status_label(r["status"]),
               "max_loan": rupees(r["max_loan"]),
               "checks": [f"{c['result'].upper()} {c['criterion']}: {c['detail']}" for c in r["checks"]]} for r in m[:3]]
     llm = _llm("smart")
@@ -150,7 +154,8 @@ RULES ENGINE RESULTS (best first):
 POLICY TEXT (supporting evidence):
 {evidence or 'none'}
 
-Write for the TOP program ({top['lender']} - {top['program']}, status {top['status']}).
+Write for the TOP program ({top['lender']} - {top['program']}, status {status_label(top['status'])}).
+- Name statuses exactly as given here (Policy Match, Conditional Match, Not Suitable): the partner's screen uses these names.
 - why_suitable: 2-4 short points, only from PASS checks or the policy text. {'' if fits else 'The case does not fit; return an empty list.'}
 - next_steps: 1-4 concrete actions that would close DEVIATION / UNKNOWN / FAIL checks (e.g. pull CIBIL, reduce amount to X).
 - Never invent rates, limits, contacts or codes. Plain language. No markdown.
@@ -184,7 +189,7 @@ Return JSON only matching this schema:
                   "message": f"No program in the policy base fits this case. Closest: {top['lender']} - {top['program']}.",
                   "why_suitable": [], "concerns_or_deviations": _concerns(top), "alternative_lenders": []}
     return {"result": result, "evidence_source": "structured_policy",
-            "trace": [f"Explanation ({how}) -> {result['status']}" + (f" / {top['lender']}" if fits else "")]}
+            "trace": [f"Explanation ({how}) -> {status_label(result['status'])}" + (f" / {top['lender']}" if fits else "")]}
 
 
 # ---------------------------------------------------------------- text-only path
