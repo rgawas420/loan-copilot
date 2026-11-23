@@ -18,6 +18,13 @@ programs:
     legal_case_to_case: [Gram Panchayat, Gunthewari]   # with legal opinion
     rera_required_under_construction: true
     no_settled: true
+    # 21-point checklist rules (checked only with LOAN_CHECKLIST=on)
+    ownership_proof_required: true
+    ownership_proof_waivable: true
+    qualifications_accepted: [MBBS, MD, CA]
+    registration_required: true
+    min_gross_receipts: 1200000
+    valuation_basis: valuation
     banker_rm: Sample RM Two
     mobile: 90000-00002
     urban_money_code: UM-SAMPLE-B07

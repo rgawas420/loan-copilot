@@ -1,8 +1,9 @@
 """Indicative eligibility. ASSUMPTIONS are placeholders used only when no lender program supplies its own
 FOIR / ROI / tenure (the rules engine passes the lender's values). Not a sanction."""
 import re
+from typing import Optional
 
-_UNITS = r"crores?|cr|lakhs?|lacs?|lpa|l|thousands?|haz+a+r|haja+r|k"     # hazar / hazaar / hajar: Hinglish thousand
+_UNITS =r"crores?|cr|lakhs?|lacs?|lpa|l|thousands?|haz+a+r|haja+r|k"     # hazar / hazaar / hajar: Hinglish thousand
 _UNIT = rf"\s*({_UNITS})?\b"
 _MORE = re.compile(rf"\s*(?:and\s+|&\s*)?(\d+(?:\.\d+)?)\s*({_UNITS})\b")      # "5 lakh 50 thousand", "1 cr 20 lakh"
 
@@ -91,6 +92,42 @@ def monthly_income(case):
         if m is not None:
             return m, key
     return None, None
+
+
+# ---- 21-point checklist helpers (app/rag/checklist.py). "Do Not Know" is an answer, never a number or a "No".
+DONT_KNOW = {"do not know", "not known", "don't know", "dont know", "not checked", "pata nahi", "nahi pata"}
+PURCHASE_KEYS = ["agreement_value", "purchase_price", "onroad", "veh_cost", "equip_cost", "invoice_amt"]
+VALUATION_KEYS = ["market_value", "valuation", "collateral_value"]
+
+
+def unknown_answer(v) -> bool:
+    """Not given, or answered "Do Not Know" (in any of its usual forms)."""
+    return v is None or str(v).strip() == "" or str(v).strip().lower() in DONT_KNOW
+
+
+def age_at_maturity(case) -> Optional[float]:
+    """The customer's age when the loan ends: age now + the tenure wanted (tenure_months). None if either is missing."""
+    age, months = num(case.get("age")), num(case.get("tenure_months"))
+    return None if age is None or months is None else age + months / 12
+
+
+def ltv_base(case, basis: str):
+    """(value, how it was chosen) for LTV on the lender's basis: "purchase" (agreement / invoice price), "valuation"
+    (market value or the lender's valuation) or "lower_of" the two. (None, what is missing) when the value the basis
+    needs is not captured: "lower of" needs both, because either could be the lower one."""
+    def first(keys):
+        return next(((num(case.get(k)), k) for k in keys if num(case.get(k))), (None, None))
+    purchase, pk = first(PURCHASE_KEYS)
+    valuation, vk = first(VALUATION_KEYS)
+    if basis == "purchase":
+        return (purchase, f"purchase price ({pk})") if purchase else (None, "purchase price not captured")
+    if basis == "valuation":
+        return (valuation, f"valuation ({vk})") if valuation else (None, "valuation / market value not captured")
+    if purchase and valuation:
+        lower = min(purchase, valuation)
+        return lower, f"lower of purchase price and valuation ({pk if lower == purchase else vk})"
+    return None, "lower of purchase price and valuation: " + ("valuation" if purchase else "purchase price") + \
+        " not captured"
 
 
 ASSUMPTIONS = {   # EDIT THESE: indicative only, used when the lender program has no FOIR/ROI/tenure

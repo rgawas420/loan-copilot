@@ -275,6 +275,8 @@ export default function ResultView({ result: r, isAdmin = false }) {
   // missing: what the engine asked for, and the top program's checks it could not decide for lack of a detail
   const missing = [...(r.missing_fields || []).map(label),
                    ...(top ? top.checks.filter((c) => c.result === "unknown").map(checkText) : [])];
+  // LOAN_CHECKLIST=on: the top lender's checklist "details to ask", phrased as what to ask the customer
+  for (const ask of r.checklist?.asks || []) if (!missing.includes(ask)) missing.push(ask);
   const lenders = lenderRows(r, concerns);
 
   return (

@@ -43,14 +43,46 @@ FACTS = {"roi": "Rate of interest", "payout": "Payout", "processing_fee": "Proce
          "ltv": "Maximum LTV", "foir": "Maximum FOIR", "min_cibil": "Minimum CIBIL", "min_income": "Minimum income",
          "age": "Age limits", "documents": "Documents required", "property_types": "Property types accepted",
          "property_excluded": "Property types not accepted", "locations": "Locations accepted",
-         "locations_excluded": "Locations not accepted"}
+         "locations_excluded": "Locations not accepted",
+         # 21-point checklist (LOAN_CHECKLIST_PROMPT.md section 8); read into lender rules by fact_programs.parse
+         "age_at_maturity": "Maximum age at loan maturity", "pins": "PIN codes accepted",
+         "pins_excluded": "PIN codes not accepted", "ownership_proof": "Ownership proof required",
+         "overdue_6m": "Overdues allowed in 6 months", "max_dpd": "Maximum DPD per overdue",
+         "enquiries_6m": "Enquiries allowed in 6 months", "foir_income_basis": "FOIR income basis (gross / net)",
+         "foir_obligations": "Obligations counted in FOIR", "assessment_methods": "Income assessment methods",
+         "facility_types": "Facility types (TL / CC / OD)", "renewal": "CC / OD renewal period",
+         "insurance": "Insurance", "salary_credits": "Minimum months of salary credits",
+         "constitutions": "Business constitutions accepted", "qualifications": "Professional qualifications accepted",
+         "gross_receipts": "Minimum gross professional receipts", "occupancy": "Property occupancy accepted",
+         "valuation_basis": "LTV valuation basis", "employer_categories": "Employer categories accepted",
+         "bt_app_loans": "Takes over lending-app loans", "bt_credit_card": "Takes over credit card balances / EMIs"}
+# How each checklist fact's value is written in a CSV (shown to admins with the import; fact_programs.parse reads it)
+FACT_FORMATS = {
+    "age_at_maturity": "Years, e.g. 65", "pins": "PIN codes or prefixes, e.g. 411001, 411002 or 4110",
+    "pins_excluded": "PIN codes or prefixes", "ownership_proof": "Yes, No, or Case to case (a deviation)",
+    "overdue_6m": "A count, e.g. 0 or 1", "max_dpd": "Days, e.g. 30", "enquiries_6m": "A count, e.g. 4",
+    "foir_income_basis": "Gross or Net", "foir_obligations": "EMIs, Credit card dues",
+    "assessment_methods": "ITR, Banking surrogate, GST surrogate, Other program", "facility_types": "TL, CC, OD",
+    "renewal": "Months, e.g. 12", "insurance": "Compulsory, Optional or None (premium and collection in the note)",
+    "salary_credits": "Months, e.g. 3", "constitutions": "Proprietorship, Partnership, LLP, Private Limited",
+    "qualifications": "e.g. MBBS, MD, CA, CS, Architect", "gross_receipts": "Rupees a year, e.g. 6 lakh",
+    "occupancy": "Self-occupied, Rented, Vacant", "valuation_basis": "Purchase price, Valuation, or Lower of the two",
+    "employer_categories": "Listed, Unlisted, MNC, Government, Other", "bt_app_loans": "Yes or No",
+    "bt_credit_card": "Yes or No",
+}
 FACT_FOR_METRIC = {"roi": "roi", "payout": "payout", "processing_fee": "processing_fee", "max_amount": "max_amount",
                    "min_amount": "min_amount", "tenure": "tenure", "ltv": "ltv", "foir": "foir", "cibil": "min_cibil",
                    "min_income": "min_income", "age": "age", "documents": "documents"}
 # How a customer's figure is compared with the value (the comparison operator; the fact kind fixes it)
 OPERATOR = {"roi": "range", "payout": "=", "processing_fee": "=", "max_amount": "<=", "min_amount": ">=",
             "tenure": "<=", "ltv": "<=", "foir": "<=", "min_cibil": ">=", "min_income": ">=", "age": "range",
-            "documents": "list"}
+            "documents": "list",
+            "age_at_maturity": "<=", "pins": "list", "pins_excluded": "list", "ownership_proof": "=",
+            "overdue_6m": "<=", "max_dpd": "<=", "enquiries_6m": "<=", "foir_income_basis": "=",
+            "foir_obligations": "list", "assessment_methods": "list", "facility_types": "list", "renewal": "=",
+            "insurance": "=", "salary_credits": ">=", "constitutions": "list", "qualifications": "list",
+            "gross_receipts": ">=", "occupancy": "list", "valuation_basis": "=", "employer_categories": "list",
+            "bt_app_loans": "=", "bt_credit_card": "="}
 PENDING, APPROVED = "pending", "approved"
 VERIFIED, PARTIALLY_VERIFIED, EXPIRED, UNVERIFIED = "VERIFIED", "PARTIALLY_VERIFIED", "EXPIRED", "UNVERIFIED"
 INTERNAL, REGULATOR, LENDER_OFFICIAL, PUBLIC = "", "regulator", "lender_official", "public"

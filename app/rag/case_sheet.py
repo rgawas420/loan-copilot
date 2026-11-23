@@ -61,7 +61,20 @@ def from_sheet(sheet: Optional[dict]) -> Tuple[Dict[str, str], Dict[str, float]]
         facts["property_type"] = s["prop_use"]
     elif s.get("prop_type") in _RESIDENTIAL:
         facts["property_type"] = "Residential"
+    from app.rag import checklist_flow
+    if checklist_flow.is_on():
+        for key in CHECKLIST_FIELDS:
+            if s.get(key) not in (None, ""):
+                facts[key] = str(s[key])
+        if (a := _num(s.get("card_dues"))) is not None:
+            facts["card_dues"], amounts["card_dues"] = inr(a), a
     return facts, amounts
+
+
+# The checklist's details: the same name on a loan case and in the case sheet (LOAN_CHECKLIST=on)
+CHECKLIST_FIELDS = ("salary_mode", "salary_credits", "constitution", "occupancy", "facility", "ownership_proof",
+                    "overdue_6m", "max_dpd_6m", "enquiries_6m", "card_dues", "employer_category", "bt_app_loan",
+                    "bt_credit_card")
 
 
 def to_sheet(case: LoanCase, sheet: Optional[dict]) -> Tuple[Dict[str, str], List[str]]:
@@ -96,6 +109,13 @@ def to_sheet(case: LoanCase, sheet: Optional[dict]) -> Tuple[Dict[str, str], Lis
         out[_SECURED_VALUE[lt_sheet]] = f["property_value"]
     if f.get("property_type") in ("Residential", "Commercial", "Industrial") and lt_sheet == "LAP":
         out["prop_use"] = f["property_type"]
+    from app.rag import car_intake, checklist_flow
+    if checklist_flow.is_on():
+        for key in CHECKLIST_FIELDS:
+            if f.get(key):
+                out[key] = f[key]
+        if f.get("tenure") and (m := car_intake.months(f["tenure"])):
+            out["tenure_months"] = str(m)
     out = {k: v for k, v in out.items() if v}
     kept = [k for k in out if sheet.get(k) not in (None, "")]
     return {k: v for k, v in out.items() if k not in kept}, kept

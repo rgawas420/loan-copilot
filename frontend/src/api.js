@@ -33,6 +33,7 @@ const qs = (filters) => new URLSearchParams(Object.entries(filters).filter(([, v
 export const api = {
   health: () => request("/api/health"),
   next: (caseData) => request("/api/questionnaire/next", { body: { case: caseData } }),
+  loanChecklist: (caseData) => request("/api/checklist", { body: { case: caseData } }),
   // confirm: the partner checked an unusual answer (422 code "confirm_answer") and sends it again
   answer: (caseData, key, value, confirm = false) =>
     request("/api/questionnaire/answer", { body: { case: caseData, key, value: String(value), confirm } }),
@@ -42,6 +43,9 @@ export const api = {
   caseToSheet: (conversationId, caseId, caseData) =>
     request(`/api/conversations/${encodeURIComponent(conversationId)}/cases/${encodeURIComponent(caseId)}/to-sheet`,
             { body: { case: caseData } }),
+  // the 21-point checklist of a loan case typed in the chat (owner only)
+  caseChecklist: (conversationId, caseId) =>
+    request(`/api/conversations/${encodeURIComponent(conversationId)}/cases/${encodeURIComponent(caseId)}/checklist`),
   pin: (pin) => request(`/api/pin/${encodeURIComponent(pin)}`),
   loadCase: (caseId, token) =>
     request(`/api/case/${encodeURIComponent(caseId)}`, { headers: { "X-Case-Token": token || "" } }),

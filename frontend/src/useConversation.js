@@ -35,7 +35,9 @@ const withMessages = (data, ...msgs) =>
   ({ ...data, messages: [...data.messages, ...msgs.filter(Boolean).map((m) => ({ id: uid(), ts: Date.now(), ...m }))] });
 const questionMsg = (view) =>
   view.question && { role: "assistant", kind: "question", text: view.question.text, key: view.question.key,
-                     detail: view.question.detail || [] };
+                     detail: view.question.detail || [],
+                     // the 21-point checklist flow: "6 of 21 · CIBIL criteria" (absent when LOAN_CHECKLIST is off)
+                     ...(view.question.checkpoint?.heading ? { heading: view.question.checkpoint.heading } : {}) };
 // check: the car-loan intake's completeness check (app/rag/car_intake.py); its note says what is ready or missing.
 const readyMsg = (before, after) =>
   after.ready && !before.ready && {

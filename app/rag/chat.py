@@ -52,6 +52,15 @@ def _llm(required: bool = True):
     return llm
 
 
+def _checklist_pending(question: str, case: Optional[dict]) -> Optional[str]:
+    try:
+        from app.rag import checklist
+        return checklist.pending_reply(question, case)
+    except Exception:
+        log.exception("Checklist reply failed; answering as usual")
+        return None
+
+
 def _ask_sections(case: dict, result: dict) -> List[Tuple[str, str]]:
     policies = [p.model_dump(mode="json", exclude=CONTACT_FIELDS | {"source"}) for p in programs_for(case.get("loan_type"))]
     slim = {k: result.get(k) for k in ("status", "top_lender", "program", "indicative_eligibility", "comparison",
@@ -1033,6 +1042,12 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     starts, ('token', text) as the model writes, then ('sources', [...]) and, when a figure in the answer could
     not be matched to the sources, ('verification', {'unsupported': [...]}).
     Small talk ("hi", "thanks") is answered directly, without searching the knowledge base."""
+    pending = None if partial else _checklist_pending(question, case)
+    if pending:                                      # "what is still pending?": the case's checklist, no model call
+        _record_direct(mode, question, "checklist", pending, 0.0, user_id, "chat")
+        yield "token", pending
+        yield "sources", []
+        return
     what = None if partial else smalltalk.kind(question, attachments)
     if what:
         parts, t0 = [], time.perf_counter()

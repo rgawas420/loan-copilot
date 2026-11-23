@@ -257,7 +257,76 @@ def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
         facts["interest_rate"] = f"{m.group(1)}%"
     if m := _VINTAGE.search(t):
         facts["business_vintage"] = f"{m.group(1) or m.group(2)} years"
+    from app.rag import checklist_flow
+    if checklist_flow.is_on():
+        _checklist_details(t, facts, amounts)
     return facts, amounts
+
+
+# ---- the 21-point checklist's details, typed in chat (LOAN_CHECKLIST=on). Values are the questionnaire's options.
+_SIX_MONTHS = re.compile(r"\b(?:6|six|chhe|che)\s*(?:months?|mahin[ea]|mahino|mahine)\b", re.I)
+_CL_CHOICES = [
+    ("salary_mode", re.compile(r"\bsalary\b[^.?!\n]{0,30}?\b(cash|cheque|check|neft|imps|rtgs|bank transfer|"
+                               r"(?:bank )?account)\b", re.I),
+     lambda w: {"cash": "Cash", "cheque": "Cheque", "check": "Cheque"}.get(w.lower(), "Bank Transfer")),
+    ("constitution", re.compile(r"\b(sole proprietorship|proprietorship|proprietor firm|partnership(?: firm)?|llp|"
+                                r"pvt\.? ?ltd\.?|private limited|public limited)\b", re.I),
+     lambda w: "Proprietorship" if w.lower().startswith(("sole", "propr")) else "Partnership" if w.lower().startswith(
+         "partner") else "LLP" if w.lower() == "llp" else "Public Limited" if w.lower().startswith("public")
+     else "Private Limited"),
+    ("occupancy", re.compile(r"\b(?:property|flat|house|shop|office|premises|building|ghar)\b[^.?!\n]{0,25}?"
+                             r"\b(rented|let out|on rent|rent pe|kiraye pe|vacant|khali|self[- ]?occupied)\b", re.I),
+     lambda w: "Vacant" if w.lower() in ("vacant", "khali") else "Self-occupied" if w.lower().startswith("self")
+     else "Rented"),
+    ("facility", re.compile(r"\b(overdraft|od (?:limit|facility)|cash credit|cc (?:limit|facility)|term loan)\b", re.I),
+     lambda w: "Overdraft (OD)" if w.lower().startswith(("overdraft", "od")) else "Cash credit (CC)"
+     if w.lower().startswith(("cash", "cc")) else "Term loan (TL)"),
+    ("employer_category", re.compile(r"\b(unlisted|listed|mnc|multinational|government|govt\.?|psu|sarkari)\s+"
+                                     r"(?:company|firm|employer|job|naukri|sector|organisation|organization)\b", re.I),
+     lambda w: {"unlisted": "Unlisted company", "listed": "Listed company", "mnc": "MNC", "multinational": "MNC"}
+     .get(w.lower(), "Government / PSU")),
+]
+_NO_OWNERSHIP = re.compile(r"\bno (?:ownership|property) (?:proof|papers|documents?)\b|\bownership (?:proof|papers) "
+                           r"(?:is |are )?not available\b", re.I)
+_CARD_BT = re.compile(r"\bcredit card (?:balance |dues |outstanding |emis? )?(?:transfer|bt|take ?over)\b|"
+                      r"\btransfer (?:the |his |her |their )?credit card\b|\bcard balance transfer\b", re.I)
+_APP_BT = re.compile(r"\b(?:lending[- ]app|loan app|app loan|instant (?:app )?loan|digital loan)\b[^.?!\n]{0,30}"
+                     r"\b(?:transfer|bt|take ?over|close)|\b(?:transfer|bt|take ?over)\b[^.?!\n]{0,30}\b"
+                     r"(?:app loan|lending[- ]app|loan app)\b", re.I)
+_SALARY_CREDITS = re.compile(r"\b(\d{1,2})\s*months?\s*(?:of\s*)?salary\s*credits?\b|\bsalary\s*credits?\s*(?:for|of)?"
+                             r"\s*(\d{1,2})\s*months?\b", re.I)
+_ENQUIRIES = re.compile(r"\b(\d{1,2})\s*(?:loan\s*|credit\s*|cibil\s*)?enquir(?:y|ies)\b", re.I)
+_OVERDUES = re.compile(r"\b(\d{1,2}|no)\s*(?:emi\s*|nach\s*|cheque\s*)?(?:bounces?|overdues?|missed (?:emis?|payments?))\b",
+                       re.I)
+_DPD = re.compile(r"\bdpd\s*(?:of\s*)?(\d{1,3})\b|\b(\d{1,3})\s*(?:days?\s*)?dpd\b|\b(\d{1,3})\s*days past due\b", re.I)
+_CARD_DUES = re.compile(rf"\bcredit card\s*(?:payments?|dues|emis?|bills?)\s*(?:of|is|are|:|=)?\s*{_AMT}", re.I)
+
+
+def _checklist_details(t: str, facts: Dict[str, str], amounts: Dict[str, float]):
+    """Checklist details a message states. Counts about the credit report are read only with "6 months" in the same
+    message, because the checklist asks for 6 months and a figure for another period would be wrong there."""
+    for key, rx, value in _CL_CHOICES:
+        found = {value(m.group(1)) for m in rx.finditer(t)}
+        if len(found) == 1:                                  # "rented or vacant?": neither
+            facts[key] = found.pop()
+    if _NO_OWNERSHIP.search(t):
+        facts["ownership_proof"] = "None"
+    if _CARD_BT.search(t):
+        facts["bt_credit_card"] = "Yes"
+    if _APP_BT.search(t):
+        facts["bt_app_loan"] = "Yes"
+    if m := _SALARY_CREDITS.search(t):
+        facts["salary_credits"] = m.group(1) or m.group(2)
+    if m := _CARD_DUES.search(t):
+        if (a := rupees(m.group(1), m.group(2))) is not None:
+            facts["card_dues"], amounts["card_dues"] = inr(a), a
+    if _SIX_MONTHS.search(t):
+        if m := _ENQUIRIES.search(t):
+            facts["enquiries_6m"] = m.group(1)
+        if m := _OVERDUES.search(t):
+            facts["overdue_6m"] = "0" if m.group(1).lower() == "no" else m.group(1)
+        if m := _DPD.search(t):
+            facts["max_dpd_6m"] = next(g for g in m.groups() if g)
 
 
 def _normalise(key: str, raw: str) -> Optional[Tuple[str, Optional[float]]]:

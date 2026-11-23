@@ -230,6 +230,7 @@ h1,h2,h3,h4{line-height:1.3}
 .msg-body{flex:1;min-width:0}
 .msg-body > p:first-child,.md > :first-child{margin-top:0}
 .q-text{font-weight:600;font-size:1.05rem;margin:2px 0 0}
+.q-heading{margin:2px 0 0;font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .msg-error{color:var(--danger);background:var(--danger-soft);border-radius:10px;padding:8px 12px;margin:0;display:inline-block}
 .msg-error.center{display:block;text-align:center;margin-top:40px}
 .msg-tools{display:flex;gap:2px;margin-top:4px;margin-left:-6px}
@@ -476,6 +477,55 @@ h1,h2,h3,h4{line-height:1.3}
 .ledger .row.skipped dd span{color:var(--faint);font-style:italic;font-weight:400}
 .ledger dl{margin:0}
 .ledger-section{margin:18px 0 2px;font-size:.74rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+/* case panel tabs + loan checklist (ChecklistPanel.jsx) */
+.sheet.wide{width:400px}
+.chat-main.sheet-open.wide-panel{padding-right:400px}
+.panel-tabs{display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--surface)}
+.panel-tabs button{border:0;background:none;color:var(--muted);font:inherit;font-size:.85rem;font-weight:500;padding:5px 12px;border-radius:8px;cursor:pointer}
+.panel-tabs button.on{background:var(--surface-2);color:var(--text);box-shadow:var(--shadow)}
+.ledger.checklist{padding-top:4px}
+.cl-note{font-size:.8rem;color:var(--muted);margin:6px 0 10px}
+.cl-asks{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:var(--info-soft);font-size:.85rem}
+.cl-asks .case-check-title{color:var(--info)}
+.cl-asks ul{margin:6px 0 0;padding:0;list-style:none}
+.cl-asks li{padding:6px 0}
+.cl-asks li + li{border-top:1px solid color-mix(in srgb,var(--info) 18%,transparent)}
+.cl-asks li span{display:block;color:var(--muted);font-size:.78rem}
+.cl-asks .link{text-align:left}
+.cl-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 8px;font-size:.82rem}
+.cl-pick label{color:var(--muted)}
+.cl-pick select{flex:1;min-width:0;max-width:100%;font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--text)}
+.cl-summary{display:flex;flex-wrap:wrap;gap:4px 10px;margin:8px 0 0;font-size:.85rem}
+.cl-summary .bad{color:var(--danger)}.cl-summary .warn{color:var(--warn)}.cl-summary .info{color:var(--info)}
+.cl-list{list-style:none;margin:0;padding:0}
+.cl-row{border-bottom:1px solid var(--line)}
+.cl-row-head{display:flex;align-items:center;gap:8px;width:100%;padding:8px 0;border:0;background:none;color:var(--text);font:inherit;font-size:.88rem;text-align:left;cursor:pointer}
+.cl-name{flex:1;min-width:0}
+.cl-mark{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;flex:none;background:var(--surface);color:var(--muted)}
+.cl-tag{font-size:.74rem;padding:2px 8px;border-radius:99px;background:var(--surface);color:var(--muted);flex:none}
+.cl-row.met .cl-mark,.cl-row.met .cl-tag{background:var(--accent-soft);color:var(--accent)}
+.cl-row.not_met .cl-mark,.cl-row.not_met .cl-tag{background:var(--danger-soft);color:var(--danger)}
+.cl-row.deviation .cl-mark,.cl-row.deviation .cl-tag{background:var(--warn-soft);color:var(--warn)}
+.cl-row.needs_detail .cl-mark,.cl-row.needs_detail .cl-tag{background:var(--info-soft);color:var(--info)}
+.cl-row.rule_not_loaded .cl-name{color:var(--faint)}
+.cl-detail{padding:0 0 10px 28px;font-size:.84rem}
+.cl-detail p{margin:0 0 6px;color:var(--muted)}
+.cl-pairs{margin:4px 0}
+.cl-pairs>span{font-size:.72rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+.cl-pairs dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:2px 0 0}
+.cl-pairs dt{color:var(--muted);font-size:.8rem}
+.cl-pairs dd{margin:0;overflow-wrap:anywhere}
+.cl-missing{margin:10px 0}
+.cl-compare{overflow-x:auto;margin:4px 0}
+.cl-compare table{border-collapse:collapse;font-size:.78rem;width:100%}
+.cl-compare th,.cl-compare td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.cl-compare thead th{font-weight:600;white-space:nowrap}
+.cl-compare tbody th{font-weight:400;color:var(--muted);min-width:130px}
+.cl-compare td.met{color:var(--accent)}.cl-compare td.not_met{color:var(--danger)}
+.cl-compare td.deviation{color:var(--warn)}.cl-compare td.needs_detail{color:var(--info)}
+.cl-compare td.rule_not_loaded{color:var(--faint)}
+.cl-open{margin:10px 0 0;font-size:.88rem}
+.cl-open .link{display:inline-flex;align-items:center;gap:6px}
 .case-check{margin:0 0 6px;padding:10px 12px;border-radius:12px;background:var(--warn-soft);font-size:.85rem}
 .case-check.ready{background:var(--accent-soft)}
 .case-check.in_progress{background:var(--surface)}
@@ -696,9 +746,17 @@ h1,h2,h3,h4{line-height:1.3}
 
 /* ---------- responsive ---------- */
 @media (max-width:1279px){
-  .chat-main.sheet-open{padding-right:0}
+  .chat-main.sheet-open,.chat-main.sheet-open.wide-panel{padding-right:0}
   .sheet{position:fixed;width:min(340px,88vw);z-index:40;box-shadow:var(--menu-shadow)}
+  .sheet.wide{width:min(400px,92vw)}
   .sheet-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:35}
+}
+@media (max-width:600px){             /* phones: the Case sheet | Checklist panel is a bottom sheet */
+  .sheet,.sheet.wide{top:auto;left:0;right:0;width:100%;max-height:85dvh;border-left:0;border-top:1px solid var(--line);
+    border-radius:18px 18px 0 0}
+  .sheet .sheet-head::before{content:"";position:absolute;top:6px;left:50%;width:40px;height:4px;margin-left:-20px;
+    border-radius:2px;background:var(--line)}
+  .sheet .sheet-head{position:relative;padding-top:16px}
 }
 @media (max-width:900px){
   .sidebar{position:fixed;inset:0 auto 0 0;width:min(300px,85vw);z-index:50;box-shadow:var(--menu-shadow)}

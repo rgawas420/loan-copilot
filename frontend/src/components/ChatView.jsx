@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from "../api.js";
 import { withoutCites } from "../sources.js";
 import CaseSheet from "./CaseSheet.jsx";
+import ChecklistPanel, { PanelTabs } from "./ChecklistPanel.jsx";
 import Composer from "./Composer.jsx";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
@@ -450,6 +451,11 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {!m.streaming && !m.error && isLast && m.state?.actions?.length > 0 && (
           <Suggestions items={m.state.actions} disabled={!!busy} onPick={(a) => actions.suggest(a, m.mode)} />
         )}
+        {!m.streaming && !m.error && isLast && actions.openTypedChecklist && (
+          // a typed customer profile (the loan case in the chip): its checklist in the tab beside the chat
+          <p className="cl-open"><button type="button" className="link" onClick={actions.openTypedChecklist}>
+            <Icon name="checks" size={15} />Open the 21-point checklist for this case</button></p>
+        )}
 
         {!m.streaming && !m.error && m.text && (
           <div className={`msg-actions${isLast ? " show" : ""}`}>
@@ -492,6 +498,12 @@ function QuestionActions({ question, canGoBack, onChoose, onBack }) {
       {question.options && (
         <div className="chips" role="group" aria-label="Options">
           {question.options.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
+        </div>
+      )}
+      {!question.options && question.quick?.length > 0 && (
+        // a typed answer, or one tap for "Do Not Know" (the 21-point checklist's number questions)
+        <div className="chips" role="group" aria-label="Quick answers">
+          {question.quick.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
         </div>
       )}
       {canGoBack && (
@@ -580,6 +592,14 @@ function UserMessage({ m, editable, hasLater, busy, onEdit }) {
   );
 }
 
+// "Open the checklist (14 of 18 met, 2 details needed)": the top lender's counts from the result (LOAN_CHECKLIST=on)
+function checklistLink(brief) {
+  const s = brief?.summary;
+  if (!s) return "Open the 21-point checklist for this case";
+  const n = brief.asks?.length || 0;
+  return `Open the checklist (${s.met} of ${s.applicable} met${n ? `, ${n} detail${n === 1 ? "" : "s"} needed` : ""})`;
+}
+
 function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink, editable, hasLater }) {
   if (m.role === "user") {
     return <UserMessage m={m} editable={editable && !!actions.editQuestion} hasLater={hasLater} busy={c.busy} onEdit={actions.editQuestion} />;
@@ -595,6 +615,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink,
       <div className="msg-body">
         {m.kind === "result" ? <ResultView result={m.result} isAdmin={isAdmin} /> :
          m.kind === "question" ? <>
+           {m.heading && <p className="q-heading">{m.heading}</p>}
            <p className="q-text">{m.text}</p>
            {m.detail?.length > 0 && <ul className="q-detail">{m.detail.map((d) => <li key={d}>{d}</li>)}</ul>}
          </> :
@@ -617,6 +638,10 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink,
             {followUps(m.result.status).map((s) => <button key={s} className="chip" onClick={() => onSuggest(s)}>{s}</button>)}
           </div>
         )}
+        {m.kind === "result" && last && actions.openChecklist && (
+          <p className="cl-open"><button type="button" className="link" onClick={actions.openChecklist}>
+            <Icon name="checks" size={15} />{checklistLink(m.result.checklist)}</button></p>
+        )}
         {askable && (supportLink ? <SupportNote link={supportLink} /> : (
           <div className="msg-actions show">
             <button className="btn btn-ghost btn-sm" onClick={() => actions.askSupport(m.id)}>
@@ -628,7 +653,7 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink,
   );
 }
 
-function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
+function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet, onChecklist, checklistCount }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const ref = useRef(null);
@@ -648,6 +673,10 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet }) {
       {open && (
         <div className="menu down" role="menu">
           <button role="menuitem" onClick={run(onSheet)}><Icon name="sheet" />Case sheet</button>
+          {onChecklist && (     /* phones: the header's Checklist button is hidden, so it is here too */
+            <button role="menuitem" onClick={run(onChecklist)}><Icon name="checks" />
+              Checklist{checklistCount ? ` (${checklistCount.met}/${checklistCount.applicable} met)` : ""}</button>
+          )}
           {conv && <>
             <button role="menuitem" onClick={run(onRename)}><Icon name="edit" />Rename</button>
             <button role="menuitem" onClick={run(() => onPin(!conv.pinned))}><Icon name="pin" />{conv.pinned ? "Unpin" : "Pin"}</button>
@@ -689,6 +718,9 @@ function LoanCaseChip({ lc, onCopy }) {
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
                                    onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport }) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [panel, setPanel] = useState("sheet");          // the side panel's tab: "sheet" or "checklist"
+  const [clCounts, setClCounts] = useState(null);       // the top lender's checklist counts, for the header button
+  const checklistOn = !!health?.checklist;
   const [mode, setMode] = useState(c.defaultMode);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
@@ -705,7 +737,11 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  useEffect(() => { setRenaming(false); }, [c.key]);
+  useEffect(() => { setRenaming(false); setClCounts(null); }, [c.key]);
+  const openChecklist = useCallback(() => { setPanel("checklist"); setSheetOpen(true); }, []);
+  // a loan case typed in the chat (the context chip), checked on the server when the sheet has no loan type
+  const typedCase = !data.case?.loan_type && c.id && data.loanCase?.id && !data.loanCase.paused ? data.loanCase : null;
+  const hasLoanType = !!data.case?.loan_type || !!typedCase;
 
   // Auto-scroll: follow new content while the reader is at the bottom; stop when they scroll up.
   const onScroll = useCallback(() => {
@@ -756,8 +792,11 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const actions = useMemo(() => ({ retry: c.retry, retryOnPlan: c.retryOnPlan, resume: c.resume, regenerate: c.regenerate,
                                     rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest,
                                     editQuestion: c.id ? c.editQuestion : null,
-                                    askSupport: c.id ? onAskSupport : null }),
-    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport]);
+                                    askSupport: c.id ? onAskSupport : null,
+                                    openChecklist: checklistOn ? openChecklist : null,
+                                    openTypedChecklist: checklistOn && typedCase ? openChecklist : null }),
+    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport,
+     checklistOn, openChecklist, !!typedCase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const composer = c.status === "ready" && (
     <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}
@@ -774,7 +813,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   }
 
   return (
-    <div className={`chat-main${empty ? " is-empty" : ""}${sheetOpen ? " sheet-open" : ""}`}>
+    <div className={`chat-main${empty ? " is-empty" : ""}${sheetOpen ? " sheet-open" : ""}${sheetOpen && checklistOn && panel === "checklist" ? " wide-panel" : ""}`}>
       <header className="topbar">
         {!sidebarOpen && (
           <button className="icon-btn" aria-label="Open sidebar" onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
@@ -789,14 +828,24 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
         <span className={`status-dot ${health.ok === true ? "ok" : health.ok === false ? "bad" : ""}`} title={health.text}
               role="status" aria-label={health.text} />
         {answeredCount > 0 && (
-          <button className={`btn btn-ghost btn-sm sheet-toggle${sheetOpen ? " on" : ""}`} aria-expanded={sheetOpen}
-                  onClick={() => setSheetOpen((o) => !o)}>
+          <button className={`btn btn-ghost btn-sm sheet-toggle${sheetOpen && panel === "sheet" ? " on" : ""}`}
+                  aria-expanded={sheetOpen && panel === "sheet"}
+                  onClick={() => { setPanel("sheet"); setSheetOpen((o) => !(o && panel === "sheet")); }}>
             <Icon name="sheet" size={16} /><span>Case sheet</span><span className="count">{answeredCount}</span>
+          </button>
+        )}
+        {checklistOn && hasLoanType && (
+          <button className={`btn btn-ghost btn-sm sheet-toggle${sheetOpen && panel === "checklist" ? " on" : ""}`}
+                  aria-expanded={sheetOpen && panel === "checklist"}
+                  onClick={() => { setPanel("checklist"); setSheetOpen((o) => !(o && panel === "checklist")); }}>
+            <Icon name="checks" size={16} /><span>Checklist</span>
+            {clCounts && <span className="count">{clCounts.met}/{clCounts.applicable}</span>}
           </button>
         )}
         <button className="icon-btn" aria-label="New chat" title="New chat" onClick={onNewChat}><Icon name="compose" size={20} /></button>
         <TopMenu conv={conv} onRename={startRename} onPin={onPin} onArchive={onArchive} onDelete={onDelete}
-                 onSheet={() => setSheetOpen((o) => !o)} />
+                 onSheet={() => { setPanel("sheet"); setSheetOpen(true); }}
+                 onChecklist={checklistOn && hasLoanType ? openChecklist : null} checklistCount={clCounts} />
       </header>
 
       <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
@@ -817,6 +866,12 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
                   <b>{s.label}</b><span>{s.text}</span>
                 </button>
               ))}
+              {checklistOn && view.question?.options && (
+                <button className="suggestion" disabled={!!busy}
+                        onClick={() => { openChecklist(); document.querySelector(".case-start .chip")?.focus(); }}>
+                  <b>Loan checklist</b><span>Check a case against the 21 lender checkpoints. Pick the loan type below to start.</span>
+                </button>
+              )}
             </div>
             {view.question?.options && (
               <div className="case-start">
@@ -872,9 +927,17 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
       {sheetOpen && (
         <>
           <div className="scrim sheet-scrim" onClick={() => setSheetOpen(false)} />
-          <CaseSheet items={view.summary} answered={view.answered} total={view.total} check={view.check} disabled={!!busy}
-                     onChange={(k) => { c.change(k); if (window.innerWidth < 1280) setSheetOpen(false); }}
-                     onClose={() => setSheetOpen(false)} />
+          {checklistOn && panel === "checklist" ? (
+            <ChecklistPanel key={c.key} caseData={data.case} loanCase={typedCase} conversationId={c.id} chatKey={c.id || c.key} disabled={!!busy} onCounts={setClCounts}
+                            tabs={<PanelTabs tab={panel} onTab={setPanel} />}
+                            onAsk={(text) => { setPrefill({ text, n: Date.now() }); if (window.innerWidth < 1280) setSheetOpen(false); }}
+                            onClose={() => setSheetOpen(false)} />
+          ) : (
+            <CaseSheet items={view.summary} answered={view.answered} total={view.total} check={view.check} disabled={!!busy}
+                       tabs={checklistOn && hasLoanType ? <PanelTabs tab={panel} onTab={setPanel} /> : null}
+                       onChange={(k) => { c.change(k); if (window.innerWidth < 1280) setSheetOpen(false); }}
+                       onClose={() => setSheetOpen(false)} />
+          )}
         </>
       )}
     </div>

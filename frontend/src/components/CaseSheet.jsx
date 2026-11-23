@@ -35,7 +35,7 @@ function sections(items) {
 }
 
 // The answers so far, as a side panel. "Change" asks that question again in the chat.
-export default function CaseSheet({ items, answered, total, check, onChange, onClose, disabled }) {
+export default function CaseSheet({ items, answered, total, check, onChange, onClose, disabled, tabs }) {
   const pct = Math.round((answered / Math.max(total, 1)) * 100);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -51,7 +51,7 @@ export default function CaseSheet({ items, answered, total, check, onChange, onC
   return (
     <aside className="sheet" aria-label="Case sheet">
       <div className="sheet-head">
-        <h2>Case sheet</h2>
+        {tabs || <h2>Case sheet</h2>}
         <button ref={closeRef} className="icon-btn" aria-label="Close case sheet" onClick={onClose}><Icon name="x" /></button>
       </div>
       <div className="sheet-progress">

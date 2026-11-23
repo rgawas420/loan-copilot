@@ -223,8 +223,9 @@ function Workspace({ user, onLogout }) {
   useEffect(() => {
     api.health()
       .then((h) => setHealth((h.llm_configured ?? h.groq_configured)
-        ? { text: `Ready: ${h.structured_programs} programs, ${h.vector_store} knowledge base`, ok: true }
-        : { text: `Rules only: add ${h.llm_provider === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY"} for explanations, free-text intake and chat`, ok: false }))
+        ? { text: `Ready: ${h.structured_programs} programs, ${h.vector_store} knowledge base`, ok: true, checklist: !!h.loan_checklist }
+        : { text: `Rules only: add ${h.llm_provider === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY"} for explanations, free-text intake and chat`, ok: false,
+            checklist: !!h.loan_checklist }))
       .catch(() => setHealth({ text: "Service offline", ok: false }));
   }, []);
 

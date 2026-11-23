@@ -20,7 +20,8 @@ def test_values_are_read_safely():
     assert fp.parse("foir", "FOIR up to 60%") == {"foir": 0.6}
     assert fp.parse("ltv", "Residential :70%") == {"max_ltv": 0.7}
     assert fp.parse("ltv", "70% / 60%") == {}                                  # two values: not used
-    assert fp.parse("roi", "11% - 14%") == {"roi": 14.0}                      # the cautious (higher) rate
+    # the cautious (higher) rate for the EMI; the range itself is the lender term of checkpoint 10 (21-point checklist)
+    assert fp.parse("roi", "11% - 14%") == {"roi": 14.0, "roi_min": 11.0, "roi_max": 14.0}
     assert fp.parse("max_amount", "20 lacs to 2 Cr") == {"amount_max": 2e7}
     assert fp.parse("min_amount", "₹7 lakh–₹50 lakh") == {"amount_min": 7e5}
     assert fp.parse("min_income", "₹20,000 net salary") == {"min_monthly_income": 20000}

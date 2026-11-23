@@ -13,7 +13,8 @@ from typing import List, Optional
 
 from app.core.config import get_settings
 from app.intelligence import context
-from app.rag.eligibility import MAX_PLAUSIBLE_MONTHLY_INCOME, _latest, indicative_eligibility, monthly_income, num
+from app.rag.eligibility import (MAX_PLAUSIBLE_MONTHLY_INCOME, _latest, age_at_maturity, indicative_eligibility,
+                                 ltv_base, monthly_income, num, unknown_answer)
 from app.rag.policies import Program, programs_for
 
 PASS, FAIL, DEV, UNKNOWN, WARN = "pass", "fail", "deviation", "unknown", "warn"
@@ -108,6 +109,180 @@ def _min_check(checks, criterion, value, minimum, unit=""):
         checks.append((criterion, PASS, f"{value:g}{unit} meets the minimum {minimum:g}{unit}"))
 
 
+# ------------------------------------------------------------------ 21-point checklist rules (LOAN_CHECKLIST=on)
+def checkpoint_rules_on() -> bool:
+    return get_settings().loan_checklist == "on"
+
+
+def _norm(s) -> str:
+    return " ".join(str(s or "").lower().split())
+
+
+# Answer options worded for partners, read as the words lender rules use: older answers ("Pvt Ltd") and the
+# checklist questions' labels ("Term loan (TL)", app/rag/checklist_flow.py)
+_ANSWER_ALIASES = {"pvt ltd": "private limited", "pvt. ltd.": "private limited", "ltd": "public limited",
+                   "term loan (tl)": "tl", "cash credit (cc)": "cc", "overdraft (od)": "od",
+                   "bank statement (banking surrogate)": "banking surrogate",
+                   "gst returns (gst surrogate)": "gst surrogate"}
+
+
+def _listed(value, allowed: List[str]) -> bool:
+    v = _norm(value)
+    v = _ANSWER_ALIASES.get(v, v)
+    return any(v == _norm(a) or v.startswith(_norm(a)) or _norm(a).startswith(v) for a in allowed if _norm(a))
+
+
+def _list_check(checks, criterion, value, allowed: List[str], what: str):
+    if unknown_answer(value):
+        checks.append((criterion, UNKNOWN, f"{what} not known; the lender accepts {', '.join(allowed)}"))
+    elif _listed(value, allowed):
+        checks.append((criterion, PASS, f"{value} accepted"))
+    else:
+        checks.append((criterion, FAIL, f"{value} not accepted (accepted: {', '.join(allowed)})"))
+
+
+def _count_check(checks, criterion, value, maximum, unit=""):
+    n = None if unknown_answer(value) else num(value)
+    if n is None:
+        checks.append((criterion, UNKNOWN, f"Not known yet (maximum {maximum:g}{unit}); confirm from the credit report"))
+    else:
+        checks.append((criterion, PASS if n <= maximum else FAIL,
+                       f"{n:g}{unit}; maximum {maximum:g}{unit}"))
+
+
+_PIN_KEYS = {"residence": ("pin",), "workplace": ("office_pin",), "business": ("biz_pin",),
+             "property": ("prop_pin", "project_pin", "install_pin")}
+_SELF_EMPLOYED = ("Self-Employed Professional", "Self-Employed Business")
+
+
+def _pin_check(checks, p: Program, case: dict):
+    if p.pins_allowed is None and not p.pins_excluded:
+        return
+    places = p.location_applies_to or [k for k, keys in _PIN_KEYS.items() if any(case.get(x) for x in keys)] or ["residence"]
+    for place in places:
+        pin = next((str(case[k]).strip() for k in _PIN_KEYS[place] if case.get(k)), None)
+        if not pin:
+            checks.append(("PIN code", UNKNOWN, f"{place.capitalize()} PIN code not captured"))
+        elif any(pin.startswith(x) for x in p.pins_excluded) or \
+                (p.pins_allowed is not None and not any(pin.startswith(x) for x in p.pins_allowed)):
+            checks.append(("PIN code", FAIL, f"{place.capitalize()} PIN {pin} is outside the lender's PIN codes"))
+        else:
+            checks.append(("PIN code", PASS, f"{place.capitalize()} PIN {pin} is covered"))
+
+
+def checkpoint_checks(p: Program, case: dict) -> List[tuple]:
+    """The checks for the lender rules added for the 21-point checklist. Only a rule the lender has is checked; a
+    missing answer or "Do Not Know" is unknown (never a pass); profile-specific rules are checked only for that
+    profile."""
+    checks: List[tuple] = []
+    profile = case.get("profile")
+    if p.age_max_at_maturity is not None:
+        a = age_at_maturity(case)
+        if a is None:
+            checks.append(("Age at maturity", UNKNOWN, f"Age or loan tenure not captured (maximum age at maturity "
+                                                       f"{p.age_max_at_maturity:g})"))
+        else:
+            ok = a <= p.age_max_at_maturity
+            checks.append(("Age at maturity", PASS if ok else FAIL, f"{a:g} at the end of the loan; maximum "
+                                                                    f"{p.age_max_at_maturity:g}"))
+    _pin_check(checks, p, case)
+    if p.ownership_proof_required:
+        v = case.get("ownership_proof")
+        if unknown_answer(v):
+            checks.append(("Ownership proof", UNKNOWN, "Ownership proof not known; the lender requires it"))
+        elif _norm(v) in ("none", "no", "not available"):
+            checks.append(("Ownership proof", DEV if p.ownership_proof_waivable else FAIL,
+                           "No ownership proof" + ("; the lender may consider it as a deviation"
+                                                   if p.ownership_proof_waivable else "; the lender requires it")))
+        else:
+            checks.append(("Ownership proof", PASS, f"Ownership proof available: {v}"))
+    if p.overdue_6m_max_count is not None:
+        _count_check(checks, "Overdues in 6 months", case.get("overdue_6m"), p.overdue_6m_max_count)
+    if p.overdue_max_dpd is not None:
+        if not unknown_answer(case.get("overdue_6m")) and num(case.get("overdue_6m")) == 0:
+            checks.append(("Highest DPD in 6 months", PASS, "No overdue in the last 6 months"))
+        else:
+            _count_check(checks, "Highest DPD in 6 months", case.get("max_dpd_6m"), p.overdue_max_dpd, " days")
+    if p.enquiries_6m_max is not None:
+        _count_check(checks, "Enquiries in 6 months", case.get("enquiries_6m"), p.enquiries_6m_max)
+    if p.assessment_methods and profile in _SELF_EMPLOYED:
+        _list_check(checks, "Assessment method", case.get("income_method"), p.assessment_methods, "How income is shown")
+    if p.facility_types:
+        _list_check(checks, "Facility type", case.get("facility"), list(p.facility_types), "Facility wanted")
+    if p.tenure_min_months is not None or p.tenure_max_months is not None:
+        m = None if unknown_answer(case.get("tenure_months")) else num(case.get("tenure_months"))
+        lo, hi = p.tenure_min_months or 0, p.tenure_max_months or 10_000
+        if m is None:
+            checks.append(("Tenure", UNKNOWN, "Loan tenure wanted not captured"))
+        else:
+            ok = lo <= m <= hi
+            checks.append(("Tenure", PASS if ok else FAIL, f"{m:g} months {'within' if ok else 'outside'} "
+                                                           f"{lo:g}-{hi:g} months"))
+    if p.min_salary_credits is not None and profile == "Salaried":
+        v = case.get("salary_credits")
+        n = None if unknown_answer(v) else num(v)
+        _min_check(checks, "Salary credits", n, p.min_salary_credits, " months")
+    if p.constitutions_allowed and profile in _SELF_EMPLOYED:
+        _list_check(checks, "Constitution", case.get("constitution"), p.constitutions_allowed, "Business constitution")
+    if profile == "Self-Employed Professional":
+        if p.qualifications_accepted:
+            _list_check(checks, "Qualification", case.get("qualification"), p.qualifications_accepted, "Qualification")
+        if p.registration_required:
+            r = case.get("registration")
+            checks.append(("Professional registration", PASS if r == "Yes" else FAIL if r == "No" else UNKNOWN,
+                           {"Yes": "Registration available", "No": "The lender requires a professional registration"}
+                           .get(r, "Registration not known; the lender requires one")))
+        if p.min_gross_receipts is not None:
+            v = case.get("gross_receipts")
+            if unknown_answer(v) or num(v) is None:
+                checks.append(("Gross receipts", UNKNOWN, f"Not captured (minimum {rupees(p.min_gross_receipts)} a year)"))
+            else:
+                ok = num(v) >= p.min_gross_receipts
+                checks.append(("Gross receipts", PASS if ok else FAIL, f"{rupees(num(v))} a year "
+                                                                      f"{'meets' if ok else 'is below'} the minimum "
+                                                                      f"{rupees(p.min_gross_receipts)}"))
+    if p.occupancy_allowed:
+        _list_check(checks, "Occupancy", case.get("occupancy"), list(p.occupancy_allowed), "Property occupancy")
+    if profile == "Salaried":
+        if p.employer_categories:
+            _list_check(checks, "Employer category", case.get("employer_category"), p.employer_categories,
+                        "Employer category")
+        if p.approved_companies:
+            emp = case.get("employer")
+            if unknown_answer(emp):
+                checks.append(("Approved company", UNKNOWN, "Employer not captured; the lender has an approved company list"))
+            else:
+                ok = _norm(emp) in {_norm(c) for c in p.approved_companies}
+                checks.append(("Approved company", PASS if ok else FAIL,
+                               "Employer is on the lender's approved company list" if ok
+                               else "Employer is not on the lender's approved company list"))
+        if p.min_salary_by_category:
+            cat = case.get("employer_category")
+            need = next((v for k, v in p.min_salary_by_category.items() if not unknown_answer(cat) and _norm(k) == _norm(cat)),
+                        None)
+            inc = num(case.get("net_salary"))
+            if unknown_answer(cat) or inc is None:
+                checks.append(("Salary for employer category", UNKNOWN, "Employer category or take-home salary not captured"))
+            elif need is not None:
+                ok = inc >= need
+                checks.append(("Salary for employer category", PASS if ok else FAIL,
+                               f"{rupees(inc)} {'meets' if ok else 'is below'} the minimum {rupees(need)} for {cat}"))
+    for criterion, key, allowed, what in (("Lending-app loan transfer", "bt_app_loan", p.bt_app_loans, "a lending-app loan"),
+                                          ("Credit card transfer", "bt_credit_card", p.bt_credit_card,
+                                           "credit card balances or EMIs")):
+        if allowed is None:
+            continue
+        v = case.get(key)
+        if unknown_answer(v):
+            checks.append((criterion, UNKNOWN, f"Not known whether {what} is to be transferred"))
+        elif _norm(v) in ("no", "none"):
+            checks.append((criterion, PASS, f"No {what} to transfer"))
+        else:
+            checks.append((criterion, PASS if allowed else FAIL,
+                           f"The lender {'takes over' if allowed else 'does not take over'} {what}"))
+    return checks
+
+
 def _ltv_limit(p: Program, req: float) -> Optional[float]:
     if p.ltv_slabs:
         for upto, ltv in p.ltv_slabs:
@@ -116,11 +291,15 @@ def _ltv_limit(p: Program, req: float) -> Optional[float]:
     return p.max_ltv
 
 
-def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
+def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_rules: Optional[bool] = None) -> dict:
+    """checkpoint_rules: also check the 21-point checklist rules (checkpoint_checks), the lender's FOIR income basis
+    and counted obligations, and its LTV valuation basis. Default: LOAN_CHECKLIST=on. The checklist's shadow mode
+    passes True to see what would change, without changing any result anyone sees."""
     today = today or date.today()
     checks: List[tuple] = []
     req = num(case.get("loan_amount"), 0) or 0
     on = context.mode() == context.ON           # the corrections below change results, so they wait for the flag
+    cl_on = checkpoint_rules_on() if checkpoint_rules is None else checkpoint_rules
 
     if p.profiles:
         prof = case.get("profile")
@@ -204,7 +383,14 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
                            f"{n:g} running; maximum {p.max_unsecured_loans}"))
     if p.max_enquiries_3m is not None:
         n = num(case.get("enquiries_3m"))
-        if n is None:
+        six = None if unknown_answer(case.get("enquiries_6m")) else num(case.get("enquiries_6m"))
+        if n is None and six is not None:       # the checklist asks 6 months: within the limit there, within it in 3
+            checks.append(("Enquiries in 3 months", PASS if six <= p.max_enquiries_3m else UNKNOWN,
+                           f"{six:g} enquiries in 6 months, so no more than that in 3; maximum {p.max_enquiries_3m}"
+                           if six <= p.max_enquiries_3m else
+                           f"{six:g} enquiries in 6 months: check how many were in the last 3 (maximum "
+                           f"{p.max_enquiries_3m})"))
+        elif n is None:
             checks.append(("Enquiries in 3 months", UNKNOWN, f"Not captured (maximum {p.max_enquiries_3m})"))
         else:
             checks.append(("Enquiries in 3 months", PASS if n <= p.max_enquiries_3m else FAIL,
@@ -215,17 +401,22 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
 
     limit = _ltv_limit(p, req)
     if limit:
-        base_key = next((k for k in LTV_BASE_KEYS if num(case.get(k))), None)
-        if base_key is None or not req:
-            checks.append(("LTV", UNKNOWN, f"Property/asset value not captured (maximum LTV {limit:.0%})"))
+        if cl_on and p.valuation_basis:          # the value the lender works LTV on (purchase, valuation, lower of)
+            base, how = ltv_base(case, p.valuation_basis)
         else:
-            base = num(case.get(base_key))
+            base_key = next((k for k in LTV_BASE_KEYS if num(case.get(k))), None)
+            base, how = (num(case.get(base_key)), "") if base_key else (None, "Property/asset value not captured")
+        if base is None or not req:
+            checks.append(("LTV", UNKNOWN, f"{how or 'Property/asset value not captured'} (maximum LTV {limit:.0%})"))
+        else:
             ltv = req / base
+            on_what = f" ({how})" if how else ""
             if ltv <= limit:
-                checks.append(("LTV", PASS, f"{_pct(ltv, on)} of {rupees(base)} is within the maximum {_pct(limit, on)}"))
+                checks.append(("LTV", PASS, f"{_pct(ltv, on)} of {rupees(base)}{on_what} is within the maximum "
+                                            f"{_pct(limit, on)}"))
             else:
-                checks.append(("LTV", FAIL, f"{_pct(ltv, on)} of {rupees(base)} is above the maximum {_pct(limit, on)}; "
-                                            f"loan up to {rupees(base * limit)} fits"))
+                checks.append(("LTV", FAIL, f"{_pct(ltv, on)} of {rupees(base)}{on_what} is above the maximum "
+                                            f"{_pct(limit, on)}; loan up to {rupees(base * limit)} fits"))
 
     if p.legal_allowed:
         cat = LEGAL_ALIASES.get(case.get("legal_cat"), case.get("legal_cat"))
@@ -246,22 +437,38 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None) -> dict:
 
     _property_check(checks, p, case)
     _location_check(checks, p, case)
+    if cl_on:
+        checks += checkpoint_checks(p, case)
 
     if on and (monthly_income(case)[0] or 0) > MAX_PLAUSIBLE_MONTHLY_INCOME:
         checks.append(("Income check", UNKNOWN, f"{rupees(monthly_income(case)[0])} a month is unusually high; "
                                                 "confirm it is monthly, not yearly"))
 
-    elig = indicative_eligibility(case, p.foir, p.roi, p.tenure_years)
+    fcase, basis = case, []                      # FOIR on the lender's income basis and counted obligations
+    if cl_on:
+        if p.foir_income_basis == "gross" and case.get("profile") == "Salaried" and num(case.get("gross_salary")):
+            fcase = {**fcase, "net_salary": case["gross_salary"]}
+            basis.append("on gross salary, as the lender works FOIR")
+        if p.foir_obligations_counted and "card_dues" in [_norm(x) for x in p.foir_obligations_counted]:
+            cd = case.get("card_dues")
+            if unknown_answer(cd) or num(cd) is None:
+                checks.append(("Credit card payments", UNKNOWN, "Credit card payments not known; the lender counts "
+                                                                "them in FOIR, so they are not included here"))
+            elif num(cd):
+                fcase = {**fcase, "existing_emi": (num(fcase.get("existing_emi"), 0) or 0) + num(cd)}
+                basis.append(f"including credit card payments of {rupees(num(cd))} a month")
+    elig = indicative_eligibility(fcase, p.foir, p.roi, p.tenure_years)
     mx = elig["indicative_max_loan"]
+    how = f" ({'; '.join(basis)})" if basis else ""
     if mx is None:
         checks.append(("Repayment capacity (FOIR)", UNKNOWN, "Income not captured, so eligibility was not computed"))
     elif not req or mx >= req:
-        checks.append(("Repayment capacity (FOIR)", PASS, f"Indicative maximum {rupees(mx)} covers the request"))
+        checks.append(("Repayment capacity (FOIR)", PASS, f"Indicative maximum {rupees(mx)}{how} covers the request"))
     elif mx >= 0.8 * req:
-        checks.append(("Repayment capacity (FOIR)", DEV, f"Indicative maximum {rupees(mx)} is slightly below "
+        checks.append(("Repayment capacity (FOIR)", DEV, f"Indicative maximum {rupees(mx)}{how} is slightly below "
                                                          f"{rupees(req)}; reduce the amount or add a co-applicant"))
     else:
-        checks.append(("Repayment capacity (FOIR)", FAIL, f"Indicative maximum {rupees(mx)} is well below {rupees(req)}"))
+        checks.append(("Repayment capacity (FOIR)", FAIL, f"Indicative maximum {rupees(mx)}{how} is well below {rupees(req)}"))
 
     stale = get_settings().policy_stale_days
     if p.policy_last_verified is None:

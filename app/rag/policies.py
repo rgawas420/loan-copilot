@@ -3,7 +3,7 @@ import logging
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Literal, Optional
 
 import yaml
 from pydantic import BaseModel, Field
@@ -53,6 +53,45 @@ class Program(BaseModel):
     no_bounces: bool = False
     no_overdue: bool = False
     no_settled: bool = False
+    # ---- 21-point checklist rules (app/rag/checklist.py; LOAN_CHECKLIST_PROMPT.md section 8). Each is optional:
+    # blank means the lender's rule is not loaded, never a default. The rules engine checks them only when
+    # LOAN_CHECKLIST=on (rules.evaluate).
+    age_max_at_maturity: Optional[float] = None                     # 2: age + tenure at the end of the loan
+    pins_allowed: Optional[List[str]] = None                        # 4: PIN codes or prefixes ("4110")
+    pins_excluded: List[str] = Field(default_factory=list)
+    location_applies_to: Optional[List[Literal["residence", "workplace", "business", "property"]]] = None
+    ownership_proof_required: Optional[bool] = None                 # 5
+    ownership_docs_accepted: Optional[List[str]] = None
+    ownership_proof_waivable: bool = False                         # without proof: a deviation, not a rejection
+    overdue_6m_max_count: Optional[int] = None                      # 6: overdue instances in the last 6 months
+    overdue_max_dpd: Optional[int] = None                           # 6: days past due, per instance
+    enquiries_6m_max: Optional[int] = None                          # 6
+    foir_income_basis: Optional[Literal["gross", "net"]] = None     # 7
+    foir_obligations_counted: Optional[List[str]] = None            # 7: e.g. ["emi", "card_dues"]
+    assessment_methods: Optional[List[str]] = None                  # 8: ITR, Banking surrogate, GST surrogate, Other
+    facility_types: Optional[List[Literal["TL", "CC", "OD"]]] = None  # 9
+    roi_min: Optional[float] = None                                 # 10: % a year (a lender term)
+    roi_max: Optional[float] = None
+    tenure_min_months: Optional[int] = None                         # 11
+    tenure_max_months: Optional[int] = None
+    renewal_months: Optional[int] = None                            # 11: CC / OD renewal
+    insurance: Optional[Literal["compulsory", "optional", "none"]] = None   # 12 (a lender term)
+    insurance_premium: Optional[str] = None
+    insurance_collection: Optional[str] = None
+    min_salary_credits: Optional[int] = None                        # 13: months of salary credits
+    salary_mode_proof: Optional[Dict[str, str]] = None              # 14: proof per salary mode
+    constitutions_allowed: Optional[List[str]] = None               # 16
+    qualifications_accepted: Optional[List[str]] = None             # 17
+    registration_required: Optional[bool] = None
+    min_gross_receipts: Optional[float] = None                      # 17: rupees a year
+    occupancy_allowed: Optional[List[Literal["Self-occupied", "Rented", "Vacant"]]] = None   # 18
+    valuation_basis: Optional[Literal["purchase", "valuation", "lower_of"]] = None   # 19: what LTV is worked on
+    employer_categories: Optional[List[str]] = None                 # 20
+    approved_companies: Optional[List[str]] = None                  # 20: the lender's approved company list
+    min_salary_by_category: Optional[Dict[str, float]] = None       # 20: monthly take-home per employer category
+    bt_app_loans: Optional[bool] = None                             # 21: takes over a lending-app loan
+    bt_credit_card: Optional[bool] = None                           # 21: takes over credit card balances / EMIs
+    bt_conditions: Optional[str] = None
     banker_rm: str = "Not available in KB"
     mobile: str = "Not available in KB"
     urban_money_code: str = "Not available in KB"

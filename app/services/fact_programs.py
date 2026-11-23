@@ -68,6 +68,119 @@ def _names(fact: str, value: str) -> tuple:
     return tuple(sorted(set(names)))
 
 
+# ---- 21-point checklist facts (policy_facts.FACT_FORMATS). Each reader returns {} for a value it cannot read
+# safely: an unread value is reported and never becomes a rule.
+def _int_in(v: str, lo: int, hi: int) -> Optional[int]:
+    nums = [int(x) for x in re.findall(r"(?<![\d.])(\d+)(?![\d.])", v or "")]
+    return nums[0] if len(nums) == 1 and lo <= nums[0] <= hi else None
+
+
+def _yes_no(v: str) -> Optional[bool]:
+    t = " ".join((v or "").lower().split())
+    if re.fullmatch(r"(yes|y|allowed|accepted|mandatory|required|compulsory)\b.*", t):
+        return True
+    if re.fullmatch(r"(no|n|not allowed|not accepted|not required|nil)\b.*", t):
+        return False
+    return None
+
+
+def _pick(v: str, vocab: Dict[str, str]) -> tuple:
+    """Items of a list, each mapped to the app's word for it; one unknown item makes the whole value unreadable."""
+    items = [" ".join(x.split()).lower() for x in re.split(r"[,;/|]|\band\b|\bor\b", v or "") if x.strip()]
+    out = []
+    for it in items:
+        hit = next((word for pat, word in vocab.items() if re.fullmatch(pat, it)), None)
+        if hit is None:
+            return ()
+        out.append(hit)
+    return tuple(sorted(set(out)))
+
+
+_METHODS = {r"itr|income tax returns?|itr based": "ITR", r"bank(ing)?( statement)?( surrogate)?|banking surrogate": "Banking surrogate",
+            r"gst( returns?)?( surrogate)?|gst surrogate": "GST surrogate", r"other( program)?|cash ?flow|field( assessment)?": "Other program"}
+_FACILITY = {r"tl|term loan": "TL", r"cc|cash credit": "CC", r"od|overdraft": "OD"}
+_CONSTITUTION = {r"(sole )?proprietor(ship)?": "Proprietorship", r"partnership( firm)?": "Partnership",
+                 r"llp|limited liability partnership": "LLP", r"pvt\.? ?ltd\.?|private limited( company)?": "Private Limited",
+                 r"public limited( company)?|ltd\.?": "Public Limited"}
+_OCCUPANCY = {r"self[- ]?occupied|owner[- ]?occupied": "Self-occupied", r"rented|let out|leased": "Rented", r"vacant": "Vacant"}
+_EMPLOYER = {r"listed": "Listed", r"unlisted": "Unlisted", r"mnc|multinational": "MNC",
+             r"govt\.?|government|psu": "Government", r"other(s)?": "Other"}
+_OBLIGATIONS = {r"emis?|existing emis?|loans?": "emi", r"credit card( dues| payments)?|card dues": "card_dues"}
+
+
+def _pins(v: str) -> tuple:
+    items = [x.strip() for x in re.split(r"[,;/|\s]+", v or "") if x.strip()]
+    return tuple(sorted(set(items))) if items and all(re.fullmatch(r"\d{2,6}", x) for x in items) else ()
+
+
+def _ownership(v: str) -> dict:
+    t = (v or "").lower()
+    if re.search(r"case[- ]to[- ]case|deviation|waiv", t):
+        return {"ownership_proof_required": True, "ownership_proof_waivable": True}
+    yn = _yes_no(v)
+    return {} if yn is None else {"ownership_proof_required": yn}
+
+
+def _valuation(v: str) -> dict:
+    t = (v or "").lower()
+    if re.search(r"lower|lesser|min", t):
+        return {"valuation_basis": "lower_of"}
+    if re.search(r"valuation|market", t):
+        return {"valuation_basis": "valuation"}
+    if re.search(r"purchase|agreement|invoice", t):
+        return {"valuation_basis": "purchase"}
+    return {}
+
+
+def _insurance(v: str) -> dict:
+    t = (v or "").lower()
+    word = "compulsory" if re.search(r"compulsory|mandatory|required", t) and "not required" not in t else \
+        "optional" if "optional" in t else "none" if re.search(r"\bnone\b|not required|\bno\b", t) else None
+    return {"insurance": word} if word else {}
+
+
+def _receipts(v: str) -> dict:
+    """Yearly gross receipts; a monthly figure is not read (the checkpoint is a yearly minimum)."""
+    from app.rag.eligibility import num
+    if re.search(r"month|p\.?\s?m\b", v or "", re.I):
+        return {}
+    n = num(v)
+    return {"min_gross_receipts": n} if n is not None and n >= 10_000 else {}
+
+
+def _listed(field, vocab):
+    return lambda v: ({field: _pick(v, vocab)} if _pick(v, vocab) else {})
+
+
+_CHECKLIST = {
+    "age_at_maturity": lambda v: {"age_max_at_maturity": n} if (n := _int_in(v, 40, 90)) else {},
+    "pins": lambda v: {"pins_allowed": p} if (p := _pins(v)) else {},
+    "pins_excluded": lambda v: {"pins_excluded": p} if (p := _pins(v)) else {},
+    "ownership_proof": _ownership,
+    "overdue_6m": lambda v: {"overdue_6m_max_count": n} if (n := _int_in(v, 0, 12)) is not None else {},
+    "max_dpd": lambda v: {"overdue_max_dpd": n} if (n := _int_in(v, 0, 180)) is not None else {},
+    "enquiries_6m": lambda v: {"enquiries_6m_max": n} if (n := _int_in(v, 0, 30)) is not None else {},
+    "foir_income_basis": lambda v: ({"foir_income_basis": "gross"} if re.fullmatch(r"\s*gross\b.*", (v or "").lower())
+                                    else {"foir_income_basis": "net"} if re.fullmatch(r"\s*(net|in[- ]hand|take[- ]home)\b.*", (v or "").lower())
+                                    else {}),
+    "foir_obligations": _listed("foir_obligations_counted", _OBLIGATIONS),
+    "assessment_methods": _listed("assessment_methods", _METHODS),
+    "facility_types": _listed("facility_types", _FACILITY),
+    "renewal": lambda v: {"renewal_months": n} if (n := _int_in(v, 1, 60)) else {},
+    "insurance": _insurance,
+    "salary_credits": lambda v: {"min_salary_credits": n} if (n := _int_in(v, 1, 24)) else {},
+    "constitutions": _listed("constitutions_allowed", _CONSTITUTION),
+    "qualifications": lambda v: ({"qualifications_accepted": q} if (q := tuple(sorted({" ".join(x.split()) for x in
+                                  re.split(r"[,;/|]", v or "") if x.strip()}))) else {}),
+    "gross_receipts": lambda v: _receipts(v),
+    "occupancy": _listed("occupancy_allowed", _OCCUPANCY),
+    "valuation_basis": _valuation,
+    "employer_categories": _listed("employer_categories", _EMPLOYER),
+    "bt_app_loans": lambda v: {"bt_app_loans": yn} if (yn := _yes_no(v)) is not None else {},
+    "bt_credit_card": lambda v: {"bt_credit_card": yn} if (yn := _yes_no(v)) is not None else {},
+}
+
+
 def parse(fact: str, value: str) -> Dict[str, float]:
     """Program fields for one fact value; {} when the value cannot be read safely."""
     if fact in _LISTS:
@@ -82,7 +195,14 @@ def parse(fact: str, value: str) -> Dict[str, float]:
         return {"foir" if fact == "foir" else "max_ltv": round(p / 100, 4)} if p is not None and 0 < p <= 100 else {}
     if fact == "roi":
         p = [x for x in _pcts(v) if 4 <= x <= 40]
-        return {"roi": max(p)} if p else {}                       # the higher rate: the cautious EMI
+        if not p:
+            return {}
+        out = {"roi": max(p)}                                     # the higher rate: the cautious EMI
+        if len(set(p)) >= 2:                                      # a range: also the lender term (checkpoint 10)
+            out.update(roi_min=min(p), roi_max=max(p))
+        return out
+    if fact in _CHECKLIST:
+        return _CHECKLIST[fact](v)
     if fact == "max_amount":
         a = _amounts(v)
         return {"amount_max": max(a)} if a else {}
@@ -185,6 +305,10 @@ def _qualifies(f: Dict[str, float]) -> bool:
     return "min_cibil" in f and _criteria(f) >= 2
 
 
+_INT_FIELDS = ("min_cibil", "age_min", "age_max", "overdue_6m_max_count", "overdue_max_dpd", "enquiries_6m_max",
+               "renewal_months", "min_salary_credits")
+
+
 def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Optional[List[str]], n: int,
              verified: Optional[str]) -> dict:
     from app.services.banker_directory import key
@@ -196,7 +320,7 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
     if profiles:
         p["profiles"] = profiles
     for k, v in fields.items():
-        p[k] = list(v) if isinstance(v, tuple) else int(v) if k in ("min_cibil", "age_min", "age_max") else v
+        p[k] = list(v) if isinstance(v, tuple) else int(v) if k in _INT_FIELDS else v
     if verified:
         p["policy_last_verified"] = verified
     return p

@@ -24,6 +24,23 @@ programs:
     legal_case_to_case: []
     rera_required_under_construction: true
     no_settled: true
+    # 21-point checklist rules (checked only with LOAN_CHECKLIST=on)
+    age_max_at_maturity: 65
+    ownership_proof_required: true
+    overdue_6m_max_count: 1
+    overdue_max_dpd: 30
+    enquiries_6m_max: 4
+    foir_income_basis: net
+    foir_obligations_counted: [emi, card_dues]
+    roi_min: 8.5
+    roi_max: 9.5
+    tenure_max_months: 300
+    insurance: optional
+    insurance_premium: about 0.5% of the loan
+    min_salary_credits: 3
+    salary_mode_proof: {Bank Transfer: 6 months' salary account statement}
+    occupancy_allowed: [Self-occupied, Vacant]
+    valuation_basis: lower_of
     banker_rm: Sample RM One
     mobile: 90000-00001
     urban_money_code: UM-SAMPLE-A01
@@ -47,6 +64,13 @@ programs:
     no_bounces: true
     no_overdue: true
     no_settled: true
+    # 21-point checklist rules (checked only with LOAN_CHECKLIST=on)
+    assessment_methods: [ITR, Banking surrogate]
+    facility_types: [TL, OD]
+    renewal_months: 12
+    constitutions_allowed: [Proprietorship, Partnership, Private Limited]
+    pins_allowed: ["411", "400"]
+    location_applies_to: [business]
     banker_rm: Sample RM One
     mobile: 90000-00001
     urban_money_code: UM-SAMPLE-A22

@@ -130,7 +130,7 @@ def health():
     return {"status": "ok", "vector_store": {"memory": "in-memory"}.get(backend(), backend()),
             "groq_configured": bool(s.groq_api_key), "tavily_configured": bool(s.tavily_api_key),
             "llm_provider": llm.provider(), "llm_configured": llm.configured(), "llm_fallback": failover.status(),
-            "byok_enabled": s.byok_enabled,
+            "byok_enabled": s.byok_enabled, "loan_checklist": s.loan_checklist == "on",
             "structured_programs": len(policies.load_programs())}
 
 
@@ -151,6 +151,16 @@ def questionnaire_answer(body: AnswerIn):
     if err:
         raise HTTPException(422, err)
     return {"case": case, **next_payload(case)}
+
+
+@router.post("/checklist")
+def loan_checklist(body: CaseIn, user=Depends(current_user)):
+    """The 21-point checklist for the case sheet: checkpoints, each matched lender's results, details to ask.
+    Worked out by code (no model call, no charge). 404 unless LOAN_CHECKLIST=on."""
+    if get_settings().loan_checklist != "on":
+        raise HTTPException(404, "The loan checklist is not switched on.")
+    from app.rag import checklist
+    return checklist.view(body.case)
 
 
 @router.post("/intake", dependencies=[Depends(rate_limited)])

@@ -20,6 +20,12 @@ programs:
     tenure_years: 5
     no_overdue: true
     no_settled: true
+    # 21-point checklist rules (checked only with LOAN_CHECKLIST=on)
+    employer_categories: [Listed, MNC, Government]
+    min_salary_by_category: {Listed: 30000, MNC: 30000, Government: 25000}
+    bt_app_loans: false
+    bt_credit_card: true
+    bt_conditions: card balance up to 2 lakh, no overdue on the card
     banker_rm: Sample RM Three
     mobile: 90000-00003
     urban_money_code: UM-SAMPLE-C12

@@ -348,7 +348,12 @@ ALL_QUESTIONS = (COMMON + OTHER_KIND + HL + HL_BT + HL_PLOT + LAP + WC + BL + PL
 PERSONAL_KEYS = {"name", "mobile", "prop_owner", "plot_owner", "rc_name", "coapplicant", "tenant", "employer",
                  "biz_name", "builder", "developer", "project_name", "dealer", "supplier", "supplier_loc",
                  "mortgage_prop", "cip_property", "owner_relation"} | car_intake.PERSONAL_KEYS
-KNOWN_KEYS = {q.key for q in ALL_QUESTIONS} | car_intake.KEYS | car_intake.DERIVED_KEYS
+# The checklist's keys (app/rag/checklist_flow.py) are listed by name: that module imports this one's helpers.
+CHECKLIST_KEYS = {"tenure_months", "biz_pin", "ownership_proof", "overdue_6m", "max_dpd_6m", "enquiries_6m",
+                  "card_dues", "income_method", "facility", "salary_credits", "salary_mode", "constitution",
+                  "qualification", "registration", "gross_receipts", "occupancy", "employer_category", "bt_app_loan",
+                  "bt_app_amount", "bt_credit_card", "bt_card_amount", "bounces_6m"}
+KNOWN_KEYS = {q.key for q in ALL_QUESTIONS} | car_intake.KEYS | car_intake.DERIVED_KEYS | CHECKLIST_KEYS
 
 
 def llm_safe_case(case):
@@ -389,7 +394,9 @@ def kind_of(q: Q) -> str:
     return "text"
 
 
-PLACEHOLDER = {"money": "e.g. 12.5 lakh or 45,000", "money_list": "e.g. 40 lakh / 45 lakh / 52 lakh",
+PLACEHOLDER = {"count_dk": "A whole number, or Do Not Know", "money_dk": "e.g. 8,000, 0 if none, or Do Not Know",
+               "months_long": "e.g. 240, or 20 years",
+               "money": "e.g. 12.5 lakh or 45,000", "money_list": "e.g. 40 lakh / 45 lakh / 52 lakh",
                "pin": "6-digit PIN code", "mobile": "10-digit mobile number", "cibil": "300-900, or Not Checked",
                "age": "Age in years", "years": "e.g. 3 or 2.5", "count": "A whole number", "percent": "e.g. 8.5",
                "year": "e.g. 2021", "date": "e.g. 15-03-2026", "months": "e.g. 60, or 5 years", "text": ""}
@@ -461,6 +468,11 @@ def validate(q: Q, value):
         if n is not None and 300 <= n <= 900:
             return str(int(n)), None
         return None, "CIBIL must be between 300 and 900, or 'Not Checked', e.g. 750."
+    if kind.endswith("_dk"):                    # a number, or "Do Not Know" (21-point checklist questions)
+        from app.rag.eligibility import unknown_answer
+        if unknown_answer(v) or match_option(["Do Not Know"], v):
+            return "Do Not Know", None
+        kind = kind[:-3]
     n = num(v)
     if kind == "age":
         lo, hi = (15, 60) if q.key == "student_age" else (18, 80)
@@ -483,9 +495,10 @@ def validate(q: Q, value):
     if kind == "date":
         d = car_intake.normalise_date(v)
         return (d, None) if d else (None, "Enter a date, e.g. 15-03-2026 (or 03-2026 for a month).")
-    if kind == "months":
-        m = car_intake.months(v)
-        return (str(m), None) if m and 1 <= m <= 120 else (None, "Enter the tenure in months (1-120), e.g. 60.")
+    if kind in ("months", "months_long"):
+        m, hi = car_intake.months(v), 480 if kind == "months_long" else 120
+        return (str(m), None) if m and 1 <= m <= hi else (
+            None, f"Enter the tenure in months (1-{hi}), e.g. {240 if hi > 120 else 60}, or in years, e.g. 20 years.")
     if kind == "money_list":
         return (v, None) if num_list(v) else (None, "Enter amounts separated by /, e.g. 40 lakh / 45 lakh.")
     return v, None
@@ -538,8 +551,13 @@ def _check(q: Q, norm: str, case: dict):
         if n > 20e5:
             return None, (f"{amount_words(n)} a month is unusually high. This question asks for the MONTHLY figure; "
                           f"if it is correct, send it again.")
+        if n == 0:
+            return None, "₹0 a month means no income at all. Check it; if it is correct, send it again."
         if 0 < n < 5000:
             return None, f"{amount_words(n)} a month is unusually low. Check it; if it is correct, send it again."
+    if key in ("market_value", "agreement_value", "collateral_value", "purchase_price") and n == 0:
+        return "A property value cannot be zero. Enter the value" + (", or Do Not Know." if key == "market_value"
+                                                                     else ", e.g. 70 lakh."), None
     if key == "net_salary" and n and get("gross_salary") and n > get("gross_salary"):
         return None, (f"In-hand salary {amount_words(n)} is more than the gross salary "
                       f"{amount_words(get('gross_salary'))}. Check it; if it is correct, send it again.")
@@ -564,6 +582,13 @@ def _check(q: Q, norm: str, case: dict):
         if key == "total_exp_years" and get("current_job_years") is not None and n < get("current_job_years"):
             return (f"Total experience ({n:g}) cannot be less than the years in the current company "
                     f"({get('current_job_years'):g}). Enter the total experience, e.g. 6."), None
+    unusual = {"overdue_6m": (12, "overdue or bounced payments in 6 months"), "max_dpd_6m": (180, "days past due"),
+               "enquiries_6m": (20, "enquiries in 6 months"), "salary_credits": (120, "months of salary credits")}
+    if key in unusual and n is not None and n > unusual[key][0]:
+        return None, f"{n:g} {unusual[key][1]} is unusually high. Check it; if it is correct, send it again."
+    if key == "card_dues" and n is not None and n > 5e5:
+        return None, (f"{amount_words(n)} a month towards credit cards is unusually high. This question asks for the "
+                      f"MONTHLY payment; if it is correct, send it again.")
     if key == "age" and n:
         worked = max((get(k) or 0) for k in _WORK_YEARS)
         if worked and worked > n - MIN_WORKING_AGE + 4:
@@ -642,6 +667,14 @@ def intake_complete(case):
 # Question flow
 # ---------------------------------------------------------------------------
 def applicable(case):
+    """The questions for this case. LOAN_CHECKLIST=on: the 21-checkpoint flow (app/rag/checklist_flow.py), built from
+    the same questions and keys."""
+    base = _applicable_today(case)
+    from app.rag import checklist_flow
+    return checklist_flow.flow(case, base) if checklist_flow.is_on() else base
+
+
+def _applicable_today(case):
     if car_intake.is_car(case):
         return [COMMON[0]] + car_intake.applicable(case)          # loan_type, then the car intake
     seen, out = set(), []
@@ -664,8 +697,9 @@ def skipped(case):
 def next_question(case):
     """The questions lenders are matched on first, then the rest; every question is asked (none can be skipped)."""
     qs = [q for q in applicable(case) if not _answered(case, q.key)]
-    if car_intake.is_car(case):
-        return qs[0] if qs else None                     # the car intake follows the flowchart's order
+    from app.rag import checklist_flow
+    if car_intake.is_car(case) or checklist_flow.is_on():
+        return qs[0] if qs else None                     # the flowchart's / the checkpoints' order
     crit = set(critical_keys(case))
     return next((q for q in qs if q.key in crit), None) or (qs[0] if qs else None)
 
@@ -684,14 +718,19 @@ _LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
 
 
 def label_of(key):
-    return _LABELS.get(key) or key.replace("_", " ").capitalize()
+    from app.rag.checklist_flow import LABELS
+    return _LABELS.get(key) or LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
 def prune_case(case):
     """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys. Skips recorded by
     older versions are dropped too, so those questions are asked again."""
+    from app.rag import checklist_flow
     case = car_intake.sync({k: v for k, v in case.items() if k != "_skipped"})
     keys = {q.key for q in applicable(case)} | (car_intake.DERIVED_KEYS if car_intake.is_car(case) else set())
+    if checklist_flow.is_on():
+        case = checklist_flow.sync(case)
+        keys |= checklist_flow.DERIVED
     return {k: v for k, v in case.items() if k in keys and v not in (None, "")}
 
 
@@ -728,11 +767,17 @@ def answered_summary(case):
 def question_payload(q, case):
     if q is None:
         return None
+    from app.rag import checklist_flow
     kind = kind_of(q)
     note = (car_intake.required_note(q.key) if q.key in critical_keys(case) or q.key in car_intake.META_KEYS
             else "Required for the case")
-    return {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
-            "placeholder": PLACEHOLDER.get(kind, ""), "required": True, "required_note": note}
+    out = {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
+           "placeholder": PLACEHOLDER.get(kind, ""), "required": True, "required_note": note}
+    if checklist_flow.is_on():
+        n = checklist_flow.checkpoint_of(q.key)
+        out["checkpoint"] = {"id": n, "heading": checklist_flow.heading(q.key)} if n else None
+        out["quick"] = checklist_flow.quick_answers(q)
+    return out
 
 
 def next_payload(case):
@@ -751,8 +796,10 @@ def next_payload(case):
 
 def field_catalogue():
     """Compact list of every question for free-text intake extraction (personal fields excluded)."""
+    from app.rag import checklist_flow
     seen, out = set(), []
-    for q in ALL_QUESTIONS + car_intake.FLOW:
+    extra = checklist_flow.NEW if checklist_flow.is_on() else []
+    for q in extra + ALL_QUESTIONS + car_intake.FLOW:
         if q.key in seen or q.key in PERSONAL_KEYS:
             continue
         seen.add(q.key)

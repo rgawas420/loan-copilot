@@ -12,7 +12,7 @@ compute_eligibility -> match_policies
 import json
 import logging
 from functools import lru_cache
-from typing import Iterator, Literal, Tuple
+from typing import Iterator, Literal, Optional, Tuple
 
 from langgraph.graph import END, START, StateGraph
 
@@ -93,8 +93,27 @@ def compute_eligibility(state: AgentState):
 
 
 # ---------------------------------------------------------------- structured path
+def _checklist_shadow(case: dict, matches: list):
+    """LOAN_CHECKLIST=shadow: work out the 21-point checklist for every matched program and log counts only (no case
+    details), so it can be compared with the rules engine before anyone sees it. Never changes the result."""
+    from app.core.config import get_settings
+    if get_settings().loan_checklist != "shadow" or not matches:
+        return
+    try:
+        from app.rag import checklist
+        from app.rag.policies import programs_for
+        rows = checklist.for_matches(case, matches, programs_for(case.get("loan_type")), checkpoint_rules=True)
+        totals = {k: sum(r["summary"][k] for r in rows) for k in checklist.RESULTS}
+        log.info("Loan checklist (shadow): %s, %d programs, %d disagree with the rules engine, %d would change "
+                 "status with LOAN_CHECKLIST=on; results %s", case.get("loan_type"), len(rows),
+                 sum(not r["agrees"] for r in rows), sum(r["status_if_on"] != r["status"] for r in rows), totals)
+    except Exception:
+        log.exception("Loan checklist (shadow) failed; the recommendation is unaffected")
+
+
 def match_policies(state: AgentState):
     m = preference.for_programs(match(state["case"]), state["case"])[0]
+    _checklist_shadow(state["case"], m)
     if not m:
         return {"matches": [], "trace": ["Rules engine -> no structured policy for this loan type"]}
     counts = {s: sum(r["status"] == s for r in m) for s in ("Strong Match", "Possible - Credit Check Required", "Not Suitable")}
@@ -416,7 +435,31 @@ def _finish(result: dict, case: dict) -> dict:
         plan = preference.plan_for(case) if out.get("comparison") else None
         if plan is not None:
             out["lender_order_note"] = plan.note         # the rule itself stays in the audit log (admin side)
+        brief = _checklist_brief(case, out)
+        if brief:
+            out["checklist"] = brief
     return out
+
+
+def _checklist_brief(case: dict, result: dict) -> Optional[dict]:
+    """LOAN_CHECKLIST=on: the top lender's checklist counts (for the "Open the checklist" link line) and its details
+    to ask (listed under "Missing information"). Code only; None when off or nothing was matched by the rules."""
+    from app.core.config import get_settings
+    if (get_settings().loan_checklist != "on" or result.get("evidence_source") != "structured_policy"
+            or not result.get("top_lender")):
+        return None
+    try:
+        from app.rag import checklist
+        v = checklist.view(case)
+    except Exception:
+        log.exception("Loan checklist summary failed; the recommendation is unaffected")
+        return None
+    top = next((l for l in v["lenders"] if l["lender"] == result.get("top_lender")
+                and (not result.get("program") or l["program"] == result.get("program"))), None)
+    if top is None:
+        return None
+    return {"lender": top["lender"], "program_id": top["program_id"], "summary": top["summary"],
+            "asks": [r["ask"] for r in top["checkpoints"] if r["result"] == checklist.NEEDS_DETAIL and r.get("ask")]}
 
 
 def run_recommendation(case: dict) -> dict:

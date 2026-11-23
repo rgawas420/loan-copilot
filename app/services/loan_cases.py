@@ -37,7 +37,14 @@ FIELDS = [("loan_type", "Loan Type"), ("employment", "Employment"), ("property_l
           ("property_type", "Property Type"), ("property_value", "Property Value"),
           ("loan_amount", "Required Loan"), ("cibil", "CIBIL"), ("existing_emi", "Existing EMI"),
           ("existing_outstanding", "Existing Loan Outstanding"), ("tenure", "Tenure"),
-          ("interest_rate", "Interest Rate / ROI"), ("age", "Age"), ("co_applicant_income", "Co-applicant Income")]
+          ("interest_rate", "Interest Rate / ROI"), ("age", "Age"), ("co_applicant_income", "Co-applicant Income"),
+          # the 21-point checklist's details (read only when LOAN_CHECKLIST=on: app/rag/case_memory.py)
+          ("salary_mode", "Salary Mode"), ("salary_credits", "Salary Credits (months)"), ("constitution", "Constitution"),
+          ("occupancy", "Occupancy"), ("facility", "Facility"), ("ownership_proof", "Ownership Proof"),
+          ("overdue_6m", "Overdues in 6 Months"), ("max_dpd_6m", "Highest DPD in 6 Months"),
+          ("enquiries_6m", "Enquiries in 6 Months"), ("card_dues", "Credit Card Payments"),
+          ("employer_category", "Employer Category"), ("bt_app_loan", "Lending-app Loan to Transfer"),
+          ("bt_credit_card", "Credit Card Balance to Transfer")]
 LABELS = dict(FIELDS)
 # shown in the chat's context chip: what the case is about, never a customer's figures
 CHIP = ("loan_type", "employment", "property_location", "property_type")

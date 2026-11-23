@@ -80,6 +80,33 @@ def red_flags(case: dict, e: dict) -> List[str]:
         out.append(f"{enq:g} loan enquiries in the last 3 months: lenders read many enquiries as credit hunger.")
     if yes("bounce_overdue"):
         out.append("EMI / cheque bounces reported: lenders check the last 6-12 months' bank statements.")
+    out += _checklist_flags(case)
+    return out
+
+
+MAX_ENQUIRIES_6M, MAX_DPD, MIN_SALARY_CREDITS = 6, 30, 3
+
+
+def _checklist_flags(case: dict) -> List[str]:
+    """Flags for the 21-point checklist answers (app/rag/checklist_flow.py). "Do Not Know" is never read as a number."""
+    out = []
+    count = lambda k: None if str(case.get(k) or "") == "Do Not Know" else num(case.get(k))
+    overdues, dpd, enq = count("overdue_6m"), count("max_dpd_6m"), count("enquiries_6m")
+    if overdues:
+        out.append(f"{overdues:g} overdue or bounced payment{'' if overdues == 1 else 's'} in the last 6 months: most "
+                   "lenders want none, or a few of under 30 days.")
+    if dpd is not None and dpd > MAX_DPD:
+        out.append(f"Highest DPD {dpd:g} days in the last 6 months: above {MAX_DPD} days most lenders decline or ask "
+                   "for a deviation.")
+    if enq is not None and enq > MAX_ENQUIRIES_6M:
+        out.append(f"{enq:g} loan enquiries in the last 6 months: lenders read many enquiries as credit hunger.")
+    if "Do Not Know" in (case.get("overdue_6m"), case.get("max_dpd_6m"), case.get("enquiries_6m")):
+        out.append("Credit report details for the last 6 months are not known: pull the bureau report before "
+                   "logging the file.")
+    credits = count("salary_credits")
+    if case.get("profile") == "Salaried" and credits is not None and credits < MIN_SALARY_CREDITS:
+        out.append(f"{credits:g} month{'' if credits == 1 else 's'} of salary credits: many lenders need "
+                   f"{MIN_SALARY_CREDITS} or more.")
     return out
 
 

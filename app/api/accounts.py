@@ -201,6 +201,25 @@ def conversation_case_to_sheet(cid: str, case_id: str, body: CaseToSheetIn, user
     return {"case": new, "filled": filled, "rejected": rejected, "kept": kept, **next_payload(new)}
 
 
+@router.get("/conversations/{cid}/cases/{case_id}/checklist")
+def conversation_case_checklist(cid: str, case_id: str, user=Depends(current_user)):
+    """The 21-point checklist of a loan case typed in the chat (its details read through the questionnaire's checks,
+    as "Copy to case sheet" does, without changing the sheet). Owner only; 404 unless LOAN_CHECKLIST=on."""
+    from app.core.config import get_settings
+    if get_settings().loan_checklist != "on":
+        raise HTTPException(404, "The loan checklist is not switched on.")
+    if not accounts.owns_conversation(user["id"], cid):
+        raise HTTPException(404, "Conversation not found.")
+    from app.rag import case_sheet, checklist
+    from app.rag.intake import merge_fields
+    from app.services import loan_cases
+    lc = next((c for c in loan_cases.cases(user["id"], cid) if c.id == case_id), None)
+    if lc is None:
+        raise HTTPException(404, "Case not found.")
+    fields, _ = case_sheet.to_sheet(lc, {})
+    return checklist.view(merge_fields({}, fields)[0])
+
+
 @router.patch("/conversations/{cid}")
 def conversation_update(cid: str, body: ConversationPatch, user=Depends(current_user)):
     try:
