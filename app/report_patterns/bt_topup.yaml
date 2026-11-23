@@ -1,0 +1,53 @@
+# Issue module: balance transfer and / or top-up. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model
+# pass from redacted build cases, edited by hand; used only once an admin approves this version.
+id: bt_topup
+kind: module
+version: 1
+title: Balance transfer and top-up
+heading: How the balance transfer and top-up change this case
+applies_to: [all]
+source_cases: [13, 14, 19, 24, 28, 30, 31, 35, 37, 40, 44, 47, 64, 65, 98, 103]
+triggers:
+  - '\bbt\b'
+  - 'balance\s*transfer'
+  - '\btake\s*-?over\b'
+  - '\btop[- ]?up\b'
+  - '\brefinanc(e|ing)\b'
+case_rules: [bt_outstanding present, bt_outstanding > 0]
+why_it_matters:
+  - Only the EMIs of loans the new lender actually closes can come out of the obligations.
+  - The cash the customer receives is the total sanction less the closures, charges and fees, not the headline amount.
+  - Lenders also check how many EMIs have been paid, the repayment track, and whether moving gives a real saving.
+lender_checks:
+  - Seasoning - the EMIs paid on the loan being moved, against the product's rule.
+  - The repayment track on that loan - recent DPD, bounces, any current overdue.
+  - The exact foreclosure terms - principal outstanding, charges, the documents the old lender holds.
+  - Whether the transfer is like for like in product and security, and the end use of any top-up.
+  - For a secured loan, a fresh valuation and legal check, and the lender's LTV on it.
+evidence:
+  - The existing loan's sanction letter and repayment schedule.
+  - The latest statement showing outstanding, rate and EMIs paid.
+  - The foreclosure letter with charges and the list of original documents.
+  - Bank statements showing the EMI debits.
+effect:
+  - Eligibility is worked out again with only the EMIs that continue after the confirmed closure.
+  - The cash in hand falls by the foreclosure dues, charges and fees.
+  - The lender list narrows when seasoning, security or end use do not meet a product's rules.
+structuring_options:
+  - A top-up from the current lender when the new lender's seasoning rule is not yet met.
+  - Keeping a low-rate loan and taking only a fresh top-up elsewhere when FOIR allows.
+  - Closing the costliest loans first and adding the top-up after a clean track.
+  - Waiting until the seasoning rule is met when that is the only gap.
+documents:
+  - Existing sanction letter, repayment schedule and latest statement.
+  - Foreclosure letter and list of original documents.
+  - Bank statements showing the EMI debits.
+calculations:
+  - {id: loan.bt_savings, show: "Interest saved by moving, against the cost of moving.", when: ""}
+  - {id: loan.bt_break_even, show: "The months it takes for the saving to repay the cost of moving.", when: ""}
+  - {id: loan.top_up, show: "The top-up the property or income allows after the transfer.", when: "a top-up is asked"}
+  - {id: loan.net_disbursal, show: "The cash the customer receives after closures and charges.", when: "a top-up is asked"}
+  - {id: loan.post_loan_foir, show: "FOIR after the transfer, with only the continuing EMIs.", when: ""}
+exemplar:
+  section: what_decides
+  text: "Only the EMI of {loan_to_close} comes out of the obligations, because the new lender closes it; FOIR after the transfer is {post_bt_foir}. The cash in hand is {net_top_up}, after the foreclosure dues and charges. Approval depends on {emis_paid} EMIs paid with a clean track; if the saving does not cover the cost of moving, a top-up from the current lender may suit better."

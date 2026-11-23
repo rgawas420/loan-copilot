@@ -1,0 +1,117 @@
+# Report blueprint: working capital - cash credit and overdraft limits. REPORT_PATTERNS_PROMPT.md, Stage 2.
+# Drafted from the redacted build cases by the one-off model pass, edited by hand. Only three build cases: an admin
+# should read this one with extra care. Used only once approved (app/services/report_blueprints.py).
+id: working_capital
+kind: product
+version: 1
+title: Working capital (CC / OD) assessment report
+loan_types: [Working Capital]
+profiles: [Self-Employed Business, Self-Employed Professional]
+source_cases: [9, 13, 46]
+target_tokens: 1500
+
+opening:
+  - Start with a one-line verdict on the limit that looks supportable and what is not supportable yet.
+  - Say who the customer is, the facility and why it is needed, and whether it is fresh, a takeover or an enhancement.
+  - State every assumption about an unclear input - income before or after finance cost, the receivables that are eligible, which facilities close.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line on the supportable limit.
+      - Name the business, its activity and vintage, and the facility asked for.
+      - State the assumptions about unclear inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the few open points that decide the limit, each with why it matters and the evidence that settles it.
+      - Always cover the working-capital cycle - paid stock and acceptable receivables - and whether bank credits are real sales.
+      - Add the block of each issue module the case shows (balance transfer of existing limits, income mismatch, adverse credit).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this business.
+      - Explain the difference between the turnover-method benchmark and the drawing power the current assets support.
+      - Explain that a CC is serviced by interest on the amount used, not an EMI, and show its effect on repayment capacity.
+      - Say that the margins, the DSCR floor and the rate are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first lender fits - scheme acceptance, how it assesses the cycle, comfort with a takeover.
+      - Name the lenders that do not fit and the gate each fails - vintage, industry, sole-banking requirement.
+      - Offer a smaller limit tied to the turnover benchmark as a fallback, and keep a term loan's purpose separate from the CC.
+  - id: documents_required
+    blocks:
+      - List documents by category, and add the stock statement, debtor ageing and CMA data the limit depends on.
+      - For a takeover, add the existing sanction, facility statements and the closure and charge-release conditions.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to confirm the banker handles working-capital limits in this location.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed before any processing fee - the assessment method, scheme eligibility, takeover terms.
+      - Give the next steps in order and the planning TAT.
+
+calculations:
+  - {id: eligibility.wc, show: "The indicative CC or OD limit with the method that binds.", when: ""}
+  - {id: business.mpbf.nayak, show: "The turnover-method limit.", when: "a turnover method applies"}
+  - {id: business.mpbf.tandon_2, show: "The limit from the working-capital gap less the margin.", when: "balance-sheet schedules are available"}
+  - {id: business.drawing_power, show: "Drawing power from paid stock and eligible receivables after margins.", when: "stock and debtor data are given"}
+  - {id: business.wc_days, show: "The working-capital cycle in days.", when: "ageing and turnover data are given"}
+  - {id: banking.bto.adjusted, show: "Banking turnover after removing transfers and loan credits.", when: "bank statements are given"}
+  - {id: ratio.cc_utilisation, show: "How much of the existing limit is in use.", when: "an existing CC or OD is taken over or enhanced"}
+  - {id: ratio.dscr, show: "DSCR from the financials, against the lender's DSCR floor.", when: "full financial schedules exist"}
+  - {id: ratio.current, show: "The current ratio.", when: "balance-sheet data is available"}
+  - {id: loan.indicative, show: "The indicative limit as the lowest applicable cap, naming the cap that binds.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender by product fit, scheme acceptance, how it assesses the cycle, and its comfort with a takeover.
+  - Give each lender that does not fit the gate it fails.
+  - Explain that a takeover improves eligibility only when the old facilities actually close and the security is released.
+
+decisive_points:
+  - "Income before or after finance cost: settled by the audited P&L and the finance-cost schedule."
+  - "The takeover: settled by the sanction, foreclosure and closure proofs for each facility."
+  - "The cycle and eligible assets: settled by stock statements and debtor ageing with the ineligible part excluded."
+  - "Banking against GST and books: settled by GST returns and a reconciliation that removes transfers and loan credits."
+  - "Scheme eligibility for a collateral-free limit: settled by Udyam registration, existing guarantee use and the lender's confirmation."
+  - "Vintage and audited history: settled by incorporation documents and audited financials."
+
+red_flags:
+  - Stated income that does not fit the margins GST and audited sales imply.
+  - A limit used to the full with irregular interest servicing.
+  - Old or disputed receivables.
+  - One client giving most of the revenue without a contract.
+  - A takeover with no evidence the old facilities will close.
+
+cautions:
+  - Do not treat a CC as a fresh EMI; use interest on the amount used.
+  - Do not derive the limit from a flat share of projected turnover without checking the cycle and eligible assets.
+  - Do not count every existing facility as removed in a takeover without facility-wise closure evidence.
+  - Do not present scheme eligibility as a loan approval.
+  - Do not finance the same current assets twice when a term loan is also proposed.
+
+document_categories:
+  - category: KYC and constitution
+    items: [PAN and KYC for the entity and promoters, Constitution documents and shareholding, Authorisation to borrow]
+  - category: Scheme eligibility
+    items: [Udyam registration, Details of any existing guarantee cover]
+  - category: Financials
+    items: [Audited financials and ITRs for the last three years, Provisional financials with trial balance, Finance-cost and repayment schedules]
+  - category: Banking and GST
+    items: [Statements of every operating and CC or OD account, GST returns with a reconciliation to books and banking]
+  - category: Working capital
+    items: [Monthly stock statements and stock insurance, Debtor and creditor ageing, CMA data and cash budget]
+  - category: Existing facilities
+    items: [Sanction letters and renewal terms, Facility statements, Takeover letters and charge details]
+
+exemplars:
+  - section: case_summary
+    text: "{customer_profile} wants a CC of {requested_amount}. On the information given, a limit near {supportable_amount} looks supportable; the larger amount needs proof of eligible receivables and income before finance cost."
+  - section: eligibility_calculation
+    text: "The turnover method gives {benchmark_amount}, while the drawing power on current assets supports {dp_amount} at the assumed margins. Fully used, the limit costs {interest_only} a month in interest at the assumed rate. A DSCR cannot be certified without full schedules."
+
+tat: {low: 3, high: 8, unit: weeks}

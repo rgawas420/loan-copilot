@@ -1,0 +1,125 @@
+# Report blueprint: home loans (purchase, construction, BT + top-up). REPORT_PATTERNS_PROMPT.md, Stage 2.
+# Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin approves
+# this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: home_loan
+kind: product
+version: 1
+title: Home loan assessment report
+loan_types: [Home Loan]
+profiles: [Salaried, Self-Employed Business, Self-Employed Professional]
+source_cases: [7, 12, 27, 36, 37, 88]
+target_tokens: 1400
+
+opening:
+  - Start with a one-line verdict that separates what looks supportable now from what depends on pending proof.
+  - Say who the customer is and what they need (purchase, construction, BT or top-up) in the partner's own terms.
+  - List every assumption made about an unclear input (net or gross income, monthly or annual, who owns the property).
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line, then one line on the customer, the property and the purpose.
+      - State each assumption about an unclear input and the document that will replace it.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the few open points that decide approval, most decisive first, each with why it matters and the evidence that settles it.
+      - For income, say which documents must agree (salary slips, bank credits, ITR) and which income the calculation used.
+      - For the property, name the missing approval, title or valuation item and how it limits the loan.
+      - Add the block of each issue module the case shows (balance transfer, adverse credit, property legal and so on).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this customer.
+      - Say that the FOIR limits and the rate are assumptions until the chosen lender confirms its own.
+      - When the requested amount is above what the income supports, say so plainly and give the amount that fits.
+      - For construction, explain that money is released by stage and that own funds go in first.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first lender is first, in one sentence.
+      - Name the lenders that do not fit and the rule that excludes each.
+      - Offer structuring options when the case is tight - a smaller amount, an earning co-applicant, closing a running loan, a longer tenure within the age limit.
+      - For BT with top-up, compare keeping the loan with a top-up against moving it, using the app's BT figures.
+  - id: documents_required
+    blocks:
+      - List documents by category, and add the ones that settle this case's open points.
+      - Ask for the document that replaces each assumption stated in the case summary.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to confirm the banker's current coverage before login.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed in writing before paying login, valuation or legal fees.
+      - Give the next steps in order - property screening, income documents, then the lender's quote.
+      - Give the planning TAT and say it starts from a complete file.
+
+calculations:
+  - {id: loan.emi, show: "The EMI for the requested amount and tenure, as an illustration until a lender quotes.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR after the requested loan, against the assumed FOIR limits.", when: ""}
+  - {id: loan.foir_grid, show: "The EMI the income allows and the FOIR at each assumed limit.", when: ""}
+  - {id: loan.required_income, show: "The monthly income the requested loan needs at the assumed FOIR limit.", when: "the requested amount is above what the income supports"}
+  - {id: income.itr_net_profit, show: "The monthly income recognised from ITR net profit; incomplete years are left out unless the lender accepts them.", when: "self-employed"}
+  - {id: loan.tenure_by_age, show: "The longest tenure the age allows, with the retirement age used.", when: ""}
+  - {id: loan.ltv.lower_of, show: "LTV on the lower of the agreement value and the valuation.", when: "purchase"}
+  - {id: loan.min_property_value, show: "The property value the loan needs at each assumed LTV, and the own contribution at each.", when: "the property value is not yet known"}
+  - {id: loan.own_contribution, show: "The customer's own contribution and any funding gap, with stamp duty and fees.", when: "purchase or construction"}
+  - {id: construction.stage_shortfall, show: "The funding gap at each construction stage.", when: "construction"}
+  - {id: loan.bt_savings, show: "Interest saved by moving, against the cost of moving.", when: "balance transfer"}
+  - {id: loan.top_up, show: "The top-up the property and income allow after the transfer.", when: "top-up"}
+  - {id: loan.indicative, show: "The indicative amount as the lowest of income, product cap, collateral and policy limits, naming the limit that binds.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender's place by what the rules engine matched - income programme, property type, credit filters.
+  - Say why the second and third lenders are back-ups (another income method, location coverage, property acceptance).
+  - Give each lender that does not fit its exact reason (property stage, profile, a policy cap).
+  - Suggest approaching two or three lenders in parallel, each asked to confirm the open points in writing.
+
+decisive_points:
+  - "Income: salary slips or ITRs must agree with bank credits; the settling evidence is the documents behind the income the calculation used."
+  - "Existing EMIs: the correct EMI of every running loan, and closure proof for any loan to be ignored."
+  - "Age and tenure: the retirement age, or for professionals the age the lender accepts, decides the tenure."
+  - "Property: title, approvals, completion or occupancy and the valuation decide the loan the property supports."
+  - "Credit history: DPD, settlements and bureau remarks, settled by the full bureau report and closure letters."
+  - "BT and top-up: the repayment track on the existing loan and an accepted end use for the top-up."
+
+red_flags:
+  - Income stated without saying whether it is gross or net, monthly or annual.
+  - Bank credits well below the stated income with no explanation.
+  - A property whose use, zoning or approval does not match a home loan.
+  - A settlement or write-off mentioned in passing or not at all.
+  - Outstanding amounts given for running loans but no EMIs.
+  - A balance transfer without the existing loan's repayment track.
+
+cautions:
+  - Do not assume a tenure beyond the retirement age without the employer's or the lender's confirmation.
+  - Do not treat the construction cost as the valuation.
+  - Do not present the assumed rate as a lender's quote; ask for a written, case-specific offer.
+  - Do not assume a top-up is allowed on the combined value without a fresh valuation.
+
+document_categories:
+  - category: KYC
+    items: [PAN and accepted ID for every applicant, Address proof, Photographs]
+  - category: Income (salaried)
+    items: [Latest salary slips, Salary-account statements, Form 16 or ITR acknowledgements, Retirement-age confirmation where tenure depends on it]
+  - category: Income (self-employed)
+    items: [ITR acknowledgements with computation for completed years, Audited financials and tax-audit report where applicable, Business registration, Business and personal bank statements]
+  - category: Existing loans
+    items: [Sanction letters, Loan account statements, Closure letters for loans to be ignored]
+  - category: Property
+    items: [Agreement or draft sale deed and title chain, Approved plan and permissions, Completion or occupancy certificate where applicable, Tax receipts, Seller or builder KYC]
+  - category: Own contribution
+    items: [Proof of funds, Receipts for payments already made, Stage-wise payment plan for construction]
+  - category: Balance transfer and top-up
+    items: [Existing loan statement and foreclosure letter, List of original documents held by the lender, End-use declaration for the top-up]
+
+exemplars:
+  - section: case_summary
+    text: "{requested_amount} looks affordable on the stated income, but approval depends on the property's approvals and a clean credit report. I have assumed {income_assumption}. The calculation uses the app's assumed FOIR limits and the longest tenure the customer's age allows; the lender's own limits decide the final amount."
+  - section: suitable_lenders
+    text: "{lender_1} comes first because its programme accepts {customer_profile} and this property type; ask its RM to confirm {open_point_1} in writing. {lender_2} is the back-up if {open_point_2} is not accepted. {lender_3} does not fit: {exclusion_reason}."
+
+tat: {low: 2, high: 4, unit: weeks}

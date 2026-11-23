@@ -1,0 +1,119 @@
+# Report blueprint: personal loans for salaried customers (fresh, BT + top-up, OD / flexi). REPORT_PATTERNS_PROMPT.md,
+# Stage 2. Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin
+# approves this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: personal_loan
+kind: product
+version: 1
+title: Personal loan assessment report
+loan_types: [Personal Loan]
+profiles: [Salaried]
+source_cases: [17, 19, 20, 28, 29, 30, 31, 32, 33]
+target_tokens: 1250
+
+opening:
+  - State in one line whether the salary supports the loan and what still depends on credit acceptance.
+  - Say who the customer is - employer category, experience - and what they need (fresh loan, BT with top-up, OD or flexi).
+  - State every assumption about an unclear input - net or gross salary, how card dues are counted, whether a loan closes.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line separating affordability from credit concerns.
+      - Name the customer's employment, employer category and the facility needed.
+      - State the assumptions about unclear inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the two to five points that decide the outcome, each with why it matters and the evidence that settles it - a document, a statement, a bureau line, a banker's confirmation.
+      - Add the block of each issue module the case shows (adverse credit, card utilisation, balance transfer, retirement-linked tenure).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this salary.
+      - For BT with top-up, show the position before and after the loans that will close, and say the lender must accept the closure.
+      - For OD or flexi, explain that an interest-only payment does not by itself show eligibility.
+      - Where cards exist, say how card dues were counted and how that moves FOIR.
+      - Say that the FOIR limits and the rate are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first two or three lenders fit.
+      - Name the lenders that do not fit and the single rule that blocks each.
+      - Offer structuring options - a smaller amount, a longer tenure where allowed, a BT that replaces an EMI, a top-up from the current lender first, a term loan instead of an OD.
+  - id: documents_required
+    blocks:
+      - List documents for this case's deciding issues - repayment history, closure of the BT loan, card statements, bounces.
+      - Add documents that strengthen an exception - employment continuity, confirmation of service, retirement age.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and suggest opening with the verdict, the assumptions and the two or three checks needed from credit.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - List what to confirm before any login fee - the FOIR limit used, employer acceptance, BT seasoning, the OD's repayment method, how card dues count, tenure by age.
+      - Suggest one targeted pre-screen with the first lender before a single formal login; several logins at once add enquiries.
+      - Give the planning TAT.
+
+calculations:
+  - {id: income.eligible, show: "The monthly income the lender can count.", when: ""}
+  - {id: loan.counted_obligations, show: "The running EMIs and card dues that count, and the ones that close.", when: "there are running loans or cards"}
+  - {id: loan.emi, show: "The EMI for the requested amount and tenure.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR after the requested loan, against the assumed FOIR limits.", when: ""}
+  - {id: loan.foir_grid, show: "The EMI the salary allows and the loan it supports at each assumed FOIR limit.", when: ""}
+  - {id: loan.max_by_foir, show: "The largest loan the salary supports at the assumed FOIR limit.", when: "the amount asked is above it"}
+  - {id: card.utilisation, show: "Card outstanding against the card limits.", when: "card use is material"}
+  - {id: loan.bt_savings, show: "What moving the existing loan saves against what it costs.", when: "balance transfer"}
+  - {id: loan.top_up, show: "The top-up the salary allows after the transfer.", when: "top-up"}
+  - {id: loan.tenure_by_age, show: "The tenure the retirement age allows.", when: "retirement is near"}
+  - {id: loan.interest_only, show: "The interest-only payment on a fully used OD, beside the amortising EMI.", when: "OD or flexi"}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender by employer acceptance, FOIR and tenure room, and comfort with the main exception.
+  - Present the second and third lenders as alternative routes - a longer tenure, BT with top-up, or OD and flexi.
+  - Give each lender that does not fit the single rule that blocks it - current-company vintage, BT seasoning, score band.
+
+decisive_points:
+  - "The FOIR limit: settled by the banker's confirmation, against the income and obligations the app counted."
+  - "Employer category: settled by the lender's employer list or a written credit confirmation."
+  - "Repayment history: settled by the full bureau report, settlement or closure letters, and clean conduct since."
+  - "BT seasoning and closure: settled by the existing loan's statement and foreclosure letter, and the new lender's seasoning rule."
+  - "Banking conduct: settled by six months of statements showing bounce reasons and balances on due dates."
+  - "Card dues: settled by the latest card statements and the lender's method of counting them."
+  - "Tenure by age: settled by date of birth and the employer's retirement age."
+
+red_flags:
+  - Salary given without saying whether it is gross or take-home.
+  - An EMI total that may or may not include the loan to be transferred.
+  - A current overdue on a loan or card not mentioned.
+  - Several recent enquiries with no matching new loans.
+  - Bounces with no explanation or no statements.
+  - Current-company vintage below the usual minimum without proof of continuity.
+  - A tenure that runs past the retirement age.
+
+cautions:
+  - Do not promise approval when FOIR fits but repayment history or banking needs an exception.
+  - For BT with top-up, remove only the EMIs of accounts that will actually close.
+  - Clarify whether a top-up figure is fresh cash or the total including the transfer.
+  - When card dues are assumed, say so and ask the banker to confirm the method before any fee.
+
+document_categories:
+  - category: KYC
+    items: [PAN, Aadhaar or accepted address proof, Photographs]
+  - category: Income and employment
+    items: [Last three salary slips, Six months of salary-account statements, Appointment or confirmation letter, Form 16 where asked, PF history where continuity needs support]
+  - category: Existing loans and cards
+    items: [Statements of every running loan and card, Closure letters for closed accounts]
+  - category: Credit history
+    items: [Full bureau report, Explanation with evidence for each DPD or bounce, Settlement or closure letters]
+  - category: Balance transfer and top-up
+    items: [Existing sanction letter, Repayment statement, Foreclosure letter]
+
+exemplars:
+  - section: case_summary
+    text: "{verdict}: {customer_profile} working with a {employer_category} wants {product_type}. I have assumed the salary of {net_salary} is take-home and that card dues count at {card_method}. The salary supports the EMI at the assumed FOIR limit, but {credit_concern} will decide whether lenders accept the case."
+  - section: what_decides
+    text: "Whether {dpd_summary} is acceptable decides which lenders will look at this case; the full bureau report and the account statements settle it. Whether {emis_to_close} actually close decides the FOIR after the transfer; the foreclosure letter and the new lender's acceptance settle that."
+
+tat: {low: 2, high: 5, unit: working days}

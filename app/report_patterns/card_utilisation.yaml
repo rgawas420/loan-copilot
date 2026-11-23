@@ -1,0 +1,46 @@
+# Issue module: high credit card utilisation. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model pass from
+# redacted build cases, edited by hand; used only once an admin approves this version.
+id: card_utilisation
+kind: module
+version: 1
+title: High credit card utilisation
+heading: Why the card utilisation affects eligibility
+applies_to: [all]
+source_cases: [20, 28, 31, 60, 65, 72, 83]
+triggers:
+  - '\b(card|credit) utili[sz]ation\b'
+  - '\bcard (outstanding|dues|balance)\b'
+  - '\bmaxed[- ]?out\b'
+  - '\brevolv(e|ing)\b'
+case_rules: [card_dues > 0, card_limit present]
+why_it_matters:
+  - Lenders read high utilisation as cash-flow stress even without any DPD.
+  - Many count a notional obligation for card dues in FOIR, which can cut eligibility sharply.
+  - Some lenders ask for limits to be reduced or cards closed before sanction.
+lender_checks:
+  - Card limits, current outstanding and the trend over recent statements.
+  - Whether the customer pays in full or carries a balance, and any card EMIs.
+  - Whether card EMIs are already inside the existing EMIs given.
+  - Any overlimit or late payment and how it was cleared.
+evidence:
+  - Recent statements of every card.
+  - Bank statements for the same months.
+  - Confirmation of any limit reduction or card closure.
+effect:
+  - The counted obligations may rise by the lender's card formula and lower the loan the income supports.
+  - FOIR after the loan can pass the assumed limit and push the case to a smaller amount or another lender.
+structuring_options:
+  - Check whether card EMIs are already in the existing EMIs, so nothing is counted twice.
+  - Reduce limits or close little-used cards before login, with proof.
+  - Convert a revolving balance to a term EMI when that improves FOIR.
+  - Refresh the statements after the change, then log in.
+documents:
+  - Statements of every active card.
+  - Bureau pages showing the card accounts.
+calculations:
+  - {id: card.utilisation, show: "Card outstanding against the card limits.", when: ""}
+  - {id: loan.counted_obligations, show: "The obligations including the card dues as the assumed method counts them.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR after the loan with the card dues counted.", when: ""}
+exemplar:
+  section: what_decides
+  text: "The cards are {card_utilisation} used. Lenders may count a notional obligation on the balance, which moves FOIR from {foir_before} to {foir_with_cards}. Confirm whether the customer pays in full and whether card EMIs are already inside {existing_emi}; reducing limits or closing little-used cards before login, with fresh statements, would help."

@@ -606,3 +606,115 @@ def net_revenue(loan_amount: float, payout_pct: Optional[float], share_pct: Opti
     if clawback_months:
         r.warnings.append(f"clawback applies if the loan closes or transfers within {clawback_months} months")
     return r
+
+
+# ------------------------------------------------------------------ report scenarios (REPORT_PATTERNS_PROMPT.md, Stage 3)
+# The examples show a figure at several assumed limits ("at 50%, 60% and 70% FOIR"). The limits are never invented
+# here: the caller passes the matched lender's own limit or the admin assumptions table's grid
+# (app/services/report_assumptions.py), and every row names the limit it used.
+
+def _as_list(values) -> list:
+    return [values] if isinstance(values, (int, float)) else list(values or [])
+
+
+def _limits(values, low: float, high: float) -> Optional[List[float]]:
+    """The limits as fractions, sorted and de-duplicated; None when one is out of range. A single number is one limit
+    (Document Chat's planner passes one figure per input)."""
+    if isinstance(values, (int, float)):
+        values = [values]
+    try:
+        out = sorted({float(x) for x in values})
+    except (TypeError, ValueError):
+        return None
+    return out if out and all(low < x <= high for x in out) else None
+
+
+def foir_grid(monthly_income: Optional[float], existing_emi: Optional[float], principal: Optional[float],
+              roi_pct: Optional[float], years: Optional[float], limits: Sequence[float]) -> Result:
+    """FOIR after the requested loan, and at each FOIR limit: the EMI room it leaves and the loan that room supports,
+    and whether the requested loan fits. The headline value is the FOIR after the requested loan."""
+    f = "(Existing EMIs + EMI of the requested loan) ÷ Net monthly income; at each limit, room = Income × limit − Existing EMIs"
+    inputs = dict(monthly_income=monthly_income, existing_emi=existing_emi, principal=principal, roi=roi_pct,
+                  years=years, limits=_as_list(limits))
+    if bad := _positive("FOIR at assumed limits", f, inputs, monthly_income=monthly_income, principal=principal,
+                        years=years):
+        return bad
+    if roi_pct is None or roi_pct < 0 or (existing_emi or 0) < 0:
+        return _missing("FOIR at assumed limits", f, ["rate 0 or more, existing EMIs not negative"], inputs)
+    grid = _limits(limits, 0, 1)
+    if grid is None:
+        return _missing("FOIR at assumed limits", f, ["FOIR limits between 0 and 100%"], inputs)
+    existing = existing_emi or 0
+    new_emi = emi(principal, roi_pct, years)
+    post = (existing + new_emi) / monthly_income
+    r = Result("FOIR at assumed limits", round(post, 4), f, inputs,
+               rows=[("EMI of the requested loan", rupees(new_emi)), ("Existing EMIs", rupees(existing)),
+                     ("FOIR after the requested loan", _pct(post))])
+    for lim in grid:
+        room = max(monthly_income * lim - existing, 0)
+        loan = emi_to_principal(room, roi_pct, years) if room else 0
+        fits = "fits" if post <= lim + 1e-9 else "does not fit"
+        r.rows.append((f"At {_pct(lim)} FOIR", f"EMI room {rupees(room)}; loan {rupees(loan)}; requested loan {fits}"))
+    r.assumptions.append("FOIR limits: " + ", ".join(_pct(x) for x in grid) + " (assumed unless the lender's own)")
+    if existing_emi is None:
+        r.warnings.append("existing EMIs not given: none deducted")
+    return r
+
+
+def dscr_required_cash(principal: Optional[float], roi_pct: Optional[float], years: Optional[float],
+                       existing_emi: Optional[float], min_dscr: Optional[float]) -> Result:
+    """The cash flow available for debt service that the EMIs (existing plus the requested loan's) need at a DSCR
+    floor: a year's debt service × the floor. Headline value: the yearly cash flow needed."""
+    f = "(EMI of the requested loan + Existing EMIs) × 12 × DSCR floor"
+    inputs = dict(principal=principal, roi=roi_pct, years=years, existing_emi=existing_emi, min_dscr=min_dscr)
+    if bad := _positive("Cash flow needed at the DSCR floor", f, inputs, principal=principal, years=years,
+                        min_dscr=min_dscr):
+        return bad
+    if roi_pct is None or roi_pct < 0 or (existing_emi or 0) < 0:
+        return _missing("Cash flow needed at the DSCR floor", f, ["rate 0 or more, existing EMIs not negative"], inputs)
+    new_emi = emi(principal, roi_pct, years)
+    service = (new_emi + (existing_emi or 0)) * 12
+    need = service * min_dscr
+    r = Result("Cash flow needed at the DSCR floor", round(need), f, inputs,
+               rows=[("EMI of the requested loan", rupees(new_emi)), ("Existing EMIs", rupees(existing_emi or 0)),
+                     ("Debt service in a year", rupees(service)), ("DSCR floor", _ratio(min_dscr)),
+                     ("Cash flow needed in a year", rupees(need)), ("Cash flow needed a month", rupees(need / 12))])
+    r.assumptions.append(f"DSCR floor {_ratio(min_dscr)} (assumed unless the lender's own)")
+    if existing_emi is None:
+        r.warnings.append("existing EMIs not given: none included")
+    return r
+
+
+def min_property_value(loan: Optional[float], ltvs: Sequence[float]) -> Result:
+    """The property value a loan needs at each LTV, and the own contribution at that value (before stamp duty and
+    other costs). Headline value: the lowest property value that works, at the highest LTV given."""
+    f = "Loan ÷ LTV; own contribution = property value − loan"
+    inputs = dict(loan=loan, ltvs=_as_list(ltvs))
+    if bad := _positive("Property value needed", f, inputs, loan=loan):
+        return bad
+    grid = _limits(ltvs, 0, 1)
+    if grid is None:
+        return _missing("Property value needed", f, ["LTVs between 0 and 100%"], inputs)
+    r = Result("Property value needed", round(loan / grid[-1]), f, inputs, rows=[("Loan", rupees(loan))])
+    for lim in reversed(grid):
+        value = loan / lim
+        r.rows.append((f"At {_pct(lim)} LTV", f"property value {rupees(value)}; own contribution {rupees(value - loan)}"))
+    r.assumptions.append("LTVs: " + ", ".join(_pct(x) for x in grid) + " (assumed unless the lender's own)")
+    r.assumptions.append("own contribution excludes stamp duty, registration and other costs")
+    return r
+
+
+def card_utilisation(outstanding: Optional[float], limit: Optional[float]) -> Result:
+    """Credit card outstanding against the card limits (all cards together)."""
+    f = "Card outstanding ÷ Card limits"
+    inputs = dict(outstanding=outstanding, limit=limit)
+    if outstanding is None or outstanding < 0:
+        return _missing("Card utilisation", f, ["card outstanding (0 or more)"], inputs)
+    if bad := _positive("Card utilisation", f, inputs, limit=limit):
+        return bad
+    v = outstanding / limit
+    r = Result("Card utilisation", round(v, 4), f, inputs,
+               rows=[("Card outstanding", rupees(outstanding)), ("Card limits", rupees(limit)), ("Utilisation", _pct(v))])
+    if v > 1:
+        r.warnings.append("outstanding is above the limit: check the figures, or the card is over its limit")
+    return r

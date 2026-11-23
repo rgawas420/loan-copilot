@@ -1,0 +1,114 @@
+# Report blueprint: education loans for courses in India. REPORT_PATTERNS_PROMPT.md, Stage 2.
+# Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin approves
+# this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: education_domestic
+kind: product
+version: 1
+title: Domestic education loan assessment report
+loan_types: [Education Loan]
+profiles: [Student with a salaried co-borrower, Student with a self-employed co-borrower]
+source_cases: [49, 52, 54, 59, 101, 103]
+target_tokens: 1250
+
+opening:
+  - Open with a one-line verdict on what looks supportable and the one condition that decides it.
+  - Say who the student and co-borrowers are, the course and institute, the admission status and whether collateral is offered.
+  - State every assumption about an unclear input - net or gross income, the course's full name, the fee breakup, whether interest is paid during the course.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line and the main condition.
+      - Name the student, the course, the admission status, the co-borrower and the collateral position in one or two lines.
+      - State the assumptions about unclear inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the two to five open points that decide approval, each with why it matters and the evidence that settles it.
+      - Always cover the exact institute and programme, and whether the lender's education scheme covers it and its admission route.
+      - Cover how the co-borrower's income will be recognised when it is not salary.
+      - Add the block of each issue module the case shows (co-borrower income, adverse credit, retired co-borrower).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this family.
+      - Separate the documented course costs from anything else asked for; only documented costs are financed.
+      - Explain that interest not paid during the course is added to the loan and raises the EMI later.
+      - Say that the FOIR limit and the rate are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first two lenders fit this institute, route and income.
+      - Name the lenders that do not fit and the single reason (programme format, quota, the amount needing collateral).
+      - Offer structuring options - a smaller amount within documented costs, another earning co-borrower, collateral for a larger amount, paying interest during the course.
+  - id: documents_required
+    blocks:
+      - List documents by category - student, admission and costs, co-borrower income, existing loans, collateral if offered.
+      - Ask for the official fee schedule and breakup; never finance a payment demanded by an intermediary without it.
+      - Ask for the document that replaces each assumption stated in the case summary.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to confirm the banker covers the student's home city and this institute.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed in writing before any login or valuation fee - institute and programme eligibility, the income method, collateral need.
+      - Give the next steps in order and the planning TAT.
+
+calculations:
+  - {id: education.funding_need, show: "The documented costs by head, the own contribution and the amount to finance.", when: ""}
+  - {id: education.moratorium_interest, show: "Interest during the course and grace period, and the balance when repayment starts.", when: ""}
+  - {id: education.repayment, show: "The EMI after the moratorium over the tenure used.", when: ""}
+  - {id: loan.post_loan_foir, show: "The co-borrower's FOIR once the education EMI starts, against the assumed FOIR limits.", when: ""}
+  - {id: loan.foir_grid, show: "The EMI the co-borrower's income allows at each assumed FOIR limit.", when: ""}
+  - {id: education.max_loan, show: "The loan the income supports after the moratorium.", when: "the amount asked strains the income"}
+  - {id: loan.margin_money, show: "The own contribution the scheme's margin requires.", when: "a margin applies"}
+  - {id: loan.tenure_by_age, show: "The tenure the oldest co-borrower's age allows.", when: "a co-borrower is near retirement"}
+  - {id: loan.ltv_cap, show: "The loan the offered collateral supports.", when: "collateral is offered"}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender by institute and scheme fit and how ready the documents are.
+  - Present the second lender as a parallel pre-screen with its deciding condition.
+  - Give each lender that does not fit one reason - quota, programme format, or the need for security.
+
+decisive_points:
+  - "The exact institute, campus and programme format: settled by the admission letter, the approved fee schedule and the institute's recognition."
+  - "Admission route and quota: settled by the admission category and the lender confirming its scheme covers it."
+  - "The co-borrower's income: settled by ITRs or salary documents, bank statements, or the alternative proof the lender accepts."
+  - "Interest during the course: settled by the lender's terms and the family's plan to pay or add it to the loan."
+  - "Collateral, when needed: settled by title documents, existing charges and the valuation."
+  - "Credit history of every co-borrower: settled by full bureau reports and closure letters."
+
+red_flags:
+  - Costs for a management quota that the official fee schedule does not show.
+  - Declared income with little or inconsistent banking and no accepted proof.
+  - Executive, part-time or hybrid programmes not yet confirmed as eligible.
+  - Living or job-search costs after the course presented as education costs.
+  - A co-borrower close to retirement relied on for the whole tenure.
+
+cautions:
+  - Do not assume the institute's name alone makes the programme eligible.
+  - Do not include a payment demanded by an intermediary without official documents and the lender's acceptance.
+  - Do not count a stipend or part-time income without written confirmation.
+
+document_categories:
+  - category: Student
+    items: [KYC and age proof, Mark sheets and entrance results, Bureau report if the student has credit history]
+  - category: Admission and costs
+    items: [Admission letter with the admission category, Official fee schedule and breakup, Hostel and living-cost documents where the scheme allows them]
+  - category: Co-borrower income
+    items: [KYC, ITRs with computation or salary slips and Form 16, Six to twelve months of bank statements, Proof of business or farm income where relevant]
+  - category: Existing loans
+    items: [Loan statements with outstanding and tenure, Closure letters for loans that are closed]
+  - category: Collateral if offered
+    items: [Title documents and existing charge details, Valuation and legal report as the lender asks]
+
+exemplars:
+  - section: case_summary
+    text: "{requested_amount} looks affordable on {co_borrower_role}'s income, subject to the lender accepting that income and approving the exact college and course. I have assumed {course_assumption} and that {income_assumption}. The EMIs below assume the balance when repayment starts, including interest not paid during the course."
+  - section: suitable_lenders
+    text: "Start with {lender_1}, whose scheme covers {admission_route} without collateral up to its limit; ask its RM to confirm {open_point}. Screen {lender_2} in parallel. {lender_3} does not fit while {exclusion_reason}."
+
+tat: {low: 2, high: 3, unit: weeks}

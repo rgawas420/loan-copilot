@@ -1,0 +1,58 @@
+# Issue module: property legal, zoning and ownership. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model
+# pass from redacted build cases, edited by hand; used only once an admin approves this version.
+id: property_legal
+kind: module
+version: 1
+title: Property legal, zoning and ownership
+heading: Why the property's title, zoning and ownership decide this case
+applies_to: [home_loan, lap, business_loan, education_abroad, education_domestic]
+source_cases: [1, 12, 35, 36, 45, 48, 53, 70, 93, 102]
+triggers:
+  - '\bna\b (property|plot|order|land)'
+  - '\bnon[- ]agricultural\b'
+  - '\bsheti\b'
+  - '\bgaothan\b|\bgram\s*panchayat\b'
+  - '\bagricultural (land|property|plot)\b'
+  - '\bchange of (land )?use\b'
+  - '\b(school|college|hospital|institutional) (property|building|premises)\b'
+  - '\bhuf\b'
+  - '\btrust deed\b|\b(public|charitable|educational) trust\b|\bcharity commissioner\b'
+  - '\btitle (chain|dispute|issue)\b|\bencumbrance\b|\bmutation\b|7/12'
+  - '\bno (oc|occupancy|completion)\b|\bunapproved\b|\blayout approval\b|\bzon(e|ing)\b'
+case_rules: [legal_category present, ownership_proof present]
+why_it_matters:
+  - Lenders fund only property that can be mortgaged, with a clear title, a permitted use and the needed approvals.
+  - When zoning, title or the form of ownership is not acceptable, the amount, the product or the lender can change.
+  - Clearing it early avoids a decline after paying for valuation and legal.
+lender_checks:
+  - A clear, continuous title chain with no conflicting rights.
+  - Zoning and land use, and the conversion or change-of-use order where one is needed.
+  - Sanctioned plans, completion or occupancy papers and tax records.
+  - For an HUF, trust or society, the power to borrow and mortgage and the resolutions or permissions needed.
+  - Existing charges, and whether every co-owner will sign the mortgage.
+evidence:
+  - A title search and encumbrance report from the lender's empanelled advocate.
+  - The zoning certificate and any conversion order.
+  - Sanctioned plans and completion or occupancy papers.
+  - Land records and mutation entries.
+  - For an HUF, the declaration and the list of coparceners; for a trust or society, the deed or bylaws and resolutions.
+effect:
+  - The property may support less, or nothing, until the conversion, approvals and title are proven.
+  - Some lenders do not accept HUF, trust or institutional property; the shortlist may change.
+  - A use that does not match the zoning may need another product or other collateral.
+structuring_options:
+  - Offer other collateral with clear title, conversion and approvals.
+  - Get the conversion order, use permission and completion papers before login.
+  - Bring every owner in as co-applicant or guarantor where the lender requires it.
+  - For an HUF, trust or society, get the borrowing and mortgage resolutions and any authority's permission first.
+documents:
+  - Title chain and land records.
+  - Zoning certificate and conversion order.
+  - Sanctioned plans and completion or occupancy papers.
+  - Constitution documents and resolutions of an HUF, trust or society.
+calculations:
+  - {id: loan.ltv_cap, show: "What the property supports once accepted, after any existing charge.", when: ""}
+  - {id: loan.min_property_value, show: "The value the loan needs at each assumed LTV.", when: "the value is not yet known"}
+exemplar:
+  section: what_decides
+  text: "The property offered is {zone_status} and owned by {ownership_form}. Until the title chain, the permitted use and {key_permission} are confirmed, lenders may not treat it as mortgageable. Get a clean legal report and {key_permission} before paying for valuation; otherwise use {alternate_collateral}."

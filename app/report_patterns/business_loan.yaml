@@ -1,0 +1,136 @@
+# Report blueprint: unsecured business loans (fresh, BT + top-up, with an OD). REPORT_PATTERNS_PROMPT.md, Stage 2.
+# Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin approves
+# this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: business_loan
+kind: product
+version: 1
+title: Unsecured business loan assessment report
+loan_types: [Business Loan]
+profiles: [Self-Employed Business, Self-Employed Professional]
+source_cases: [1, 38, 39, 40, 41, 43, 44, 45, 61, 62, 63, 64, 65, 66, 68, 95, 97, 98, 99]
+target_tokens: 1450
+
+opening:
+  - Open with a one-line verdict on what looks supportable and what is not yet, and name the route asked for (fresh loan, BT with top-up, OD).
+  - State every uncertainty as an assumption - the income basis, the tenure wanted, how much of an OD will be used, whether the BT closes the old loan.
+  - Never promise eligibility; say what the documents and the reconciliations must show first.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line - supportable subject to evidence, or worth only a pre-screen because of named hurdles.
+      - Say who the customer is - constitution, activity, vintage - and what they want.
+      - List the assumptions about unclear inputs that change serviceability, tenure or route.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the two to five points that decide sanction, most decisive first.
+      - For each point, explain why it matters to income, FOIR or DSCR, or programme eligibility.
+      - For each point, name the evidence that settles it - statement periods, a reconciliation, a repayment schedule, a lender's written confirmation.
+      - Add the block of each issue module the case shows (adverse credit, income mismatch, balance transfer and so on).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this business.
+      - Say that the app works out the income-based and banking-based amounts and that the lowest applicable cap decides.
+      - Say that the FOIR limits, the DSCR floor and the rate are assumptions until the chosen lender confirms its own.
+      - Separate turnover from profit; a large turnover is not repayment income.
+      - For an OD, explain the difference between paying only interest and reducing the limit, and how the app treats a fully used limit.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first two or three lenders fit this profile and route.
+      - Name the lenders that do not fit, each with its single deciding reason.
+      - Offer structuring options when the case is tight - a smaller ticket, a longer tenure, a co-applicant or guarantor, closing a loan first, or a secured working-capital, machinery or invoice route.
+  - id: documents_required
+    blocks:
+      - List documents by category, and add a reconciliation pack wherever GST, ITR and banking disagree.
+      - Add the bureau and bounce clarifications when repayment conduct is an issue.
+      - For a BT or an OD, add the foreclosure letters, repayment schedules, sanction copies and stock or debtor statements.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to confirm the banker's current coverage before sharing customer data.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - List what to get confirmed before any login fee - the income method accepted, the deciding exceptions, BT seasoning, OD eligibility and the net amount the customer will receive.
+      - Give the next steps in order - missing statements, reconciliations, closure letters, the lender's in-principle view.
+      - Give the planning TAT and say it depends on a complete file and on exception approvals.
+
+calculations:
+  - {id: eligibility.bl, show: "The indicative amount by the income and banking methods; the lowest applicable cap decides.", when: ""}
+  - {id: loan.emi, show: "The EMI for each structure the partner asked about.", when: ""}
+  - {id: loan.counted_obligations, show: "The running EMIs that count, and the ones that close with this loan.", when: "there are running loans"}
+  - {id: loan.post_loan_foir, show: "FOIR after the requested loan, against the assumed FOIR limits.", when: "an income method is used"}
+  - {id: loan.foir_grid, show: "The EMI the income allows and the FOIR at each assumed limit.", when: "an income method is used"}
+  - {id: ratio.dscr, show: "DSCR from the financials and repayment schedules, against the lender's DSCR floor.", when: "financial statements are available"}
+  - {id: loan.dscr_required_cash, show: "The yearly and monthly cash flow the EMIs need at the DSCR floor.", when: "financial statements are available"}
+  - {id: income.itr_net_profit, show: "Monthly income from ITR profit, with add-backs only where documents support them.", when: "an ITR method is used"}
+  - {id: banking.abb.daily, show: "The ABB, as liquidity support only; ABB is not income.", when: "bank statements are given"}
+  - {id: banking.bto.adjusted, show: "Banking turnover after removing transfers, loan credits and non-business items, to compare with GST and ITR.", when: "turnover figures disagree or there are several accounts"}
+  - {id: loan.banking_emi, show: "The EMI a banking-surrogate programme allows from the verified credits.", when: "a banking surrogate is used"}
+  - {id: loan.bt_savings, show: "What moving saves against what it costs.", when: "balance transfer"}
+  - {id: loan.net_disbursal, show: "What the customer receives after closures, fees and conditions.", when: "BT with top-up, or an added OD"}
+  - {id: ratio.cc_utilisation, show: "How much of the existing OD or CC limit is in use.", when: "an OD or CC exists or is asked for"}
+  - {id: loan.indicative, show: "The indicative amount as the lowest applicable cap, naming the cap that binds.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender by programme fit, location coverage, the income method it allows and its tolerance for this case's exceptions.
+  - Give the second and third lenders one clear reason each.
+  - Give each lender that does not fit one deciding policy reason, not general criticism.
+  - Suggest asking two or three lenders for an in-principle view on the deciding points before any login fee.
+
+decisive_points:
+  - "Profit against obligations: settled by ITRs with computation, repayment schedules of running loans, and which loans close."
+  - "GST, ITR and banking agreeing: settled by the adjusted banking turnover and a CA reconciliation for the same periods."
+  - "DPD and bounces: settled by the full bureau report, loan statements and return memos with proof they were cleared."
+  - "Negative or thin capital: settled by capital and current-account ledgers and proof of any capital brought in."
+  - "BT with top-up: settled by foreclosure letters, the remaining tenure and the lender's seasoning rule."
+  - "OD need: settled by OD or CC statements and stock and debtor ageing."
+  - "The business activity: whether the lender's programme accepts it, and the end use."
+  - "Partners or directors: every owner's bureau report and the lender's rule on who must co-sign."
+
+red_flags:
+  - High banking turnover with low or unverified profit.
+  - Late GST filings, or wide gaps between GST, ITR and banking.
+  - Several bank accounts with statements missing or heavy transfers between them.
+  - Recent DPD, or repeated NACH or cheque returns.
+  - Negative capital or large drawings with no explanation.
+  - An OD used to the limit with weak receivables.
+  - A top-up asked for without saying whether the BT closes the existing loans.
+  - One customer giving most of the revenue, or a key contract ending soon.
+  - Cash-heavy deposits without invoices or ledgers behind them.
+
+cautions:
+  - Do not treat ABB as income; it only shows liquidity.
+  - Do not drop an EMI from FOIR until the closure is a disbursement condition.
+  - Do not count customer advances or pass-through credits as revenue.
+  - Do not add back interest twice when the P&L already shows finance costs.
+  - Do not count a firm's profit twice by giving each partner a separate eligibility.
+  - Do not rely on projected income from an expansion without signed contracts.
+
+document_categories:
+  - category: KYC and business identity
+    items: [PAN and accepted ID and address proof for every applicant, Udyam or other registration, Shop and establishment or trade licence]
+  - category: Banking
+    items: [Twelve months of every operating account, OD or CC statements with limit and interest debits, Platform or POS settlement reports where relevant]
+  - category: Financials and tax
+    items: [Two to three years of ITR with computation and financials, Depreciation and interest schedules, GST returns]
+  - category: Reconciliations
+    items: [Banking to GST to ITR reconciliation for the same periods, A map of cash deposits and transfers between accounts]
+  - category: Existing loans
+    items: [Sanction letters and repayment schedules, Latest statements and foreclosure letters, Proof of timely payment and bounce clarifications]
+  - category: Working capital
+    items: [Stock statement, Debtor and creditor ageing with later collections]
+  - category: Purpose
+    items: [Quotations or estimates for the end use, Contracts or orders behind any projected income, Proof of the customer's own contribution]
+
+exemplars:
+  - section: case_summary
+    text: "Supportable only after the income and banking are reconciled. {customer_profile} wants {requested_amount} as {route_requested}. I have assumed {assumption_income_basis} and that {assumption_bt_closure}. The turnover of {annual_turnover} is not the same as repayment income; the lender will assess the profit after interest, depreciation and tax."
+  - section: what_decides
+    text: "Profit against obligations decides the amount: the running EMIs of {existing_emi} leave {available_emi} at the assumed FOIR limit. The GST and banking gap decides which programme can be used; a CA reconciliation for the same months settles it. The recent bounces decide which lenders will look at the case at all; get the return memos and proof they were cleared."
+
+tat: {low: 5, high: 12, unit: working days}

@@ -1,0 +1,121 @@
+# Report blueprint: education loans for study abroad. REPORT_PATTERNS_PROMPT.md, Stage 2.
+# Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin approves
+# this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: education_abroad
+kind: product
+version: 1
+title: Study-abroad education loan assessment report
+loan_types: [Education Loan]
+profiles: [Student with salaried co-borrowers, Student with self-employed co-borrowers]
+source_cases: [50, 53, 55, 57, 58, 60, 102]
+target_tokens: 1400
+
+opening:
+  - Open with a one-line verdict on what looks supportable and what is not yet.
+  - Say who the student is, the course, university and country, the admission status, the co-borrowers and any collateral.
+  - State every assumption about an unclear input - the full cost, scholarships, whose income counts, the collateral's owner.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line and the conditions that must be cleared.
+      - Name the student, course, university, country, admission status, co-borrowers and collateral in one or two lines.
+      - State the assumptions about unclear inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the few open points that decide approval, each with why it matters and the documents or confirmations that settle it.
+      - Always cover whether the course and university are on the lender's list, and which co-borrower relationships the lender accepts.
+      - Cover the collateral - whether its type is accepted, who owns it, and whether every owner will join.
+      - Add the block of each issue module the case shows (co-borrower income, adverse credit, property legal, retired co-borrower).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this family.
+      - Explain that interest building up during the course raises the EMI and FOIR after it.
+      - Where collateral is offered, say whether its coverage looks short, adequate or comfortable.
+      - Where scholarships or part-year funding apply, explain the funding paths the app worked out.
+      - Say that the FOIR limit, the rate and the collateral limits are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first two or three lenders fit this course, relationship and collateral.
+      - Name the lenders that do not fit, each tied to a deciding point or policy mismatch.
+      - Offer structuring options - a smaller amount, another acceptable co-borrower, closing an EMI, a secured instead of an unsecured route, more collateral, or waiting until a condition is met.
+  - id: documents_required
+    blocks:
+      - List documents by category, and add those that settle this case's open points.
+      - For collateral, ask for ownership, title, encumbrance and consent documents for every co-owner.
+      - Ask for the document that replaces each assumption stated in the case summary.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and suggest opening the conversation with the course, the amount, the co-borrowers, the collateral and the deciding points.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed before any login, valuation or legal fee.
+      - Give the next steps in order, tied to the deciding points and missing documents.
+      - Give the planning TAT and say the visa and the fee due dates set the real deadline.
+
+calculations:
+  - {id: education.funding_need, show: "Total cost, scholarships and own funds, and the amount to finance; full course and first-year paths where they differ.", when: ""}
+  - {id: education.moratorium_interest, show: "Interest building up during the course, and the balance when repayment starts.", when: ""}
+  - {id: education.repayment, show: "The EMI after the moratorium for the amount asked and for the amount the income supports.", when: ""}
+  - {id: income.joint, show: "Combined co-borrower income, and each co-borrower alone where the lender may not accept both.", when: "more than one co-borrower"}
+  - {id: loan.counted_obligations, show: "The obligations that count and the ones left out, and why.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR once the education EMI starts, against the assumed FOIR limits.", when: ""}
+  - {id: loan.foir_grid, show: "The EMI the income allows at each assumed FOIR limit.", when: ""}
+  - {id: loan.stress_foir, show: "FOIR if the rate rises.", when: "the FOIR is close to the limit"}
+  - {id: loan.ltv.lower_of, show: "The collateral's coverage on the lower of its values.", when: "collateral is offered"}
+  - {id: loan.indicative, show: "The indicative amount as the lowest of the income, collateral and product limits.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lender by its fit for the course, the co-borrower relationship and the collateral.
+  - Present the second and third lenders as alternatives with a different acceptance rule or collateral stance.
+  - Give each lender that does not fit a short policy reason - course, relationship, age, collateral type or amount.
+
+decisive_points:
+  - "Course and university eligibility: settled by the admission letter, programme details and the lender's approved list."
+  - "Which co-borrowers count: settled by the lender's written confirmation and each co-borrower's income documents."
+  - "Collateral: settled by ownership documents, every owner's consent, title search, valuation and existing charges."
+  - "Credit events: settled by bureau reports and loan statements with dates and closure proof."
+  - "Repayment after the course: settled by the app's FOIR after the moratorium and any interest the lender wants paid during it."
+  - "An applicant who is a minor, or an elderly owner: settled by the lender's confirmation of who may sign."
+  - "Scholarships and own funds: settled by award letters with renewal conditions and proof of funds."
+
+red_flags:
+  - A course named only by country or subject, without the institution and programme.
+  - The same family-business income counted for two co-borrowers.
+  - An OD or CC limit treated as no obligation.
+  - Jointly owned or third-party collateral without every owner's consent.
+  - Recent bounces or DPD not explained.
+  - Scholarship renewal assumed without its conditions.
+  - An open plot offered as collateral without its conversion and layout orders.
+
+cautions:
+  - Do not assume every relationship is accepted as co-borrower; confirm it for the lender's programme.
+  - Treat the visa as pending until it is issued.
+  - Do not remove an EMI from FOIR because few months remain; remove it after proof of closure.
+  - Owning a house does not mean it can be mortgaged; confirm the owners will offer it.
+
+document_categories:
+  - category: Student and course
+    items: [Admission letter and conditions, Course details and duration, Fee schedule with due dates, Scholarship letters with renewal terms, Mark sheets and test scores, Passport and visa status]
+  - category: Co-borrower income
+    items: [ITRs with computation for two or three years, Salary slips and Form 16, Six to twelve months of bank statements, Business registration and GST returns where relevant]
+  - category: Obligations
+    items: [Statements for every running loan, Credit card statements, OD or CC sanction and statements, Proof of any closure planned before sanction]
+  - category: Collateral
+    items: [Title and link documents, Plan approvals or conversion orders, Tax receipts, KYC and consent of every owner, Existing charge details]
+  - category: Credit and relationship
+    items: [Bureau reports for every applicant, Proof of relationship to the student]
+
+exemplars:
+  - section: case_summary
+    text: "{verdict}. The student needs {requested_amount} for {course} at {university_type}, admission {admission_status}. {co_borrowers} will co-borrow and {collateral_type} owned by {owner_role} is offered. I have assumed {assumptions}. The EMI after the course includes the interest that builds up while studying."
+  - section: suitable_lenders
+    text: "{lender_1} comes first because it accepts {relationship} as co-borrower and {collateral_type} as security; get both confirmed in writing. {lender_2} is the alternative if {condition}. {lender_3} does not fit: {policy_gap}."
+
+tat: {low: 2, high: 4, unit: weeks}

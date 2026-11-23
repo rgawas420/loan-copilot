@@ -1,0 +1,126 @@
+# Report blueprint: loans against property, commercial LAP and lease rental discounting. REPORT_PATTERNS_PROMPT.md,
+# Stage 2. Drafted from the redacted build cases by the one-off model pass, edited by hand. Used only once an admin
+# approves this version (app/services/report_blueprints.py). No figures and no lender names: those come from the app.
+id: lap
+kind: product
+version: 1
+title: Loan against property assessment report
+loan_types: [LAP, LRD]
+profiles: [Self-Employed Business, Self-Employed Professional, Salaried]
+source_cases: [14, 16, 35, 47, 48, 70, 72, 83, 89, 93, 94]
+target_tokens: 1500
+
+opening:
+  - Open with a one-line verdict on what the income and the property support, and what is still conditional.
+  - Say who the customer is, the structure asked for (fresh LAP, BT with top-up, LRD) and the end use.
+  - State every assumption about an unclear input - the income basis, the property's value and use, which loans close.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line covering both the income and the property, and what still decides it.
+      - Describe the customer, the property and the structure asked for in one or two lines.
+      - State the assumptions about missing or conflicting inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the few open points that decide approval, each with why it matters and the evidence that settles it.
+      - Cover the property - title chain, zoning and permitted use, valuation basis, and for LRD the lease and its lock-in.
+      - Cover the income - which income is assessable, which EMIs continue, and whether banking agrees with the financials or GST.
+      - Add the block of each issue module the case shows (property legal, balance transfer, related-party income, adverse credit).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line how each limits the loan.
+      - Explain that the binding amount is the lowest of the income capacity, the property cap and the product limits.
+      - When the inputs are not enough for a formal DSCR, say so and name the schedules needed.
+      - A large property value alone does not make the case eligible when the income binds; say so when it applies.
+      - Say that the FOIR limits, the LTV, the DSCR floor and the rate are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first lenders fit this property type, location and income method.
+      - Name the lenders that do not fit and the policy or structure conflict for each.
+      - Offer structuring options - a smaller amount, a tenure within the age limit, an earning co-applicant, closing a loan, or another product such as LRD or an SME term loan.
+  - id: documents_required
+    blocks:
+      - Give a checklist by category - applicants, income and financials, banking and existing loans, property and legal, end use.
+      - For LRD, add the registered lease, tenant documents and escrow or assignment papers.
+      - Mark the documents that settle the open points listed earlier.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to get written confirmation on the product, location and exceptions before any fee.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed before paying login, valuation or legal fees, tied to the deciding points.
+      - Give the next steps in order - reconcile the income, get confirmations, approach lenders, arrange closures or escrow.
+      - Give the planning TAT and say title, zoning or takeover issues can lengthen it.
+
+calculations:
+  - {id: eligibility.lap, show: "The indicative LAP amount by income and by property, with the cap that binds.", when: "LAP"}
+  - {id: eligibility.lrd, show: "The indicative LRD amount from the eligible rent, the property and the product limits.", when: "LRD"}
+  - {id: income.rental_net, show: "Rent after vacancy, maintenance and tax, the rent the lender can count.", when: "rent is part of the income"}
+  - {id: loan.emi, show: "The EMI for the requested amount and tenure.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR after the requested loan, against the assumed FOIR limits.", when: "an income method is used"}
+  - {id: loan.foir_grid, show: "The EMI the income allows at each assumed FOIR limit.", when: "an income method is used"}
+  - {id: ratio.dscr, show: "DSCR from the financials, against the lender's DSCR floor.", when: "the lender appraises cash flow"}
+  - {id: loan.max_by_dscr, show: "The largest loan the cash flow carries at the DSCR floor.", when: "the lender appraises cash flow"}
+  - {id: loan.ltv.lower_of, show: "LTV on the lower of the agreement value and the valuation.", when: "an agreement value is given"}
+  - {id: loan.ltv_cap, show: "The most the property supports after any existing charge.", when: ""}
+  - {id: loan.min_property_value, show: "The property value the loan needs at each assumed LTV.", when: "the property value is not yet known"}
+  - {id: loan.net_disbursal, show: "What the customer receives after closures and fees.", when: "BT or cash-out"}
+  - {id: loan.indicative, show: "The indicative amount as the lowest applicable cap, naming the cap that binds.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lenders by their fit for the property type, location, income method and structure.
+  - Give each lender that does not fit a short reason - policy, tenure, property type or credit history.
+  - Suggest getting each lender's view on the property before paying for a valuation.
+
+decisive_points:
+  - "Assessable income: settled by audited financials or an accepted surrogate method, matched to banking and GST."
+  - "Running loans and the BT: settled by foreclosure letters and schedules showing which EMIs close."
+  - "Property eligibility and value: settled by the legal report, the permitted use, occupancy papers and the lender's valuation."
+  - "Tenure: settled by the lender's age limit and, for LRD, the remaining lease and lock-in."
+  - "For LRD, the tenant: settled by tenant financials, ownership checks, the rent ledger and the registered lease."
+  - "Bureau and banking exceptions: settled by full bureau reports, return memos and proof of clearance."
+  - "End use of a cash-out: settled by resolutions and a fund-flow plan the lender accepts."
+
+red_flags:
+  - Income given as sales or receipts with no proof of net income.
+  - Outstanding amounts that do not match the BT asked for, or no closure evidence.
+  - A zone or land use that does not fit a mortgage.
+  - For LRD, a remaining lease or lock-in shorter than the tenure asked.
+  - A tenant connected to the borrower, without market-rent or payment-trail evidence.
+  - Banking credits far above GST or books because of transfers or loan inflows.
+
+cautions:
+  - Do not keep a closed loan's EMI in the obligations, and do not drop one that continues.
+  - Do not present a simple income-to-EMI ratio as a formal DSCR.
+  - Do not add the value of future construction to today's collateral unless the lender values it stage by stage.
+  - For LRD, do not assume unsigned renewals or future rent increases.
+  - For LRD, treat TDS as reducing the monthly cash unless the lender accepts otherwise.
+
+document_categories:
+  - category: Applicants and entity
+    items: [PAN and KYC of every applicant and guarantor, Constitution documents and authorisations, Udyam and GST registration]
+  - category: Income and financials
+    items: [ITRs with computation and audited financials for recent years, Provisional accounts where used, Depreciation interest and principal schedules for a DSCR appraisal]
+  - category: Banking and existing loans
+    items: [Statements of every operating and loan-servicing account, Sanction letters repayment schedules and statements, Foreclosure letters and list of documents held for a BT]
+  - category: Property and legal
+    items: [Registered title deeds and title chain with land records, Sanctioned plans and completion or occupancy papers, Tax receipts, Zoning and permitted-use proof]
+  - category: Lease and tenant (LRD)
+    items: [Registered lease and addenda, Tenant acknowledgement and rent ledger, Escrow or assignment documents, Tenant financials and ownership disclosure]
+  - category: End use
+    items: [End-use note and estimates, Proof of own contribution]
+
+exemplars:
+  - section: what_decides
+    text: "Which income counts decides the amount: the bank credits of {monthly_credits} include transfers, so the lender will assess {income_basis}. A CA reconciliation of banking with GST settles it. The property decides the ceiling: its {property_use} must be accepted and valued; the legal report and the lender's valuation settle that."
+  - section: closing
+    text: "Before paying login or valuation fees, get written confirmation from {lender_1} on the property type, the location and how {existing_emi} is treated after the transfer. Then reconcile income and banking, share the property papers and ask {lender_2} for a parallel screening."
+
+tat: {low: 2, high: 6, unit: weeks}

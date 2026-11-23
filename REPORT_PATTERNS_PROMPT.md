@@ -186,6 +186,18 @@ content and claims the app cannot back.
 
 ### Stage 3: calculations the examples use that the app lacks
 
+**Updated after Stage 2 (2026-11-24):** the formula catalogue holds 162 formulas once the formula masters are
+loaded. That includes loan.required_income, loan.stress_emi / stress_foir, loan.bt_savings, loan.top_up,
+loan.tenure_by_age, loan.indicative, education.moratorium_interest and loan.lrd, so the audit's gap list was too
+long. The blueprints ask for only four new ones (`report_blueprints.PLANNED_CALCS`):
+
+- loan.foir_grid;
+- loan.dscr_required_cash;
+- loan.min_property_value;
+- card.utilisation.
+
+The text below is the original plan.
+
 Add only what the audit lists, as deterministic functions with unit tests and the formula masters' "not verified"
 status until an admin verifies them. Likely candidates:
 - FOIR across an income grid, and the income needed at a FOIR limit;

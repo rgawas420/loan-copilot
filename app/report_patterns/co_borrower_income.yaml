@@ -1,0 +1,46 @@
+# Issue module: relying on a co-borrower's or guarantor's income. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the
+# one-off model pass from redacted build cases, edited by hand; used only once an admin approves this version.
+id: co_borrower_income
+kind: module
+version: 1
+title: Co-borrower or guarantor income
+heading: Whose income counts in this case
+applies_to: [all]
+source_cases: [22, 23, 49, 50, 52, 53, 54, 55, 57, 58, 59, 60, 70, 89, 101, 102, 103]
+triggers:
+  - '\b(co-?borrower|co-?applicant|guarantor)s?\b'
+  - '\b(combined|joint|clubbed) income\b'
+case_rules: [co_applicant_income > 0]
+why_it_matters:
+  - Lenders count only documented income from relationships their programme accepts.
+  - If a co-borrower is not accepted or their income is weak, the amount, the tenure or the route can change a lot.
+lender_checks:
+  - Whether the programme accepts this relationship as co-borrower.
+  - Each co-borrower's documented income - salary documents or ITRs with matching bank credits.
+  - Each co-borrower's credit history and running obligations.
+  - Each co-borrower's age and its effect on the tenure.
+  - Whether the product allows incomes to be combined.
+evidence:
+  - KYC and proof of relationship.
+  - Salary slips and Form 16, or ITRs with computation, for each co-borrower.
+  - Bank statements showing the income credits.
+  - Statements of each co-borrower's running loans and cards.
+effect:
+  - If a co-borrower's income is not counted, the loan the income supports falls.
+  - An older co-borrower can shorten the tenure and raise the EMI.
+  - The lender list may move to lenders that accept this relationship, or that want collateral.
+structuring_options:
+  - Add or swap in an earning co-borrower whose income can be documented.
+  - Choose a lender whose programme combines incomes for this relationship.
+  - Offer collateral to move to a secured route.
+  - Ask for a smaller amount that fits the assumed FOIR limit.
+documents:
+  - Relationship proof.
+  - Income documents and bank statements of each co-borrower.
+  - Bureau reports of each co-borrower.
+calculations:
+  - {id: income.joint, show: "Combined income, and each earner alone.", when: ""}
+  - {id: loan.tenure_by_age, show: "The tenure the oldest earner's age allows.", when: ""}
+exemplar:
+  section: what_decides
+  text: "This case relies on {co_borrower_relation}'s income. The amount depends on the lender accepting that relationship and counting {co_borrower_income}; I have assumed both. If it is not accepted, the income alone supports {single_income_amount}, so collateral, a smaller amount or another earner would be needed."

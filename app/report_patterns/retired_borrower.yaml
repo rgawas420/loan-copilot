@@ -1,0 +1,51 @@
+# Issue module: a retired or near-retirement borrower. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model
+# pass from redacted build cases, edited by hand; used only once an admin approves this version.
+id: retired_borrower
+kind: module
+version: 1
+title: Retired or near-retirement borrower
+heading: Why retirement and pension decide the tenure and amount
+applies_to: [all]
+source_cases: [28, 60, 89, 102, 103]
+triggers:
+  - '\bretired\b'
+  - '\bretirement\b'
+  - '\bpension(er)?\b'
+  - '\bfamily pension\b'
+  - '\bsuperannuation\b'
+  - '\bvrs\b'
+case_rules: [age >= 55, retirement_age present]
+why_it_matters:
+  - Most lenders cap the tenure by the age at the end of the loan, and may limit or leave out pension.
+  - If pension continuity is unclear, both the income recognised and the longest tenure fall.
+  - For education loans, the repayment after the moratorium cannot rely on a salary that stops at retirement.
+lender_checks:
+  - Date of birth and the employer's retirement age.
+  - The pension payment order, recent pension credits and life-certificate status.
+  - Family pension entitlement for the surviving co-applicant.
+  - Whether the product counts pension fully, partly or not at all.
+  - The age-at-maturity rule and whether a younger earning co-applicant is needed.
+evidence:
+  - An employer letter or service record confirming the retirement date.
+  - The pension payment order and a year of pension-account statements.
+  - Family pension papers where relevant.
+  - Income documents of a younger co-applicant where joint income is proposed.
+effect:
+  - The tenure may be capped by age, which lowers the loan the income supports.
+  - If pension is not fully counted, a younger earning co-applicant or collateral may be needed.
+  - Some products may be ruled out.
+structuring_options:
+  - Make a younger earning family member the main applicant, with the pensioner as co-applicant where allowed.
+  - Route the pension through the repayment bank and give proof of continuity.
+  - A shorter tenure, or a larger own contribution or collateral.
+  - For an education loan, base the repayment on the student or a younger co-applicant.
+documents:
+  - Retirement-date proof.
+  - Pension payment order and pension-account statements.
+  - Younger co-applicant's income documents.
+calculations:
+  - {id: loan.tenure_by_age, show: "The tenure the age allows.", when: ""}
+  - {id: income.joint, show: "Income with and without the pension, and with a younger co-applicant.", when: ""}
+exemplar:
+  section: what_decides
+  text: "The borrower is {retirement_status}, and pension is part of the income. Lenders will cap the tenure at {max_tenure} by age and may not count all of the pension. The figures show eligibility with and without the pension; if the lower figure falls short, adding {younger_earner} as co-applicant is the practical fix."

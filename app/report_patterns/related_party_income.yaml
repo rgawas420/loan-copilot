@@ -1,0 +1,50 @@
+# Issue module: income from a related party. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model pass from
+# redacted build cases (only two: an admin should read it with extra care), edited by hand; used only once approved.
+id: related_party_income
+kind: module
+version: 1
+title: Income from a related party
+heading: Why income from a related party needs extra proof
+applies_to: [all]
+source_cases: [70, 93]
+triggers:
+  - '\brelated[- ]party\b'
+  - '\b(group|sister) (company|concern|entity)\b'
+  - '\bcommon (director|partner|shareholder)s?\b'
+  - '\b(tenant|lessee|buyer) is (owned by|connected to)\b'
+case_rules: []
+why_it_matters:
+  - Lenders test whether the rent or sales are at arm's length and paid from the counterparty's own business.
+  - If the counterparty is weak or the price is not at market, the income recognised can be cut.
+lender_checks:
+  - Ownership and control shared between the borrower and the tenant or buyer.
+  - The bank trail showing payments come from the counterparty's operating cash.
+  - The lease or sale terms against the market - lock-in, escalation, termination.
+  - The counterparty's financial strength.
+  - Registered lease, TDS and GST records that match.
+evidence:
+  - Shareholding and related-party disclosures of both entities.
+  - The registered lease or agreement and the rent or invoice ledger.
+  - Bank statements of both sides tracing each payment.
+  - TDS certificates and GST returns matching the rent or sales.
+  - An independent view of market rent or price.
+  - The counterparty's latest financials.
+effect:
+  - The related-party income may be cut or left out of FOIR or DSCR.
+  - The case may move to lenders that accept it with escrow and guarantees.
+  - The amount or tenure may be reduced, or more collateral asked for.
+structuring_options:
+  - Route the rent or sale proceeds to an escrow assigned to the lender.
+  - Add the counterparty's promoters as guarantors.
+  - Size the loan on income from unrelated parties.
+  - Show several cycles of regular credits before sanction.
+documents:
+  - Related-party disclosures.
+  - Registered lease or agreement.
+  - Payment trail on both sides.
+calculations:
+  - {id: income.rental_net, show: "Rent after maintenance and tax, as the lender can count it.", when: "rent from a related tenant"}
+  - {id: ratio.dscr, show: "DSCR with and without the related-party income.", when: ""}
+exemplar:
+  section: what_decides
+  text: "The tenant is connected to the borrower, so the lease must be shown to be at arm's length. Lenders will count only rent credited regularly from the tenant's own account and backed by {tenant_financials} and TDS records. If that cannot be shown, the loan is sized on {unrelated_income}; an escrow of the rent and {guarantor_role} as guarantor can make it workable."

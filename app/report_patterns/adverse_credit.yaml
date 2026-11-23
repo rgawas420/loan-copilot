@@ -1,0 +1,56 @@
+# Issue module: adverse credit. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model pass from redacted
+# build cases, edited by hand; used only once an admin approves this version.
+id: adverse_credit
+kind: module
+version: 1
+title: Adverse credit
+heading: Why the credit history matters here
+applies_to: [all]
+source_cases: [4, 7, 17, 19, 22, 28, 29, 31, 32, 33, 38, 40, 41, 43, 44, 45, 47, 50, 55, 57, 58, 59, 62, 64, 65, 66, 68, 88, 95, 97, 98, 99, 107]
+triggers:
+  - '\bdpd\b'
+  - '\bdelinquen'
+  - '\boverdue\b'
+  - '\bsettle(d|ment)\b'
+  - '\bwritten[- ]?off\b|\bwrite[- ]?off\b'
+  - '\brestructur'
+  - '\bbounce[sd]?\b'
+  - '\bnach (return|bounce)'
+  - '\bcheque (return|bounce)'
+  - '\b(many|multiple|several) (recent )?enquir'
+case_rules: [max_dpd_6m > 0, overdue_6m == Yes, bounces_6m > 0, settled_writtenoff == Yes, enquiries_6m > 3]
+why_it_matters:
+  - Lenders read repayment conduct beyond the score - recent DPD, bounces, settlements and bunched enquiries.
+  - A recent or open issue can mean a policy decline, an exception, a smaller amount or a stricter programme.
+lender_checks:
+  - Each affected account - the facility, the worst delay, the dates, any overdue now, and whether it is closed.
+  - Each bounce - the date, the return reason, the balance that day, and when it was paid.
+  - Any settled or written-off account - the lender, the date, the letters, and how it is reported now.
+  - Which recent enquiries became loans, and whether applications went out together.
+  - How regular the repayments have been since the last event.
+evidence:
+  - The full bureau report with month-wise payment history for every facility.
+  - Loan and card statements showing due dates, debits and current status.
+  - Return memos with the bank's remarks and proof of later payment.
+  - Settlement or closure letters and receipts.
+  - A dated explanation for each issue that matches the statements.
+effect:
+  - An open overdue or a recent serious delay can end the case with some lenders whatever the income.
+  - The case may need a smaller amount, a secured route or a lender that takes exceptions.
+  - Every new enquiry makes the next lender more careful, so the order of approach matters.
+structuring_options:
+  - Clear every overdue, then wait for a clean spell before login; avoid parallel applications.
+  - Ask for a smaller amount or a longer tenure that fits the assumed FOIR limit.
+  - Add a co-applicant with a clean bureau and stable income where the programme allows.
+  - Move to a secured product where the lender allows a credit exception against collateral.
+  - Replace a co-applicant or guarantor whose own history has settlements or repeated bounces.
+documents:
+  - Bureau reports for every applicant and guarantor.
+  - Return memos and proof of payment.
+  - Settlement, closure or NOC letters.
+  - A written explanation for each issue.
+calculations:
+  - {id: loan.post_loan_foir, show: "FOIR after the requested loan, so the credit question is separated from affordability.", when: ""}
+exemplar:
+  section: what_decides
+  text: "The credit history decides this case more than the income. The bureau shows {dpd_detail}, and the bank statements show {bounce_detail}. Lenders will ask whether anything is overdue today and how repayments have run since. Collect the full bureau report, the return memos with proof of payment and any closure letters; if everything is now regular, pre-screen with {lender_1} before any login."

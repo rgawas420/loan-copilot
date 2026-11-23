@@ -1,0 +1,117 @@
+# Report blueprint: car, commercial vehicle, tractor, construction equipment and machinery loans.
+# REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted from the redacted build cases by the one-off model pass, edited by hand.
+# Used only once an admin approves this version (app/services/report_blueprints.py). No figures and no lender names.
+id: vehicle
+kind: product
+version: 1
+title: Vehicle and equipment loan assessment report
+loan_types: [New Car, Used Car, Car Loan, Commercial Vehicle, Construction Equipment, Machinery Loan]
+profiles: [Salaried, Self-Employed Business, Self-Employed Professional]
+source_cases: [2, 3, 4, 5, 22, 23, 24, 25, 26, 105, 106, 107]
+target_tokens: 1250
+
+opening:
+  - State in one line what is supportable today and what needs clarification or a different structure.
+  - Say who the customer is, what they are buying or refinancing - new or used, private or commercial use - and how it will earn or be repaid.
+  - State every assumption about an unclear input - the on-road or invoice basis, net or gross income, whether the asset has a contract behind it.
+
+sections:
+  - id: case_summary
+    blocks:
+      - Give the verdict line and the one condition that decides it.
+      - Name the customer, the asset and its use in one or two lines.
+      - State the assumptions about unclear inputs.
+      - Insert the customer profile table exactly as the app produced it.
+  - id: what_decides
+    blocks:
+      - List the few open points that decide approval, each with why it matters and the evidence that settles it.
+      - For a commercial vehicle or equipment, cover whether the asset's earnings or contract support the EMI for the whole tenure.
+      - For a used asset, cover its age at the end of the loan, ownership history and hypothecation release.
+      - Add the block of each issue module the case shows (adverse credit, co-borrower income, balance transfer).
+  - id: eligibility_calculation
+    blocks:
+      - Insert the app's calculation tables exactly and explain in one line what each means for this purchase.
+      - Explain the funding basis - which part of the invoice or valuation the lender finances and what the customer pays.
+      - For an earning asset, explain the cash flow after running costs and what it covers.
+      - Say that the FOIR limits, the DSCR floor, the LTV and the rate are assumptions until the lender confirms its own.
+  - id: suitable_lenders
+    blocks:
+      - Insert the lender table from the app and explain why the first lenders fit this asset, use, tenure and income documents.
+      - Name the lenders that do not fit and the gate each fails - use, tenure, asset age, body funding or bureau.
+      - Offer structuring options - a smaller amount with a larger down payment, a co-applicant, a shorter tenure, or another programme.
+  - id: documents_required
+    blocks:
+      - List documents by category, and add the asset papers - quotation or valuation, registration, insurance, NOC - that this case needs.
+      - For a commercial use, add the contract or work order and the route or utilisation plan.
+  - id: bankers
+    blocks:
+      - Introduce the app's banker table in one line and ask the partner to confirm the banker covers this asset type and location.
+  - id: sources
+    blocks:
+      - Leave the app's sources table as it is; never cite web pages, files or rows in the text.
+  - id: closing
+    blocks:
+      - Say what to get confirmed before any login or valuation fee - the programme for this use, the funding basis, the tenure the asset's age allows.
+      - Give the next steps in order and the planning TAT.
+
+calculations:
+  - {id: loan.emi, show: "The EMI for the amount and tenure asked.", when: ""}
+  - {id: loan.post_loan_foir, show: "FOIR after the new EMI, against the assumed FOIR limits.", when: "an income method is used"}
+  - {id: loan.foir_grid, show: "The EMI the income allows at each assumed FOIR limit.", when: "repayment capacity is the likely cap"}
+  - {id: ratio.dscr_after_loan, show: "DSCR including the new EMI, against the lender's DSCR floor.", when: "business or fleet cash flow is assessed"}
+  - {id: income.operating_surplus, show: "The asset's earnings after running costs.", when: "a commercial vehicle or equipment with a route or contract"}
+  - {id: asset.eligible_value, show: "The part of the cost or valuation the lender can finance.", when: ""}
+  - {id: asset.tenure_check, show: "The asset's age at the end of the loan against the lender's limit.", when: "a used asset or a refinance"}
+  - {id: loan.ltv.market_value, show: "The loan as a share of the eligible value.", when: ""}
+  - {id: loan.own_contribution, show: "The customer's down payment and any funding gap.", when: "a purchase"}
+  - {id: loan.refinance, show: "The refinance amount and the EMI it replaces.", when: "a refinance or top-up on an owned asset"}
+  - {id: loan.indicative, show: "The indicative amount as the lowest applicable cap, naming the cap that binds.", when: ""}
+
+lender_table_columns: [Lender, Status, Why this lender, Conditions to confirm]
+
+placement_notes:
+  - Explain the first lenders by their fit for the asset, the use, the tenure and the customer's income documents.
+  - Give each lender that does not fit the gate it fails.
+  - Offer one realistic structure for a tight case - a lower amount, a co-applicant, a shorter tenure or another programme.
+
+decisive_points:
+  - "Repayment capacity: settled by the income documents and the obligations the app counted."
+  - "Cash flow for an earning asset: settled by the contract or work orders and a route or utilisation plan with costs."
+  - "The asset's age at the end of the loan: settled by the registration papers and the lender's age limit."
+  - "The funding basis: settled by the quotation or valuation and what the lender finances."
+  - "Credit history: settled by bureau reports and the latest repayment statements."
+  - "Body building or attachments: settled by the quotation and the lender's acceptance of the vendor."
+
+red_flags:
+  - An amount or down payment that does not match the quotation or valuation.
+  - Income given without saying whether it is receipts or net of running costs.
+  - A used vehicle with an accident history, several owners, or a pending NOC.
+  - Commercial use filed under a private-use programme.
+  - A contract shorter than the loan with no plan for after it ends.
+  - Cash income claimed with no documents behind it.
+
+cautions:
+  - Replace an old EMI with the new one only when the closure is part of the same transaction.
+  - Do not assume a tenure beyond the asset's permitted age at the end of the loan.
+  - Do not treat ABB as income without linking the credits to the asset's operations.
+  - Accident-damaged or modified vehicles need the lender's explicit acceptance and a fresh valuation.
+
+document_categories:
+  - category: KYC
+    items: [PAN and accepted KYC for every applicant, Address proof, Business constitution and ownership proof where relevant]
+  - category: Income
+    items: [ITRs with computation or salary documents, Recent bank statements, Loan statements and repayment schedules]
+  - category: Asset
+    items: [Dealer quotation or valuation report, Registration and insurance papers for a used asset, NOC or hypothecation release, Body or attachment quotation]
+  - category: Operations
+    items: [Contracts or work orders, Route or utilisation plan with costs, Receipts supporting the operating income]
+  - category: Credit
+    items: [Bureau reports for every applicant, Foreclosure letters where a loan closes]
+
+exemplars:
+  - section: case_summary
+    text: "A loan of {requested_amount} for a {asset_type} used for {end_use} looks workable, subject to {deciding_condition}. I have assumed {assumptions}. The customer is {customer_profile}; the app's profile table follows."
+  - section: what_decides
+    text: "The case turns on three things: whether {income_basis} carries the EMI at the assumed FOIR limit, whether the asset's age at the end of the loan stays within the lender's limit, and whether {special_item} is accepted. Bank statements, the registration papers and the lender's written acceptance settle them."
+
+tat: {low: 3, high: 10, unit: working days}

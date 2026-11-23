@@ -1,0 +1,53 @@
+# Issue module: income documents that disagree. REPORT_PATTERNS_PROMPT.md, Stage 2. Drafted by the one-off model pass
+# from redacted build cases, edited by hand; used only once an admin approves this version.
+id: income_mismatch
+kind: module
+version: 1
+title: Income documents that disagree
+heading: Why GST, ITR and banking must tell one story
+applies_to: [business_loan, lap, working_capital, vehicle]
+source_cases: [39, 45, 61, 62, 63, 68]
+triggers:
+  - '\bmismatch\b'
+  - '\bhigh cash\b|\bcash[- ]heavy\b'
+  - '\bcash (deposits?|sales|receipts|component)\b'
+  - '\b(multiple|several) (bank )?accounts\b'
+  - '\bnot reflected in (the )?itr\b'
+  - '\bno gst\b'
+  - '\breconcil'
+case_rules: [cash_share > 0, gst_turnover present, itr_turnover present]
+why_it_matters:
+  - Lenders lend on income that GST, ITR and banking agree on.
+  - A gap nobody explains, or income received mostly in cash, can cut the income recognised or force a stricter programme.
+lender_checks:
+  - GST sales against banking credits and debtor movement for the same period.
+  - ITR sales and profit against GST and the books, allowing for tax, credit notes and timing.
+  - Bank credits by source, with transfers between accounts and non-business credits removed.
+  - How much cash income the programme's policy recognises.
+  - Whether every account the business uses has been given.
+evidence:
+  - One reconciliation of GST, ITR and every business account for the same period.
+  - Debtor and creditor ledgers, cash book and sales register.
+  - Bank statements marked to show customer receipts, cash deposits and transfers.
+  - A CA certificate on turnover and margin with its assumptions.
+effect:
+  - The income recognised may be limited to what the accepted method supports.
+  - The programme may change to a banking or GST surrogate, or a secured or co-applicant route.
+structuring_options:
+  - Choose the programme that fits the strongest evidence - GST, banking or ITR.
+  - Add a co-applicant or collateral to move away from a pure income assessment.
+  - Route collections through one main account for a few months before login.
+  - Give the CA reconciliation with the first submission.
+documents:
+  - GST returns with a reconciliation note.
+  - Financials with schedules.
+  - Statements of every account the business uses.
+  - Sales register, cash book and ledgers.
+calculations:
+  - {id: business.gst_vs_books, show: "GST sales against the books and the gap.", when: "GST and ITR figures are given"}
+  - {id: banking.bto.adjusted, show: "Banking turnover after removing transfers and non-business credits.", when: "bank statements are given"}
+  - {id: ratio.bto_sales, show: "Banking turnover as a share of declared sales.", when: "bank statements are given"}
+  - {id: income.banking_surrogate, show: "The income a banking-surrogate method would recognise.", when: "a banking route is possible"}
+exemplar:
+  section: what_decides
+  text: "The GST sales of {gst_turnover}, the ITR sales of {itr_turnover} and the bank credits of {banking_turnover} do not agree, and {cash_share} came in cash. Lenders will recognise only what one reconciliation supports. A CA reconciliation for the same months, with every business account marked, settles it; otherwise {structure_option} is the realistic route."
