@@ -138,7 +138,10 @@ def test_ordinary_figures_pass():
 
 def test_the_estimate_counts_both_sides():
     e = pg.estimate()
-    assert e["inr"] == round(e["per_answer_inr"] * 2, 2) and e["basis"]
+    # both figures are rounded from the same unrounded average (e.g. 1.966: 1.97 per answer, 3.93 for both sides),
+    # so the total can differ from twice the rounded per-answer figure by a paisa; the average depends on what
+    # earlier tests left in the shared ledger
+    assert abs(e["inr"] - e["per_answer_inr"] * 2) <= 0.011 and e["basis"]
 
 
 def _admin(admin=True):

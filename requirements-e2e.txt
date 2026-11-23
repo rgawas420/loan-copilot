@@ -1,0 +1,7 @@
+# End-to-end browser tests only (tests/e2e); not part of the production image.
+#   pip install -r requirements-e2e.txt
+#   python -m playwright install chromium
+#   (cd frontend && npm run build)   # the tests use the built web app
+#   pytest tests/e2e
+-r requirements.txt
+playwright>=1.49
