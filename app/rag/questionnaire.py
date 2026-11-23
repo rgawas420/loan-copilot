@@ -400,6 +400,19 @@ PLACEHOLDER = {"count_dk": "A whole number, or Do Not Know", "money_dk": "e.g. 8
                "pin": "6-digit PIN code", "mobile": "10-digit mobile number", "cibil": "300-900, or Not Checked",
                "age": "Age in years", "years": "e.g. 3 or 2.5", "count": "A whole number", "percent": "e.g. 8.5",
                "year": "e.g. 2021", "date": "e.g. 15-03-2026", "months": "e.g. 60, or 5 years", "text": ""}
+PLACEHOLDER_BY_KEY = {"market_value": "e.g. 70 lakh, or Do Not Know"}
+
+# Answers that name a company, bank or place: a typed "0" or "-" is not a name. (Codes, dates and durations such as
+# rto, lease_start or course_duration may be all digits and are not checked.)
+NAME_KEYS = {"name", "employer", "biz_name", "bt_lender", "ccod_bank", "main_bank", "mortgage_lender", "salary_bank",
+             "rent_bank", "institute", "developer", "builder", "manufacturer", "supplier", "tenant", "brand", "country",
+             "course", "fleet_financiers", "project_name", "prop_owner", "plot_owner"}
+# Property and collateral values: below MIN a value is refused (it cannot be a property's value); below USUAL it is
+# asked back once, as a figure typed without "lakh" usually is.
+PROPERTY_VALUE_KEYS = ("market_value", "agreement_value", "collateral_value", "purchase_price", "plot_value",
+                       "edu_collateral_value")
+PROPERTY_VALUE_MIN, PROPERTY_VALUE_USUAL = 10_000, 2e5
+MAX_SALARY_CREDIT_MONTHS = 480                   # 40 years of salary
 
 
 # Typed answers to option questions: words partners use for an option ("neft" -> Bank Transfer, "haan" -> Yes).
@@ -501,6 +514,10 @@ def validate(q: Q, value):
             None, f"Enter the tenure in months (1-{hi}), e.g. {240 if hi > 120 else 60}, or in years, e.g. 20 years.")
     if kind == "money_list":
         return (v, None) if num_list(v) else (None, "Enter amounts separated by /, e.g. 40 lakh / 45 lakh.")
+    if q.key in NAME_KEYS and len(re.findall(r"[^\W\d_]", v)) < 2:
+        return None, "Enter the name in words, e.g. " + ("Acme Pvt Ltd." if q.key in ("employer", "biz_name") else
+                                                         "HDFC Bank." if "bank" in q.key or "lender" in q.key else
+                                                         "the full name.")
     return v, None
 
 
@@ -555,9 +572,18 @@ def _check(q: Q, norm: str, case: dict):
             return None, "₹0 a month means no income at all. Check it; if it is correct, send it again."
         if 0 < n < 5000:
             return None, f"{amount_words(n)} a month is unusually low. Check it; if it is correct, send it again."
-    if key in ("market_value", "agreement_value", "collateral_value", "purchase_price") and n == 0:
-        return "A property value cannot be zero. Enter the value" + (", or Do Not Know." if key == "market_value"
-                                                                     else ", e.g. 70 lakh."), None
+    if key in PROPERTY_VALUE_KEYS and n is not None and n < PROPERTY_VALUE_MIN:
+        return ("A property value cannot be " + ("zero" if n == 0 else amount_words(n)) + ". Enter the value in "
+                "rupees or lakh, e.g. 70 lakh" + (", or Do Not Know." if key == "market_value" else "."), None)
+    if key in PROPERTY_VALUE_KEYS and n is not None and n < PROPERTY_VALUE_USUAL:
+        return None, (f"{amount_words(n)} is very low for a property. Did you mean {n:g} lakh? Enter it as "
+                      f"\"{n:g} lakh\"; if {amount_words(n)} is correct, send it again.")
+    if key == "salary_credits" and n is not None:
+        exp = get("total_exp_years") if get("total_exp_years") is not None else get("current_job_years")
+        if n > MAX_SALARY_CREDIT_MONTHS or (exp is not None and n > (exp + 1) * 12):
+            return (f"{n:g} months of salary credits is not possible" + (f" with {exp:g} years of work" if exp is not
+                    None else "") + ". Enter the months of salary credits in the bank statement, e.g. 6, or Do Not "
+                    "Know.", None)
     if key == "net_salary" and n and get("gross_salary") and n > get("gross_salary"):
         return None, (f"In-hand salary {amount_words(n)} is more than the gross salary "
                       f"{amount_words(get('gross_salary'))}. Check it; if it is correct, send it again.")
@@ -772,7 +798,8 @@ def question_payload(q, case):
     note = (car_intake.required_note(q.key) if q.key in critical_keys(case) or q.key in car_intake.META_KEYS
             else "Required for the case")
     out = {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
-           "placeholder": PLACEHOLDER.get(kind, ""), "required": True, "required_note": note}
+           "placeholder": PLACEHOLDER_BY_KEY.get(q.key) or PLACEHOLDER.get(kind, ""), "required": True,
+           "required_note": note}
     if checklist_flow.is_on():
         n = checklist_flow.checkpoint_of(q.key)
         out["checkpoint"] = {"id": n, "heading": checklist_flow.heading(q.key)} if n else None

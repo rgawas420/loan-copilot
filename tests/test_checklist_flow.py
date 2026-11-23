@@ -273,3 +273,54 @@ def test_the_case_sheet_and_the_loan_case_share_the_details(on):
                     amounts={})
     out, kept = case_sheet.to_sheet(case, {"salary_mode": "Bank Transfer"})
     assert kept == ["salary_mode"] and out["tenure_months"] == "60" and out["occupancy"] == "Rented"
+
+
+# ------------------------------------------------------------------ impossible answers (seen on screen 2026-11-23)
+def _ans(case, key, value, confirm=False):
+    q = cf.NEW_BY_KEY.get(key) or next(q for q in qn.ALL_QUESTIONS if q.key == key)
+    return qn.apply_answer(case, q.key, value, confirm=confirm)
+
+
+@pytest.mark.parametrize("value", ["95000", "481"])
+def test_impossible_months_of_salary_credits_are_refused_even_when_confirmed(on, value):
+    case = {"loan_type": "Home Loan", "profile": "Salaried"}
+    for confirm in (False, True):
+        _, err = _ans(case, "salary_credits", value, confirm)
+        assert err and not isinstance(err, qn.NeedsConfirm) and "not possible" in err
+
+
+def test_salary_credits_cannot_exceed_the_years_worked(on):
+    case = {"loan_type": "Home Loan", "profile": "Salaried", "total_exp_years": "3"}
+    assert "with 3 years of work" in _ans(case, "salary_credits", "60", True)[1]
+    assert _ans(case, "salary_credits", "36")[1] is None
+    assert _ans(case, "salary_credits", "Do Not Know")[1] is None
+
+
+@pytest.mark.parametrize("key", ["market_value", "agreement_value"])
+def test_a_property_value_in_rupees_without_lakh_is_caught(on, key):
+    case = {"loan_type": "Home Loan", "profile": "Salaried"}
+    _, err = _ans(case, key, "8", True)                                  # ₹8: refused, confirmed or not
+    assert err and not isinstance(err, qn.NeedsConfirm) and "70 lakh" in err
+    _, err = _ans(case, key, "80000")                                    # ₹80,000: asked back once
+    assert isinstance(err, qn.NeedsConfirm) and "80000 lakh" in err
+    assert _ans(case, key, "80000", True)[1] is None
+    assert _ans(case, key, "70 lakh")[1] is None
+
+
+def test_the_market_value_hint_is_a_property_figure(on):
+    q = cf.NEW_BY_KEY["market_value"]
+    assert qn.question_payload(q, {"loan_type": "Home Loan"})["placeholder"] == "e.g. 70 lakh, or Do Not Know"
+
+
+@pytest.mark.parametrize("value", ["0", "-", "12", "a1"])
+def test_a_name_needs_letters(value):
+    q = next(q for q in qn.ALL_QUESTIONS if q.key == "employer")
+    norm, err = qn.validate(q, value)
+    assert norm is None and "Acme Pvt Ltd" in err
+
+
+@pytest.mark.parametrize("key,value", [("employer", "TCS"), ("employer", "3M India"), ("rto", "12"),
+                                       ("course_duration", "2")])
+def test_real_names_and_number_answers_still_pass(key, value):
+    q = cf.NEW_BY_KEY.get(key) or next(q for q in qn.ALL_QUESTIONS if q.key == key)
+    assert qn.validate(q, value) == (value, None)
