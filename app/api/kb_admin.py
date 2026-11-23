@@ -237,7 +237,17 @@ def facts_list(status: str = "", _=Depends(admin_user)):
     values that would replace an approved one; "missing" are approved values their page no longer states."""
     from app.services import policy_facts
     return {"facts": policy_facts.listing(status if status in policy_facts._FILTERS else ""),
-            "kinds": policy_facts.FACTS, "source_types": policy_facts.SOURCE_TYPES}
+            "kinds": policy_facts.FACTS, "source_types": policy_facts.SOURCE_TYPES,
+            "formats": policy_facts.FACT_FORMATS}
+
+
+@router.get("/facts/template")
+def facts_template(_=Depends(admin_user)):
+    """A CSV template for the 21-point checklist facts: the import's columns and one example row per kind."""
+    from fastapi.responses import Response
+    from app.services import policy_facts
+    return Response("﻿" + policy_facts.template_csv(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="checklist-facts-template.csv"'})
 
 
 @router.post("/facts/import")

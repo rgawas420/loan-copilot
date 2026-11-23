@@ -64,12 +64,43 @@ def for_lender(fields: Dict[str, str], lender: str) -> LenderBand:
     return of_result(le.evaluate_lender(fields, lender), fields)
 
 
+def _checklist_open(result: dict, case: dict) -> List[str]:
+    """LOAN_CHECKLIST=on: the program's checkpoints still open in the 21-point checklist (a detail to ask, or a
+    deviation), as what to do. Empty when off, or when the program cannot be found."""
+    from app.core.config import get_settings
+    if get_settings().loan_checklist != "on" or not result.get("program_id"):
+        return []
+    from app.rag import checklist
+    from app.rag.policies import programs_for
+    program = next((p for p in programs_for(case.get("loan_type")) if p.id == result["program_id"]), None)
+    if program is None:
+        return []
+    out = []
+    for r in checklist.evaluate_checklist(case, program, result):
+        if r.result == checklist.NEEDS_DETAIL:
+            out.append(f"{r.name}: detail needed ({r.ask})" if r.ask else f"{r.name}: detail needed")
+        elif r.result == checklist.DEVIATION:
+            out.append(f"{r.name}: needs credit approval")
+    return out
+
+
 def for_program(result: dict, case: dict) -> LenderBand:
-    """One rules-engine result (rules.evaluate) for a full case."""
+    """One rules-engine result (rules.evaluate) for a full case. With LOAN_CHECKLIST=on a lender with a checkpoint
+    still open in the checklist (a detail to ask on a rule it has, or a deviation) is Conditional, never Eligible, and
+    the open checkpoints are its reasons."""
     band = _FROM_STATUS[result["status"]]
     checks = result["checks"]
     wanted = {FAIL} if band == NOT_ELIGIBLE else {DEV, UNKNOWN}
     reasons = [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] in wanted]
+    if band != NOT_ELIGIBLE:
+        try:
+            open_points = _checklist_open(result, case)
+        except Exception:                               # the checklist never breaks a recommendation
+            import logging
+            logging.getLogger(__name__).exception("Checklist for the band failed; the rules engine's band stands")
+            open_points = []
+        if open_points:
+            band, reasons = CONDITIONAL, list(dict.fromkeys(reasons + open_points))
     band, reasons = _settle(band, reasons, _silent(band, property_text(case), [c["criterion"] for c in checks]))
     return LenderBand(result["lender"], band, reasons, result["program"], result["policy_last_verified"],
                       [c["detail"] for c in checks if c["result"] == "warn"])

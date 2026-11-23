@@ -4,8 +4,11 @@ import { api } from "../api.js";
 // Admin: data quality. The banker directory's problems (from the RM lists), the name aliases admins add, and the
 // structured policy facts (ROI, payout, fees ...) that answer exact questions once approved.
 
-const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["aliases", "Name aliases"], ["facts", "Policy facts"],
-                  ["checklist", "Document checklist"], ["sites", "Official sites"]];
+const SECTIONS = [["bankers", "Banker data"], ["rules", "Lender rules"], ["coverage", "Checklist coverage"],
+                  ["aliases", "Name aliases"], ["facts", "Policy facts"], ["checklist", "Document checklist"],
+                  ["sites", "Official sites"]];
+const AGES = [["", "Any date"], ["90", "Verified over 90 days ago"], ["180", "Over 180 days"], ["365", "Over a year"],
+              ["none", "No date"]];
 const RULES_TAG = { missing: ["warn", "No rules"], sample: ["warn", "Sample"], stale: ["warn", "Overdue check"], loaded: ["ok", "Loaded"] };
 // Per criterion: how far the policy facts give it (app/services/policy_gaps.py)
 const CRIT_TAG = { verified: "ok", partial: "info", pending: "warn", expired: "bad", missing: "off", "n/a": "" };
@@ -159,6 +162,85 @@ function LenderRules() {
     </section>
   );
 }
+/** The 21-point loan checklist against the loaded lender rules: which checkpoints each program covers. A gap shows to
+ *  partners as "Lender rule not loaded", never as met or failed. The data team's to-do list. */
+function ChecklistCoverage() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [lender, setLender] = useState("");
+  const [type, setType] = useState("");
+  const [cp, setCp] = useState("");
+  const [age, setAge] = useState("");
+  const load = useCallback(() => { setError(""); api.checklistCoverage().then(setData).catch((e) => setError(e.message)); }, []);
+  useEffect(load, [load]);
+  const types = data ? [...new Set(data.programs.map((p) => p.loan_type))] : [];
+  const oldEnough = (p) => !age || (age === "none" ? p.age_days == null : p.age_days != null && p.age_days > Number(age));
+  const rows = (data?.programs || []).filter((p) => (!type || p.loan_type === type)
+    && (!lender || p.lender.toLowerCase().includes(lender.toLowerCase()))
+    && (!cp || p.cells[cp] === "missing") && oldEnough(p));
+  const cols = (data?.checkpoints || []).filter((c) => !cp || String(c.id) === cp);
+  const mark = (p, id) => (p.cells[id] === "covered" ? "✓" : p.cells[id] === "missing" ? "–" : "");
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Checklist coverage</h2>
+        <div className="row-gap">
+          {data && <button className="btn btn-ghost btn-sm" title="One line per program, one column per checkpoint"
+            onClick={() => downloadCsv("checklist-coverage.csv",
+              ["Loan type", "Lender", "Program", "Source", "Last verified", "Covered", "Applicable", ...data.checkpoints.map((c) => `${c.id}. ${c.name}`)],
+              rows.map((p) => [p.loan_type, p.lender, p.program, p.source, p.verified, p.covered, p.applicable,
+                               ...data.checkpoints.map((c) => p.cells[c.id] || "")]))}>Download CSV</button>}
+          <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
+        </div>
+      </div>
+      <p className="hint">For each loaded lender program: which of the 21 checkpoints its rules cover (✓), and which apply to
+        the loan type but have no rule (–). Partners see a gap as "Lender rule not loaded", never as met or failed. Fill
+        gaps with policy facts (Policy facts &gt; 21-point loan checklist facts) or the program's rules file.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Loading…</p>}
+      {data && (
+        <>
+          <div className="row-gap">
+            <label className="small">Lender <input type="search" value={lender} onChange={(e) => setLender(e.target.value)} /></label>
+            <label className="small">Loan type{" "}
+              <select value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="">All</option>{types.map((t) => <option key={t}>{t}</option>)}
+              </select></label>
+            <label className="small">Missing checkpoint{" "}
+              <select value={cp} onChange={(e) => setCp(e.target.value)}>
+                <option value="">Any</option>
+                {data.checkpoints.map((c) => <option key={c.id} value={String(c.id)}>{c.id}. {c.name} ({data.totals[c.id].missing})</option>)}
+              </select></label>
+            <label className="small">Source{" "}
+              <select value={age} onChange={(e) => setAge(e.target.value)}>
+                {AGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select></label>
+          </div>
+          <p className="small muted">{rows.length} of {data.programs.length} programs. ✓ rule loaded · – no rule · blank: does not apply.</p>
+          <div className="table-wrap">
+            <table className="table cl-coverage">
+              <thead><tr><th>Lender / program</th><th>Last verified</th><th>Covered</th>
+                {cols.map((c) => <th key={c.id} title={c.name} scope="col">{c.id}</th>)}</tr></thead>
+              <tbody>{rows.map((p) => (
+                <tr key={p.program_id}>
+                  <td><b>{p.lender}</b><br /><span className="small muted">{p.loan_type} · {p.program}</span></td>
+                  <td className="small">{p.verified || "–"}{p.age_days != null && <span className="muted"> ({p.age_days} d)</span>}</td>
+                  <td>{p.covered}/{p.applicable}</td>
+                  {cols.map((c) => (
+                    <td key={c.id} className={`cov ${p.cells[c.id] || ""}`}
+                        title={`${c.id}. ${c.name}: ${p.cells[c.id] === "covered" ? (p.fields[c.id] || []).join(", ") || "rule loaded"
+                                : p.cells[c.id] === "missing" ? "no rule loaded" : "does not apply"}`}>{mark(p, c.id)}</td>
+                  ))}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 const KIND_LABEL = { bank: "Bank / lender", product: "Product", city: "City" };
 
 function BankerData() {
@@ -335,6 +417,22 @@ function Facts() {
         "last seen on the page". A different value is a change: approving it ends the old value yesterday (kept as
         history) and the new one applies from today. An approved value its page no longer states is flagged for you to
         check; it stays in use until you change or delete it.</p>
+      {data?.formats && (
+        <details className="res-fold">
+          <summary>21-point loan checklist facts: how to write each value</summary>
+          <p className="hint">These fill the checkpoints shown as "rule not loaded" in the Checklist coverage section.
+            Start from the <a href="/api/admin/kb/facts/template" download>CSV template</a> (one example row per kind for
+            a made-up lender); imported rows wait for approval like any other.</p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Fact</th><th>Meaning</th><th>Value</th></tr></thead>
+              <tbody>{Object.entries(data.formats).map(([k, f]) => (
+                <tr key={k}><td><code>{k}</code></td><td>{data.kinds[k]}</td><td className="small">{f}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
       {job?.running && <p className="hint" role="status">Reading document {job.done}: {job.current}. Facts appear below
         as they are found; this page refreshes when it finishes.</p>}
       {!job?.running && job?.report && <p className="hint" role="status">Last read ({job.finished?.slice(0, 16).replace("T", " ")}):
@@ -549,6 +647,7 @@ export default function DataQuality() {
       </nav>
       {section === "bankers" && <BankerData />}
       {section === "rules" && <LenderRules />}
+      {section === "coverage" && <ChecklistCoverage />}
       {section === "aliases" && <Aliases />}
       {section === "facts" && <Facts />}
       {section === "checklist" && <Checklist />}

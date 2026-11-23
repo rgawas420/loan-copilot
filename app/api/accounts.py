@@ -210,14 +210,12 @@ def conversation_case_checklist(cid: str, case_id: str, user=Depends(current_use
         raise HTTPException(404, "The loan checklist is not switched on.")
     if not accounts.owns_conversation(user["id"], cid):
         raise HTTPException(404, "Conversation not found.")
-    from app.rag import case_sheet, checklist
-    from app.rag.intake import merge_fields
+    from app.rag import checklist
     from app.services import loan_cases
     lc = next((c for c in loan_cases.cases(user["id"], cid) if c.id == case_id), None)
     if lc is None:
         raise HTTPException(404, "Case not found.")
-    fields, _ = case_sheet.to_sheet(lc, {})
-    return checklist.view(merge_fields({}, fields)[0])
+    return checklist.view(checklist.sheet_of(lc))
 
 
 @router.patch("/conversations/{cid}")

@@ -397,6 +397,7 @@ export const api = {
 
   // RAG quality (admin role): traces, test bench, golden tests, configuration
   ragConfig: () => request("/api/admin/rag/config"),
+  checklistCoverage: () => request("/api/admin/rag/checklist-coverage"),
   policyCoverage: (minRms = 1) => request(`/api/admin/rag/policy-coverage?min_rms=${minRms}`),
   ragTraces: (q = "", only = "") =>
     request(`/api/admin/rag/traces?q=${encodeURIComponent(q)}&only=${encodeURIComponent(only)}`),

@@ -35,6 +35,7 @@ LENDER_MATCH = "lender_recommendation"
 WEB = "web_search"
 DOCUMENT_QUESTION = "document_question"
 POLICY_QUESTION = "policy_question"
+CHECKLIST = "loan_checklist"          # "what is still pending?" for a case: written by the app from the checklist
 
 NEW_CHAT, FOLLOW_UP, DOCUMENT_CHAT, RECOMMENDATION = "new_chat", "recommendation_follow_up", "document_chat", "recommendation"
 _CHAT_TYPES = {"kb": NEW_CHAT, "ask": FOLLOW_UP}

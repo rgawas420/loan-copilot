@@ -404,6 +404,91 @@ def view(case: dict) -> dict:
             "note": "Indicative only. Not a sanction. The lender makes the final decision."}
 
 
+# ------------------------------------------------------------------ Admin: what the loaded rules cover (Stage 6)
+COVERED, MISSING = "covered", "missing"
+# Fields that only qualify another rule of the same checkpoint: on their own the partner's checklist shows "rule not
+# loaded", so coverage does not count them either.
+MODIFIER_FIELDS = {"salary_mode_proof", "ownership_docs_accepted", "ownership_proof_waivable", "location_applies_to",
+                   "cibil_deviation_floor", "valuation_basis", "insurance_premium", "insurance_collection"}
+_PROFILES = ("Salaried", "Self-Employed Professional", "Self-Employed Business")
+
+
+def _has(v) -> bool:
+    return v not in (None, False, "", [], {}, ())
+
+
+def _age_days(verified, today) -> Optional[int]:
+    from datetime import date
+    if not verified:
+        return None
+    try:
+        d = verified if isinstance(verified, date) else date.fromisoformat(str(verified)[:10])
+    except ValueError:
+        return None
+    return (today - d).days
+
+
+def coverage(today=None) -> dict:
+    """Lender x loan type x checkpoint: which of the 21 checkpoints each loaded program's rules cover, with the
+    program's source and when it was last verified. The data team's to-do list: a "missing" cell is a checkpoint
+    that applies to the loan type and that the lender has no rule for (shown to partners as "rule not loaded")."""
+    from datetime import date
+    from app.rag.policies import load_programs
+    today = today or date.today()
+    programs = []
+    for p in load_programs():
+        cells, fields = {}, {}
+        for cp in CHECKPOINTS:
+            if not any(cp.applies({"loan_type": p.loan_type, "profile": prof}) for prof in _PROFILES):
+                continue
+            set_fields = [f for f in cp.lender_fields if f != "loan_type" and _has(getattr(p, f, None))]
+            covered = any(f not in MODIFIER_FIELDS for f in set_fields) or cp.id == 3   # 3: the program's loan type
+            cells[cp.id] = COVERED if covered else MISSING
+            if set_fields:
+                fields[cp.id] = [LENDER_LABELS.get(f, f) for f in set_fields]
+        verified = getattr(p, "policy_last_verified", None)
+        programs.append({"program_id": p.id, "lender": p.lender, "loan_type": p.loan_type, "program": p.name,
+                         "source": str(getattr(p, "source", "") or ""), "verified": str(verified or ""),
+                         "age_days": _age_days(verified, today), "cells": cells, "fields": fields,
+                         "covered": sum(v == COVERED for v in cells.values()), "applicable": len(cells)})
+    programs.sort(key=lambda x: (x["loan_type"], x["lender"], x["program"]))
+    totals = {cp.id: {"covered": sum(x["cells"].get(cp.id) == COVERED for x in programs),
+                      "missing": sum(x["cells"].get(cp.id) == MISSING for x in programs)} for cp in CHECKPOINTS}
+    return {"checkpoints": [{"id": cp.id, "name": cp.name, "group": cp.group} for cp in CHECKPOINTS],
+            "programs": programs, "totals": totals}
+
+
+def coverage_csv(data: dict) -> str:
+    """The coverage matrix as CSV: one line per program, one column per checkpoint (covered / missing / blank)."""
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Loan type", "Lender", "Program", "Source", "Last verified", "Covered", "Applicable",
+                *[f"{c['id']}. {c['name']}" for c in data["checkpoints"]]])
+    for x in data["programs"]:
+        w.writerow([x["loan_type"], x["lender"], x["program"], x["source"], x["verified"], x["covered"], x["applicable"],
+                    *[x["cells"].get(c["id"], "") for c in data["checkpoints"]]])
+    return buf.getvalue()
+
+
+def sheet_of(loan_case) -> dict:
+    """A loan case typed in the chat (app/services/loan_cases.LoanCase) as a case sheet, through the questionnaire's
+    checks, as "Copy to case sheet" reads it (nothing is stored)."""
+    from app.rag import case_sheet
+    from app.rag.intake import merge_fields
+    fields, _ = case_sheet.to_sheet(loan_case, {})
+    return merge_fields({}, fields)[0]
+
+
+def chat_case(case: Optional[dict], memory=None) -> dict:
+    """The case a chat answer is about: the case sheet when it has a loan type, else the chat's active loan case."""
+    if case and case.get("loan_type"):
+        return case
+    lc = getattr(memory, "case", None) if memory is not None else None
+    return sheet_of(lc) if lc is not None else {}
+
+
 _PENDING = re.compile(r"\b(?:what(?:'s| is| are)?\s+(?:still\s+)?(?:pending|left|missing|remaining)|still\s+(?:pending|"
                       r"needed|missing|required|to (?:ask|confirm))|details?\s+(?:to ask|needed|missing|pending)|"
                       r"pending\s+(?:details?|items?|points?|checkpoints?)|(?:kya|kaun sa)\s+(?:baaki|baki)|"
@@ -419,10 +504,14 @@ def pending_reply(question: str, case: Optional[dict]) -> Optional[str]:
     v = view(case)
     if not v["lenders"]:
         return None
+    from app.intelligence import instructions
+    fmt = instructions.checklist_format(case.get("loan_type") or "", case.get("profile") or "")
+    asks = sorted(v["asks"], key=lambda a: a["id"]) if fmt["order"] == "checkpoint" else v["asks"]
     lines = ["**Still to confirm for this case** (from the 21-point checklist):", ""]
-    for a in v["asks"]:
+    for a in asks:
         who = ", ".join(a["lenders"][:3]) + (f" and {len(a['lenders']) - 3} more" if len(a["lenders"]) > 3 else "")
-        lines.append(f"- **{a['id']}. {a['name']}**: {a['ask']} (needed by {who})")
+        lines.append(f"- {a['ask']}" if fmt["detail"] == "compact"
+                     else f"- **{a['id']}. {a['name']}**: {a['ask']} (needed by {who})")
     if not v["asks"]:
         lines.append("- Nothing: every checkpoint the matched lenders' loaded rules check is answered.")
     top = v["lenders"][0]

@@ -36,7 +36,7 @@ _HEADERS = {m: re.compile(rf"\b({w})\b", re.I) for m, w in _WORDS.items()}
 _PERCENT = r"(\d+(?:\.\d+)?)\s*%"
 _YEARS = r"(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\b"
 _NEAR = {m: re.compile(rf"\b(?:{w})\b[^|\n]{{0,40}}?{_YEARS if m == 'tenure' else _PERCENT}"
-                       rf"(?:\s*(?:-|–|to)\s*{_YEARS if m == 'tenure' else _PERCENT})?", re.I) for m, w in _WORDS.items()}
+                       rf"(?:\s*(?:-|â€“|to)\s*{_YEARS if m == 'tenure' else _PERCENT})?", re.I) for m, w in _WORDS.items()}
 
 
 @dataclass
@@ -51,7 +51,7 @@ class Truth:
 @dataclass
 class Issue:
     lender: str
-    kind: str                       # status | value
+    kind: str                       # status | value | checkpoint
     line: str
     text: str
 
@@ -150,6 +150,50 @@ def check(answer: str, truths: List[Truth], typed: str = "") -> List[Issue]:
                 if not _supported(v, metric, t, typed):
                     out.append(Issue(t.lender, "value", line, f"{metric.upper()} {v:g} for {t.lender} is not an approved "
                                                               "value or in a passage about this lender"))
+    return out
+
+
+# Checkpoint claims ("meets HDFC's FOIR limit"), checked against the 21-point checklist (LOAN_CHECKLIST=on). A sentence
+# or row naming one lender and one checkpoint: saying it is met when the checklist does not show it met, or failed when
+# the checklist does not show it failed, is an issue. Only the checklist's own results count.
+_CHECKPOINT_WORDS = {
+    2: r"\bage\b", 4: r"\b(?:pin(?: ?code)?|location)\b", 6: r"\b(?:cibil|credit score|bureau score)\b",
+    7: r"\b(?:foir|obligations?)\b", 11: r"\btenure\b",
+    13: r"\b(?:work experience|employment history|job stability|years in (?:the )?(?:current )?job)\b",
+    14: r"\bsalary (?:payment )?mode\b|\bsalary (?:is )?paid\b", 15: r"\bbusiness (?:vintage|history)\b",
+    16: r"\bconstitution\b", 19: r"\b(?:ltv|loan[- ]to[- ]value)\b", 20: r"\b(?:employer|company) category\b"}
+_CHECKPOINT_WORDS = {k: re.compile(p, re.I) for k, p in _CHECKPOINT_WORDS.items()}
+_MEETS = re.compile(r"\b(?:meets|met|within|satisfies|satisfied|passes|clears|qualifies|is fine|acceptable)\b", re.I)
+_FAILS = re.compile(r"\b(?:fails?|failed|exceeds|outside|below (?:the|its) minimum|above (?:the|its) (?:limit|maximum)|"
+                    r"does not (?:meet|satisfy)|doesn't (?:meet|satisfy)|not met|breach\w*)\b", re.I)
+_SHOWN_MET, _SHOWN_FAILED = {"met"}, {"not_met"}
+
+
+def _label(row: dict) -> str:
+    from app.rag.checklist import LABELS
+    return LABELS.get(row["result"], row["result"]).lower()
+
+
+def checkpoint_issues(answer: str, lenders: List[dict]) -> List[Issue]:
+    """Claims about one lender's checkpoint that the checklist does not support. lenders: checklist.view()'s rows."""
+    rows = {l["lender"]: {r["id"]: r for r in l["checkpoints"]} for l in lenders}
+    patterns = {name: _names(name) for name in rows}
+    out: List[Issue] = []
+    for line, text, header in _segments(answer or ""):
+        named = _named(text, patterns)
+        ids = [k for k, p in _CHECKPOINT_WORDS.items() if p.search(text)]
+        if len(named) != 1 or len(ids) != 1:
+            continue
+        r = rows[named[0]].get(ids[0])
+        if r is None or r["result"] == "not_applicable":
+            continue
+        fails, meets = bool(_FAILS.search(text)), bool(_MEETS.search(text))
+        if fails and r["result"] not in _SHOWN_FAILED:
+            out.append(Issue(named[0], "checkpoint", line, f"{named[0]}: \"{r['name']}\" is described as failed, but "
+                                                           f"the checklist shows {_label(r)}"))
+        elif meets and not fails and r["result"] not in _SHOWN_MET:
+            out.append(Issue(named[0], "checkpoint", line, f"{named[0]}: \"{r['name']}\" is described as met, but "
+                                                           f"the checklist shows {_label(r)}"))
     return out
 
 

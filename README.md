@@ -604,6 +604,18 @@ Rules can be tried on a made-up customer in the Playground, also with the engine
 The code is in `app/intelligence/`. See [AI_INTELLIGENCE.md](AI_INTELLIGENCE.md) (admin guide) and
 [AI_INTELLIGENCE_RELEASE.md](AI_INTELLIGENCE_RELEASE.md) (rollout, rollback and what to watch).
 
+## 21-point loan checklist
+
+`LOAN_CHECKLIST` (`off` by default, `shadow`, `on`) checks a case against the 21 standard lender checkpoints, in code
+and with no model call. With `on`, every loan type gets one question flow in checkpoint order ("Do Not Know" on seven
+number questions). A Checklist tab beside the chat shows each lender's result per checkpoint, compares lenders and
+lists the details still to ask. A checkpoint with no loaded lender rule is never shown as met or failed. Admins
+find the gaps in Admin › Data quality › Checklist coverage and fill them with policy facts (CSV template in Policy
+facts).
+
+The code is in `app/rag/checklist.py` (results, tab, coverage) and `app/rag/checklist_flow.py` (questions). See
+[LOAN_CHECKLIST.md](LOAN_CHECKLIST.md) (guide for partners and the data team, and the release plan).
+
 ## Roles
 
 | Role | Can do | Set by |

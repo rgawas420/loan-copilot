@@ -31,7 +31,10 @@ CHAT_TYPES = (context.NEW_CHAT, context.FOLLOW_UP, context.DOCUMENT_CHAT, contex
 # The intents a model writes. Small talk, clarifications, noted details and web answers have no rule to follow.
 INTENTS = (context.CUSTOMER_CASE, context.CALCULATION, context.BANKER_LOOKUP, context.TABLE_LOOKUP, context.STATEMENT,
            context.FINANCIALS, context.GST, context.INCOME_DOCS, context.CROSS_CHECK, context.POLICY_CHECK,
-           context.LENDER_MATCH, context.DOCUMENT_QUESTION, context.POLICY_QUESTION)
+           context.LENDER_MATCH, context.DOCUMENT_QUESTION, context.POLICY_QUESTION, context.CHECKLIST)
+# How the 21-point checklist reply is laid out (a CHECKLIST rule). Presentation only: never which item is open.
+CHECKLIST_ORDERS = ("most_lenders", "checkpoint")          # the detail most lenders need first | checkpoint number
+CHECKLIST_DETAILS = ("full", "compact")                    # each item with its lenders | the questions only
 CUSTOMER_PROFILES = ("Salaried", "Self-Employed Business", "Self-Employed Professional")
 
 # Admin text is presentation only. This catches the plain attempts; the fixed rules and the validators still apply
@@ -92,10 +95,16 @@ class ResponseSpec(_Dated):
     conditions: ResponseConditions = Field(default_factory=ResponseConditions)
     instructions: str = Field(default="", max_length=4000)
     required_sections: List[Section] = Field(default_factory=list, max_length=12)
+    checklist_order: str = ""          # CHECKLIST_ORDERS, or "" for the app's default
+    checklist_detail: str = ""         # CHECKLIST_DETAILS, or "" for the app's default
 
     @model_validator(mode="after")
     def _says_something(self):
-        if not self.instructions and not self.required_sections:
+        if self.checklist_order and self.checklist_order not in CHECKLIST_ORDERS:
+            raise ValueError(f"The checklist order must be one of: {', '.join(CHECKLIST_ORDERS)}.")
+        if self.checklist_detail and self.checklist_detail not in CHECKLIST_DETAILS:
+            raise ValueError(f"The checklist detail must be one of: {', '.join(CHECKLIST_DETAILS)}.")
+        if not (self.instructions or self.required_sections or self.checklist_order or self.checklist_detail):
             raise ValueError("Give instructions or at least one required section.")
         return self
 
@@ -146,7 +155,8 @@ def catalogue() -> dict:
     return {"kinds": list(KINDS), "chat_types": list(CHAT_TYPES), "intents": list(INTENTS),
             "products": list(LOAN_TYPES), "customer_profiles": list(CUSTOMER_PROFILES),
             "lender_types": [t for t in institutions.TYPES if t != "Unclassified"],
-            "property_types": list(PROPERTY_CATEGORIES), "max_priority": MAX_PRIORITY}
+            "property_types": list(PROPERTY_CATEGORIES), "max_priority": MAX_PRIORITY,
+            "checklist_orders": list(CHECKLIST_ORDERS), "checklist_details": list(CHECKLIST_DETAILS)}
 
 
 def _unknown(values: List[str], allowed, label: str) -> List[str]:

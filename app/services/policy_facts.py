@@ -163,6 +163,36 @@ def _amount(s: str, row: int, col: str) -> Optional[float]:
     return n
 
 
+TEMPLATE_COLUMNS = ("lender", "product", "fact", "value", "unit", "customer_category", "effective_from",
+                    "effective_until", "source", "page", "source_type", "source_url", "published_on", "amount_min",
+                    "amount_max")
+# One example value per checklist fact, written as FACT_FORMATS says (fact_programs.parse reads exactly these)
+TEMPLATE_EXAMPLES = {
+    "age_at_maturity": "65", "pins": "411001, 411002", "pins_excluded": "4000", "ownership_proof": "Case to case",
+    "overdue_6m": "1", "max_dpd": "30", "enquiries_6m": "4", "foir_income_basis": "Net",
+    "foir_obligations": "EMIs, Credit card dues", "assessment_methods": "ITR, Banking surrogate",
+    "facility_types": "TL, CC, OD", "renewal": "12", "insurance": "Optional", "salary_credits": "3",
+    "constitutions": "Proprietorship, Partnership, LLP, Private Limited", "qualifications": "MBBS, MD, CA",
+    "gross_receipts": "6 lakh", "occupancy": "Self-occupied, Rented", "valuation_basis": "Lower of the two",
+    "employer_categories": "Listed, MNC, Government", "bt_app_loans": "No", "bt_credit_card": "Yes",
+}
+
+
+def template_csv(kinds: Optional[List[str]] = None) -> str:
+    """A CSV to fill and import: the import's columns, and one example row per fact kind (the 21-point checklist
+    kinds by default), for a made-up lender. Every imported row waits for approval as usual."""
+    kinds = [k for k in (kinds or list(TEMPLATE_EXAMPLES)) if k in FACTS]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(TEMPLATE_COLUMNS)
+    for k in kinds:
+        row = {"lender": "Example Bank", "product": "Home Loan", "fact": k, "value": TEMPLATE_EXAMPLES.get(k, ""),
+               "source": "Credit policy, section n", "source_type": "internal",
+               "customer_category": "Salaried" if k in ("salary_credits", "employer_categories") else ""}
+        w.writerow([row.get(c, "") for c in TEMPLATE_COLUMNS])
+    return buf.getvalue()
+
+
 def import_csv(text: str, by: str = "") -> dict:
     """Validate every row first (nothing is saved if one is wrong), then add them as pending. A row identical to
     one already there is skipped."""

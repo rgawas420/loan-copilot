@@ -124,6 +124,27 @@ def for_turn(turn: Turn) -> Optional[Applied]:
         return None
 
 
+def checklist_format(product: str = "", profile: str = "") -> Dict[str, str]:
+    """How the app lays out its checklist reply ("what is still pending?"): {"order", "detail"} from the most specific
+    published rule for the checklist intent that sets them; the defaults ("most_lenders", "full") otherwise. Layout
+    only: the items and their results come from the checklist. AI_ENGINE=on only, like every rule."""
+    out = {"order": "most_lenders", "detail": "full"}
+    if context.mode() != context.ON:
+        return out
+    try:
+        rules = [r for r in rule_store.in_force(rule_store.RESPONSE)
+                 if r["spec"].get("checklist_order") or r["spec"].get("checklist_detail")]
+        win, _ = choose(Turn(context.NEW_CHAT, context.CHECKLIST, product, profile), rules)
+    except Exception:
+        log.exception("Response instructions failed; the checklist keeps its default layout")
+        return out
+    if win is not None:
+        out["order"] = win["spec"].get("checklist_order") or out["order"]
+        out["detail"] = win["spec"].get("checklist_detail") or out["detail"]
+        out["rule"] = f"{win['name']} v{win['version']}"
+    return out
+
+
 def signature() -> str:
     """Changes whenever the rules in force change, so a saved answer is not reused after a publish. Empty with no rule
     in force, or unless AI_ENGINE=on."""

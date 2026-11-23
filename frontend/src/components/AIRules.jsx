@@ -11,7 +11,7 @@ const words = (s) => WORDS[s] || s.replaceAll("_", " ").replace(/^./, (c) => c.t
 const day = (t) => (t ? t.slice(0, 16).replace("T", " ") : "–");
 const EMPTY = {
   response: { conditions: { chat_types: [], products: [], intents: [], customer_profiles: [] }, instructions: "", required_sections: [],
-              priority: 100, effective_from: null, effective_until: null },
+              checklist_order: "", checklist_detail: "", priority: 100, effective_from: null, effective_until: null },
   lender: { conditions: { products: [], customer_profiles: [], property_types: [], locations: [], amount_min: null, amount_max: null,
                           credit_score_min: null, credit_score_max: null, income_min: null, income_max: null, tenure_min: null,
                           tenure_max: null },
@@ -155,6 +155,23 @@ function Editor({ kind, cat, rule, onDone, onCancel }) {
             <textarea rows={5} maxLength={4000} value={spec.instructions} onChange={(e) => set("instructions", e.target.value)} /></label>
           <label className="ai-wide">Required sections, one per line
             <textarea rows={4} value={spec.required_sections.join("\n")} onChange={(e) => set("required_sections", e.target.value.split("\n").map((s) => s.trimStart()).filter(Boolean))} /></label>
+          {cat.checklist_orders && (
+            // the "what is still pending?" reply (question type: loan checklist); layout only, never the results
+            <div className="form-grid">
+              <label>Loan checklist: order
+                <select value={spec.checklist_order || ""} onChange={(e) => set("checklist_order", e.target.value)}>
+                  <option value="">App default (most lenders first)</option>
+                  <option value="most_lenders">The detail most lenders need first</option>
+                  <option value="checkpoint">By checkpoint number</option>
+                </select></label>
+              <label>Loan checklist: detail
+                <select value={spec.checklist_detail || ""} onChange={(e) => set("checklist_detail", e.target.value)}>
+                  <option value="">App default (full)</option>
+                  <option value="full">Each item with its checkpoint and lenders</option>
+                  <option value="compact">The questions only</option>
+                </select></label>
+            </div>
+          )}
           <p className="hint">Answers the app writes itself are not affected: {cat.fixed_by_app.join(", ")}.</p>
         </>
       )}

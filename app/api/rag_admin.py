@@ -185,6 +185,19 @@ def golden_run_detail(rid: int, _=Depends(admin_user)):
     return r
 
 
+@router.get("/checklist-coverage")
+def checklist_coverage(format: str = "json", _=Depends(admin_user)):
+    """The 21-point checklist against the loaded lender rules: per program, which checkpoints a rule covers, with the
+    source and its date. format=csv gives the matrix as a file for the data team."""
+    from fastapi.responses import Response
+    from app.rag import checklist
+    data = checklist.coverage()
+    if format == "csv":
+        return Response("﻿" + checklist.coverage_csv(data), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="checklist-coverage.csv"'})
+    return data
+
+
 @router.get("/policy-coverage")
 def policy_coverage(min_rms: int = 1, all_products: bool = False, _=Depends(admin_user)):
     """Lenders in the RM lists without structured eligibility rules (or with sample / overdue ones): what the

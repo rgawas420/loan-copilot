@@ -462,10 +462,22 @@ class Prepared:
             product = (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), "")
             evidence = [d.page_content for d in self.docs] + self.extra_text.splitlines()
             known = {r["lender"]: r.get("band") for r in rows}
-            return validator.check(answer, validator.truths(answer, known, product, evidence), typed)
+            return (validator.check(answer, validator.truths(answer, known, product, evidence), typed)
+                    + self._checkpoint_issues(answer))
         except Exception:
             log.exception("Lender check failed")
             return []
+
+    def _checkpoint_issues(self, answer: str) -> list:
+        """LOAN_CHECKLIST=on: "meets HDFC's FOIR limit" and the like, checked against the case's 21-point checklist."""
+        from app.core.config import get_settings
+        if get_settings().loan_checklist != "on":
+            return []
+        from app.rag import checklist
+        case = checklist.chat_case(self.case, self.memory)
+        if not case.get("loan_type"):
+            return []
+        return validator.checkpoint_issues(answer, checklist.view(case)["lenders"])
 
     def verification(self, post: dict, state: str, conf: Optional[dict]) -> Optional[dict]:
         """The answer's verification status (AI_ENGINE=on); None for a reply the app wrote itself."""

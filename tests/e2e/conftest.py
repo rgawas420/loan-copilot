@@ -30,14 +30,14 @@ def pytest_collection_modifyitems(items):
 class Env:
     """The server, the fake model and the admin's API session (for creating accounts quickly)."""
 
-    def __init__(self):
+    def __init__(self, **settings):
         if not (ROOT / "frontend" / "dist" / "index.html").exists():
             pytest.skip("No frontend build: run npm run build in frontend/")
         self.data = Path(tempfile.mkdtemp(prefix="ume2e-"))
         self.fake = FakeOpenAI()
         # every login comes from 127.0.0.1 here, so the per-IP sign-in limit (10 a minute in production) is raised
         self.server = Server(self.data, server_env(self.data, self.fake, AUTH_RATE_LIMIT_PER_MIN=1000,
-                                                   RATE_LIMIT_PER_MIN=100))
+                                                   RATE_LIMIT_PER_MIN=100, **settings))
         try:
             self.server.start()
             self.server.run_script(SEED_ADMIN.format(email=ADMIN, password=PASSWORD))
