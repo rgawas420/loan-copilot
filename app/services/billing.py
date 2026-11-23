@@ -914,6 +914,9 @@ def set_charge_status(charge_id: int, status: str, admin_id: Optional[int] = Non
             raise BillingError("Charge not found.", 404)
         if before["status"] == "collecting":
             raise BillingError("This charge is being sent to the payment provider; wait for it to finish.", 409)
+        if before["status"] == "billed":       # already on the provider's invoice: reopening it would charge twice
+            raise BillingError("This charge was already sent to the payment provider and cannot be changed. "
+                               "Refund it with the provider if it was wrong.", 409)
         c.execute("UPDATE charges SET status=?, updated=? WHERE id=?", (status, iso(now()), charge_id))
         audit(c, admin_id, "charge_status", f"charge {charge_id}", {"status": before["status"]}, {"status": status})
         return dict(c.execute("SELECT * FROM charges WHERE id=?", (charge_id,)).fetchone())
