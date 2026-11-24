@@ -283,6 +283,29 @@ def test_what_if_and_why_not_keep_todays_layout(monkeypatch):
     assert rp.for_chat(p) is None
 
 
+def test_the_allowlist_decides_who_gets_the_blueprints(monkeypatch):
+    _approve_all()
+    _mode(monkeypatch, "on")
+    admin, partner = {"email": "Boss@Example.com", "role": "admin"}, {"email": "p@example.com", "role": "user"}
+    monkeypatch.setattr(get_settings(), "report_patterns_only", "")
+    assert rp.allowed(partner) and rp.allowed(None)                   # empty: everyone
+    monkeypatch.setattr(get_settings(), "report_patterns_only", "admins")
+    assert rp.allowed(admin) and not rp.allowed(partner) and not rp.allowed(None)
+    monkeypatch.setattr(get_settings(), "report_patterns_only", "boss@example.com, other@example.com")
+    assert rp.allowed(admin) and not rp.allowed(partner)
+    for user, sent in ((admin, True), (partner, False)):
+        holder = {"allow": rp.allowed(user)}
+        token = rp.used.set(holder)
+        try:
+            rep = rp.for_chat(_profile())
+        finally:
+            rp.used.reset(token)
+        assert (rep is not None) is sent
+        assert ("report_pattern" in holder) is sent
+    assert rp._SHADOW_LOG and rp._SHADOW_LOG[-1]["blueprint"] == "home_loan"   # the partner's case, logged as shadow
+    assert rp.for_chat(_profile()) is None                            # no holder (another entry point): not allowed
+
+
 def test_a_failure_never_breaks_the_answer(monkeypatch):
     _approve_all()
     _mode(monkeypatch, "on")

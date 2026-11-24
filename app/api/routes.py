@@ -131,6 +131,7 @@ def health():
             "groq_configured": bool(s.groq_api_key), "tavily_configured": bool(s.tavily_api_key),
             "llm_provider": llm.provider(), "llm_configured": llm.configured(), "llm_fallback": failover.status(),
             "byok_enabled": s.byok_enabled, "loan_checklist": s.loan_checklist == "on",
+            "report_patterns": (s.report_patterns or "off").strip().lower(),
             "structured_programs": len(policies.load_programs())}
 
 
@@ -404,7 +405,8 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
         from app.services import rag_debug
         rag_debug.message_link.set((body.conversation_id, body.message_id))   # copied into the bound context below
         from app.rag import report_patterns
-        pattern: dict = {}                    # the report blueprint the answer follows, for monitoring (when on)
+        # whether this account gets report blueprints (REPORT_PATTERNS_ONLY), and the one the answer followed
+        pattern: dict = {"allow": report_patterns.allowed(user)}
         report_patterns.used.set(pattern)
         gen = metering.bind(metering.Meter(res), stream(
             body.mode, body.question, case, body.result, body.loan_type or case.get("loan_type"), body.history, files,

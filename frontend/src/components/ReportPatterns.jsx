@@ -193,6 +193,7 @@ export default function ReportPatterns() {
         REPORT_PATTERNS: <b>{d.mode}</b>. {d.mode === "on" ? "Approved blueprints shape partners' customer-case answers."
           : d.mode === "shadow" ? "Blueprints are built and logged (sizes only); partners' answers are unchanged."
           : "Partners' answers are unchanged. Approve and preview here; a deployment setting turns them on."}
+        {d.mode === "on" && d.only && <> Only for: <b>{d.only === "admins" ? "admin accounts" : d.only}</b>; everyone else gets today's answer.</>}
         {" "}Budget {d.budget_tokens} tokens a report.
       </p>
       {d.file_error && <p className="err" role="alert">A blueprint file does not validate: {d.file_error}</p>}

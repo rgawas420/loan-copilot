@@ -146,6 +146,9 @@ class Settings(BaseSettings):
     # built for each New Chat customer case and logged as ids and sizes only, nothing sent) or on (the approved
     # blueprint's guidance and filled figures go into the answer prompt). Not part of rag_debug.config().
     report_patterns: str = "off"
+    # With REPORT_PATTERNS=on, who gets the blueprints: empty = everyone; "admins" = admin accounts only; or a
+    # comma-separated list of emails (release step 4). Everyone else gets today's answer (built and logged as in shadow).
+    report_patterns_only: str = ""
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

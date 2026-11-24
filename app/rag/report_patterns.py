@@ -66,6 +66,34 @@ def mode() -> str:
     return v if v in (OFF, SHADOW, ON) else OFF
 
 
+def _only() -> str:
+    from app.core.config import get_settings
+    return (getattr(get_settings(), "report_patterns_only", "") or "").strip()
+
+
+def allowed(user: Optional[dict]) -> bool:
+    """REPORT_PATTERNS_ONLY: whether this account gets the blueprints when the switch is on (release step 4)."""
+    only = _only().lower()
+    if not only:
+        return True
+    if not user:
+        return False
+    if only == "admins":
+        return user.get("role") == "admin"
+    return (user.get("email") or "").strip().lower() in {e.strip() for e in only.split(",") if e.strip()}
+
+
+def effective_mode() -> str:
+    """The mode for this request: on only for an allowed account when REPORT_PATTERNS_ONLY is set (the chat route
+    puts {"allow": ...} in the request's holder); everyone else is treated as shadow, so they get today's answer."""
+    m = mode()
+    if m == ON and _only():
+        holder = used.get()
+        if not (holder and holder.get("allow")):
+            return SHADOW
+    return m
+
+
 def tokens(text: str) -> int:
     return int(len(text) / CHARS_PER_TOKEN) + 1 if text else 0
 
@@ -580,7 +608,7 @@ def for_chat(profile, memory=None, case: Optional[dict] = None) -> Optional[Repo
     what-if or "why not" follow-up (they keep today's layout), a construction equipment case (its own credit report),
     or a loan type with no approved blueprint. In shadow the report is built and logged (ids and sizes only) and
     None is returned, so nothing reaches the model. A failure here never breaks the answer."""
-    m = mode()
+    m = effective_mode()
     if m == OFF or profile is None:
         return None
     if profile.hypothetical or profile.explain or profile.exclude or profile.equipment:
@@ -625,7 +653,7 @@ def followup_section(memory) -> Optional[Tuple[str, str]]:
     """A follow-up about the chat's loan case ("explain the FOIR", "why is the EMI so high"): the same REPORT FIGURES
     the report showed, worked out by the same code from the case's stored details, so a follow-up never recomputes
     them differently. REPORT_PATTERNS=on only; None without a case or an approved blueprint."""
-    if mode() != ON or memory is None or getattr(memory, "case", None) is None:
+    if effective_mode() != ON or memory is None or getattr(memory, "case", None) is None:
         return None
     try:
         from app.rag.profile import compute

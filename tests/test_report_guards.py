@@ -137,3 +137,20 @@ def test_with_the_flag_off_nothing_is_added(monkeypatch, index):
     prep = _prep(monkeypatch)
     post = prep.finish(f"### Case summary\n{COPY}")
     assert "report_issues" not in post
+
+
+def test_off_with_approved_blueprints_is_todays_answer_path(monkeypatch, index):
+    """The same answer through finish, the rewrite request and anchored: identical with blueprints approved and off,
+    and with no blueprint at all."""
+    answer = f"### Case summary\n**Indicative eligibility: about something**\n{COPY}\n### Pune bankers\n(table)"
+    _mode(monkeypatch, "off")
+    before = _prep(monkeypatch)
+    b_post = before.finish(answer)
+    _approve_all()
+    after = _prep(monkeypatch)
+    a_post = after.finish(answer)
+    assert a_post == b_post and after.problems(a_post) == before.problems(b_post)
+    assert after.anchored(answer, a_post) == before.anchored(answer, b_post) == answer
+    msgs = lambda p, post: grounding.correction_messages(p.messages, answer, post["unsupported_figures"],
+                                                         post["invalid_citations"], post["contact_mismatches"], [])
+    assert [m.content for m in msgs(after, a_post)] == [m.content for m in msgs(before, b_post)]

@@ -616,6 +616,21 @@ facts).
 The code is in `app/rag/checklist.py` (results, tab, coverage) and `app/rag/checklist_flow.py` (questions). See
 [LOAN_CHECKLIST.md](LOAN_CHECKLIST.md) (guide for partners and the data team, and the release plan).
 
+## Report patterns
+
+`REPORT_PATTERNS` (`off` by default, `shadow`, `on`; `REPORT_PATTERNS_ONLY` limits `on` to admins or named accounts)
+makes New Chat's customer-case answer follow an admin-approved report blueprint for its loan family. The blueprints
+were learned from the owner's approved example reports, for their structure and depth, never their facts. They work
+inside the seven-section layout and add no model call. The guidance holds no figure or lender. The figures come from
+the formula code and an admin-editable assumptions table, labelled as assumptions. Code guards catch wording copied
+from the examples, lenders the app did not match and uncalculated figures. Admins approve, preview, roll back and edit
+assumptions in Admin › AI Intelligence › Report patterns.
+
+The code is in `app/rag/report_patterns.py` (answer path), `app/rag/report_guards.py` (guards),
+`app/services/report_blueprints.py` (approval store) and `app/report_patterns/` (blueprints). See
+[REPORT_PATTERNS.md](REPORT_PATTERNS.md) (guide, adding examples, evaluation and the release plan). The example PDF and
+the private case store stay in the git-ignored `data/` and `var/`.
+
 ## Roles
 
 | Role | Can do | Set by |

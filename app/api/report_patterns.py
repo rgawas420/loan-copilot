@@ -53,7 +53,7 @@ class AssumptionIn(BaseModel):
 @router.get("")
 def listing(_=Depends(admin_user)):
     from app.rag import report_patterns as rp
-    return {**rb.listing(), "mode": rp.mode(), "budget_tokens": rp.BLOCK_TOKENS,
+    return {**rb.listing(), "mode": rp.mode(), "only": rp._only(), "budget_tokens": rp.BLOCK_TOKENS,
             "shadow": list(reversed(rp._SHADOW_LOG[-20:]))}
 
 
