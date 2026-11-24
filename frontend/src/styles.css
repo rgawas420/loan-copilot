@@ -264,6 +264,9 @@ h1,h2,h3,h4{line-height:1.3}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:7px 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface-2);font-size:.9rem;min-height:36px}
 .chip:hover:not(:disabled){background:var(--hover);border-color:var(--faint)}
 .chip.ghost{border-style:dashed;color:var(--muted)}
+.chip.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.chip.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+.chip.primary:disabled{opacity:.5;cursor:not-allowed}
 .suggestions .chip{font-size:.84rem;min-height:32px;padding:5px 12px}
 .state-retry{margin-top:10px}
 .support-card{--tone:var(--accent);--tone-soft:var(--accent-soft);display:flex;align-items:center;gap:12px;max-width:560px;margin-top:12px;padding:11px 12px 11px 14px;

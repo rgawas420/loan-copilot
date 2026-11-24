@@ -3,6 +3,7 @@ order: app/rag/car_intake.py."""
 import re
 from typing import List
 
+from app.rag import business_intake as bi
 from app.rag import car_intake
 from app.rag.question_spec import Q, Qs, YND
 
@@ -13,6 +14,17 @@ LOAN_TYPES = ["Home Loan", "LAP", "Working Capital", "Business Loan", "Personal 
 # case under New Car or Used Car (the products the lender policies use). LOAN_TYPES stays the product list.
 CASE_LOAN_TYPES = [t for t in LOAN_TYPES if t not in ("New Car", "Used Car")]
 CASE_LOAN_TYPES.insert(LOAN_TYPES.index("New Car"), "Car Loan")
+
+
+def case_loan_types() -> List[str]:
+    """The loan-type chips: with NEW_LOAN_TYPES=on, MSME Loan, Medical Equipment Loan and Project Finance join them,
+    each next to its nearest relative."""
+    if not bi.is_on():
+        return CASE_LOAN_TYPES
+    out = list(CASE_LOAN_TYPES)
+    for new, after in ((bi.MSME, "Business Loan"), (bi.MEDICAL, "Machinery Loan"), (bi.PROJECT, "Construction Finance")):
+        out.insert(out.index(after) + 1, new)
+    return out
 
 is_sal  = lambda c: c.get("profile") == "Salaried"
 is_self = lambda c: c.get("profile") in ("Self-Employed Professional", "Self-Employed Business")
@@ -347,13 +359,14 @@ ALL_QUESTIONS = (COMMON + OTHER_KIND + HL + HL_BT + HL_PLOT + LAP + WC + BL + PL
 # ---------------------------------------------------------------------------
 PERSONAL_KEYS = {"name", "mobile", "prop_owner", "plot_owner", "rc_name", "coapplicant", "tenant", "employer",
                  "biz_name", "builder", "developer", "project_name", "dealer", "supplier", "supplier_loc",
-                 "mortgage_prop", "cip_property", "owner_relation"} | car_intake.PERSONAL_KEYS
+                 "mortgage_prop", "cip_property", "owner_relation"} | car_intake.PERSONAL_KEYS | bi.PERSONAL_KEYS
 # The checklist's keys (app/rag/checklist_flow.py) are listed by name: that module imports this one's helpers.
 CHECKLIST_KEYS = {"tenure_months", "biz_pin", "ownership_proof", "overdue_6m", "max_dpd_6m", "enquiries_6m",
                   "card_dues", "income_method", "facility", "salary_credits", "salary_mode", "constitution",
                   "qualification", "registration", "gross_receipts", "occupancy", "employer_category", "bt_app_loan",
                   "bt_app_amount", "bt_credit_card", "bt_card_amount", "bounces_6m"}
-KNOWN_KEYS = {q.key for q in ALL_QUESTIONS} | car_intake.KEYS | car_intake.DERIVED_KEYS | CHECKLIST_KEYS
+KNOWN_KEYS = ({q.key for q in ALL_QUESTIONS} | car_intake.KEYS | car_intake.DERIVED_KEYS | CHECKLIST_KEYS | bi.KEYS |
+              bi.DERIVED_KEYS)
 
 
 def llm_safe_case(case):
@@ -378,6 +391,7 @@ _NOT_CHECKED = re.compile(r"(?i)not\s*checked|na|n/?a|nh|no\s*history|-1")
 
 def kind_of(q: Q) -> str:
     k = q.key
+    if q.kind == "multi": return "multi"         # tick-several (the business intakes' document questions)
     if q.options: return "choice"
     if q.kind: return q.kind
     if k in _TEXT: return "text"
@@ -461,6 +475,10 @@ def validate(q: Q, value):
         return None, "This question is required. Enter an answer."
     if len(v) > 300:
         return None, "Keep the answer under 300 characters."
+    if kind == "multi":
+        return bi.validate_multi(q, v)
+    if kind == "money_list" and q.key in bi.LIST_PARTS:
+        return bi.validate_list(q, v)
     if kind == "choice":
         options = q.options + LOAN_TYPES if q.key == "loan_type" else q.options   # saved cases: New Car, Used Car
         match = match_option(options, v)
@@ -536,6 +554,7 @@ AMOUNT_RANGE = {
     "Car Loan": (1e5, 2e7), "New Car": (1e5, 2e7), "Used Car": (5e4, 1e7), "Commercial Vehicle": (2e5, 5e7),
     "Construction Equipment": (5e5, 1e8), "Education Loan": (5e4, 2e7), "LRD": (25e5, 500e7),
     "Construction Finance": (1e7, 1000e7),
+    bi.PROJECT: (50e5, 1000e7), bi.MEDICAL: (2e5, 50e7), bi.MSME: (1e5, 50e7),
 }
 MONTHLY_INCOME_KEYS = ("net_salary", "gross_salary", "income_amt", "biz_income")
 _WORK_YEARS = ("current_job_years", "total_exp_years", "business_years", "practice_years")
@@ -557,6 +576,10 @@ def _check(q: Q, norm: str, case: dict):
     from app.rag.eligibility import num
     n, key, get = num(norm), q.key, lambda k: num(case.get(k))
     kind = kind_of(q)
+    if bi.applies(case) and kind not in ("multi", "choice", "text", "date"):
+        hard, warn = bi.check(q, n, norm, case)
+        if hard or warn:
+            return hard, warn
     if key == "loan_amount" and n:
         lt = case.get("loan_type")
         lo, hi = AMOUNT_RANGE.get(lt, (None, None))
@@ -649,6 +672,8 @@ def critical_keys(case):
     applicable question is mandatory too: see unanswered()."""
     if car_intake.is_car(case):
         return car_intake.required_keys(case)
+    if bi.applies(case):
+        return list(MIN_COMMON) + bi.critical(case)
     need = list(MIN_COMMON) + MIN_BY_LOAN.get(case.get("loan_type"), [])
     if case.get("loan_type") in ("Home Loan", "LAP") and case.get("profile"):
         need += ["net_salary"] if case.get("profile") == "Salaried" else ["itr_income"]
@@ -700,15 +725,24 @@ def applicable(case):
     return checklist_flow.flow(case, base) if checklist_flow.is_on() else base
 
 
+def _loan_type_question():
+    q = COMMON[0]
+    return q if not bi.is_on() else Q(q.key, q.text, case_loan_types(), q.when)
+
+
 def _applicable_today(case):
     if car_intake.is_car(case):
-        return [COMMON[0]] + car_intake.applicable(case)          # loan_type, then the car intake
+        return [_loan_type_question()] + car_intake.applicable(case)          # loan_type, then the car intake
+    if bi.applies(case):              # the common questions not asked inside the intake, then the intake
+        common = [Q(q.key, bi.COMMON_TEXT.get(q.key, q.text), q.options, q.when) for q in COMMON
+                  if q.key in bi.COMMON_KEYS and q.key != "loan_type"]
+        return [_loan_type_question()] + common + bi.questions(case)
     seen, out = set(), []
     for q in ALL_QUESTIONS:
         if q.key in seen:
             continue
         if q.when is None or q.when(case):
-            seen.add(q.key); out.append(q)
+            seen.add(q.key); out.append(q if q.key != "loan_type" else _loan_type_question())
     return out
 
 
@@ -724,8 +758,8 @@ def next_question(case):
     """The questions lenders are matched on first, then the rest; every question is asked (none can be skipped)."""
     qs = [q for q in applicable(case) if not _answered(case, q.key)]
     from app.rag import checklist_flow
-    if car_intake.is_car(case) or checklist_flow.is_on():
-        return qs[0] if qs else None                     # the flowchart's / the checkpoints' order
+    if car_intake.is_car(case) or checklist_flow.is_on() or bi.applies(case):
+        return qs[0] if qs else None                     # the flowchart's / the checkpoints' / the intake's order
     crit = set(critical_keys(case))
     return next((q for q in qs if q.key in crit), None) or (qs[0] if qs else None)
 
@@ -745,15 +779,17 @@ _LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
 
 def label_of(key):
     from app.rag.checklist_flow import LABELS
-    return _LABELS.get(key) or LABELS.get(key) or key.replace("_", " ").capitalize()
+    return _LABELS.get(key) or LABELS.get(key) or bi.LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
 def prune_case(case):
     """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys. Skips recorded by
     older versions are dropped too, so those questions are asked again."""
     from app.rag import checklist_flow
-    case = car_intake.sync({k: v for k, v in case.items() if k != "_skipped"})
+    case = bi.sync(car_intake.sync({k: v for k, v in case.items() if k != "_skipped"}))
     keys = {q.key for q in applicable(case)} | (car_intake.DERIVED_KEYS if car_intake.is_car(case) else set())
+    if bi.applies(case):
+        keys |= bi.kept_keys(case)
     if checklist_flow.is_on():
         case = checklist_flow.sync(case)
         keys |= checklist_flow.DERIVED
@@ -798,8 +834,13 @@ def question_payload(q, case):
     note = (car_intake.required_note(q.key) if q.key in critical_keys(case) or q.key in car_intake.META_KEYS
             else "Required for the case")
     out = {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
-           "placeholder": PLACEHOLDER_BY_KEY.get(q.key) or PLACEHOLDER.get(kind, ""), "required": True,
-           "required_note": note}
+           "placeholder": PLACEHOLDER_BY_KEY.get(q.key) or bi.placeholder(q) or PLACEHOLDER.get(kind, ""),
+           "required": True, "required_note": note}
+    if bi.applies(case):              # "5 of 15 · Project cost" (shown like a checkpoint heading)
+        n = bi.step_of(case, q.key)
+        out["checkpoint"] = {"id": n, "heading": bi.heading(case, q.key)} if n else None
+        out["quick"] = [bi.DO_NOT_KNOW] if (q.kind or "").endswith("_dk") else []
+        return out
     if checklist_flow.is_on():
         n = checklist_flow.checkpoint_of(q.key)
         out["checkpoint"] = {"id": n, "heading": checklist_flow.heading(q.key)} if n else None

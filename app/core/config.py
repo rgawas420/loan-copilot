@@ -149,6 +149,10 @@ class Settings(BaseSettings):
     # With REPORT_PATTERNS=on, who gets the blueprints: empty = everyone; "admins" = admin accounts only; or a
     # comma-separated list of emails (release step 4). Everyone else gets today's answer (built and logged as in shadow).
     report_patterns_only: str = ""
+    # Four business loan types in New Chat (app/rag/business_intake.py, NEW_LOAN_TYPES_PROMPT.md): Project Finance,
+    # Medical Equipment Loan and MSME Loan join the loan-type chips, and Machinery Loan asks its new questions.
+    # off = the chips and questions are exactly as before; on = the new intakes.
+    new_loan_types: str = "off"
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

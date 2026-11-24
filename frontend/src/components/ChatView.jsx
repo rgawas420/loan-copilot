@@ -491,12 +491,36 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   );
 });
 
+// A tick-several question (the business loans' documents): tick the options, then Done sends them as one answer.
+// "None of these" clears the others, and ticking another clears it.
+const NONE_OPTION = "None of these";
+function MultiChips({ options, onDone }) {
+  const [picked, setPicked] = useState([]);
+  const toggle = (o) => setPicked((p) => {
+    if (p.includes(o)) return p.filter((x) => x !== o);
+    return o === NONE_OPTION ? [o] : [...p.filter((x) => x !== NONE_OPTION), o];
+  });
+  return (
+    <div className="chips" role="group" aria-label="Tick the ones that apply">
+      {options.map((o) => (
+        <button key={o} className={`chip${picked.includes(o) ? " on" : ""}`} aria-pressed={picked.includes(o)}
+                onClick={() => toggle(o)}>{picked.includes(o) && <Icon name="check" size={14} />}{o}</button>
+      ))}
+      <button className="chip primary" disabled={!picked.length}
+              onClick={() => onDone(options.filter((o) => picked.includes(o)).join(", "))}>
+        Done{picked.length ? ` (${picked.length})` : ""}
+      </button>
+    </div>
+  );
+}
+
 // Every question is required (none can be skipped); the tag says why it is asked.
 function QuestionActions({ question, canGoBack, onChoose, onBack }) {
   return (
     <div className="q-actions">
       <span className="req">{question.required_note || "Required"}</span>
-      {question.options && (
+      {question.options && question.kind === "multi" && <MultiChips key={question.key} options={question.options} onDone={onChoose} />}
+      {question.options && question.kind !== "multi" && (
         <div className="chips" role="group" aria-label="Options">
           {question.options.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
         </div>

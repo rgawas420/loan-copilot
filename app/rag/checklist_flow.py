@@ -177,7 +177,12 @@ def heading(key: str) -> str:
 
 def flow(case: dict, base: List[Q]) -> List[Q]:
     """The checkpoint flow for this case, from today's applicable questions (base). The car intake is kept exactly as
-    it is (decision 2: its own checks use its questions, the name and mobile included); it only gains CAR_ADDS."""
+    it is (decision 2: its own checks use its questions, the name and mobile included); it only gains CAR_ADDS.
+    The four business intakes (app/rag/business_intake.py) keep their own 15-step order; their filing under the
+    checkpoints is NEW_LOAN_TYPES_PROMPT.md stage 4."""
+    from app.rag import business_intake
+    if business_intake.applies(case):
+        return base
     out = []
     car = car_intake.is_car(case)
     for q in base:
@@ -204,8 +209,9 @@ def flow(case: dict, base: List[Q]) -> List[Q]:
 def sync(case: dict) -> dict:
     """Answers worked out from others: bounces in 6 months for the rules engine, from the overdue question (asked
     together: 0 means none; any other count, or Do Not Know, cannot tell a bounce from an overdue, so it stays open)."""
+    from app.rag import business_intake
     v = case.get("overdue_6m")
-    if v in (None, "") or car_intake.is_car(case):    # the car intake asks bounces itself
+    if v in (None, "") or car_intake.is_car(case) or business_intake.applies(case):   # these ask bounces themselves
         return case
     return {**case, "bounces_6m": "No" if str(v).strip() == "0" else DO_NOT_KNOW}
 

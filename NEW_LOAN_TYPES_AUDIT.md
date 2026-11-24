@@ -212,4 +212,5 @@ procedure surplus. They are small and follow the same pattern.
 
 ## 5. Baseline
 
-The baseline results are in section 6, added once the run finishes.
+Non-golden unit and integration suite (`tests/`, without golden, gate, system and E2E), 2026-11-24, before any
+Stage 1 code: **3,115 passed** in 20 min 27 s.
