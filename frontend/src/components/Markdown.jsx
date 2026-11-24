@@ -11,6 +11,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import Icon from "./Icon.jsx";
+import { parseBlocks } from "../markdownBlocks.js";
 
 // Markdown for AI answers, rendered progressively while the answer streams in.
 // The text is split into blocks and each block is memoised, so only the block being written re-renders.
@@ -23,85 +24,8 @@ const ALIAS = { js: "javascript", jsx: "javascript", ts: "typescript", tsx: "typ
   html: "xml", py: "python", yml: "yaml", console: "bash" };
 const COLLAPSE_LINES = 40;
 
-// ---------------------------------------------------------------- blocks
-const FENCE = /^\s*(```|~~~)\s*([\w+#.-]*)\s*$/;
-const HEADING = /^(#{1,6})\s+(.*)$/;
-const BULLET = /^(\s*)[-*+•]\s+(.*)$/;
-const NUMBER = /^(\s*)(\d+)[.)]\s+(.*)$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const isTableRule = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || "");
-const isTableRow = (l) => /^\s*\|.*\|\s*$/.test(l || "") || ((l || "").includes("|") && (l || "").trim().startsWith("|"));
-
-export function parseBlocks(src) {
-  const lines = (src || "").replace(/\r/g, "").split("\n");
-  const blocks = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) { i++; continue; }
-
-    const fence = line.match(FENCE);
-    if (fence) {
-      const body = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
-      const open = i >= lines.length;           // still streaming: no closing fence yet
-      if (!open) i++;
-      blocks.push({ type: "code", lang: fence[2].toLowerCase(), code: body.join("\n"), open });
-      continue;
-    }
-    const h = line.match(HEADING);
-    if (h) { blocks.push({ type: "h", level: Math.min(h[1].length + 1, 5), text: h[2] }); i++; continue; }
-    if (RULE.test(line)) { blocks.push({ type: "hr" }); i++; continue; }
-    if (isTableRow(line) && isTableRule(lines[i + 1])) {
-      const rows = [line];
-      i += 2;
-      while (i < lines.length && isTableRow(lines[i])) rows.push(lines[i++]);
-      blocks.push({ type: "table", rows });
-      continue;
-    }
-    if (QUOTE.test(line)) {
-      const body = [];
-      while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].match(QUOTE)[1]);
-      blocks.push({ type: "quote", text: body.join("\n") });
-      continue;
-    }
-    if (BULLET.test(line) || NUMBER.test(line)) {
-      const ordered = !BULLET.test(line);
-      const same = ordered ? NUMBER : BULLET;              // a bullet list ends where a numbered list starts
-      const items = [];
-      while (i < lines.length) {
-        const l = lines[i];
-        const top = l.match(same);
-        const nested = /^\s{2,}/.test(l) && (l.match(BULLET) || l.match(NUMBER));
-        const m = top || nested;
-        if (m) {
-          const indent = m[1].length;
-          const text = m[3] ?? m[2];
-          if (indent >= 2 && items.length) items.at(-1).children.push(text);
-          else items.push({ text, start: m[3] !== undefined ? Number(m[2]) : null, children: [] });
-          i++;
-        } else if (l.trim() && /^\s{2,}/.test(l) && items.length) {     // wrapped continuation line
-          items.at(-1).text += " " + l.trim();
-          i++;
-        } else if (!l.trim() && same.test(lines[i + 1] || "")) {
-          i++;                                                         // blank line inside a loose list
-        } else break;
-      }
-      blocks.push({ type: ordered ? "ol" : "ul", items });
-      continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !HEADING.test(lines[i]) &&
-           !BULLET.test(lines[i]) && !NUMBER.test(lines[i]) && !QUOTE.test(lines[i]) &&
-           !(isTableRow(lines[i]) && isTableRule(lines[i + 1]))) {
-      para.push(lines[i++]);
-    }
-    blocks.push({ type: "p", text: para.join("\n") });
-  }
-  return blocks;
-}
+// ---------------------------------------------------------------- blocks (../markdownBlocks.js)
+export { parseBlocks };
 
 // ---------------------------------------------------------------- inline
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\)|\[[^\]\n]{1,140}\](?!\()|\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w])|https?:\/\/[^\s)<>\]]+)/g;
@@ -131,7 +55,6 @@ export function Inline({ text }) {
 }
 
 const Lines = ({ text }) => text.split("\n").map((l, i) => <span key={i}>{i > 0 && <br />}<Inline text={l} /></span>);
-const cells = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
 // ---------------------------------------------------------------- code
 function CodeBlock({ lang, code, open }) {
@@ -178,12 +101,12 @@ const Block = memo(function Block({ b, tail }) {
     case "hr": return <><hr />{cur}</>;
     case "quote": return <blockquote><Lines text={b.text} />{cur}</blockquote>;
     case "table": {
-      const [head, ...rows] = b.rows.map(cells);
+      const st = (j) => (b.aligns[j] ? { textAlign: b.aligns[j] } : undefined);
       return (
         <div className="md-table">
           <table>
-            <thead><tr>{head.map((c, j) => <th key={j}><Inline text={c} /></th>)}</tr></thead>
-            <tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j}><Inline text={c} /></td>)}</tr>)}</tbody>
+            <thead><tr>{b.head.map((c, j) => <th key={j} style={st(j)}><Inline text={c} /></th>)}</tr></thead>
+            <tbody>{b.rows.map((r, ri) => <tr key={ri}>{r.map((c, j) => <td key={j} style={st(j)}><Inline text={c} /></td>)}</tr>)}</tbody>
           </table>
           {cur}
         </div>

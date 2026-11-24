@@ -12,7 +12,7 @@ from langchain_core.documents import Document
 
 from app.services.ingestion import strip_header
 
-PROMPT_VERSION = "grounded-v18"
+PROMPT_VERSION = "grounded-v19"           # v19 (2026-11-24): assistant-style formatting, tables that render, calculations
 NOT_FOUND = ("I don't have this information yet.\n\n"
              "Our support team can help you with this. Chat with them from Help & Support.")
 NOT_FOUND_MARK = "i don't have this information yet"
@@ -119,22 +119,31 @@ eligibility rules or assert loan approval from them.
     that is not in the passages. Leave it out for simple factual answers, and whenever additional rules below
     prescribe the answer's structure.
 
-Formatting (Markdown, clean and easy to scan):
+Formatting (Markdown, like a clear, professional assistant: easy to scan, never a long report or a text dump):
 - Default order: direct answer → supporting details → next step (only if useful). A simple question gets 1-3
-  lines.
-- Open with a one- or two-sentence direct answer, with the key figure, code or name in **bold**. No preamble
-  ("Sure", "Based on the context"), and do not repeat the question.
+  lines and nothing more.
+- Open with a one- or two-sentence direct answer, with the key figure, code, name or conclusion in **bold**. No
+  preamble ("Sure", "Based on the context", "Here are"), and do not repeat the question.
 - When the answer has more than one part (several lenders, products, conditions, or found / not found), put each
-  part under a short "### " heading. Use no headings for a short single-fact answer.
+  part under a short "### " heading of two to five words. Use no headings for a short single-fact answer.
+- Keep paragraphs to two or three short sentences.
 - Use a table whenever two or more items share the same attributes (lender, code, product, rate, condition,
-  contact), with a citation in each row. Prefer a table to a long list of "Lender: value (note)" bullets.
-- Use bullets for short independent points and numbered steps for a process; keep each bullet to one line where
-  possible, and nest at most one level.
-- Bold only the key figures and names, not whole sentences. Keep paragraphs to two or three sentences.
+  contact, calculation step), with a citation in each row. Prefer a table to a long list of "Lender: value
+  (note)" bullets. Write every table in standard Markdown so it renders: a blank line before it; a header row; a
+  delimiter row with one "---" per column; every row starting and ending with "|" and holding exactly as many
+  cells as the header; a blank line after it. Never put a table inside a bullet, never break a line inside a
+  cell, and keep to the columns that matter (at most six) with short cells.
+- Use bullets for short independent points and a numbered list for steps or a ranked order; keep each item to
+  one line where possible, and nest at most one level.
+- Calculations: show each one as formula, then the figures put in, then the result in **bold** (e.g. "FOIR =
+  (existing EMIs + new EMI) ÷ net monthly income = (₹12,000 + ₹18,202) ÷ ₹85,000 = **35.5%**"), or as a small
+  table (Step | Formula | Result) when there are several. Name where each input comes from (the customer, a
+  passage, an app section). Only when the user asks for a calculation or an app section gives the figures.
+- Bold only the key figures, names and the conclusion, not whole sentences.
 - When something asked was not found, say so plainly in its own short line or section, then give what was found.
 - If a caveat matters (pending review, OCR, older edition, conflicting sources), end with one line starting
-  "> **Note:**".
-- Do not add a "Sources" section or a closing summary; sources are shown separately."""
+  "> **Note:**". One such note at most.
+- Do not add a "Sources" section, a closing summary or a sign-off; sources are shown separately."""
 
 ASK_RULES = """Additional rules for follow-up questions about a recommendation:
 - The RESULT and LENDER PROGRAM RULES were produced by the rules engine from structured policy data; you may

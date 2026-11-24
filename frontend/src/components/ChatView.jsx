@@ -10,7 +10,6 @@ import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
-import VerificationStatus from "./VerificationStatus.jsx";
 
 const SUGGESTIONS = [
   { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
@@ -243,33 +242,43 @@ function SponsoredCard({ ad }) {
   );
 }
 
-// How far the answer can be relied on, from the claim check (app/rag/live_check.py). No source names: partners
-// never see knowledge-base documents.
-const CONFIDENCE = {
-  high: ["High confidence", "Every fact was checked against the documents."],
-  medium: ["Medium confidence", "Check these points before using the answer:"],
-  low: ["Low confidence", "Confirm with the lender or RM before using this answer:"],
-};
+// The answer's checks in one quiet line under it, instead of a stack of cards: the verification status
+// (AI_ENGINE=on, app/intelligence/validator.py), the confidence (app/rag/live_check.py), figures that could not be
+// matched, and the state's notice. Green and silent when all is well; amber or red with "Details" when not.
+const STATUS_SHORT = { "Verified": "Verified", "Conditional / Requires Confirmation": "Needs confirmation",
+                       "Insufficient Evidence": "Some figures unconfirmed", "Not Verified": "Not verified" };
+const CONF_SHORT = { high: "High confidence", medium: "Medium confidence", low: "Low confidence" };
 
-function Confidence({ c }) {
-  const [open, setOpen] = useState(c.level === "low");
-  const [label, lead] = CONFIDENCE[c.level] ?? CONFIDENCE.medium;
-  const reasons = c.level === "high" ? [] : c.reasons || [];
+export function AnswerChecks({ v, c, unsupported, notice, isAdmin }) {
+  const status = v?.status || "";
+  const level = c?.level || "";
+  const reasons = [
+    ...(status && status !== "Verified" ? v.reasons || [] : []),
+    ...(level && level !== "high" ? c.reasons || [] : []),
+    ...(c?.corrected ? ["An unsupported statement was removed."] : []),
+    ...(!c && unsupported?.length ? [`Could not be matched to the sources: ${unsupported.join(", ")}. ${isAdmin
+      ? "Open the sources to confirm the exact figures." : "Confirm the exact figures with the lender or RM."}`] : []),
+    ...(notice ? [notice] : []),
+  ];
+  const unique = [...new Set(reasons)];
+  const bad = level === "low" || status === "Not Verified";
+  const tone = bad ? "bad" : unique.length || level === "medium" || (status && status !== "Verified") ? "warn" : "ok";
+  const [open, setOpen] = useState(bad);
+  const label = [STATUS_SHORT[status] || status, CONF_SHORT[level]].filter(Boolean).join(" · ") ||
+    (unique.length ? "Check before use" : "");
+  if (!label) return null;
+  const why = tone === "ok" ? (status === "Verified" ? "every statement was checked against the sources"
+    : "every fact was checked against the documents") : "";
   return (
-    <div className={`confidence ${c.level}`} role="note">
-      <button type="button" className="confidence-head" aria-expanded={reasons.length > 0 ? open : undefined}
-              onClick={() => setOpen((x) => !x)}>
-        <Icon name={c.level === "high" ? "check" : "alert"} size={15} />
-        <b>{label}</b>
-        <span className="muted">{c.level === "high" ? lead : c.corrected ? "An unsupported statement was removed." : ""}</span>
-        {reasons.length > 0 && <span className="confidence-more">{open ? "Hide" : "Why?"}<Icon name="chevron" size={14} /></span>}
-      </button>
-      {open && reasons.length > 0 && (
-        <div className="confidence-body">
-          <span>{lead}</span>
-          <ul>{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-        </div>
-      )}
+    <div className={`answer-checks ${tone}`} role="note">
+      <div className="answer-checks-line">
+        <Icon name={tone === "ok" ? "check" : "alert"} size={14} />
+        <b>{label}</b>{why && <span>{why}</span>}
+        {unique.length > 0 && (
+          <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+            {open ? "Hide details" : "Details"}</button>)}
+      </div>
+      {open && unique.length > 0 && <ul>{unique.map((r) => <li key={r}>{r}</li>)}</ul>}
     </div>
   );
 }
@@ -418,17 +427,9 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
           </div>
         )}
 
-        {!m.streaming && <VerificationStatus v={m.state?.verification} />}
-        {!m.streaming && m.confidence && <Confidence c={m.confidence} />}
-        {!m.streaming && !m.confidence && m.verification?.unsupported?.length > 0 && (
-          <p className="verify-note" role="note">
-            <Icon name="alert" size={15} />
-            <span>Check before use: {m.verification.unsupported.join(", ")} could not be matched to the source
-              documents. {isAdmin ? "Open the sources to confirm the exact figures." : "Confirm the exact figures with the lender or RM."}</span>
-          </p>
-        )}
-        {!m.streaming && m.state?.notice && (
-          <p className="verify-note" role="note"><Icon name="alert" size={15} /><span>{m.state.notice}</span></p>
+        {!m.streaming && (
+          <AnswerChecks v={m.state?.verification} c={m.confidence} unsupported={m.verification?.unsupported}
+                        notice={m.state?.notice} isAdmin={isAdmin} />
         )}
         {!m.streaming && !m.error && m.state?.state === "KNOWLEDGE_BASE_GAP" && actions.askSupport && !supportLink && (
           <div className="kb-gap-help">

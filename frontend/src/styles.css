@@ -339,6 +339,7 @@ h1,h2,h3,h4{line-height:1.3}
 /* markdown extras */
 .md{overflow-wrap:anywhere}
 .md h2.md-h,.md h3.md-h{font-size:1.1rem;font-weight:600;margin:1.3em 0 .5em}
+.md>.md-h:first-child{margin-top:0}
 .md h4.md-h{font-weight:600}
 .md strong{font-weight:600}
 .md h4.md-h,.md h5.md-h{font-size:1rem;margin:1em 0 .4em}
@@ -862,6 +863,16 @@ h1,h2,h3,h4{line-height:1.3}
 .confidence.medium{background:var(--warn-soft);border-color:transparent}.confidence.medium .confidence-head b,.confidence.medium .icon{color:var(--warn)}
 .confidence.low{background:var(--danger-soft);border-color:transparent}.confidence.low .confidence-head b,.confidence.low .icon{color:var(--danger)}
 .confidence-body{padding:0 12px 10px 35px}.confidence-body ul{margin:4px 0 0;padding-left:18px}
+/* New Chat: the answer's checks in one quiet line (ChatView AnswerChecks) */
+.answer-checks{margin:10px 0 0;font-size:.8rem;color:var(--muted)}
+.answer-checks-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.answer-checks-line b{font-weight:600}
+.answer-checks-line .link{margin-left:2px;font-size:.8rem}
+.answer-checks.ok .icon,.answer-checks.ok b{color:var(--ok,var(--accent))}
+.answer-checks.warn .icon,.answer-checks.warn b{color:var(--warn)}
+.answer-checks.bad .icon,.answer-checks.bad b{color:var(--danger)}
+.answer-checks ul{margin:6px 0 0;padding:8px 12px 8px 30px;border-radius:8px;background:var(--warn-soft);color:inherit;line-height:1.45}
+.answer-checks.bad ul{background:var(--danger-soft)}
 .doc-tags{color:var(--accent);font-size:.76rem}
 
 /* ---------- admin: document details, RAG quality ---------- */
