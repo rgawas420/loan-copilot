@@ -21,6 +21,7 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
 
 from app.rag import (attachment_search, bankers, calc_question, case_memory, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
@@ -180,6 +181,8 @@ class Prepared:
         self.state_info = None              # the final state, with its actions
         self.report = None                  # the approved report blueprint, REPORT_PATTERNS=on (report_patterns.py)
         self.report_figures = None          # a follow-up about the case: the report's figures again
+        self.case_rm = None                 # a banker request answered from the loan case (_case_bankers)
+        self.banker_note = ""               # how the case's place was resolved ("Mohol" -> its district city)
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
         self.direct = profile.ask_answer() if profile and profile.missing_for_bankers() else ""
         if self.direct:
@@ -248,15 +251,29 @@ class Prepared:
             self.draft = drafting.detect(question) if mode == "kb" and not self.calculation else None
             # "R zone lenders in Pune (with RMs)": which lenders accept it, before the city's bankers of any lender
             self.survey = None if self.calculation or self.draft else _survey(question, plan)
-            self.bankers = None if self.calculation or self.survey else _banker_question(question, plan)
+            # "provide rm list" in a chat about a customer: the case's loan type and place (a town the lists do not
+            # name is searched as its district city); without a place, the app asks for the city
+            self.case_rm = (None if self.calculation or self.draft or self.survey or mode != "kb" or partial
+                            else _case_bankers(question, plan, self.memory))
+            if self.case_rm and self.case_rm.match:
+                self.bankers, self.banker_note = self.case_rm.match, self.case_rm.note
+            elif not self.case_rm or not self.case_rm.ask:
+                self.bankers = None if self.calculation or self.survey else _banker_question(question, plan)
             # "Bajaj home loan RM in Pune" and nothing else, in English: the app writes the answer from its own
             # ranking (no answer-writing call, no passage search); a question asking more goes to the model
             self.banker_table = bool(self.bankers and mode == "kb" and not partial and not self.attachments
                                      and not self.draft and _only_bankers(plan, lang or language.detect(question)))
             # "L&T personal loan RM" without a city: the cities the lender has RMs in, and which one (no names)
             self.rm_cities = (None if self.calculation or self.draft or self.survey or self.bankers
-                              else _rm_cities(question, plan))
-            if self.banker_table:
+                              or (self.case_rm and self.case_rm.ask) else _rm_cities(question, plan))
+            if self.case_rm and self.case_rm.ask:
+                self.direct, self.state = self.case_rm.ask, states.MORE_INFORMATION_REQUIRED
+                self.retrieval = retrieval.Retrieval(
+                    plan=plan, candidates=[], selected=[], passes=[], timings={},
+                    validation={"sufficient": True, "reason": "", "checks": [
+                        {"check": "RM lists by city", "ok": True, "info": True,
+                         "detail": f"{self.case_rm.detail}; asked for it (not searched)"}]})
+            elif self.banker_table:
                 self.retrieval = retrieval.Retrieval(
                     plan=plan, candidates=[], selected=[], passes=[], timings={},
                     validation={"sufficient": True, "reason": "", "checks": [
@@ -334,6 +351,8 @@ class Prepared:
             paths = {b.path for b in self.bankers.top}
             pending = any("approv" in w for r in self.refs if r.get("source") in paths for w in r.get("warnings") or [])
             self.direct = bankers.answer(self.bankers, pending)
+            if self.banker_note:           # the place was resolved to its district city
+                self.direct = f"{self.banker_note}\n\n{self.direct}"
 
     def _instructions(self):
         """The admin's presentation rule for this answer (app/intelligence/instructions.py), when one applies."""
@@ -568,6 +587,74 @@ def _banker_question(question: str, plan) -> Optional["bankers.Match"]:
         log.exception("Banker directory lookup failed")
         return None
     return bankers.combine(found) if found else None
+
+
+# "provide rm list", "RM contacts for this case": a request for bankers (narrower than _ASKS_BANKER, which also
+# matches "who is eligible")
+_RM_REQUEST = re.compile(r"\b(rms?|relationship managers?|bankers?|sales managers?|asms?|rm (?:list|contacts?|details?|"
+                         r"numbers?)|contact (?:list|details|numbers?|persons?)|contacts? (?:of|for) (?:the )?"
+                         r"(?:bank|lender|rm)s?)\b", re.I)
+
+
+@dataclass
+class CaseBankers:
+    """A banker request answered from the chat's loan case: its loan type and place stand in for what the message
+    leaves out. match: the bankers found; note: how the place was resolved; ask: the app's question back."""
+    match: Optional["bankers.Match"] = None
+    note: str = ""
+    ask: str = ""
+    detail: str = ""
+
+
+def _case_bankers(question: str, plan, memory) -> Optional[CaseBankers]:
+    """A request for bankers that names no city (or no loan type): the loan case's place and loan type are used.
+    A place the RM lists do not name ("Mohol") is searched as its district city ("Solapur"), and the answer says so.
+    With no place to search, the app asks for the city itself: never a model reading raw rows from every city.
+    None when the message is not such a request (then the usual routes apply)."""
+    from app.services import banker_directory, places
+    text = plan.standalone if plan.rewrite == "llm" else question
+    if not _RM_REQUEST.search(text) or not set(plan.metrics) <= {"contact"}:
+        return None
+    if memory is None or getattr(memory, "case", None) is None:     # no customer in this chat: the usual routes
+        return None
+    case = memory.case.facts or {}
+    named = banker_directory.known_city(text)
+    if named and (plan.products or plan.banks):                     # "car loan RM in Pune": _banker_question
+        return None
+    lt = (plan.products[0] if len(plan.products) == 1 else "") or plan.loan_type or case.get("loan_type") or ""
+    place = named or case.get("property_location") or case.get("job_location") or ""
+    if not place:
+        if plan.banks:                     # "Kotak RM list": the lender's cities (_rm_cities)
+            return None
+        need = "the city" + ("" if lt else " and the loan type")
+        return CaseBankers(ask=f"Which city should I search{'' if lt else ', and for which loan type'}? The RM lists "
+                               f"are kept by city{f' and loan type' if not lt else ''}, so I need {need} to give "
+                               "you the right bankers.", detail="no city in the message or the case")
+    if not lt:
+        return CaseBankers(ask=f"Which loan type are the bankers for in {place}? The RM lists are kept by loan type "
+                               "(for example Home Loan, LAP, Business Loan).", detail="no loan type")
+    city, note = banker_directory.known_city(place), ""
+    if not city:
+        dist = places.district(place)
+        city = banker_directory.known_city(dist) if dist else ""
+        if city:
+            note = (f"No {lt} RM is listed for **{place}** in the RM lists, so these are the RMs listed for "
+                    f"**{city}**, its district city.")
+    if not city:
+        return CaseBankers(ask=f"No {lt} RM is listed for **{place}** in the RM lists. Which nearby city should I "
+                               "search?", detail=f"{place}: not in the RM lists, no district found")
+    try:
+        m = bankers.find(lt, city, plan.banks or None)
+    except Exception:
+        log.exception("Banker directory lookup failed")
+        return None
+    if not m.top:
+        if m.error:
+            return None
+        who = f" at {', '.join(plan.banks)}" if plan.banks else ""
+        return CaseBankers(ask=f"No {lt} RM{who} is listed for **{city}** in the RM lists. Which nearby city should "
+                               "I search?", detail=f"{city}: no {lt} RM")
+    return CaseBankers(match=m, note=note, detail=f"{lt} RMs for {city}" + (f" (district of {place})" if note else ""))
 
 
 def _only_bankers(plan, lang: str) -> bool:

@@ -117,6 +117,28 @@ def city(name: str) -> Optional[dict]:
     return out
 
 
+_DISTRICT_WORD = re.compile(r"\s+(district|taluka|tehsil|division)$", re.I)
+
+
+def district(name: str) -> Optional[str]:
+    """The district a town or village is in ("Mohol" -> "Solapur"), from OpenStreetMap, or None. For a place the RM
+    lists do not name: its district city usually has the RMs that cover it. Kept for a year, like a city."""
+    if not get_settings().places_enabled or not (name or "").strip():
+        return None
+    key = f"district:{name.strip().lower()}"
+    hit = _cached(key, CITY_TTL)
+    if hit is not None:
+        return hit.get("district") or None
+    rows = _search({"q": f"{name}, India", "limit": 1, "addressdetails": 1})
+    if rows is None:
+        return None
+    a = (rows[0].get("address") or {}) if rows else {}
+    found = a.get("state_district") or a.get("county") or ""
+    found = _DISTRICT_WORD.sub("", found.strip()).strip()
+    _store(key, {"district": found})
+    return found or None
+
+
 def _address(a: dict) -> str:
     parts = [a.get("road"), a.get("neighbourhood") or a.get("suburb") or a.get("city_district")]
     return ", ".join(dict.fromkeys(p for p in parts if p))

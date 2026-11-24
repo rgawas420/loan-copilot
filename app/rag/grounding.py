@@ -135,8 +135,8 @@ Formatting (Markdown, like a clear, professional assistant: easy to scan, never 
   cell, and keep to the columns that matter (at most six) with short cells.
 - Use bullets for short independent points and a numbered list for steps or a ranked order; keep each item to
   one line where possible, and nest at most one level.
-- Calculations: show each one as formula, then the figures put in, then the result in **bold** (e.g. "FOIR =
-  (existing EMIs + new EMI) ÷ net monthly income = (₹12,000 + ₹18,202) ÷ ₹85,000 = **35.5%**"), or as a small
+- Calculations: show each one as formula, then the figures put in, then the result in **bold** (e.g. "EMI =
+  P × r × (1 + r)^n ÷ ((1 + r)^n − 1), with P = ₹10,00,000, 10% a year, 240 months = **₹9,650**"), or as a small
   table (Step | Formula | Result) when there are several. Name where each input comes from (the customer, a
   passage, an app section). Only when the user asks for a calculation or an app section gives the figures.
 - Bold only the key figures, names and the conclusion, not whole sentences.

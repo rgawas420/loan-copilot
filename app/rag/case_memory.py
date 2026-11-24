@@ -199,6 +199,31 @@ def _city(text: str) -> str:
     return _CITY_ALIAS.get(c, c)
 
 
+# "Location: Mohol", "-Location: Royal Hotel and location : Mohol", "City - Baramati": a place the partner labelled.
+# The last labelled value on the line is the place; one to three words of letters, as written.
+_PLACE_LABEL = re.compile(r"\b(?:property\s+)?(?:location|city|town|village|place)\s*[:\-–]\s*", re.I)
+_NOT_PLACE = re.compile(r"^(?:na|n/a|nil|none|not (?:known|given|provided)|same|urban|rural|metro|tier|near|opp\w*|"
+                        r"behind|next|beside|on|at|in|the|main|any|other|various|multiple)\b", re.I)
+
+
+def _labelled_place(text: str) -> str:
+    """A place the partner wrote under a label, when it is not a city the app knows (a town such as Mohol). Kept as
+    written; the banker search resolves it (its district city) and says so."""
+    for line in text.splitlines():
+        labels = list(_PLACE_LABEL.finditer(line))
+        if not labels:
+            continue
+        after = line[labels[-1].end():]                       # the value after the line's last label
+        m = re.match(r"[A-Za-z][A-Za-z .]{1,40}", after)
+        if not m:
+            continue
+        v = re.split(r"\s+(?:and|near|dist|district|tal|taluka)\b|[.,;]", m.group(0), maxsplit=1, flags=re.I)[0]
+        v = v.strip(" .")
+        if v and len(v.split()) <= 3 and not _NOT_PLACE.match(v):
+            return _city(v) or v.title()
+    return ""
+
+
 def _loan_type(text: str) -> str:
     products = [p for p in entities.find_products(text) if p not in _NOT_LOAN_TYPES]
     return products[0] if len(products) == 1 else ""
@@ -219,7 +244,7 @@ def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
         facts["loan_type"] = lt
     if emp := _employment(t):
         facts["employment"] = emp
-    if city := _city(t):
+    if city := _city(t) or _labelled_place(text or ""):
         facts["property_location"] = city
     kinds = {m.group(1).lower().replace(" ", "-") for m in _PROPERTY.finditer(t)}
     if len(kinds) == 1:
