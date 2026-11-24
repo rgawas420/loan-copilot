@@ -329,9 +329,10 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
 def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
     """(programs, report lines) from approved facts in force. hand_written: (lender key, loan type) pairs that
     already have a policy file."""
-    from app.rag.questionnaire import LOAN_TYPES
+    from app.rag.questionnaire import product_types
     from app.services import policy_facts
     from app.services.banker_directory import key
+    LOAN_TYPES = product_types()                 # the new business types too, with NEW_LOAN_TYPES=on
     groups: Dict[Tuple[str, str], List[dict]] = {}
     spellings: Dict[Tuple[str, str], Counter] = {}
     report = []

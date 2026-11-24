@@ -16,6 +16,12 @@ CASE_LOAN_TYPES = [t for t in LOAN_TYPES if t not in ("New Car", "Used Car")]
 CASE_LOAN_TYPES.insert(LOAN_TYPES.index("New Car"), "Car Loan")
 
 
+def product_types() -> List[str]:
+    """The products lender data can be filed under (facts, policy uploads, document-list lines): LOAN_TYPES, and
+    with NEW_LOAN_TYPES=on the three new business types too."""
+    return LOAN_TYPES + [t for t in bi.NEW_TYPES if t not in LOAN_TYPES] if bi.is_on() else LOAN_TYPES
+
+
 def case_loan_types() -> List[str]:
     """The loan-type chips: with NEW_LOAN_TYPES=on, MSME Loan, Medical Equipment Loan and Project Finance join them,
     each next to its nearest relative."""

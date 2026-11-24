@@ -644,7 +644,12 @@ def split_place(value: str) -> Tuple[str, str]:
 def extract(question: str) -> Profile:
     from app.rag.llm import get_llm, structured
     from app.rag.metering import purpose
-    from app.rag.questionnaire import LOAN_TYPES
+    from app.rag import business_intake
+    from app.rag.questionnaire import product_types
+    LOAN_TYPES = product_types()                    # with NEW_LOAN_TYPES=on, the three business types too
+    business_rule = ("\n- \"MSME\", \"SME\", \"Udyam\" and \"CGTMSE\" mean MSME Loan; medical equipment (MRI, CT, "
+                     "dialysis) is Medical Equipment Loan; a factory or plant project is Project Finance."
+                     if business_intake.is_on() else "")
     llm = get_llm("fast")
     if llm is None:
         raise RuntimeError("GROQ_API_KEY is not configured, so customer profiles cannot be read.")
@@ -657,7 +662,7 @@ RULES
 - Copy amounts and numbers as written (e.g. "₹1,45,000", "98 lakh", "845", "8.5%", "20 years").
 - loan_type: exactly one of {", ".join(LOAN_TYPES)}, or null. "HL" is Home Loan, "LAP" loan against property,
   "PL" Personal Loan, "BL" Business Loan. Moving an existing loan secured on property to another lender (balance
-  transfer / takeover / BT) is LAP, unless the message says it is a home loan.
+  transfer / takeover / BT) is LAP, unless the message says it is a home loan.{business_rule}
 - monthly_income: monthly salary / income as written; annual_income only if the message gives a yearly income or
   profit. A business's turnover / sales / receipts / fee collection is annual_turnover, never income; a stated
   margin or profit percentage is profit_margin (e.g. "50%").
@@ -686,6 +691,11 @@ Return JSON only, with exactly these keys:
     fields = {k: str(v).strip() for k, v in out.model_dump().items() if k != "other" and v not in (None, "")}
     if fields.get("loan_type") not in LOAN_TYPES:
         fields.pop("loan_type", None)
+    if business_intake.is_on():                       # the words decide a business type, not the model's reading
+        from app.rag import case_memory
+        lt = case_memory._loan_type(question)
+        if lt in business_intake.TYPES:
+            fields["loan_type"] = lt
     _fix_turnover(question, fields)
     if not fields.get("loan_type") and _TRANSFER.search(question) and (fields.get("property_value") or
                                                                        _SECURED.search(question)):

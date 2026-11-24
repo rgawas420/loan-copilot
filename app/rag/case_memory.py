@@ -526,9 +526,9 @@ class Resolution:
         return out
 
     def loan_type(self) -> str:
-        from app.rag.questionnaire import LOAN_TYPES
+        from app.rag.questionnaire import product_types
         lt = self.search_context().get("loan_type", "")
-        return lt if lt in LOAN_TYPES else ""
+        return lt if lt in product_types() else ""
 
     def figures_line(self) -> str:
         """The partner's figures for this case, as they stated them ("Loan type: LAP; Monthly Income: ₹2,00,000")."""

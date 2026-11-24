@@ -61,6 +61,41 @@ SEED = [
     ("Project", "Project report, RERA registration and approvals", ["Construction Finance"], [], [], []),
 ]
 
+# The four business loans (NEW_LOAN_TYPES_PROMPT.md stage 4), seeded once into lists made before them; they apply
+# only to those loan types. Purposes are the intake's answers (new / used / refinance / takeover, refurbished, TL/CC).
+PF, MACH, MED, MSME = ["Project Finance"], ["Machinery Loan"], ["Medical Equipment Loan"], ["MSME Loan"]
+OWNED_MACHINE = ["Used machine", "Refinance of owned machine", "Takeover of machinery loan"]
+SEED_BUSINESS = [
+    ("Project", "Detailed project report (DPR) with the cost of each head", PF, [], [], []),
+    ("Project", "Quotations or engineer's estimates for civil works and equipment", PF, [], [], []),
+    ("Project", "Projected cash flows and CMA data for the loan period", PF, [], [], []),
+    ("Project", "Proof of the promoters' contribution so far (bank statements, land documents)", PF, [], [], []),
+    ("Project", "Approvals in place (factory licence, pollution consent, fire NOC, building plan)", PF, [], [], []),
+    ("Project", "Title documents of the site, or the registered lease / allotment letter", PF, [], [], []),
+    ("Project", "Subsidy or grant sanction letter, if a subsidy is counted", PF, [], [], []),
+    ("Project", "Orders, purchase agreements or letters of intent for the output", PF, [], [], []),
+    ("Business", "GST returns for the last 12 months", PF + MSME + MED, ["Self-Employed Business"], [], []),
+    ("Asset", "Valuation report and photographs of the machine", MACH, [], OWNED_MACHINE, []),
+    ("Asset", "Purchase invoice, payment proof and fixed asset register entry of the machine", MACH, [],
+     ["Refinance of owned machine"], []),
+    ("Balance transfer", "Machinery loan statement, sanction letter and foreclosure letter of the current lender", MACH,
+     [], ["Takeover of machinery loan"], []),
+    ("Asset", "Itemised quotation of the equipment, accessories and installation", MED, [], [], []),
+    ("Asset", "Valuation, service history and warranty of the refurbished equipment", MED, [],
+     ["Refurbished", "Imported refurbished"], []),
+    ("Business", "Practitioner's degree and medical council registration", MED, [], [], []),
+    ("Business", "Equipment licences or registrations where needed (e.g. AERB for X-ray / CT, PCPNDT for "
+                 "ultrasound)", MED, [], [], []),
+    ("Business", "Udyam registration certificate", MSME, [], [], []),
+    ("Working capital", "Latest stock and debtors statement with debtor ageing", MSME, [], ["CC or OD", "Both"], []),
+    ("Working capital", "Projected financials / CMA data for the next year", MSME, [], ["CC or OD", "Both"], []),
+    ("Asset", "Quotations of the assets to be purchased", MSME, [], ["Term loan", "Both"], []),
+    ("Obligations", "Sanction letters of existing limits (showing any CGTMSE cover)", MSME, [], [], []),
+]
+# The constitution names the business intakes use, matched to the lines written with the older names
+_CONSTITUTION_ALIAS = {"Private Limited": "Pvt Ltd", "Public Limited": "Ltd"}
+_PURPOSE_KEYS = ("hl_purpose", "purpose", "mach_request", "med_cond", "msme_facility")
+
 
 class ChecklistError(ValueError):
     pass
@@ -79,6 +114,12 @@ def init_db():
                 c.execute("INSERT INTO doc_checklist(grp, item, loan_types, profiles, purposes, constitutions, sort) "
                           "VALUES (?,?,?,?,?,?,?)", (g, item, *(json.dumps(x) for x in f), n * 10))
             c.execute("INSERT INTO doc_checklist_meta(key, value) VALUES ('seeded', '1')")
+        if not c.execute("SELECT 1 FROM doc_checklist_meta WHERE key='seeded_business'").fetchone():
+            start = (c.execute("SELECT COALESCE(MAX(sort), 0) FROM doc_checklist").fetchone()[0] or 0) + 10
+            for n, (g, item, *f) in enumerate(SEED_BUSINESS):
+                c.execute("INSERT INTO doc_checklist(grp, item, loan_types, profiles, purposes, constitutions, sort) "
+                          "VALUES (?,?,?,?,?,?,?)", (g, item, *(json.dumps(x) for x in f), start + n * 10))
+            c.execute("INSERT INTO doc_checklist_meta(key, value) VALUES ('seeded_business', '1')")
 
 
 def _row(r) -> dict:
@@ -129,9 +170,11 @@ def remove(line_id: int) -> bool:
 
 
 def _applies(line: dict, case: dict) -> bool:
-    values = {"loan_types": case.get("loan_type"), "profiles": case.get("profile"),
-              "purposes": case.get("hl_purpose") or case.get("purpose"), "constitutions": case.get("constitution")}
-    return all(not line[k] or values[k] in line[k] for k in FILTERS)
+    const = case.get("constitution")
+    values = {"loan_types": {case.get("loan_type")}, "profiles": {case.get("profile")},
+              "purposes": {case.get(k) for k in _PURPOSE_KEYS} - {None, ""},
+              "constitutions": {const, _CONSTITUTION_ALIAS.get(const)}}
+    return all(not line[k] or values[k] & set(line[k]) for k in FILTERS)
 
 
 def for_case(case: dict) -> Dict[str, List[str]]:

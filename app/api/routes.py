@@ -522,7 +522,8 @@ async def ingest(file: UploadFile = File(...), lender: str = Form(default=""), l
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS | POLICY_EXTENSIONS:
         raise HTTPException(400, f"Unsupported file type. Use: {', '.join(sorted(ALLOWED_EXTENSIONS | POLICY_EXTENSIONS))}")
-    if loan_type and loan_type not in LOAN_TYPES:
+    from app.rag.questionnaire import product_types
+    if loan_type and loan_type not in product_types():
         raise HTTPException(400, "Unknown loan type.")
     data = await file.read()
     if len(data) > s.max_upload_mb * 1024 * 1024:

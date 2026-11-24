@@ -438,6 +438,12 @@ def _finish(result: dict, case: dict) -> dict:
         brief = _checklist_brief(case, out)
         if brief:
             out["checklist"] = brief
+        from app.rag import business_figures         # the four business loans (NEW_LOAN_TYPES=on)
+        figs = business_figures.figures(case)
+        if figs is not None:
+            out["business_figures"] = {"loan_type": figs.loan_type, "assumptions": figs.assumptions,
+                                       "missing": figs.missing,
+                                       "rows": [{"label": r.label, "value": r.value, "how": r.how} for r in figs.rows]}
     return out
 
 

@@ -155,8 +155,11 @@ def understand(question: str, history: Optional[list] = None, loan_type: Optiona
     standalone, how, carried = question.strip(), "none", {}
     case = {k: v for k, v in (case or {}).items() if v}
     case_bits = _case_bits(case)
+    from app.rag import business_intake        # NEW_LOAN_TYPES=on: "msme" is an MSME Loan, not a Business Loan
+    products = business_intake.route_products(question, products)
     if case_bits:
-        if not products and (p := entities.find_products(case.get("loan_type", ""))):
+        case_lt = case.get("loan_type", "")
+        if not products and (p := business_intake.route_products(case_lt, entities.find_products(case_lt))):
             carried["products"] = p[:1]
             products = products + p[:1]
         missing = [b for b in case_bits if b.lower() not in question.lower()]
@@ -228,7 +231,8 @@ Return JSON only: {{"standalone_question": "...", "search_query": "..."}}""")
                 standalone, how = r.standalone_question.strip() or standalone, "llm"
                 queries.append(r.search_query.strip())
                 banks = list(dict.fromkeys(banks + entities.find_banks(standalone, known["banks"])))
-                products = list(dict.fromkeys(products + entities.find_products(standalone, known["products"])))
+                products = list(dict.fromkeys(products + business_intake.route_products(
+                    standalone, entities.find_products(standalone, known["products"]))))
                 metrics = list(dict.fromkeys(metrics + entities.find_metrics(standalone)))
         except Exception as e:
             log.warning("Query rewrite failed: %s", e)
@@ -289,6 +293,11 @@ def _key(d: Document) -> str:
     return d.id or "h-" + hashlib.sha1(d.page_content.encode()).hexdigest()[:16]
 
 
+def _kb_related(loan_type: str) -> tuple:
+    from app.rag import business_intake
+    return business_intake.kb_related(loan_type)
+
+
 def vector_hits(query: str, k: int, loan_type: Optional[str], banks: Optional[List[str]] = None) -> List[tuple]:
     """(Document, similarity) from the vector store: Urban Money chunks, plus policy uploads for the loan type.
     With banks: only documents tagged with those banks, filtered in the search itself (without it a bank's
@@ -300,7 +309,8 @@ def vector_hits(query: str, k: int, loan_type: Optional[str], banks: Optional[Li
         if v.dict_filters():
             return v._scored(vs, query, k, {"corpus": CORPUS, "bank": {"$in": list(banks)}})
         return v._scored(vs, query, k, lambda d: d.metadata.get("corpus") == CORPUS and d.metadata.get("bank") in banks)
-    types = [loan_type, "Unknown"] if loan_type else None
+    from app.rag import business_intake        # a business type also reads its related loan types' policies
+    types = [loan_type, *business_intake.kb_related(loan_type), "Unknown"] if loan_type else None
     if v.is_pinecone():                  # two network round-trips: run them side by side
         with ThreadPoolExecutor(2) as pool:
             primary = pool.submit(contextvars.copy_context().run, v._scored, vs, query, k, {"corpus": CORPUS})
@@ -439,7 +449,8 @@ def apply_filters(plan: Plan, cands: Dict[str, Candidate], bank_filter: bool = T
                 c.dropped = "not the active version"
             elif active is not None and m.get("sha") and m.get("source") not in active:
                 c.dropped = "document disabled"
-        elif plan.loan_type and m.get("loan_type") not in (None, "Unknown", plan.loan_type):
+        elif plan.loan_type and m.get("loan_type") not in (None, "Unknown", plan.loan_type,
+                                                            *_kb_related(plan.loan_type)):
             c.dropped = f"other loan type ({m.get('loan_type')})"
         if c.dropped:
             continue

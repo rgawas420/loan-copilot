@@ -35,8 +35,9 @@ SELF = ("Self-Employed Professional", "Self-Employed Business")
 CAR = ("Car Loan", "New Car", "Used Car")
 # secured by property (checkpoint 18 and 19), and secured by the financed asset (19 only)
 PROPERTY_LOANS = ("Home Loan", "LAP", "LRD", "Construction Finance", "Other")
-ASSET_LOANS = ("Machinery Loan", "Commercial Vehicle", "Construction Equipment") + CAR
-FACILITY_LOANS = ("Business Loan", "Working Capital", "LAP", "Machinery Loan")
+ASSET_LOANS = ("Machinery Loan", "Commercial Vehicle", "Construction Equipment") + CAR + \
+    ("Medical Equipment Loan", "Project Finance")            # the business intakes (NEW_LOAN_TYPES=on)
+FACILITY_LOANS = ("Business Loan", "Working Capital", "LAP", "Machinery Loan", "MSME Loan", "Project Finance")
 
 
 def _profile(case) -> str:
@@ -91,7 +92,7 @@ CHECKPOINTS: List[Checkpoint] = [
                ("income_method", "itr_income", "turnover", "turnover_3y", "gst_turnover_12m", "abb", "credits_12m"),
                ("min_turnover", "assessment_methods"), "Ask how the income will be shown: ITR, bank statements or GST returns"),
     Checkpoint(9, "Facility type", COMMON, lambda c: c.get("loan_type") in FACILITY_LOANS,
-               ("facility", "existing_ccod"), ("facility_types",), "Ask whether a term loan, cash credit or overdraft is needed"),
+               ("facility", "existing_ccod", "msme_facility"), ("facility_types",), "Ask whether a term loan, cash credit or overdraft is needed"),
     Checkpoint(10, "Interest rate", COMMON, lambda c: True, (), ("roi", "roi_min", "roi_max"), ""),
     Checkpoint(11, "Tenure", COMMON, lambda c: True, ("tenure_months",), ("tenure_years", "tenure_min_months", "tenure_max_months", "renewal_months"),
                "Ask the loan tenure the customer wants"),
@@ -120,7 +121,8 @@ CHECKPOINTS: List[Checkpoint] = [
     Checkpoint(19, "Loan-to-value (LTV)", SECURED,
                lambda c: _property_secured(c) or c.get("loan_type") in ASSET_LOANS,
                ("agreement_value", "market_value", "collateral_value", "onroad", "veh_cost", "equip_cost",
-                "invoice_amt", "own_contribution"), ("max_ltv", "ltv_slabs", "valuation_basis"),
+                "invoice_amt", "own_contribution", "valuation", "quotation_total", "project_cost"),
+               ("max_ltv", "ltv_slabs", "valuation_basis"),
                "Ask the purchase price or the market value of the property or asset"),
     Checkpoint(20, "Employer category and salary", PERSONAL, lambda c: c.get("loan_type") == "Personal Loan",
                ("employer_category", "employer", "net_salary"),

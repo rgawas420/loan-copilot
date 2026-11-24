@@ -142,6 +142,20 @@ function Eligibility({ r }) {
   );
 }
 
+// The four business loans (NEW_LOAN_TYPES=on): the figures the app worked out from the intake answers, each with
+// how it was worked out. Lender numbers in them are illustrative and say so.
+function BusinessFigures({ b }) {
+  if (!b?.rows?.length) return null;
+  return (
+    <>
+      <p><strong>{b.loan_type}: figures from the answers</strong></p>
+      <Table head={["Figure", "Value", "How it was worked out"]}
+             rows={b.rows.map((x) => [x.label, <strong>{x.value}</strong>, <span className="muted">{x.how}</span>])} />
+      {b.assumptions?.length > 0 && <p className="muted small">Assumptions: {b.assumptions.join("; ")}.</p>}
+    </>
+  );
+}
+
 // E. Commercial details: the payout row as written in the grid, and net revenue only where the app could compute it.
 function Commercial({ c }) {
   if (!c) return null;
@@ -277,6 +291,8 @@ export default function ResultView({ result: r, isAdmin = false }) {
                    ...(top ? top.checks.filter((c) => c.result === "unknown").map(checkText) : [])];
   // LOAN_CHECKLIST=on: the top lender's checklist "details to ask", phrased as what to ask the customer
   for (const ask of r.checklist?.asks || []) if (!missing.includes(ask)) missing.push(ask);
+  // the business loans: what a figure still needs (e.g. "the machine's independent valuation")
+  for (const m of r.business_figures?.missing || []) { const t = `To work out every figure: ${m}`; if (!missing.includes(t)) missing.push(t); }
   const lenders = lenderRows(r, concerns);
 
   return (
@@ -316,6 +332,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
 
       <h3 className="md-h">Eligibility calculation</h3>
       <Eligibility r={r} />
+      <BusinessFigures b={r.business_figures} />
 
       <h3 className="md-h">Suitable lenders</h3>
       {r.evidence_source === "web_general" ? (

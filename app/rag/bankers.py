@@ -167,6 +167,7 @@ class Match:
     total: int = 0                                            # distinct bankers matched (before the top TOP)
     rest: List[Banker] = field(default_factory=list)          # the ranked bankers after the top ("Show more bankers")
     products: List[str] = field(default_factory=list)         # the loan types searched (several when combined)
+    listed_as: str = ""                                       # the RM lists' product used for a business loan type
 
     @property
     def lenders(self) -> List[str]:
@@ -236,7 +237,27 @@ def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude
          top: int = TOP) -> Match:
     """The bankers to approach for this loan type in this city, optionally only at these lenders (canonical
     names, e.g. from entities.find_banks) and never at the excluded ones (already shown). See the module
-    docstring. top: bankers kept (a lender survey wants one for each of its lenders)."""
+    docstring. top: bankers kept (a lender survey wants one for each of its lenders).
+
+    The four business loans (NEW_LOAN_TYPES=on) are filed in the RM lists under other names ("MSME", "Term Loan",
+    "Machinery loan", "Medical Equipment Loans"): their products are tried in order (business_intake.RM_PRODUCTS),
+    the first with bankers listed for that product wins, and listed_as says which it was."""
+    from app.rag import business_intake
+    tries = business_intake.rm_products(loan_type)
+    if tries:
+        first = None
+        for product in tries:
+            m = _find(product, city, lenders, exclude, top)
+            m.loan_type, m.listed_as = loan_type, product
+            if any(b.match == "Strong" for b in m.top):
+                return m
+            first = first or m
+        return first
+    return _find(loan_type, city, lenders, exclude, top)
+
+
+def _find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude: Optional[List[str]] = None,
+          top: int = TOP) -> Match:
     from app.services import banker_directory
     from app.services.knowledge_base import _db
     res = Match(loan_type=loan_type, city=city, lenders_filter=list(lenders or []), excluded=list(exclude or []),
@@ -421,6 +442,11 @@ def answer(match: Match, pending: bool = False) -> str:
     at = f" at {', '.join(match.lenders_filter)}" if match.lenders_filter else ""
     n, total = len(match.top), len(match.top) + len(match.rest)
     lines = [f"**{what}{at} in {match.city}**", ""]
+    if match.listed_as and match.listed_as != match.loan_type:
+        strong = any(b.match == "Strong" for b in match.top)
+        lines += [f"The RM lists have no separate {match.loan_type} column: "
+                  + (f"these are the bankers listed for **{match.listed_as}**, the closest loan type in the lists."
+                     if strong else "these bankers are listed without a loan type."), ""]
     if total > n:
         lines.append(f"The best {n} of {total} matched bankers: newest RM lists first, one banker per lender before a "
                      "second. Select **Show more bankers** below for the rest.")

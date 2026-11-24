@@ -534,6 +534,36 @@ def sync(case: dict) -> dict:
     return c
 
 
+# ---------------------------------------------------------------------------------------------- the app's data
+# The RM lists' products (as banker_directory.canonical_product files them) to try for each type, closest first.
+# Measured 2026-11-24 on the local lists: "MSME" 109 rows, "SME Loan" and "OD-BL" filed as Business Loan, "Term Loan"
+# 958, "Machinery loan" 440, "Medical Equipment Loans" 1 ("New - Medical Equipment Loan" is filed as Machinery Loan).
+RM_PRODUCTS = {
+    MSME: ("MSME", "Business Loan", "Working Capital", "Term Loan"),
+    MACHINERY: ("Machinery Loan", "Machinery", "Term Loan"),
+    MEDICAL: ("Medical Equipment Loans", "Medical Equipment Loan", "Machinery Loan", "Professional Loan"),
+    PROJECT: ("Project Finance", "Term Loan", "Machinery Loan"),
+}
+# The knowledge base files lender policies under the older loan types: a search for a business type also reads
+# these (retrieval.vector_hits). Closest first.
+KB_RELATED = {
+    MSME: ("Business Loan", "Working Capital", "Machinery Loan"),
+    MEDICAL: ("Machinery Loan", "Professional Loan"),
+    PROJECT: ("Machinery Loan", "Working Capital", "Business Loan"),
+    MACHINERY: (),
+}
+
+
+def rm_products(loan_type: str) -> Tuple[str, ...]:
+    """The RM-list products to try for a business type (switch on); () for any other loan type. Machinery keeps
+    its own search unless the switch is on."""
+    return RM_PRODUCTS.get(loan_type, ()) if is_on() else ()
+
+
+def kb_related(loan_type: str) -> Tuple[str, ...]:
+    return KB_RELATED.get(loan_type, ()) if is_on() else ()
+
+
 # ---------------------------------------------------------------------------------------------- typed in chat
 # The loan type a message names (case memory, the free-text intake), in English and Hinglish. Read with the switch
 # on only: with it off, "msme loan" stays a Business Loan as before (entities.PRODUCTS).

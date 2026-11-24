@@ -303,9 +303,9 @@ def facts_research_status(_=Depends(admin_user)):
 def facts_research_start(body: ResearchIn, user=Depends(admin_user)):
     """Read lenders' own websites for missing criteria into PENDING facts (in the background). Only lenders with a
     known official domain; the search query holds the lender, the loan type and criterion words, nothing else."""
-    from app.rag.questionnaire import LOAN_TYPES
+    from app.rag.questionnaire import product_types
     from app.services import policy_research
-    bad = [p.loan_type for p in body.pairs if p.loan_type not in LOAN_TYPES]
+    bad = [p.loan_type for p in body.pairs if p.loan_type not in product_types()]
     if bad:
         raise HTTPException(400, f"Unknown loan type: {bad[0]}.")
     pairs = [p.model_dump() for p in body.pairs]
@@ -334,9 +334,9 @@ class ChecklistIn(BaseModel):
 @router.get("/checklist")
 def checklist_list(_=Depends(admin_user)):
     """The document checklist template: each line applies when every filter it sets matches the case."""
-    from app.rag.questionnaire import LOAN_TYPES
+    from app.rag.questionnaire import product_types
     from app.services import doc_checklist
-    return {"lines": doc_checklist.lines(), "loan_types": LOAN_TYPES}
+    return {"lines": doc_checklist.lines(), "loan_types": product_types()}
 
 
 def _checklist_save(body: ChecklistIn, line_id: Optional[int], user: dict):
