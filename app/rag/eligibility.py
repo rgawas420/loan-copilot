@@ -73,9 +73,13 @@ INCOME_SOURCES = {
     "LRD":                [("monthly_rent", "monthly")],
     "Working Capital":    [("profit_3y", "annual_latest"), ("net_profit", "annual")],
     "Professional Loan":  [("itr_income", "annual")],
+    # the business intakes (app/rag/business_intake.py): the latest of the two years' figures
+    "Medical Equipment Loan": [("income_2y", "annual_latest")],
+    "MSME Loan":          [("profit_2y", "annual_latest")],
 }
 _SALARIED = [("net_salary", "monthly")]
-_SELF = [("itr_income", "annual"), ("net_profit", "annual"), ("profit_3y", "annual_latest")]
+_SELF = [("itr_income", "annual"), ("net_profit", "annual"), ("profit_3y", "annual_latest"),
+         ("profit_2y", "annual_latest")]
 
 
 def monthly_income(case):
@@ -143,10 +147,13 @@ ASSUMPTIONS = {   # EDIT THESE: indicative only, used when the lender program ha
     "Construction Equipment": dict(foir=0.55, roi=12.0, years=4),
     "Education Loan":         dict(foir=0.50, roi=10.5, years=10),
     "LRD":                    dict(foir=0.85, roi=9.5,  years=12),   # share of rent servicing the EMI
+    "Medical Equipment Loan": dict(foir=0.60, roi=12.0, years=5),
+    "MSME Loan":              dict(foir=0.60, roi=11.0, years=5),
+    "Project Finance":        dict(foir=0.65, roi=11.0, years=7),    # used for the DSCR only (business_figures.py)
     "default":                dict(foir=0.50, roi=11.0, years=7),
 }
 WC_TURNOVER_SHARE = 0.20      # Working Capital: indicative limit = 20% of latest turnover (placeholder)
-NOT_COMPUTED = {"Construction Finance"}   # project-appraisal based; no income formula
+NOT_COMPUTED = {"Construction Finance", "Project Finance"}   # project-appraisal based; no income formula
 
 
 def emi_to_principal(emi, roi_pct, years):

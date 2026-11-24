@@ -81,6 +81,8 @@ def red_flags(case: dict, e: dict) -> List[str]:
     if yes("bounce_overdue"):
         out.append("EMI / cheque bounces reported: lenders check the last 6-12 months' bank statements.")
     out += _checklist_flags(case)
+    from app.rag import business_figures          # the four business loans (NEW_LOAN_TYPES=on; else nothing)
+    out += business_figures.red_flags(case)
     return out
 
 
