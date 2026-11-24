@@ -356,6 +356,11 @@ class Prepared:
         if issues:
             self.removed = len(issues)
             answer = validator.repair(answer, issues)
+        report = (post or {}).get("report_issues") or []
+        if report:                          # REPORT_PATTERNS=on: copied, unmatched-lender or uncalculated lines
+            from app.rag import report_guards
+            self.removed += len(report)
+            answer = report_guards.repair(answer, report)
         if not (self.instructions and self.profile and answer):
             return answer
         return instructions.keep_anchors(answer, self.profile, self.bankers)
@@ -432,10 +437,17 @@ class Prepared:
         figures = [] if self.not_found else grounding.verify_figures(answer, self.context, allowed)
         contacts = [] if self.not_found else grounding.verify_contacts(answer, self.context)
         issues = [] if self.not_found else self._lender_issues(answer, allowed)
-        return {"sources": sources, "unsupported_figures": figures, "contact_mismatches": contacts,
-                "lender_issues": issues,
-                "invalid_citations": grounding.invalid_citations(answer, self.refs),
-                "not_found": self.not_found or grounding.is_not_found(answer)}
+        out = {"sources": sources, "unsupported_figures": figures, "contact_mismatches": contacts,
+               "lender_issues": issues,
+               "invalid_citations": grounding.invalid_citations(answer, self.refs),
+               "not_found": self.not_found or grounding.is_not_found(answer)}
+        if self.report and not self.not_found:      # REPORT_PATTERNS=on (report_guards.py); absent otherwise
+            from app.rag import report_guards
+            found = report_guards.check(answer, grounding.prompt_text(self.messages), allowed)
+            out["report_issues"] = found
+            if found:
+                log.info("Report guards flagged %s", report_guards.counts(found))
+        return out
 
     def _app_sources(self) -> List[dict]:
         """Source cards for figures the app computed itself (labelled Estimated: indicative, not a sanction)."""
@@ -460,7 +472,7 @@ class Prepared:
     @staticmethod
     def problems(post: dict) -> int:
         return (len(post["unsupported_figures"]) + len(post["invalid_citations"]) + len(post.get("contact_mismatches", []))
-                + len(post.get("lender_issues", [])))
+                + len(post.get("lender_issues", [])) + len(post.get("report_issues", [])))
 
     def _lender_issues(self, answer: str, typed: str) -> list:
         """Lender claims the app cannot stand behind (AI_ENGINE=on). A failure here leaves the answer as it is."""
@@ -516,7 +528,7 @@ class Prepared:
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "lender_outcomes": self.profile.eligibility if self.profile else None,
                 "response_rule": self.instructions.trace() if self.instructions else None,
-                **({"report_pattern": self.report.trace()} if self.report else {}),
+                **({"report_pattern": {**self.report.trace(), "guards": _guard_counts(post)}} if self.report else {}),
                 "lender_rule": self.lender_plan.trace() if self.lender_plan else None,
                 "case_memory": self.case_trace,
                 "calculation": self.calculation.trace() if self.calculation else None,
@@ -611,17 +623,25 @@ def _table_lookup(question: str, plan) -> Optional["lookup.Lookup"]:
         return None
 
 
+def _guard_counts(post: dict) -> dict:
+    """The report guards' findings on the answer as traced, by kind (counts only; the lines are in the answer)."""
+    from app.rag import report_guards
+    return report_guards.counts(post.get("report_issues") or [])
+
+
 def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, dict]:
     """One rewrite of an answer that failed the source check. Returns (answer, post, what happened); the
     rewrite is used only if it has fewer problems and still answers (it is not a 'not found' reply)."""
     keys = ("unsupported_figures", "invalid_citations", "contact_mismatches")
     claims = [i.text for i in post.get("lender_issues", [])]
-    info = {"original": answer, "before": {**{k: post[k] for k in keys}, "lender_issues": claims},
+    report = [i.text for i in post.get("report_issues", [])]
+    info = {"original": answer, "before": {**{k: post[k] for k in keys}, "lender_issues": claims,
+                                           **({"report_issues": report} if report else {})},
             "accepted": False}
     try:
         with purpose("answer_check"):
             msgs = grounding.correction_messages(prep.messages, answer, post["unsupported_figures"], post["invalid_citations"],
-                                                 post["contact_mismatches"], claims)
+                                                 post["contact_mismatches"], claims, report)
             fixed = grounding.normalize_citations(llm.invoke(msgs).content.strip())
     except Exception as e:
         log.warning("Answer correction failed: %s", e)
@@ -629,6 +649,8 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
         return answer, post, info
     fpost = prep.finish(fixed)
     info["after"] = {k: fpost[k] for k in keys}
+    if report:
+        info["after"]["report_issues"] = [i.text for i in fpost.get("report_issues", [])]
     if fixed and not grounding.is_not_found(fixed) and Prepared.problems(fpost) < Prepared.problems(post):
         info["accepted"] = True
         return fixed, fpost, info
