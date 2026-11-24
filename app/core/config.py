@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     # The 21-point loan checklist (app/rag/checklist.py, LOAN_CHECKLIST_PROMPT.md): off, shadow (computed for every
     # recommendation and logged as counts only, changes nothing anyone sees) or on. Not part of rag_debug.config().
     loan_checklist: str = "off"
+    # Report patterns (app/rag/report_patterns.py, REPORT_PATTERNS_PROMPT.md): off, shadow (the blueprint block is
+    # built for each New Chat customer case and logged as ids and sizes only, nothing sent) or on (the approved
+    # blueprint's guidance and filled figures go into the answer prompt). Not part of rag_debug.config().
+    report_patterns: str = "off"
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

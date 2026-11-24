@@ -178,6 +178,8 @@ class Prepared:
         self.lender_plan = None             # the lender order, when AI_ENGINE=on (app/intelligence/preference.py)
         self.removed = 0                    # lender claims taken out of the answer (app/intelligence/validator.py)
         self.state_info = None              # the final state, with its actions
+        self.report = None                  # the approved report blueprint, REPORT_PATTERNS=on (report_patterns.py)
+        self.report_figures = None          # a follow-up about the case: the report's figures again
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
         self.direct = profile.ask_answer() if profile and profile.missing_for_bankers() else ""
         if self.direct:
@@ -317,8 +319,15 @@ class Prepared:
                  else financials.UPLOAD_RULES if self.focus else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
         self.instructions = None if self.direct or self.not_found or self.banker_table else self._instructions()
+        if profile and not (self.direct or self.not_found or self.banker_table):
+            from app.rag import report_patterns
+            self.report = report_patterns.for_chat(profile, self.memory, self.case)
+        elif self.memory and not (self.direct or self.not_found or self.banker_table):
+            from app.rag import report_patterns
+            self.report_figures = report_patterns.followup_section(self.memory)
         self._rules = "\n\n".join(x for x in (rules, language.rules(self.language),
-                                               self.instructions.text if self.instructions else "") if x)
+                                               self.instructions.text if self.instructions else "",
+                                               self.report.rules if self.report else "") if x)
         self._result, self._partial = result, partial
         self._compose(docs)
         if self.banker_table:      # after _compose: each banker's [S#] is known
@@ -360,9 +369,10 @@ class Prepared:
             bankers.number(self.survey.bankers, self.refs)
         profile = self.profile
         held = self.memory.section() if self.memory and not profile else None   # a profile shows its own table
-        sections = (([held] if held else [])
+        sections = (([held] if held else []) + ([self.report_figures] if self.report_figures else [])
                     + (_ask_sections(self.case, self._result or {}) if self.mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
+                    + ([self.report.section] if self.report else [])
                     + ([self.calculation.section()] if self.calculation else [])
                     + ([self.statement.section()] if self.statement else [])
                     + ([self.financials.section()] if self.financials else [])
@@ -506,6 +516,7 @@ class Prepared:
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "lender_outcomes": self.profile.eligibility if self.profile else None,
                 "response_rule": self.instructions.trace() if self.instructions else None,
+                **({"report_pattern": self.report.trace()} if self.report else {}),
                 "lender_rule": self.lender_plan.trace() if self.lender_plan else None,
                 "case_memory": self.case_trace,
                 "calculation": self.calculation.trace() if self.calculation else None,
