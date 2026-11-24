@@ -403,6 +403,9 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
         seen = {"sources": [], "unsupported": [], "confidence": None, "error_state": "", "t0": time.monotonic()}
         from app.services import rag_debug
         rag_debug.message_link.set((body.conversation_id, body.message_id))   # copied into the bound context below
+        from app.rag import report_patterns
+        pattern: dict = {}                    # the report blueprint the answer follows, for monitoring (when on)
+        report_patterns.used.set(pattern)
         gen = metering.bind(metering.Meter(res), stream(
             body.mode, body.question, case, body.result, body.loan_type or case.get("loan_type"), body.history, files,
             body.partial, user_id=user["id"]))
@@ -471,7 +474,8 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
                                   sources=seen["sources"], unsupported=seen["unsupported"],
                                   confidence=seen["confidence"], state=state, error_state=seen["error_state"],
                                   provider=getattr(res, "billed_to", "plan"),
-                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000))
+                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000),
+                                  report_pattern=pattern.get("report_pattern", ""))
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

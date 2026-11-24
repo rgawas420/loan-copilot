@@ -17,6 +17,7 @@ own results. REPORT_PATTERNS=off changes nothing; shadow builds the block and lo
 """
 import logging
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -51,6 +52,12 @@ _RULE = re.compile(r"^([a-z_][a-z0-9_]*)\s*(==|!=|>=|<=|>|<|present|absent)\s*(.
 # a module's case_rules name questionnaire keys; a New Chat profile may hold the same detail under another key
 _ALIASES = {"bt_outstanding": ("bt_outstanding", "existing_outstanding"), "card_dues": ("card_dues", "outstanding_dues"),
             "co_applicant_income": ("co_applicant_income", "coapplicant_income")}
+
+
+# The request's holder for the blueprint an answer used: the chat route sets a dict, for_chat fills it ("home_loan
+# v2"), and answer monitoring stores it with the answer. A dict, so a value written inside the answer's copied
+# context still reaches the route.
+used: ContextVar[Optional[dict]] = ContextVar("report_pattern_used", default=None)
 
 
 def mode() -> str:
@@ -514,11 +521,13 @@ TRIM_ORDER = ("exemplars", "opening", "red_flags", "unknown", "decisive", "doc_i
 
 
 def build(product: str, case: dict, result: Optional[dict], text: str = "", profile: str = "",
-          open_points: Optional[List[str]] = None, budget: int = BLOCK_TOKENS) -> Optional[Report]:
+          open_points: Optional[List[str]] = None, budget: int = BLOCK_TOKENS,
+          blueprint: Optional[dict] = None) -> Optional[Report]:
     """The report for this case, or None (no approved blueprint for the loan type). Fits the token budget by leaving
     out, one step at a time and in this order, TRIM_ORDER: the exemplars first, the modules last. The figures, the
-    section plan and the cautions are never left out."""
-    bp = pick(product, profile, text)
+    section plan and the cautions are never left out. blueprint: a given version instead of the approved one (the
+    admin preview only; answers always use pick())."""
+    bp = blueprint or pick(product, profile, text)
     if bp is None:
         return None
     mods = modules_for(bp["id"], case or {}, text)
@@ -595,7 +604,21 @@ def for_chat(profile, memory=None, case: Optional[dict] = None) -> Optional[Repo
     if m == SHADOW:
         _shadow(t)
         return None
+    _note_use(rep)
     return rep
+
+
+def _note_use(rep: Report):
+    """An answer used this blueprint: monitoring's holder, and the version's last-used date (never fails the answer)."""
+    label = f"{rep.blueprint['id']} v{rep.blueprint.get('_version')}"
+    holder = used.get()
+    if holder is not None:
+        holder["report_pattern"] = label
+    try:
+        from app.services import report_blueprints as rb
+        rb.mark_used(rep.blueprint["id"], rep.blueprint.get("_version"))
+    except Exception:
+        log.exception("Could not record the blueprint's use")
 
 
 def followup_section(memory) -> Optional[Tuple[str, str]]:

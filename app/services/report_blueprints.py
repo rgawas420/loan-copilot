@@ -290,6 +290,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS report_pattern_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
             id TEXT NOT NULL, version INTEGER, action TEXT NOT NULL, by TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
         """)
+        if "last_used" not in {r["name"] for r in c.execute("PRAGMA table_info(report_pattern_versions)")}:
+            c.execute("ALTER TABLE report_pattern_versions ADD COLUMN last_used TEXT")      # Stage 6
     _ready = True
 
 
@@ -367,6 +369,80 @@ def in_force(bid: str) -> Optional[dict]:
     spec = json.loads(row["spec"])
     spec["_version"], spec["_digest"] = row["version"], row["digest"]
     return spec
+
+
+def rollback(bid: str, version: int, by: str) -> dict:
+    """Put an earlier stored version back in force (the one in force now is retired). Same checks as approve."""
+    _ensure()
+    with db.read() as c:
+        cur = c.execute("SELECT version FROM report_pattern_versions WHERE id=? AND state=?", (bid, APPROVED)).fetchone()
+    if cur is not None and cur["version"] == version:
+        raise ValueError(f"{bid} version {version} is already in force")
+    out = approve(bid, version, by)
+    with db.transaction() as c:
+        _event(c, bid, version, "rolled back", by, f"from version {cur['version']}" if cur else "from none in force")
+    return out
+
+
+def mark_used(bid: str, version: Optional[int]):
+    """An answer used this version today (the admin list shows the last date). One write per answer."""
+    if version is None:
+        return
+    _ensure()
+    with db.transaction() as c:
+        c.execute("UPDATE report_pattern_versions SET last_used=? WHERE id=? AND version=?",
+                  (db.iso(db.now()), bid, version))
+
+
+def stored(bid: str, version: int) -> Optional[dict]:
+    """One stored version's copy (any state), with its version and digest; None when not stored."""
+    _ensure()
+    with db.read() as c:
+        row = c.execute("SELECT spec, version, digest FROM report_pattern_versions WHERE id=? AND version=?",
+                        (bid, version)).fetchone()
+    if row is None:
+        return None
+    spec = json.loads(row["spec"])
+    spec["_version"], spec["_digest"] = row["version"], row["digest"]
+    return spec
+
+
+def listing(folder: Path = FOLDER) -> dict:
+    """Every blueprint, for the admin list: its file, the version in force, the newest stored version, the source
+    case count and the last time an answer used it. A file whose version is not stored yet says so (sync). A file
+    that does not validate is reported in file_error (the stored versions are still listed)."""
+    _ensure()
+    try:
+        files = load_files(folder)
+        error = ""
+    except ValueError as e:
+        files, error = {}, str(e)
+    rows = status()
+    by: Dict[str, List[dict]] = {}
+    for r in rows:
+        by.setdefault(r["id"], []).append(r)
+    with db.read() as c:
+        used = {(r["id"], r["version"]): r["last_used"]
+                for r in c.execute("SELECT id, version, last_used FROM report_pattern_versions")}
+    out = []
+    for bid in sorted(set(files) | set(by)):
+        spec = files.get(bid) or {}
+        versions = by.get(bid, [])
+        live = next((v for v in versions if v["state"] == APPROVED), None)
+        newest = max((v["version"] for v in versions), default=None)
+        last = max((u for (i, _), u in used.items() if i == bid and u), default=None)
+        out.append({"id": bid, "kind": spec.get("kind") or (versions[0]["kind"] if versions else ""),
+                    "title": spec.get("title", bid), "family": bid if spec.get("kind") == PRODUCT else "",
+                    "loan_types": spec.get("loan_types", []), "applies_to": spec.get("applies_to", []),
+                    "file_version": spec.get("version"), "newest_stored": newest,
+                    "in_force": live["version"] if live else None,
+                    "approved_by": live["approved_by"] if live else None,
+                    "approved_at": live["approved_at"] if live else None,
+                    "state": APPROVED if live else (DRAFT if versions else "not stored"),
+                    "unsynced": bool(spec) and spec.get("version") != newest,
+                    "source_cases": len(spec.get("source_cases", [])), "last_used": last,
+                    "versions": [{**v, "last_used": used.get((bid, v["version"]))} for v in versions]})
+    return {"blueprints": out, "file_error": error}
 
 
 def status(bid: Optional[str] = None) -> Union[List[dict], dict]:

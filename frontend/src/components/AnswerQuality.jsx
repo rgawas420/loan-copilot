@@ -129,7 +129,8 @@ function Detail({ id, labels, onChanged, onClose }) {
       </div>
       <p className="small muted">{when(d.ts)} · {d.user_name || "Deleted user"}{d.user_email ? ` (${d.user_email})` : ""} · {SOURCE[d.source]}
         · {KIND[d.kind]}{d.loan_type ? ` · ${d.loan_type}` : ""}{d.lenders ? ` · ${d.lenders}` : ""}
-        {d.provider === "user_key" ? " · partner's own AI key" : ""}{d.latency_ms ? ` · ${(d.latency_ms / 1000).toFixed(1)} s` : ""}</p>
+        {d.provider === "user_key" ? " · partner's own AI key" : ""}{d.latency_ms ? ` · ${(d.latency_ms / 1000).toFixed(1)} s` : ""}
+        {d.report_pattern ? ` · report blueprint ${d.report_pattern}` : ""}</p>
       <Signals list={d.signals} />
       <h3>Question</h3>
       <p className="aq-q">{d.question}</p>

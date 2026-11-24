@@ -11,6 +11,7 @@ import AdminSupport from "./AdminSupport.jsx";
 import AnswerQuality from "./AnswerQuality.jsx";
 import Institutions from "./Institutions.jsx";
 import AIRules from "./AIRules.jsx";
+import ReportPatterns from "./ReportPatterns.jsx";
 import AIPlayground from "./AIPlayground.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
@@ -36,6 +37,7 @@ const GROUPS = [
   { label: "AI Intelligence", tabs: [
     { id: "ai_response", label: "Instructions", title: "Response instructions", icon: "spark", desc: "How answers are presented. Never their figures, results or permissions." },
     { id: "ai_lender", label: "Lender preferences", icon: "sheet", desc: "The order of lenders inside an eligibility band. Never who is eligible." },
+    { id: "ai_reports", label: "Report patterns", icon: "file", desc: "Approved report blueprints for customer-case answers: approve, preview, roll back, assumptions." },
     { id: "ai_playground", label: "Playground", icon: "shield", desc: "Try a draft on a made-up customer before publishing it." },
   ] },
   { label: "Quality", tabs: [
@@ -465,6 +467,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "ai_response" && <AIRules kind="response" />}
               {tab === "ai_lender" && <AIRules kind="lender" />}
               {tab === "ai_playground" && <AIPlayground />}
+              {tab === "ai_reports" && <ReportPatterns />}
               {tab === "quality" && <AnswerQuality />}
               {tab === "rag" && <RagQuality />}
               {tab === "data" && <DataQuality />}

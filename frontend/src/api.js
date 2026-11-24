@@ -131,6 +131,18 @@ export const api = {
   aiRuleDeactivate: (id) => request(`/api/admin/ai-rules/${encodeURIComponent(id)}/deactivate`, { method: "POST" }),
   aiRuleRollback: (id, version) => request(`/api/admin/ai-rules/${encodeURIComponent(id)}/rollback`, { body: { version } }),
   aiRuleHistory: (id) => request(`/api/admin/ai-rules/${encodeURIComponent(id)}/history`),
+  reportPatterns: () => request("/api/admin/report-patterns"),
+  reportPattern: (id) => request(`/api/admin/report-patterns/${encodeURIComponent(id)}`),
+  reportPatternSync: () => request("/api/admin/report-patterns/sync", { method: "POST" }),
+  reportPatternApprove: (id, version) => request(`/api/admin/report-patterns/${encodeURIComponent(id)}/approve`, { body: { version } }),
+  reportPatternRollback: (id, version) => request(`/api/admin/report-patterns/${encodeURIComponent(id)}/rollback`, { body: { version } }),
+  reportPatternDeactivate: (id) => request(`/api/admin/report-patterns/${encodeURIComponent(id)}/deactivate`, { method: "POST" }),
+  reportPatternPreview: (body) => request("/api/admin/report-patterns/preview", { body }),
+  reportAssumptions: () => request("/api/admin/report-patterns/assumptions"),
+  reportAssumptionSave: (family, key, value) =>
+    request(`/api/admin/report-patterns/assumptions/${encodeURIComponent(family)}/${encodeURIComponent(key)}`, { method: "PUT", body: { value } }),
+  reportAssumptionReset: (family, key) =>
+    request(`/api/admin/report-patterns/assumptions/${encodeURIComponent(family)}/${encodeURIComponent(key)}`, { method: "DELETE" }),
   aiPlaygroundEstimate: () => request("/api/admin/ai-rules/playground/estimate"),
   aiPlayground: (body) => request("/api/admin/ai-rules/playground", { body }),
   institutions: () => request("/api/admin/institutions"),

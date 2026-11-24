@@ -13,6 +13,7 @@ from app.api.byok import router as byok_router
 from app.api.doc_chat import router as doc_chat_router
 from app.api.ads import router as ads_router
 from app.api.ai_rules import router as ai_rules_router
+from app.api.report_patterns import router as report_patterns_router
 from app.api.kb_admin import router as kb_admin_router
 from app.api.rag_admin import router as rag_admin_router
 from app.api.routes import router
@@ -162,6 +163,7 @@ app.include_router(support_router)
 app.include_router(answer_quality_router)
 app.include_router(institutions_router)
 app.include_router(ai_rules_router)
+app.include_router(report_patterns_router)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
