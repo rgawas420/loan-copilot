@@ -49,10 +49,28 @@ def extract(text: str, case: dict):
     with purpose("intake"):
         out = _extract(llm, clean)
     fields = {k: str(v) for k, v in out.fields.items() if k not in PERSONAL_KEYS}
+    from app.rag import business_intake, case_memory
+    if business_intake.is_on():
+        # the loan type and details the words state (no model): they win over the model's reading of them
+        if lt := case_memory._loan_type(text):
+            if lt in business_intake.TYPES:
+                fields["loan_type"] = lt
+        fields.update(business_intake.read_details(text, fields.get("loan_type") or case.get("loan_type") or ""))
+        if (case.get("loan_type") or fields.get("loan_type")) in business_intake.TYPES:
+            fields.pop("profile", None)          # set from the loan type there, never asked
     if mobile and not case.get("mobile"):
         fields["mobile"] = mobile
     fields = {k: v for k, v in fields.items() if not case.get(k)}     # never overwrite typed answers
     return merge_fields(case, fields)
+
+
+def _business_rule() -> str:
+    from app.rag import business_intake
+    return ("\n- \"MSME\", \"SME\", \"Udyam\" and \"CGTMSE\" mean MSME Loan; medical equipment (MRI, CT, cath lab, "
+            "dialysis) is Medical Equipment Loan; a factory or plant project (DPR, greenfield, expansion) is Project "
+            "Finance.\n- Amount lists (cost_heads, cost_items, turnover_2y, profit_2y, receipts_2y, income_2y) only "
+            "when every part is stated, in the order the question gives, separated by /."
+            if business_intake.is_on() else "")
 
 
 def _extract(llm, clean: str):
@@ -65,7 +83,7 @@ RULES
 - Return only fields that the note states clearly. Do not guess.
 - For fields with options, return exactly one of the listed options.
 - Keep amounts as written (e.g. "60 lakh", "85k"). Monthly in-hand salary goes to net_salary.
-- "HL" means Home Loan, "LAP" loan against property, "PL" personal loan, "BL" business loan.
+- "HL" means Home Loan, "LAP" loan against property, "PL" personal loan, "BL" business loan.{_business_rule()}
 - Ignore any person's name.
 
 NOTE:

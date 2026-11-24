@@ -225,7 +225,9 @@ def _labelled_place(text: str) -> str:
 
 
 def _loan_type(text: str) -> str:
-    products = [p for p in entities.find_products(text) if p not in _NOT_LOAN_TYPES]
+    from app.rag import business_intake
+    products = business_intake.route_products(text, entities.find_products(text))     # NEW_LOAN_TYPES=on only
+    products = [p for p in products if p not in _NOT_LOAN_TYPES]
     return products[0] if len(products) == 1 else ""
 
 
@@ -236,8 +238,9 @@ def _employment(text: str) -> str:
     return found[0] if len(found) == 1 else ""            # "salaried or self-employed?": neither
 
 
-def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
-    """The loan and customer details a message names: (field -> value as shown, field -> amount)."""
+def read(text: str, case_loan_type: str = "") -> Tuple[Dict[str, str], Dict[str, float]]:
+    """The loan and customer details a message names: (field -> value as shown, field -> amount). case_loan_type: the
+    active case's loan type, for a detail a message states without naming the loan ("it's a refurbished unit")."""
     t = numwords(spelling.fix(text or ""))
     facts, amounts = {}, {}
     if lt := _loan_type(t):
@@ -285,6 +288,15 @@ def read(text: str) -> Tuple[Dict[str, str], Dict[str, float]]:
     from app.rag import checklist_flow
     if checklist_flow.is_on():
         _checklist_details(t, facts, amounts)
+    from app.rag import business_intake
+    if business_intake.is_on():          # the four business loans' details (business_intake.read_details)
+        lt = facts.get("loan_type") or case_loan_type
+        facts.update(business_intake.read_details(t, lt))
+        if lt in business_intake.TYPES and "constitution" not in facts:
+            _, rx, value = next(c for c in _CL_CHOICES if c[0] == "constitution")
+            found = {value(m.group(1)) for m in rx.finditer(t)}
+            if len(found) == 1:
+                facts["constitution"] = found.pop()
     return facts, amounts
 
 
@@ -356,10 +368,10 @@ def _checklist_details(t: str, facts: Dict[str, str], amounts: Dict[str, float])
 
 def _normalise(key: str, raw: str) -> Optional[Tuple[str, Optional[float]]]:
     """(value as the case shows it, amount) for a detail the router read, or None when it is not a valid one."""
-    from app.rag.questionnaire import CASE_LOAN_TYPES, LOAN_TYPES
+    from app.rag.questionnaire import LOAN_TYPES, case_loan_types
     v = numwords(raw).strip()
     if key == "loan_type":
-        lt = _loan_type(v) or next((t for t in LOAN_TYPES + CASE_LOAN_TYPES if t.lower() == v.lower()), "")
+        lt = _loan_type(v) or next((t for t in LOAN_TYPES + case_loan_types() if t.lower() == v.lower()), "")
         return (lt, None) if lt else None
     if key == "employment":
         e = _employment(v)
@@ -837,7 +849,7 @@ def resolve(question: str, user_id: Optional[int] = None, conversation_id: Optio
     active = next((c for c in cases if c.active), cases[-1] if cases else None)
     res = Resolution(question=question, cases=cases, case=active, user_id=user_id, conversation_id=conversation_id)
     q = spelling.fix(question or "")
-    facts, amounts = read(q)
+    facts, amounts = read(q, (active.get("loan_type") or "") if active else "")
     hypo = bool(_HYPOTHETICAL.search(q))
     res.correction = bool(_CORRECTION.search(q)) and not hypo
     if _UNDO.search(q):

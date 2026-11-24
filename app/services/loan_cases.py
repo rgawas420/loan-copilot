@@ -44,7 +44,12 @@ FIELDS = [("loan_type", "Loan Type"), ("employment", "Employment"), ("property_l
           ("overdue_6m", "Overdues in 6 Months"), ("max_dpd_6m", "Highest DPD in 6 Months"),
           ("enquiries_6m", "Enquiries in 6 Months"), ("card_dues", "Credit Card Payments"),
           ("employer_category", "Employer Category"), ("bt_app_loan", "Lending-app Loan to Transfer"),
-          ("bt_credit_card", "Credit Card Balance to Transfer")]
+          ("bt_credit_card", "Credit Card Balance to Transfer"),
+          # the four business loans' details (read only when NEW_LOAN_TYPES=on: app/rag/business_intake.py)
+          ("mach_request", "Machine Request"), ("med_cond", "Equipment Condition"), ("med_borrower", "Medical Borrower"),
+          ("msme_facility", "MSME Facility"), ("request_kind", "Fresh / Enhancement / Takeover"),
+          ("udyam_class", "Udyam Class"), ("site_tenure", "Project Site"), ("pf_stage", "Project Stage"),
+          ("collateral_free", "Without Collateral")]
 LABELS = dict(FIELDS)
 # shown in the chat's context chip: what the case is about, never a customer's figures
 CHIP = ("loan_type", "employment", "property_location", "property_type")

@@ -68,6 +68,11 @@ def from_sheet(sheet: Optional[dict]) -> Tuple[Dict[str, str], Dict[str, float]]
                 facts[key] = str(s[key])
         if (a := _num(s.get("card_dues"))) is not None:
             facts["card_dues"], amounts["card_dues"] = inr(a), a
+    from app.rag import business_intake
+    if business_intake.applies(s):
+        for key in business_intake.DETAIL_FIELDS + ("constitution",):
+            if s.get(key) not in (None, ""):
+                facts[key] = str(s[key])
     return facts, amounts
 
 
@@ -80,11 +85,11 @@ CHECKLIST_FIELDS = ("salary_mode", "salary_credits", "constitution", "occupancy"
 def to_sheet(case: LoanCase, sheet: Optional[dict]) -> Tuple[Dict[str, str], List[str]]:
     """(questionnaire answers from the case's details, the sheet keys left as they are because the sheet already
     answers them)."""
-    from app.rag.questionnaire import CASE_LOAN_TYPES, LOAN_TYPES
+    from app.rag.questionnaire import LOAN_TYPES, case_loan_types
     sheet = sheet or {}
     f = case.facts
     lt = f.get("loan_type", "")
-    if lt and lt not in CASE_LOAN_TYPES + LOAN_TYPES:
+    if lt and lt not in case_loan_types() + LOAN_TYPES:
         lt = ""
     lt_sheet = sheet.get("loan_type") or lt
     out: Dict[str, str] = {}
@@ -116,6 +121,16 @@ def to_sheet(case: LoanCase, sheet: Optional[dict]) -> Tuple[Dict[str, str], Lis
                 out[key] = f[key]
         if f.get("tenure") and (m := car_intake.months(f["tenure"])):
             out["tenure_months"] = str(m)
+    from app.rag import business_intake
+    if business_intake.applies({"loan_type": lt_sheet}):
+        for key in business_intake.DETAIL_FIELDS + ("constitution",):
+            if f.get(key):
+                out[key] = f[key]
+        if f.get("tenure") and lt_sheet in (business_intake.MACHINERY, business_intake.MEDICAL) and \
+                (m := car_intake.months(f["tenure"])):
+            out["tenure_months"] = str(m)
+        if lt_sheet in business_intake.TYPES:     # the profile follows the loan type; "turnover" is not asked there
+            out.pop("profile", None), out.pop("turnover", None), out.pop("itr_income", None)
     out = {k: v for k, v in out.items() if v}
     kept = [k for k in out if sheet.get(k) not in (None, "")]
     return {k: v for k, v in out.items() if k not in kept}, kept

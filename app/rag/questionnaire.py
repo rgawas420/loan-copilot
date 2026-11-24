@@ -867,9 +867,12 @@ def field_catalogue():
     from app.rag import checklist_flow
     seen, out = set(), []
     extra = checklist_flow.NEW if checklist_flow.is_on() else []
-    for q in extra + ALL_QUESTIONS + car_intake.FLOW:
+    business = bi.ALL_QUESTIONS if bi.is_on() else []        # after the others: a shared key keeps its usual text
+    for q in extra + ALL_QUESTIONS + car_intake.FLOW + business:
         if q.key in seen or q.key in PERSONAL_KEYS:
             continue
+        if q.key == "loan_type":
+            q = _loan_type_question()
         seen.add(q.key)
         out.append(f"{q.key}: {q.text}" + (f" Options: {', '.join(q.options)}" if q.options else ""))
     return "\n".join(out)

@@ -534,6 +534,116 @@ def sync(case: dict) -> dict:
     return c
 
 
+# ---------------------------------------------------------------------------------------------- typed in chat
+# The loan type a message names (case memory, the free-text intake), in English and Hinglish. Read with the switch
+# on only: with it off, "msme loan" stays a Business Loan as before (entities.PRODUCTS).
+_LAP_WORDS = re.compile(r"(?i)\b(lap|loan against (?:the )?property|msme[- ]lap|mortgage)\b")
+_ROUTES = [
+    (MEDICAL, re.compile(r"(?i)\b(medical equipment|hospital equipment|diagnostic equipment|healthcare equipment|"
+                         r"mri|ct[- ]?scan(?:ner)?|cath ?lab|dialysis (?:machines?|unit)|ultrasound|sonography|"
+                         r"x[- ]?ray machine|digital x[- ]?ray|mammography|pet[- ]?ct|linac|c[- ]?arm|"
+                         r"ventilators?|icu equipment|dental chair|lasik|endoscopy)\b")),
+    (MSME, re.compile(r"(?i)\b(msme|sme|udyam|udyog aadhaar|cgtmse|collateral[- ]free (?:loan|cc|od|limit)|"
+                      r"micro enterprise|small enterprise)\b")),
+    (PROJECT, re.compile(r"(?i)\b(project finance|project loan|term loan for (?:the |a )?(?:new )?(?:plant|project|unit)|"
+                         r"greenfield|brownfield|dpr|detailed project report|new plant|plant setup|"
+                         r"(?:industrial|manufacturing|factory) project)\b")),
+    (MACHINERY, re.compile(r"(?i)\b(machinery|machine loan|machine finance|cnc|vmc|lathe|injection moulding|"
+                           r"plant and machinery|machine (?:refinance|takeover|purchase)|"
+                           r"(?:new|used|second[- ]hand|old|purani|nayi|naya) machine|machine (?:kharid\w*|lena))\b")),
+]
+# A product another word already names that the business type replaces: "msme loan" is read by entities as a
+# Business Loan, "equipment loan" as Machinery, "doctor loan" as Professional.
+_REPLACES = {MSME: {"Business Loan", "Working Capital", "CGTMSE"}, MEDICAL: {"Machinery Loan", "Professional Loan"},
+             PROJECT: {"Project Finance"}, MACHINERY: {"Machinery Loan"}}
+
+
+def route_products(text: str, products: List[str]) -> List[str]:
+    """The products a message names, with the business types read (switch on). Several left means the message is
+    ambiguous and no loan type is taken (case_memory._loan_type)."""
+    if not is_on():
+        return products
+    found = [t for t, rx in _ROUTES if rx.search(text or "")]
+    if MSME in found and _LAP_WORDS.search(text or ""):
+        found.remove(MSME)                       # "MSME LAP" is a loan against property
+    if MEDICAL in found and MACHINERY in found:
+        found.remove(MACHINERY)                  # "MRI machine" is medical equipment
+    if not found:
+        return products
+    drop = set().union(*(_REPLACES[t] for t in found))
+    out = found + [p for p in products if p not in drop and p not in found]
+    return list(dict.fromkeys(out))
+
+
+# Details a partner types, under the questionnaire's keys and option values (deterministic, no model call). Only
+# what the words say: a total project cost is not split into heads, a turnover is not a two-year list.
+_DETAILS = [
+    ("mach_request", re.compile(r"(?i)\b(?:machine|machinery|cnc|vmc)\b[^.?!\n]{0,25}\b(refinanc\w*|refi|take ?over|"
+                                r"bt|balance transfer)\b|\b(refinanc\w*|take ?over)\b[^.?!\n]{0,25}\b(?:machine|machinery)"
+                                r"|\b(used|second[- ]hand|old|purani|pre[- ]owned|new|nayi|naya|brand[- ]new)\s+"
+                                r"(?:cnc |vmc )?(?:machine|machinery)\b"),
+     lambda w: ("Refinance of owned machine" if w.lower().startswith("refi") else
+                "Takeover of machinery loan" if w.lower().startswith(("take", "bt", "bal")) else
+                "New machine" if w.lower() in ("new", "nayi", "naya", "brand new", "brand-new") else "Used machine")),
+    ("med_cond", re.compile(r"(?i)\b(refurbished|refurb|pre[- ]owned|imported refurbished|imported)\b[^.?!\n]{0,30}"
+                            r"\b(?:mri|ct|machine|equipment|scanner|unit|x[- ]?ray|ultrasound|cath ?lab)\b"),
+     lambda w: "Imported refurbished" if "imported refurb" in w.lower() else "Imported new" if w.lower() == "imported"
+     else "Refurbished"),
+    ("med_borrower", re.compile(r"(?i)\b(hospital|nursing home|diagnostic cent(?:re|er)|diagnostics|imaging cent(?:re|er)|"
+                                r"path(?:ology)? lab|clinic|dispensary)\b"),
+     lambda w: ("Hospital" if w.lower() in ("hospital", "nursing home") else "Clinic"
+                if w.lower() in ("clinic", "dispensary") else "Diagnostic centre")),
+    ("msme_facility", re.compile(r"(?i)\b((?:term loan|tl)\s*(?:and|aur|\+|&|plus)\s*(?:a |an )?(?:cc|od|cash credit|"
+                                 r"overdraft)|(?:cc|od|cash credit|overdraft)(?: limit)?\s*(?:and|aur|\+|&|plus)\s*"
+                                 r"(?:a )?(?:term loan|tl)|(?:both|dono)\s+(?:tl|cc|limits?|facilities))\b|"
+                                 r"\b(cash credit|overdraft|cc limit|od limit|cc|od)\b|\b(term loan)\b"),
+     lambda w: ("Both" if re.search(r"(?i)\b(and|aur|plus|both|dono)\b|[+&]", w) else
+                "Term loan" if w.lower() == "term loan" else "CC or OD")),
+    ("request_kind", re.compile(r"(?i)\b(enhancement|enhance|increase (?:the |in )?limit|limit badha\w*|take ?over|"
+                                r"takeover|fresh|new limit|naya limit)\b"),
+     lambda w: ("Enhancement" if w.lower().startswith(("enhanc", "increase", "limit")) else
+                "Takeover" if w.lower().startswith("take") else "Fresh")),
+    ("udyam_class", re.compile(r"(?i)\b(micro|small|medium)\b[^.?!\n]{0,20}\b(?:enterprise|unit|udyam|msme|category|"
+                               r"class)\b|\budyam\b[^.?!\n]{0,20}\b(micro|small|medium)\b"),
+     lambda w: w.capitalize()),
+    ("site_tenure", re.compile(r"(?i)\b(leased|on lease|lease pe|lease par|midc plot|allotted|own(?:ed)?|apni)\s+"
+                               r"(?:land|site|plot|zameen|jagah)\b|\b(?:land|site|plot)\s+(?:is\s+)?(leased|on lease|owned|"
+                               r"allotted)\b"),
+     lambda w: ("Owned" if w.lower() in ("own", "owned", "apni") else
+                "Allotted (MIDC or other industrial body)" if w.lower() in ("midc plot", "allotted") else "Leased")),
+    ("pf_stage", re.compile(r"(?i)\b(greenfield|new venture|new unit|brownfield|expansion|modernis\w*|moderniz\w*|"
+                            r"upgrad\w*)\b"),
+     lambda w: ("New venture" if w.lower() in ("greenfield", "new venture", "new unit") else
+                "Modernisation" if w.lower().startswith(("modern", "upgrad")) else "Expansion")),
+    # "CGTMSE" alone is not read here: it may name an existing cover, not the request
+    ("collateral_free", re.compile(r"(?i)\b(without collateral|collateral[- ]free|no collateral|bina collateral)\b"),
+     lambda w: "Yes, without collateral"),
+]
+# which loan type each detail belongs to (a "clinic" in an MSME message is not a medical borrower)
+_DETAIL_TYPES = {"mach_request": {MACHINERY}, "med_cond": {MEDICAL}, "med_borrower": {MEDICAL},
+                 "msme_facility": {MSME}, "request_kind": {MSME}, "udyam_class": {MSME}, "collateral_free": {MSME},
+                 "site_tenure": {PROJECT}, "pf_stage": {PROJECT}}
+DETAIL_FIELDS = tuple(k for k, _, _ in _DETAILS)
+
+
+def read_details(text: str, loan_type: str = "") -> Dict[str, str]:
+    """The intake details a message states, for its loan type (given, or read from the message). A detail named two
+    ways ("CC or term loan?") is left out."""
+    if not is_on():
+        return {}
+    lt = loan_type or next((t for t in route_products(text, []) if t in TYPES), "")
+    out: Dict[str, str] = {}
+    for key, rx, value in _DETAILS:
+        if lt not in _DETAIL_TYPES[key]:
+            continue
+        found = {value(next(g for g in m.groups() if g)) for m in rx.finditer(text or "")}
+        if key == "msme_facility" and "Both" in found:
+            found = {"Both"}                      # "term loan and CC": both, not each alone
+        if len(found) == 1:
+            out[key] = found.pop()
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- answers
 def kind(q: Q) -> Optional[str]:
     """The answer type for an intake question (questionnaire.kind_of asks here first)."""
