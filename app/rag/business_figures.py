@@ -24,7 +24,8 @@ HIGH_CCOD_USE = 90.0           # % average CC/OD use that reads as stretched (ma
 LONG_COLLECTION_DAYS = 90
 DK = bi.DO_NOT_KNOW
 # EDIT THIS: the CGTMSE cover ceiling per borrower, as an assumption to check against the current scheme (raised to
-# ₹10 crore from 1 April 2025). Shown with this label; an approved fact replaces it in stage 4.
+# ₹10 crore from 1 April 2025). Shown with this label; reading it from an approved fact is an open point
+# (NEW_LOAN_TYPES.md section 6).
 CGTMSE_CEILING = (10e7, "assumption: the scheme's ceiling of ₹10 crore per borrower (from 1 April 2025); check the "
                         "current CGTMSE guidelines")
 

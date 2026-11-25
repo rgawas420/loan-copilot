@@ -631,6 +631,20 @@ The code is in `app/rag/report_patterns.py` (answer path), `app/rag/report_guard
 [REPORT_PATTERNS.md](REPORT_PATTERNS.md) (guide, adding examples, evaluation and the release plan). The example PDF and
 the private case store stay in the git-ignored `data/` and `var/`.
 
+## Business loan types
+
+`NEW_LOAN_TYPES` (`off` by default, `on`) adds Project Finance, Medical Equipment Loan and MSME Loan (term loan, CC/OD,
+CGTMSE screen) to New Chat's loan-type chips. It also gives Machinery Loan new questions for new, used, refinance and
+takeover cases. Each intake is the partner's 15 questions, shown under "n of 15" headings. Branch questions are asked
+only when they apply, and typed descriptions in English or Hinglish fill what they say. The result adds a figures
+table worked out in code. Each figure names its inputs, and missing inputs are never filled in. The intake, figures
+and red flags add no model call. No lender has rules for these products yet, so lenders show as Unverified, never as
+a match. With `off`, chips, questions and answers are exactly as before.
+
+The code is in `app/rag/business_intake.py` (questions, typed details, routing) and `app/rag/business_figures.py`
+(figures, red flags, CGTMSE screen). See [NEW_LOAN_TYPES.md](NEW_LOAN_TYPES.md) (guide, tests, release plan and open
+points).
+
 ## Roles
 
 | Role | Can do | Set by |

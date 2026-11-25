@@ -132,6 +132,7 @@ def health():
             "llm_provider": llm.provider(), "llm_configured": llm.configured(), "llm_fallback": failover.status(),
             "byok_enabled": s.byok_enabled, "loan_checklist": s.loan_checklist == "on",
             "report_patterns": (s.report_patterns or "off").strip().lower(),
+            "new_loan_types": s.new_loan_types == "on",
             "structured_programs": len(policies.load_programs())}
 
 

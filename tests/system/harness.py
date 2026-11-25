@@ -41,6 +41,7 @@ class FakeOpenAI:
         self.fail = False                  # True: every call is a 500 (a provider outage)
         self.delay = 0.0                   # seconds before answering (slow provider)
         self.answer = ANSWER
+        self.json_answer = None            # the reply to a JSON-mode call (response_format json_object), when set
         self.port = free_port()
         fake = self
 
@@ -103,6 +104,8 @@ class FakeOpenAI:
         """Structured output (JSON schema): an object with every required field, strings set to the user's last
         message (a query rewrite then searches for the question itself). Anything else: the canned answer."""
         rf = body.get("response_format") or {}
+        if rf.get("type") == "json_object" and self.json_answer is not None:
+            return self.json_answer           # JSON mode has no schema to fill: the test says what to return
         if rf:
             schema = (rf.get("json_schema") or {}).get("schema") or {}
             question = next((m.get("content") for m in reversed(body.get("messages", [])) if m.get("role") == "user"), "")
@@ -112,7 +115,7 @@ class FakeOpenAI:
 
     def reset(self):
         self.calls.clear()
-        self.fail, self.delay, self.answer = False, 0.0, ANSWER
+        self.fail, self.delay, self.answer, self.json_answer = False, 0.0, ANSWER, None
 
     @property
     def base_url(self) -> str:
