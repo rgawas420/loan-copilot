@@ -157,6 +157,10 @@ class Settings(BaseSettings):
     # category asks the partner's PDF questions in order, replacing the old question sets and the checkpoint-ordered
     # flow for that category. off = exactly as before; on = the categories built so far use the new flow.
     new_questionnaire: str = "off"
+    # Response instructions v2 (RESPONSE_INSTRUCTIONS_PROMPT.md stage 4): with a rule that sets sections, the written
+    # answer is checked for them in code, and a plainly ignored layout gets the existing single rewrite; drafts can
+    # run in shadow. off = answers exactly as before.
+    response_rules_v2: str = "off"
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

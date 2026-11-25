@@ -31,6 +31,8 @@ function parseRoute(hash = window.location.hash) {
   const ticket = hash.match(/^#\/admin\/support(?:\/(\d+))?$/);     // /<id>: from an instant alert
   if (ticket) return { page: "admin", tab: "support", supportId: ticket[1] ? Number(ticket[1]) : null };
   if (hash === "#/admin" || hash === "#admin") return { page: "admin" };
+  const adminTab = hash.match(/^#\/admin\/([a-z_]+)$/);           // #/admin/ai_response: one section, linkable
+  if (adminTab) return { page: "admin", tab: adminTab[1] };
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
   return { page: "chat", id: null };

@@ -1,7 +1,40 @@
 # AI Intelligence: rollout plan
 
-**Nothing here has been deployed or committed.** Each step below needs the owner's go-ahead. The admin guide is
-[AI_INTELLIGENCE.md](AI_INTELLIGENCE.md).
+## 0. Response instructions improvements (2026-11-25)
+
+This work is [RESPONSE_INSTRUCTIONS_PROMPT.md](RESPONSE_INSTRUCTIONS_PROMPT.md); the audit and decisions are in
+[RESPONSE_INSTRUCTIONS_AUDIT.md](RESPONSE_INSTRUCTIONS_AUDIT.md). Production already runs `AI_ENGINE=on`, so a
+**published** rule reaches every partner at once. Every step below needs the owner's go-ahead.
+
+**What ships, and what it changes**
+
+| Part | Partners see | Switch |
+|---|---|---|
+| Plain words, warnings and the filtering refusal; templates and the layout builder; preview, outcome and publish confirmation; per-rule quality; addresses for admin tabs (`#/admin/<tab>`) | Nothing. These are admin screens. A rule built with them reaches partners only when an admin publishes it. | none |
+| After-answer section check and its rewrite; shadow drafts | The rewrite, only for a rule with sections whose layout the answer plainly ignored | `RESPONSE_RULES_V2` (default `off`) |
+
+**Steps**
+1. **Commit and deploy with `RESPONSE_RULES_V2=off`.** Back up first (`deploy/backup.sh`). At startup the app adds one
+   table (`ai_rule_shadow`); no existing row changes. Check that Admin › AI Intelligence opens. The two live lender
+   preferences ("cibil issue", "insurance nil") will now show their 8 unmatched lender names. They are left as they are
+   (decision 3) until their author fixes them.
+2. **Build rules with the new screens** and try them in the Playground. Answers change only for rules you publish.
+3. **`RESPONSE_RULES_V2=on`, then shadow first.** Run a draft in shadow for a week. Its quality line shows how many answers
+   it would have shaped, and how often the live answer already followed its sections.
+4. **Publish.** Watch the rule's quality line against "without a rule": thumbs up, sections followed, rewrites, length.
+
+**Rollback:** deactivate or roll back the rule (seconds); `RESPONSE_RULES_V2=off` and restart (about a minute); or
+redeploy the previous commit. The old code ignores the new table and the optional `builder` field in a rule's spec.
+
+**Watch with `RESPONSE_RULES_V2=on`**
+- Rewrites per rule (the quality line), and AI spend in Billing. A rewrite happens only when sections are out of order
+  or most are absent, never for one section left out.
+- "Often left out" sections: a section left out on most answers may be one the model rightly skips, or one the rule
+  should not require.
+
+---
+
+The original rollout plan follows. The admin guide is [AI_INTELLIGENCE.md](AI_INTELLIGENCE.md).
 
 Production is on `0c51096`. This work adds code only. It ships switched off, and turning it off again takes about a
 minute.

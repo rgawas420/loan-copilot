@@ -405,12 +405,14 @@ def messages(question: str, context: str, history: Optional[list] = None, standa
 
 
 def correction_messages(msgs, answer: str, figures: List[str], citations: List[str], contacts: List[str] = (),
-                        claims: List[str] = (), report: List[str] = ()):
+                        claims: List[str] = (), report: List[str] = (), layout: List[str] = ()):
     """Ask the model to fix an answer that failed the source check (figures not in the passages, bad citations,
     phone numbers written next to the wrong person, statements the claim check found no support for, and with a
     report blueprint the report guards' findings: app/rag/report_guards.py)."""
     from langchain_core.messages import AIMessage, HumanMessage
     problems = []
+    if layout:                     # RESPONSE_RULES_V2: the admin's section order was not followed (layout_check)
+        problems.extend(f"- {x}" for x in layout)
     if report:
         problems.append("- These lines break the report rules (write in your own words, name only lenders from the "
                         "app's tables, and put only REPORT FIGURES or the app's own figures in the Eligibility "

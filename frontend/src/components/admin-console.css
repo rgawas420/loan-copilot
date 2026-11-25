@@ -276,3 +276,55 @@
 .ai-wide input,.ai-wide select,.ai-wide textarea,.ai-range input,.ai-order select{box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font:inherit}
 .ai-wide textarea{resize:vertical}
 .ai-wide{color:var(--muted)}
+
+/* Response instructions, stage 1 (RESPONSE_INSTRUCTIONS_PROMPT.md): options with a help line, the live "Applies to"
+   sentence, warnings that do not block, the lender-preferences explanation and the advanced fields */
+.ai-picks.detailed{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 14px}
+.ai-picks.detailed label{align-items:flex-start}
+.ai-picks.detailed label > span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ai-picks.detailed small{color:var(--ink-3);font-size:.76rem;line-height:1.35;overflow-wrap:anywhere}
+.ai-applies{margin:0;padding:9px 12px;border-radius:10px;background:var(--info-soft);color:var(--info);font-size:.88rem}
+.ai-warn{margin:0;padding:9px 12px 9px 28px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.85rem;line-height:1.45}
+.ai-explain{margin:0;padding:10px 12px;border-radius:10px;border:1px solid var(--card-line);background:var(--card);font-size:.86rem;line-height:1.5}
+.ai-advanced summary{cursor:pointer;font-size:.86rem;color:var(--ink-3)}
+.ai-advanced[open] summary{margin-bottom:8px}
+
+/* Response instructions, stage 2: templates and the layout builder */
+.ai-templates{display:grid;gap:8px}
+.ai-template-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.ai-template{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--card-line);
+  background:var(--card);color:inherit;font:inherit;cursor:pointer}
+.ai-template:hover,.ai-template:focus-visible{border-color:var(--accent)}
+.ai-template span{font-size:.82rem;color:var(--ink-3);line-height:1.4}
+.ai-template.blank{border-style:dashed}
+.ai-builder{display:grid;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--card-line);border-radius:10px;min-width:0}
+.ai-builder legend{padding:0 6px;font-size:.8rem;color:var(--ink-3)}
+.ai-sections{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.ai-sections li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 8px;border-radius:8px;background:var(--card)}
+.ai-sections li.off{opacity:.6}
+.ai-section-on{display:inline-flex;align-items:center;gap:6px;flex:1 1 180px;min-width:0;font-size:.86rem}
+.ai-section-on small{color:var(--ink-3)}
+.ai-check{display:flex;align-items:flex-start;gap:8px;font-size:.86rem}
+
+/* Response instructions, stage 3: preview beside the form, the outcome summary, the publish confirmation */
+.ai-edit-wrap{display:grid;gap:14px;align-items:start}
+@media (min-width:1100px){.ai-edit-wrap.response{grid-template-columns:minmax(0,1fr) 300px}
+  .ai-preview{position:sticky;top:12px}}
+.ai-preview{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--card-line);border-radius:12px;background:var(--card);min-width:0}
+.ai-preview small{font-weight:400;color:var(--ink-3)}
+.ai-preview-sections{margin:0;padding-left:20px;display:grid;gap:4px;font-size:.86rem}
+.ai-len{margin-left:6px;padding:0 7px;border-radius:99px;font-size:.72rem;background:var(--info-soft);color:var(--info)}
+.ai-len.short{background:var(--warn-soft);color:var(--warn)}
+.ai-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;max-height:260px;overflow:auto}
+.ai-outcome{display:grid;gap:6px}
+.ai-summary{margin:0;padding:8px 12px 8px 28px;border-radius:10px;border:1px solid var(--card-line);font-size:.85rem;line-height:1.45}
+.ai-confirm{display:grid;gap:8px;margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--card)}
+.ai-live{margin:0;font-size:.88rem;font-weight:600;color:var(--danger)}
+
+/* Response instructions, stage 4: a draft running in shadow */
+.ai-chip.shadow{background:var(--info-soft);color:var(--info)}
+
+/* Response instructions, stage 5: the quality line on each rule */
+.ai-quality{display:grid;gap:2px;font-size:.84rem}
+.ai-quality p{margin:0}
+.ai-base{color:var(--ink-3)}

@@ -46,14 +46,76 @@ Use **Check** to test a rule without saving it. Every change is recorded with yo
 ## 3. Instructions
 
 An instruction rule changes the structure and wording of an answer. It can say which sections to show, what to explain
-and in what order.
+and in what order. Each admin screen has its own address, for example `#/admin/ai_response` for Instructions and
+`#/admin/ai_lender` for Lender preferences.
 
-**To start from today's layouts,** press **Add today's layouts as drafts**. These restate the current customer-case, bank
-statement, financial and GST layouts. Publishing one changes nothing until you edit it.
+**Start from a template.** **New rule** offers these:
+- Shorter answers for one loan type
+- Lead with eligibility and EMI
+- Documents as a checklist
+- Bank statement summary first
+- Plain wording
+- Blank rule
 
-**What a rule cannot do.** The app refuses text that tries to change figures, drop citations, reveal file names, promise
-approval, ask for invented values, or set aside the app's rules. This check catches plain wording, not every possible
-phrasing. The fixed rules and the answer checks still apply either way.
+Each template fills in the editor; nothing is saved until you press **Save draft**. **Add today's layouts as drafts**
+restates the current customer-case, bank statement, financial and GST layouts. Publishing one of those changes nothing
+until you edit it, and the editor says so.
+
+**The editor.**
+- **Applies when.** Every condition shows its plain name. Question types also show an example question, for example
+  "Codes, payouts and rates tables: *What is the UM code and payout for Axis LAP?*". Tick only what the rule is for.
+- **Layout and tone.** Tick exactly one question type that has a built-in layout (customer case, bank statement,
+  financials, GST), then press **Arrange the sections**. You can:
+  - include or hide each section;
+  - move it up or down;
+  - make it short, normal or detailed.
+
+  The bankers table and "Sources and verification status" cannot be hidden. You can also choose:
+  - a tone (plain or formal);
+  - a style friendly to partners who mix Hindi and English (figures, lender names and headings stay as given);
+  - what the answer ends with (the next step, or the documents to collect).
+- **Instructions (presentation only).** Free text, for anything the controls do not cover.
+- **Advanced.** Priority and effective dates.
+- **As you type**, the editor shows:
+  - the rule in one sentence ("Applies to customer case in New Chat, for Home Loan …");
+  - what publishing would do: which live rules it beats or loses to, and a warning if another rule always wins over it,
+    if it changes nothing, or if its dates have passed;
+  - a free preview (no AI): the sections in order with their lengths, and the exact text added to the AI's
+    instructions.
+
+**Publishing** opens a confirmation with that summary. With the engine on it says "This goes live for all partners
+now".
+
+**What a rule cannot do.** The app refuses text that tries to:
+- change figures;
+- drop citations;
+- reveal file names;
+- promise approval;
+- ask for invented values;
+- set aside the app's rules;
+- **hide or filter lenders** ("show only public banks", "do not show NBFCs").
+
+Each refusal says what to write instead. To put some lenders first, use Lender preferences: they reorder lenders and
+never hide one. This check catches plain wording, not every possible phrasing. The fixed rules and the answer checks
+still apply either way.
+
+**After the answer (`RESPONSE_RULES_V2=on`).** When a rule sets sections, the app checks the written answer in code:
+- Sections out of order, or most of them absent: the answer gets the existing single rewrite.
+- One section left out (the model shows only sections with content), or a "short" section that runs long: recorded
+  only.
+
+**Shadow (`RESPONSE_RULES_V2=on`).** **Run in shadow (7 days)** on a draft records the answers it would have shaped.
+Partners see nothing of it. Publishing or discarding the draft ends the shadow.
+
+**How a rule is doing.** Each rule card shows, for the last 30 days of answers still kept:
+- answers shaped;
+- thumbs up;
+- how often answers followed its sections, and how many were rewritten;
+- average length;
+- "insufficient evidence".
+
+Each is compared with answers to the same kind of question that no rule shaped. Shadow drafts show the same figures
+for the answers they would have shaped.
 
 **Keep these two.** "Customer Profile" and the bankers table are read back by follow-up questions. If an answer loses
 them, the app adds them back.
@@ -79,6 +141,11 @@ Eligibility always comes first. Every lender is placed in one of four bands, alw
 | **Not eligible** | A rule fails. |
 
 A preference rule only sets the order **inside** a band. It can never move a lender to another band or change its result.
+**Lender policy does not belong here.** Minimum CIBIL, insurance, LTV and similar go in Data quality › Policy facts,
+so the rules engine decides with them. The screen points there, and so does a warning on a rule named like a policy.
+
+**Named lenders must match the app's lender list.** Write the lender's name only ("HDFC Bank", not "HDFC HL"), without
+numbering or a product. A name the app does not know moves nothing; the editor and the rule card list such names.
 
 - List **named lenders** and **lender types** in the order you want. Named lenders come first.
 - Lenders you don't list come last in their band.
@@ -135,7 +202,10 @@ Use it to try a draft on a made-up customer before you publish it.
 |---|---|
 | Turn context, the flag and the preview override | `app/intelligence/context.py` |
 | Rule store (`ai_rules`, `ai_rule_versions`, `ai_rule_events`) | `app/intelligence/rule_store.py` |
-| Rule matching, seeds, protected tables | `app/intelligence/instructions.py` |
+| Rule matching, seeds, templates, protected tables and sections, shadow | `app/intelligence/instructions.py` |
+| Plain words, warnings, outcome and preview | `app/intelligence/guide.py` |
+| After-answer section check (`RESPONSE_RULES_V2`) | `app/intelligence/layout_check.py` |
+| Per-rule quality | `app/intelligence/quality.py` |
 | Bands | `app/intelligence/bands.py` |
 | Lender order | `app/intelligence/preference.py` |
 | Lender check and status | `app/intelligence/validator.py` |

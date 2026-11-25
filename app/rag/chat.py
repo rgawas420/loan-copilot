@@ -29,7 +29,7 @@ from app.rag import (attachment_search, bankers, calc_question, case_memory, dra
 from langchain_core.documents import Document
 
 from app import intelligence
-from app.intelligence import instructions, preference, validator
+from app.intelligence import instructions, layout_check, preference, validator
 from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -335,6 +335,7 @@ class Prepared:
                  else survey.rules(self.survey) if self.survey
                  else financials.UPLOAD_RULES if self.focus else "")
         self.language = lang or language.detect(question)  # answer in the partner's language (app/rag/language.py)
+        self.shadow = None                              # RESPONSE_RULES_V2: a draft running in shadow, recorded only
         self.instructions = None if self.direct or self.not_found or self.banker_table else self._instructions()
         if profile and not (self.direct or self.not_found or self.banker_table):
             from app.rag import report_patterns
@@ -360,13 +361,15 @@ class Prepared:
             return None
         plan = self.retrieval.plan
         fields = self.profile.fields if self.profile else (self.memory.case.facts if self.memory and self.memory.case else {})
-        return instructions.for_turn(instructions.Turn(
+        turn = instructions.Turn(
             "new_chat" if self.mode == "kb" else "recommendation_follow_up",
             intelligence.chat_intent({"calculation": self.calculation, "profile": self.profile, "bankers": self.bankers,
                                       "rm_cities": self.rm_cities, "lookup": self.lookup, "survey": self.survey,
                                       "statement": self.statement, "financials": self.financials}),
             (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), ""),
-            instructions.customer_profile(fields)))
+            instructions.customer_profile(fields))
+        self.shadow = instructions.shadow_for_turn(turn)
+        return instructions.for_turn(turn)
 
     def anchored(self, answer: str, post: Optional[dict] = None) -> str:
         """The answer as it goes out: lender claims still failing after the one rewrite removed, and what follow-ups
@@ -460,6 +463,16 @@ class Prepared:
                "lender_issues": issues,
                "invalid_citations": grounding.invalid_citations(answer, self.refs),
                "not_found": self.not_found or grounding.is_not_found(answer)}
+        if self.instructions and self.instructions.sections and not self.not_found and layout_check.is_on():
+            # RESPONSE_RULES_V2=on: did the answer follow the rule's sections? A plainly ignored layout is a problem
+            # for the single rewrite; anything else is only recorded (app/intelligence/layout_check.py)
+            found = layout_check.check(answer, self.instructions.sections, self.instructions.lengths)
+            if found:
+                out["layout"] = found
+                out["layout_issues"] = [found["issue"]] if found["rewrite"] else []
+        if self.shadow and not self.not_found:      # the shadow draft's sections, checked on the live answer
+            out["shadow"] = {k: self.shadow[k] for k in ("rule", "version", "would_add_chars")}
+            out["shadow"]["layout"] = layout_check.check(answer, self.shadow["sections"], self.shadow["lengths"])
         if self.report and not self.not_found:      # REPORT_PATTERNS=on (report_guards.py); absent otherwise
             from app.rag import report_guards
             found = report_guards.check(answer, grounding.prompt_text(self.messages), allowed)
@@ -491,7 +504,8 @@ class Prepared:
     @staticmethod
     def problems(post: dict) -> int:
         return (len(post["unsupported_figures"]) + len(post["invalid_citations"]) + len(post.get("contact_mismatches", []))
-                + len(post.get("lender_issues", [])) + len(post.get("report_issues", [])))
+                + len(post.get("lender_issues", [])) + len(post.get("report_issues", []))
+                + len(post.get("layout_issues", [])))
 
     def _lender_issues(self, answer: str, typed: str) -> list:
         """Lender claims the app cannot stand behind (AI_ENGINE=on). A failure here leaves the answer as it is."""
@@ -546,7 +560,9 @@ class Prepared:
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "lender_outcomes": self.profile.eligibility if self.profile else None,
-                "response_rule": self.instructions.trace() if self.instructions else None,
+                "response_rule": ({**self.instructions.trace(), **({"layout": post["layout"]} if post.get("layout") else {})}
+                                  if self.instructions else None),
+                **({"response_rule_shadow": post["shadow"]} if post.get("shadow") else {}),
                 **({"report_pattern": {**self.report.trace(), "guards": _guard_counts(post)}} if self.report else {}),
                 "lender_rule": self.lender_plan.trace() if self.lender_plan else None,
                 "case_memory": self.case_trace,
@@ -722,13 +738,15 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
     keys = ("unsupported_figures", "invalid_citations", "contact_mismatches")
     claims = [i.text for i in post.get("lender_issues", [])]
     report = [i.text for i in post.get("report_issues", [])]
+    layout = list(post.get("layout_issues") or [])
     info = {"original": answer, "before": {**{k: post[k] for k in keys}, "lender_issues": claims,
-                                           **({"report_issues": report} if report else {})},
+                                           **({"report_issues": report} if report else {}),
+                                           **({"layout_issues": layout} if layout else {})},
             "accepted": False}
     try:
         with purpose("answer_check"):
             msgs = grounding.correction_messages(prep.messages, answer, post["unsupported_figures"], post["invalid_citations"],
-                                                 post["contact_mismatches"], claims, report)
+                                                 post["contact_mismatches"], claims, report, layout)
             fixed = grounding.normalize_citations(llm.invoke(msgs).content.strip())
     except Exception as e:
         log.warning("Answer correction failed: %s", e)
@@ -738,6 +756,8 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
     info["after"] = {k: fpost[k] for k in keys}
     if report:
         info["after"]["report_issues"] = [i.text for i in fpost.get("report_issues", [])]
+    if layout:
+        info["after"]["layout_issues"] = list(fpost.get("layout_issues") or [])
     if fixed and not grounding.is_not_found(fixed) and Prepared.problems(fpost) < Prepared.problems(post):
         info["accepted"] = True
         return fixed, fpost, info

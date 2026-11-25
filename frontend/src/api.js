@@ -121,6 +121,10 @@ export const api = {
   // the financial institution registry (Admin > Institutions)
   aiRules: (kind) => request(`/api/admin/ai-rules?kind=${encodeURIComponent(kind)}`),
   aiRuleCatalogue: () => request("/api/admin/ai-rules/catalogue"),
+  aiRuleTemplates: () => request("/api/admin/ai-rules/templates"),
+  aiRuleQuality: (kind, days = 30) => request(`/api/admin/ai-rules/quality?kind=${encodeURIComponent(kind)}&days=${days}`),
+  aiRuleShadow: (id, days) => request(`/api/admin/ai-rules/${encodeURIComponent(id)}/shadow`, { body: { days } }),
+  aiRuleShadowStop: (id) => request(`/api/admin/ai-rules/${encodeURIComponent(id)}/shadow`, { method: "DELETE" }),
   aiRuleStats: () => request("/api/admin/ai-rules/stats"),
   aiRuleSeed: () => request("/api/admin/ai-rules/seed", { method: "POST" }),
   aiRuleCheck: (body) => request("/api/admin/ai-rules/check", { body }),

@@ -402,8 +402,9 @@ function Activity({ user, onClear }) {
 }
 
 export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0, supportId = null }) {
-  const [tab, setTab] = useState(initialTab);
-  useEffect(() => { setTab(initialTab); }, [initialTab]);
+  const known = (id) => (TABS.some((t) => t.id === id) ? id : "overview");   // an old or mistyped address: Overview
+  const [tab, setTab] = useState(known(initialTab));
+  useEffect(() => { setTab(known(initialTab)); }, [initialTab]);
   useEffect(() => { if (supportId) setTab("support"); }, [supportId]);
   const [activityUser, setActivityUser] = useState(null);
   const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
@@ -415,7 +416,12 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [picker]);
-  function open(id) { setTab(id); setPicker(false); scroller.current?.scrollTo({ top: 0 }); }
+  function open(id) {
+    setTab(id); setPicker(false); scroller.current?.scrollTo({ top: 0 });
+    // the address follows the section (#/admin/ai_response), so it can be linked, bookmarked and kept on refresh;
+    // replaceState: no hashchange, so the console does not reload, and Back leaves the console as before
+    window.history.replaceState(null, "", id === "overview" ? "#/admin" : `#/admin/${id}`);
+  }
   const cur = TABS.find((t) => t.id === tab) || TABS[0];
   const navList = (
     GROUPS.map((g) => (
