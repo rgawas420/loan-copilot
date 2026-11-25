@@ -120,7 +120,7 @@ def test_case_sheet_off_drops_a_new_type():
 # ------------------------------------------------------------------ the free-text intake
 def _fake(monkeypatch, fields):
     monkeypatch.setattr(intake, "get_llm", lambda *_: object())
-    monkeypatch.setattr(intake, "_extract", lambda llm, clean: SimpleNamespace(fields=fields))
+    monkeypatch.setattr(intake, "_extract", lambda llm, clean, *loan_type: SimpleNamespace(fields=fields))
 
 
 def test_free_text_intake_reads_the_type_and_details_without_the_model(on, monkeypatch):

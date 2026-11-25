@@ -5,6 +5,7 @@ from typing import List
 
 from app.rag import business_intake as bi
 from app.rag import car_intake
+from app.rag import category_flow as cflow
 from app.rag.question_spec import Q, Qs, YND
 
 LOAN_TYPES = ["Home Loan", "LAP", "Working Capital", "Business Loan", "Personal Loan",
@@ -676,6 +677,8 @@ MIN_BY_LOAN = {
 def critical_keys(case):
     """What the rules engine needs to match lenders (asked first, tagged "Needed to match lenders"). Every other
     applicable question is mandatory too: see unanswered()."""
+    if cflow.applies(case):
+        return list(MIN_COMMON) + [k for k in cflow.critical(case) if k not in MIN_COMMON]
     if car_intake.is_car(case):
         return car_intake.required_keys(case)
     if bi.applies(case):
@@ -687,7 +690,7 @@ def critical_keys(case):
 
 
 def missing_critical(case):
-    if car_intake.is_car(case):
+    if car_intake.is_car(case) and not cflow.applies(case):
         return car_intake.open_keys(case)
     from app.intelligence import context
     from app.rag.eligibility import num
@@ -698,7 +701,7 @@ def missing_critical(case):
 def enough_info(case):
     """The recommendation engine's gate (app/rag/workflow.py): the details lenders are matched on. The case
     questionnaire offers matching only when every question is answered (intake_complete)."""
-    if car_intake.is_car(case):
+    if car_intake.is_car(case) and not cflow.applies(case):
         return car_intake.ready(case), car_intake.status_message(case)
     m = missing_critical(case)
     if not m:
@@ -727,6 +730,8 @@ def applicable(case):
     """The questions for this case. LOAN_CHECKLIST=on: the 21-checkpoint flow (app/rag/checklist_flow.py), built from
     the same questions and keys."""
     base = _applicable_today(case)
+    if cflow.applies(case):                  # the category's own PDF order: the checkpoints do not reorder it
+        return base
     from app.rag import checklist_flow
     return checklist_flow.flow(case, base) if checklist_flow.is_on() else base
 
@@ -737,6 +742,8 @@ def _loan_type_question():
 
 
 def _applicable_today(case):
+    if cflow.applies(case):                  # NEW_QUESTIONNAIRE=on: the category's sections, in PDF order
+        return [_loan_type_question()] + cflow.questions(case)
     if car_intake.is_car(case):
         return [_loan_type_question()] + car_intake.applicable(case)          # loan_type, then the car intake
     if bi.applies(case):              # the common questions not asked inside the intake, then the intake
@@ -764,7 +771,7 @@ def next_question(case):
     """The questions lenders are matched on first, then the rest; every question is asked (none can be skipped)."""
     qs = [q for q in applicable(case) if not _answered(case, q.key)]
     from app.rag import checklist_flow
-    if car_intake.is_car(case) or checklist_flow.is_on() or bi.applies(case):
+    if cflow.applies(case) or car_intake.is_car(case) or checklist_flow.is_on() or bi.applies(case):
         return qs[0] if qs else None                     # the flowchart's / the checkpoints' / the intake's order
     crit = set(critical_keys(case))
     return next((q for q in qs if q.key in crit), None) or (qs[0] if qs else None)
@@ -785,14 +792,20 @@ _LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
 
 def label_of(key):
     from app.rag.checklist_flow import LABELS
-    return _LABELS.get(key) or LABELS.get(key) or bi.LABELS.get(key) or key.replace("_", " ").capitalize()
+    return ((cflow.label(key) if cflow.is_on() else None) or _LABELS.get(key) or LABELS.get(key) or
+            bi.LABELS.get(key) or key.replace("_", " ").capitalize())
 
 
 def prune_case(case):
     """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys. Skips recorded by
     older versions are dropped too, so those questions are asked again."""
     from app.rag import checklist_flow
-    case = bi.sync(car_intake.sync({k: v for k, v in case.items() if k != "_skipped"}))
+    case = {k: v for k, v in case.items() if k != "_skipped"}
+    if cflow.applies(case):                  # the category's own derived answers; no other intake's
+        case = cflow.sync(case)
+        keys = {q.key for q in applicable(case)} | cflow.kept_keys(case)
+        return {k: v for k, v in case.items() if k in keys and v not in (None, "")}
+    case = bi.sync(car_intake.sync(case))
     keys = {q.key for q in applicable(case)} | (car_intake.DERIVED_KEYS if car_intake.is_car(case) else set())
     if bi.applies(case):
         keys |= bi.kept_keys(case)
@@ -828,8 +841,11 @@ def apply_answer(case, key, value=None, skip=False, confirm=False):
 
 
 def answered_summary(case):
+    """The case sheet's rows. With the new questionnaire, rows are grouped under their category section ("A. Builder
+    purchase"), as the car flowchart's were."""
+    section = (lambda q: cflow.section_title(case, q.key)) if cflow.applies(case) else (lambda q: q.section)
     return [{"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False,
-             "section": q.section} for q in applicable(case) if _answered(case, q.key)]
+             "section": section(q)} for q in applicable(case) if _answered(case, q.key)]
 
 
 def question_payload(q, case):
@@ -842,6 +858,14 @@ def question_payload(q, case):
     out = {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
            "placeholder": PLACEHOLDER_BY_KEY.get(q.key) or bi.placeholder(q) or PLACEHOLDER.get(kind, ""),
            "required": True, "required_note": note}
+    if cflow.is_on() and q.key == "loan_type":     # the category's own headings follow; no checkpoint heading
+        out["checkpoint"], out["quick"] = None, []
+        return out
+    if cflow.applies(case):           # "A. Builder purchase · 4 of 7 · Agreement value" (shown like a checkpoint heading)
+        sid = cflow.step_id(case, q.key)
+        out["checkpoint"] = {"id": sid, "heading": cflow.heading(case, q.key)} if sid else None
+        out["quick"] = [bi.DO_NOT_KNOW] if (q.kind or "").endswith("_dk") else []
+        return out
     if bi.applies(case):              # "5 of 15 · Project cost" (shown like a checkpoint heading)
         n = bi.step_of(case, q.key)
         out["checkpoint"] = {"id": n, "heading": bi.heading(case, q.key)} if n else None
@@ -864,13 +888,23 @@ def next_payload(case):
         "ready": ready, "message": msg,
         "missing": [] if ready else (unanswered(case) or missing_critical(case)),
         "summary": answered_summary(case),
-        "check": car_intake.check(case) if car_intake.is_car(case) else None,
+        "check": car_intake.check(case) if car_intake.is_car(case) and not cflow.applies(case) else None,
     }
 
 
-def field_catalogue():
-    """Compact list of every question for free-text intake extraction (personal fields excluded)."""
+def field_catalogue(loan_type: str = ""):
+    """Compact list of the questions for free-text intake extraction (personal fields excluded). With the new
+    questionnaire and a loan type whose category is built: only that category's questions (finding F3: the model
+    reads a short list, never every category's). Otherwise the list as before, without the categories' questions."""
     from app.rag import checklist_flow
+    if loan_type and cflow.applies({"loan_type": loan_type}):
+        seen, out = set(), []
+        for q in [_loan_type_question()] + cflow.questions({"loan_type": loan_type}) + _all_category_questions(loan_type):
+            if q.key in seen or q.key in PERSONAL_KEYS:
+                continue
+            seen.add(q.key)
+            out.append(f"{q.key}: {q.text}" + (f" Options: {', '.join(q.options)}" if q.options else ""))
+        return "\n".join(out)
     seen, out = set(), []
     extra = checklist_flow.NEW if checklist_flow.is_on() else []
     business = bi.ALL_QUESTIONS if bi.is_on() else []        # after the others: a shared key keeps its usual text
@@ -882,3 +916,23 @@ def field_catalogue():
         seen.add(q.key)
         out.append(f"{q.key}: {q.text}" + (f" Options: {', '.join(q.options)}" if q.options else ""))
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# The category-wise questionnaire (NEW_QUESTIONNAIRE=on): its categories register on import; their names and keys
+# join the sets above, so names never reach a model and their answers are kept with the case.
+# ---------------------------------------------------------------------------
+from app.rag import categories as _categories  # noqa: E402  (registers the built categories)
+
+_categories.register_business()                  # the business intakes, which need COMMON above
+
+PERSONAL_KEYS |= cflow.personal_keys()
+NAME_KEYS |= cflow.name_keys()
+KNOWN_KEYS |= cflow.known_keys()
+
+
+def _all_category_questions(loan_type: str):
+    """Every question of a category, whichever branch: the note may state a branch's details before the branch
+    question is answered (a resale's legal category in the first message)."""
+    cat = cflow.REGISTRY.get(loan_type)
+    return [q for s in cat.sections for st in s.steps for q in st.questions] if cat else []

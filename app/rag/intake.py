@@ -46,8 +46,12 @@ def extract(text: str, case: dict):
     if llm is None:
         raise RuntimeError("GROQ_API_KEY is not configured, so free-text intake is unavailable.")
     clean, mobile = redact(text)
+    from app.rag import case_memory
+    # the loan type, from the case or the words (no model): with the new questionnaire the model is then shown only
+    # that category's questions (NEW_QUESTIONNAIRE_AUDIT.md finding F3)
+    loan_type = case.get("loan_type") or case_memory._loan_type(text)
     with purpose("intake"):
-        out = _extract(llm, clean)
+        out = _extract(llm, clean, loan_type)
     fields = {k: str(v) for k, v in out.fields.items() if k not in PERSONAL_KEYS}
     from app.rag import business_intake, case_memory
     if business_intake.is_on():
@@ -73,11 +77,11 @@ def _business_rule() -> str:
             if business_intake.is_on() else "")
 
 
-def _extract(llm, clean: str):
+def _extract(llm, clean: str, loan_type: str = ""):
     return structured(llm, Extracted, f"""Extract loan case details from a channel partner's note.
 
 FIELDS (key: question. Options: allowed values):
-{field_catalogue()}
+{field_catalogue(loan_type)}
 
 RULES
 - Return only fields that the note states clearly. Do not guess.

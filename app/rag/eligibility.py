@@ -223,7 +223,9 @@ def indicative_eligibility(case, foir=None, roi=None, years=None):
     if lt in NOT_COMPUTED:
         out["method"] = "not computed (project appraisal)"
     elif lt == "Working Capital":
-        t = _latest(case.get("turnover_3y")) or num(case.get("gst_turnover_12m"))
+        # the latest year's turnover: the old 3-year answer, the new questionnaire's 2-year one, or GST sales
+        t = (_latest(case.get("turnover_3y")) or _latest(case.get("turnover_2y"))
+             or num(case.get("gst_turnover_12m")))
         max_loan = t * WC_TURNOVER_SHARE if t else None
         out["method"] = f"{int(WC_TURNOVER_SHARE * 100)}% of latest turnover"
     elif inc is not None:

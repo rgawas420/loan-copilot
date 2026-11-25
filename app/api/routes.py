@@ -133,6 +133,7 @@ def health():
             "byok_enabled": s.byok_enabled, "loan_checklist": s.loan_checklist == "on",
             "report_patterns": (s.report_patterns or "off").strip().lower(),
             "new_loan_types": s.new_loan_types == "on",
+            "new_questionnaire": (s.new_questionnaire or "off").strip().lower() == "on",
             "structured_programs": len(policies.load_programs())}
 
 

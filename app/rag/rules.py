@@ -353,6 +353,31 @@ def business_checks(p: Program, case: dict) -> List[tuple]:
     return checks
 
 
+PROJECT_APPRAISAL = ("Project appraisal: repayment is judged on the project's cash flows (DSCR), not on FOIR; the "
+                     "lender appraises it")
+
+
+def _project_appraisal(case: dict) -> bool:
+    """A loan type eligibility has no income formula for (eligibility.NOT_COMPUTED), with the new questionnaire on."""
+    from app.rag import category_flow
+    from app.rag.eligibility import NOT_COMPUTED
+    return category_flow.is_on() and case.get("loan_type") in NOT_COMPUTED
+
+
+def _self_construction_base(case: dict):
+    """(value, how) for a self-construction Home Loan with the new questionnaire on: the plot's value plus the
+    construction estimate, the usual base for a construction home loan. None when either is missing (never
+    assumed) or for any other case."""
+    from app.rag import category_flow
+    if not (category_flow.is_on() and case.get("loan_type") == "Home Loan"
+            and case.get("hl_purpose") == "Self Construction"):
+        return None
+    plot, build = num(case.get("plot_value")), num(case.get("constr_cost"))
+    if not plot or not build:
+        return None
+    return plot + build, f"plot value {rupees(plot)} + construction estimate {rupees(build)}"
+
+
 def _ltv_limit(p: Program, req: float) -> Optional[float]:
     if p.ltv_slabs:
         for upto, ltv in p.ltv_slabs:
@@ -471,7 +496,9 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
 
     limit = _ltv_limit(p, req)
     if limit:
-        if cl_on and p.valuation_basis:          # the value the lender works LTV on (purchase, valuation, lower of)
+        if _self_construction_base(case):        # NEW_QUESTIONNAIRE: plot value + construction estimate
+            base, how = _self_construction_base(case)
+        elif cl_on and p.valuation_basis:        # the value the lender works LTV on (purchase, valuation, lower of)
             base, how = ltv_base(case, p.valuation_basis)
         else:
             base_key = next((k for k in LTV_BASE_KEYS if num(case.get(k))), None)
@@ -531,7 +558,9 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
     elig = indicative_eligibility(fcase, p.foir, p.roi, p.tenure_years)
     mx = elig["indicative_max_loan"]
     how = f" ({'; '.join(basis)})" if basis else ""
-    if mx is None:
+    if mx is None and _project_appraisal(case):
+        checks.append(("Repayment capacity (FOIR)", UNKNOWN, PROJECT_APPRAISAL))
+    elif mx is None:
         checks.append(("Repayment capacity (FOIR)", UNKNOWN, "Income not captured, so eligibility was not computed"))
     elif not req or mx >= req:
         checks.append(("Repayment capacity (FOIR)", PASS, f"Indicative maximum {rupees(mx)}{how} covers the request"))

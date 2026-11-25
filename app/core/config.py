@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     # Medical Equipment Loan and MSME Loan join the loan-type chips, and Machinery Loan asks its new questions.
     # off = the chips and questions are exactly as before; on = the new intakes.
     new_loan_types: str = "off"
+    # The category-wise New Chat questionnaire (app/rag/category_flow.py, NEW_QUESTIONNAIRE_PROMPT.md): each loan
+    # category asks the partner's PDF questions in order, replacing the old question sets and the checkpoint-ordered
+    # flow for that category. off = exactly as before; on = the categories built so far use the new flow.
+    new_questionnaire: str = "off"
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

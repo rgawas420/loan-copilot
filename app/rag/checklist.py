@@ -278,7 +278,10 @@ def evaluate_checklist(case: dict, program: Program, rules_result: Optional[dict
             out.append(res)
             continue
         combined = _combine(checks)
-        if cp.id == 3:                                # the program is for this loan type by construction
+        if cp.id == 7 and any(c["detail"] == rules.PROJECT_APPRAISAL for c in checks) and \
+                all(c["detail"] == rules.PROJECT_APPRAISAL for c in checks if c["result"] != PASS):
+            combined, res.reason = INFO, rules.PROJECT_APPRAISAL      # not a detail to ask: a different method
+        elif cp.id == 3:                              # the program is for this loan type by construction
             combined = combined or MET
             res.reason = "; ".join([f"Lender offers {program.loan_type}"] + [c["detail"] for c in checks])
         elif combined is not None:

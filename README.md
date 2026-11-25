@@ -645,6 +645,21 @@ The code is in `app/rag/business_intake.py` (questions, typed details, routing) 
 (figures, red flags, CGTMSE screen). See [NEW_LOAN_TYPES.md](NEW_LOAN_TYPES.md) (guide, tests, release plan and open
 points).
 
+## Category-wise New Chat questionnaire
+
+`NEW_QUESTIONNAIRE` (`off` by default, `on`) replaces New Chat's case questionnaire with the partner's category-wise
+questions. Each loan category asks:
+- the customer's details;
+- its PDF sections in order, a branch only when its answer leads there;
+- a short "Checking points" section for what the PDF list leaves out.
+
+The headings read "A. Builder purchase · 4 of 7 · Agreement value". Shared keys keep their meaning, so lender rules,
+figures, documents and saved chats keep working. With `off`, New Chat is exactly as before. Turn on `NEW_LOAN_TYPES`
+before or with it, because the business loans need it.
+
+The code is in `app/rag/category_flow.py` (the engine) and `app/rag/categories.py` (the categories). See
+[NEW_QUESTIONNAIRE.md](NEW_QUESTIONNAIRE.md) (guide, tests, release plan and open points).
+
 ## Roles
 
 | Role | Can do | Set by |

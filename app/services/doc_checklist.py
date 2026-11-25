@@ -95,6 +95,10 @@ SEED_BUSINESS = [
 # The constitution names the business intakes use, matched to the lines written with the older names
 _CONSTITUTION_ALIAS = {"Private Limited": "Pvt Ltd", "Public Limited": "Ltd"}
 _PURPOSE_KEYS = ("hl_purpose", "purpose", "mach_request", "med_cond", "msme_facility")
+# With NEW_QUESTIONNAIRE=on, the categories' branch answers (app/rag/categories.py) count as purposes too: a line can
+# be kept to one of them ("Refinance of owned car", "Study abroad" ...)
+_NEW_PURPOSE_KEYS = ("car_txn", "cv_request", "ce_request", "edu_path", "lrd_kind", "prof_facility", "wc_facility",
+                     "lap_bt", "facility")
 
 
 class ChecklistError(ValueError):
@@ -169,10 +173,15 @@ def remove(line_id: int) -> bool:
         return c.execute("DELETE FROM doc_checklist WHERE id=?", (line_id,)).rowcount > 0
 
 
+def _purpose_keys():
+    from app.rag import category_flow
+    return _PURPOSE_KEYS + (_NEW_PURPOSE_KEYS if category_flow.is_on() else ())
+
+
 def _applies(line: dict, case: dict) -> bool:
     const = case.get("constitution")
     values = {"loan_types": {case.get("loan_type")}, "profiles": {case.get("profile")},
-              "purposes": {case.get(k) for k in _PURPOSE_KEYS} - {None, ""},
+              "purposes": {case.get(k) for k in _purpose_keys()} - {None, ""},
               "constitutions": {const, _CONSTITUTION_ALIAS.get(const)}}
     return all(not line[k] or values[k] & set(line[k]) for k in FILTERS)
 
