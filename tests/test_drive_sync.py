@@ -105,3 +105,113 @@ def test_download_size_limit_removes_partial_file(tmp_path):
         drive.download(session, {'id': 'file', 'mimeType': 'text/plain'}, destination, 5)
     assert not destination.exists()
     assert not destination.with_suffix('.txt.pending').exists()
+
+
+def test_extensionless_mime_and_temporary_files(monkeypatch, tmp_path):
+    kb, root, item = setup_sync(monkeypatch, tmp_path)
+    monkeypatch.setattr(kb, 'sync', lambda **k: {'failed': []})
+    item['name'] = 'Bank home loan policy'
+    assert drive.sync_once(object())['downloaded'] == ['file']
+    item.update(id='lock', name='~$Bank.docx')
+    result = drive.sync_once(object())
+    assert not result['failed']
+    assert result['skipped'][0]['reason'] == 'temporary or system file'
+
+
+def test_sheets_batches_keep_headers_formatted_values_and_escaped_titles():
+    from urllib.parse import unquote
+    calls = []
+    pages = [{'sheets': [{'properties': {'title': "Bank's policy", 'gridProperties':
+             {'rowCount': 502, 'columnCount': 2}}}]},
+             {'values': [['Lender', 'ROI'], ['Kotak', '8.5%']]},
+             {'values': [['Sammaan', '9.25%']]}]
+    def get(url, **kwargs):
+        calls.append((unquote(url), kwargs))
+        page = pages.pop(0)
+        return SimpleNamespace(status_code=200, ok=True, json=lambda: page)
+    parts = list(drive.sheets_parts(SimpleNamespace(get=get), {'id': 'sheet'}, 10000))
+    assert 'ROI: 9.25%' in parts[1].rows[-1]
+    assert "'Bank''s policy'!501:502" in calls[-1][0]
+    assert calls[-1][1]['params']['valueRenderOption'] == 'FORMATTED_VALUE'
+
+
+def test_export_size_fallback_only(monkeypatch, tmp_path):
+    from requests import HTTPError, Response
+    response = Response()
+    response.status_code = 403
+    response._content = b'{"error":{"errors":[{"reason":"exportSizeLimitExceeded"}]}}'
+    monkeypatch.setattr(drive, 'download', lambda *a: (_ for _ in ()).throw(HTTPError(response=response)))
+    monkeypatch.setattr(drive, 'sheets_parts', lambda *a: [Part(text='Home loan ROI 8.5%')])
+    item = {'id': 'sheet', 'name': 'Loan policy', 'mimeType': 'application/vnd.google-apps.spreadsheet'}
+    assert 'ROI 8.5%' in drive.extract_reference(object(), item, tmp_path/'sheet.xlsx', 10000)
+    response._content = b'{"error":{"errors":[{"reason":"forbidden"}]}}'
+    import pytest
+    with pytest.raises(HTTPError):
+        drive.extract_reference(object(), item, tmp_path/'sheet.xlsx', 10000)
+
+
+def test_archive_bounds_paths_and_nested_skips(tmp_path):
+    import zipfile
+    import pytest
+    path = tmp_path/'data.zip'
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('../../policy.txt', 'Home loan CIBIL 750')
+        z.writestr('~$policy.docx', b'lock')
+        z.writestr('nested.zip', b'unsupported')
+    item = {}
+    parts = list(drive.local_parts(path, 10000, item))
+    assert len(parts) == 1 and 'CIBIL 750' in parts[0].text
+    assert not (tmp_path.parent/'policy.txt').exists()
+    assert len(item['_skipped_members']) == 2
+    with pytest.raises(ValueError, match='expanded-size'):
+        list(drive.local_parts(path, 2, {}))
+
+
+def test_pptx_slide_order_and_text(tmp_path):
+    import zipfile
+    path = tmp_path/'slides.pptx'
+    with zipfile.ZipFile(path, 'w') as z:
+        for n in [10, 2]:
+            z.writestr(f'ppt/slides/slide{n}.xml', f'<r xmlns:a="urn:a"><a:t>Home loan {n}</a:t></r>')
+    parts = list(drive.local_parts(path, 10000, {}))
+    assert [p.text for p in parts] == ['Home loan 2', 'Home loan 10']
+
+
+def test_failed_sheet_batch_keeps_previous_reference_and_version(monkeypatch, tmp_path):
+    import json
+    kb, root, item = setup_sync(monkeypatch, tmp_path)
+    monkeypatch.setattr(kb, 'sync', lambda **k: {'failed': []})
+    assert drive.sync_once(object())['status'] == 'complete'
+    target = root/'Drive Imports/Automatic/file.md'
+    previous = target.read_bytes()
+    item.update(version='2', size=str(20*1024**2), mimeType='application/vnd.google-apps.spreadsheet')
+    settings = drive.get_settings()
+    settings.drive_sync_max_file_mb = 50
+    monkeypatch.setattr(drive, 'get_settings', lambda: settings)
+    def failure(*args):
+        raise RuntimeError('Enable Google Sheets API in the credential Cloud project')
+    monkeypatch.setattr(drive, 'sheets_parts', failure)
+    result = drive.sync_once(object())
+    assert result['status'] == 'partial'
+    assert 'Enable Google Sheets API' in result['failed'][0]['reason']
+    assert target.read_bytes() == previous
+    assert json.loads((tmp_path/'var/drive_sync/state.json').read_text())['file']['version'] == '1'
+
+
+def test_archive_reuses_content_cache_without_mixing_member_labels(monkeypatch, tmp_path):
+    import zipfile
+    from app.services import knowledge_base as kb
+    monkeypatch.setattr(kb, 'get_settings', lambda: SimpleNamespace(kb_cache_dir=tmp_path/'cache'))
+    calls = []
+    def extract(path):
+        calls.append(path)
+        return [Part(text='Home loan CIBIL 750')]
+    monkeypatch.setattr(kb, 'extract', extract)
+    path = tmp_path/'data.zip'
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('first.txt', 'identical bytes')
+        z.writestr('second.txt', 'identical bytes')
+    parts = list(drive.local_parts(path, 10000, {}))
+    assert len(calls) == 1
+    assert parts[0].label.startswith('first.txt / ')
+    assert parts[1].label.startswith('second.txt / ')

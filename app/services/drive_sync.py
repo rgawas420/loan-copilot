@@ -1,6 +1,6 @@
 """Read-only Drive polling into pending reference evidence and the existing KB.
 
-No cloud writes, policy approval, archive expansion, or remote-delete propagation.
+No cloud writes, policy approval, or remote-delete propagation.
 The process lock prevents multiple application workers from downloading together.
 """
 import hashlib
@@ -9,6 +9,10 @@ import logging
 import re
 import shutil
 import threading
+import time
+import tempfile
+import zipfile
+from xml.etree import ElementTree
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +29,149 @@ EXPORTS = {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"),
     "application/vnd.google-apps.presentation": ("application/pdf", ".pdf"),
 }
+MIME_SUFFIXES = {
+    "application/pdf": ".pdf", "text/plain": ".txt", "text/csv": ".csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+    "application/zip": ".zip",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+}
+DRIVE_EXTENSIONS = {'.zip', '.pptx'}
+
+
+def skip_reason(item):
+    name = item['name'].casefold()
+    if name.startswith(('~$', '.~lock.')) or name in {'desktop.ini', '.ds_store', 'thumbs.db'}:
+        return 'temporary or system file'
+    suffix = Path(name).suffix
+    if suffix in {'.rar', '.7z', '.tar', '.gz'}:
+        return 'archive (upload extracted documents)'
+    if item['mimeType'].startswith(('audio/', 'video/')):
+        return 'audio/video (transcript required)'
+    if item['mimeType'] == 'application/vnd.google-apps.shortcut':
+        return 'Drive shortcut (select the target folder explicitly)'
+    return None
+
+
+def local_parts(path, limit, item):
+    from app.services.ingestion import ALLOWED_EXTENSIONS, Part
+    if path.suffix == '.pptx':
+        with zipfile.ZipFile(path) as archive:
+            members = [m for m in archive.infolist() if re.fullmatch(r'ppt/slides/slide\d+\.xml', m.filename)]
+            if sum(m.file_size for m in members) > limit:
+                raise ValueError('PowerPoint text exceeds configured download limit')
+            for member in sorted(members, key=lambda m: int(re.search(r'slide(\d+)', m.filename)[1])):
+                root = ElementTree.fromstring(archive.read(member))
+                text = '\n'.join(n.text for n in root.iter() if n.tag.endswith('}t') and n.text)
+                if text:
+                    yield Part(label=member.filename, text=text)
+        return
+    if path.suffix != '.zip':
+        from app.services.knowledge_base import machine_extract
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(block)
+        yield from machine_extract(path, digest.hexdigest())
+        return
+    with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        members = archive.infolist()
+        if len(members) > 2000 or sum(m.file_size for m in members) > limit:
+            raise ValueError('Archive exceeds 2000 entries or configured expanded-size limit')
+        for number, member in enumerate(members):
+            if member.is_dir():
+                continue
+            name = Path(member.filename).name
+            suffix = Path(name).suffix.lower()
+            reason = skip_reason({'name': name, 'mimeType': ''})
+            if reason or suffix not in ALLOWED_EXTENSIONS | {'.pptx'}:
+                item.setdefault('_skipped_members', []).append({'name': member.filename,
+                    'reason': reason or 'unsupported archive member (nested archives excluded)'})
+                continue
+            if member.flag_bits & 1:
+                raise ValueError('Encrypted archive member requires an unencrypted source')
+            # Never extract paths from the archive; assign our own local scratch name.
+            target = Path(temp) / (str(number) + suffix)
+            with archive.open(member) as source, target.open('wb') as output:
+                shutil.copyfileobj(source, output)
+            for part in local_parts(target, limit, item):
+                part.label = member.filename + ' / ' + part.label
+                yield part
+            target.unlink()
+
+
+def sheets_parts(session, item, limit):
+    """Read bounded row ranges, preserving formatted values and header context."""
+    from app.services.ingestion import table_part
+    url = 'https://sheets.googleapis.com/v4/spreadsheets/' + quote(item['id'], safe='')
+    last_request = 0.0
+
+    def get(endpoint, params):
+        nonlocal last_request
+        for attempt in range(4):
+            # Stay below Sheets' per-user request quota across all tabs.
+            delay = 1.1 - (time.monotonic() - last_request)
+            if delay > 0:
+                time.sleep(delay)
+            last_request = time.monotonic()
+            response = session.get(endpoint, params=params, timeout=60)
+            if response.status_code not in {429, 500, 502, 503, 504} or attempt == 3:
+                break
+            time.sleep(2 ** attempt)
+        if not response.ok:
+            error = response.json().get('error', {})
+            reasons = [d.get('reason') for d in error.get('details', [])]
+            if 'SERVICE_DISABLED' in reasons:
+                raise RuntimeError('Enable Google Sheets API in the credential Cloud project')
+            response.raise_for_status()
+        return response.json()
+
+    metadata = get(url, {'fields': 'sheets.properties'})
+    total = 0
+    for sheet in metadata.get('sheets', []):
+        props = sheet['properties']
+        grid = props.get('gridProperties')
+        if not grid:  # e.g. an OBJECT sheet has no cell grid
+            continue
+        title = props['title']
+        escaped = "'" + title.replace("'", "''") + "'"
+        batch = max(1, min(500, 10000 // max(1, grid['columnCount'])))
+        prefix = []
+        for start in range(1, grid['rowCount'] + 1, batch):
+            end = min(start + batch - 1, grid['rowCount'])
+            cells = get(url + '/values/' + quote(f'{escaped}!{start}:{end}', safe=''),
+                        {'valueRenderOption': 'FORMATTED_VALUE', 'majorDimension': 'ROWS'})
+            values = cells.get('values', [])
+            total += len(json.dumps(values, ensure_ascii=False).encode('utf-8'))
+            if total > limit:
+                raise ValueError('Spreadsheet values exceed configured download limit')
+            if start == 1:
+                prefix = values[:15]
+            part = table_part(f'Sheet: {title}', values if start == 1 else prefix + values)
+            if part:
+                yield part
+
+
+def extract_reference(session, item, raw, limit):
+    from requests import HTTPError
+    if (item['mimeType'] == 'application/vnd.google-apps.spreadsheet'
+            and int(item.get('size', 0)) > 10 * 1024**2):
+        return reference_text(item, sheets_parts(session, item, limit))
+    try:
+        download(session, item, raw, limit)
+    except HTTPError as exc:
+        response = exc.response
+        if item['mimeType'] != 'application/vnd.google-apps.spreadsheet' or response is None:
+            raise
+        try:
+            reasons = [v.get('reason') for v in response.json().get('error', {}).get('errors', [])]
+        except ValueError:
+            raise exc
+        if 'exportSizeLimitExceeded' not in reasons:
+            raise
+        return reference_text(item, sheets_parts(session, item, limit))
+    return reference_text(item, local_parts(raw, limit, item))
 
 
 def atomic_json(path, value):
@@ -174,19 +321,26 @@ def sync_once(session=None):
                         report["unchanged"] += 1
                         continue
                     suffix = EXPORTS.get(item['mimeType'], (None, Path(item['name']).suffix.lower()))[1]
-                    if suffix not in ALLOWED_EXTENSIONS:
-                        report["skipped"].append({"id": file_id, "reason": "unsupported format"})
+                    if suffix not in ALLOWED_EXTENSIONS | DRIVE_EXTENSIONS:
+                        suffix = MIME_SUFFIXES.get(item['mimeType'], suffix)
+                    reason = skip_reason(item)
+                    if reason or suffix not in ALLOWED_EXTENSIONS | DRIVE_EXTENSIONS:
+                        report["skipped"].append({"id": file_id, "name": item['name'],
+                            "mimeType": item['mimeType'], "reason": reason or "unsupported format"})
                         continue
                     limit = settings.drive_sync_max_file_mb * 1024**2
                     if int(item.get('size', 0)) > limit:
-                        report["skipped"].append({"id": file_id, "reason": "file too large"})
+                        report["skipped"].append({"id": file_id, "name": item['name'],
+                            "mimeType": item['mimeType'], "reason": "file exceeds configured download limit"})
                         continue
                     raw = work / (file_id + suffix)
                     try:
                         if shutil.disk_usage(work).free < settings.drive_sync_min_free_mb * 1024**2 + limit:
                             raise RuntimeError("Insufficient free disk space for next download")
-                        download(session, item, raw, limit)
-                        text = reference_text(item, extract(raw))
+                        text = extract_reference(session, item, raw, limit)
+                        if item.get('_skipped_members'):
+                            report.setdefault('archive_skipped', []).append({'id': file_id,
+                                'name': item['name'], 'members': item['_skipped_members']})
                         target.parent.mkdir(parents=True, exist_ok=True)
                         if target.exists() and target.read_text(encoding="utf-8") != text:
                             previous = target.read_bytes()
@@ -204,7 +358,10 @@ def sync_once(session=None):
                         atomic_json(state_path, state)
                         report["downloaded"].append(file_id)
                     except Exception as exc:
-                        report["failed"].append({"id": file_id, "error": type(exc).__name__})
+                        failure = {"id": file_id, "name": item['name'], "error": type(exc).__name__}
+                        if isinstance(exc, (RuntimeError, ValueError)):
+                            failure['reason'] = str(exc)[:300]
+                        report["failed"].append(failure)
                     finally:
                         raw.unlink(missing_ok=True)
             finally:
