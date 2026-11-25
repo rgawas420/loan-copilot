@@ -164,6 +164,16 @@ def canonical_product(raw: str) -> str:
     return raw
 
 
+def fact_product(raw: str) -> str:
+    """The product a lender fact is filed under: a loan type named exactly as the app names it ("MSME Loan",
+    "Medical Equipment Loan", with NEW_LOAN_TYPES=on) is kept, so its facts reach that type's rules; anything else
+    as canonical_product reads it. canonical_product itself is unchanged: the RM lists rely on its mapping."""
+    from app.rag.questionnaire import product_types
+    name = " ".join((raw or "").split())
+    exact = {t.lower(): t for t in product_types()}
+    return exact.get(name.lower()) or canonical_product(name)
+
+
 @lru_cache(maxsize=8192)
 def canonical_city(raw: str) -> str:
     raw = " ".join((raw or "").replace("*", " ").split()).strip(" ,.-")

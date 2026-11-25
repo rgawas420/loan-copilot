@@ -178,7 +178,7 @@ def _call(llm, prompt: str, wait: Callable[[float], None], label: str = "fact_ex
 
 def check(f: ProposedFact, doc: dict, text_norm: str) -> tuple:
     """(clean row values, None) for a fact the app accepts, else (None, why)."""
-    from app.services.banker_directory import canonical_lender, canonical_product, key
+    from app.services.banker_directory import canonical_lender, canonical_product, fact_product, key
     kind = (f.fact or "").strip().lower().replace(" ", "_")
     if kind not in FACT_KINDS:
         return None, f"unknown fact '{f.fact}'"
@@ -193,7 +193,7 @@ def check(f: ProposedFact, doc: dict, text_norm: str) -> tuple:
     if not lender_raw:
         return None, "lender unknown"
     lender = canonical_lender(lender_raw)[0]
-    product = canonical_product(f.product or doc.get("product") or "")
+    product = fact_product(f.product or doc.get("product") or "")
     condition = (f.condition or "").strip()
     if _LABEL.fullmatch(condition) or (product and canonical_product(condition) == product):
         condition = ""                                          # the value's label or the product: not a condition

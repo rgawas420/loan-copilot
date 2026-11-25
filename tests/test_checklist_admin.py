@@ -70,6 +70,9 @@ def test_the_template_imports_and_every_example_is_read_into_a_rule(monkeypatch)
     assert {r["fact"] for r in rows} == set(policy_facts.TEMPLATE_EXAMPLES) == set(policy_facts.FACT_FORMATS)
     assert list(rows[0]) == list(policy_facts.TEMPLATE_COLUMNS)
     for r in rows:                               # each example value is one the fact reader accepts
+        if r["fact"] == "cgtmse_ceiling":        # a scheme figure (business_figures.cgtmse_ceiling), never a rule
+            assert r["lender"] == "CGTMSE" and r["source_type"] == "regulator" and r["source_url"]
+            continue
         assert fact_programs._CHECKLIST[r["fact"]](r["value"]), (r["fact"], r["value"])
 
 

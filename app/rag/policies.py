@@ -92,6 +92,14 @@ class Program(BaseModel):
     bt_app_loans: Optional[bool] = None                             # 21: takes over a lending-app loan
     bt_credit_card: Optional[bool] = None                           # 21: takes over credit card balances / EMIs
     bt_conditions: Optional[str] = None
+    # ---- the four business loans (NEW_LOAN_TYPES=on; app/rag/business_figures.py works out what they are checked
+    # against). Blank = not loaded, never a default. Checked by rules.business_checks.
+    min_dscr: Optional[float] = None                                # e.g. 1.25
+    min_promoter_share: Optional[float] = None                      # fraction of cost the customer brings, e.g. 0.25
+    max_ltv_by_condition: Optional[Dict[Literal["New", "Used", "Refurbished"], float]] = None   # LTV per asset condition
+    max_asset_age_at_maturity: Optional[float] = None               # years: the machine's age at the end of the loan
+    cgtmse_accepted: Optional[bool] = None                          # lends without collateral under CGTMSE cover
+    udyam_classes: Optional[List[Literal["Micro", "Small", "Medium"]]] = None   # Udyam classes it lends to
     banker_rm: str = "Not available in KB"
     mobile: str = "Not available in KB"
     urban_money_code: str = "Not available in KB"

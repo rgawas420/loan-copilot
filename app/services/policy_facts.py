@@ -55,7 +55,17 @@ FACTS = {"roi": "Rate of interest", "payout": "Payout", "processing_fee": "Proce
          "constitutions": "Business constitutions accepted", "qualifications": "Professional qualifications accepted",
          "gross_receipts": "Minimum gross professional receipts", "occupancy": "Property occupancy accepted",
          "valuation_basis": "LTV valuation basis", "employer_categories": "Employer categories accepted",
-         "bt_app_loans": "Takes over lending-app loans", "bt_credit_card": "Takes over credit card balances / EMIs"}
+         "bt_app_loans": "Takes over lending-app loans", "bt_credit_card": "Takes over credit card balances / EMIs",
+         # the four business loans (NEW_LOAN_TYPES.md); read into lender rules by fact_programs.parse
+         "min_dscr": "Minimum DSCR", "min_promoter_share": "Minimum promoter contribution",
+         "ltv_by_condition": "Maximum LTV by asset condition", "max_asset_age": "Maximum machine age at loan end",
+         "cgtmse_accepted": "Lends under CGTMSE cover", "udyam_classes": "Udyam classes accepted",
+         # a scheme figure, not a lender's rule: filed under the lender "CGTMSE"; read by business_figures only
+         "cgtmse_ceiling": "CGTMSE cover ceiling per borrower"}
+# The product each business fact is shown with in the CSV template
+BUSINESS_FACT_PRODUCT = {"min_dscr": "Project Finance", "min_promoter_share": "Project Finance",
+                         "ltv_by_condition": "Machinery Loan", "max_asset_age": "Machinery Loan",
+                         "cgtmse_accepted": "MSME Loan", "udyam_classes": "MSME Loan", "cgtmse_ceiling": "MSME Loan"}
 # How each checklist fact's value is written in a CSV (shown to admins with the import; fact_programs.parse reads it)
 FACT_FORMATS = {
     "age_at_maturity": "Years, e.g. 65", "pins": "PIN codes or prefixes, e.g. 411001, 411002 or 4110",
@@ -69,6 +79,10 @@ FACT_FORMATS = {
     "occupancy": "Self-occupied, Rented, Vacant", "valuation_basis": "Purchase price, Valuation, or Lower of the two",
     "employer_categories": "Listed, Unlisted, MNC, Government, Other", "bt_app_loans": "Yes or No",
     "bt_credit_card": "Yes or No",
+    "min_dscr": "A ratio, e.g. 1.25", "min_promoter_share": "Percent of cost, e.g. 25%",
+    "ltv_by_condition": "Per condition, e.g. New 85%, Used 65%, Refurbished 60%",
+    "max_asset_age": "Years, e.g. 15", "cgtmse_accepted": "Yes or No", "udyam_classes": "Micro, Small, Medium",
+    "cgtmse_ceiling": "Rupees per borrower, e.g. 10 crore (lender CGTMSE, source type regulator)",
 }
 FACT_FOR_METRIC = {"roi": "roi", "payout": "payout", "processing_fee": "processing_fee", "max_amount": "max_amount",
                    "min_amount": "min_amount", "tenure": "tenure", "ltv": "ltv", "foir": "foir", "cibil": "min_cibil",
@@ -82,7 +96,9 @@ OPERATOR = {"roi": "range", "payout": "=", "processing_fee": "=", "max_amount": 
             "foir_obligations": "list", "assessment_methods": "list", "facility_types": "list", "renewal": "=",
             "insurance": "=", "salary_credits": ">=", "constitutions": "list", "qualifications": "list",
             "gross_receipts": ">=", "occupancy": "list", "valuation_basis": "=", "employer_categories": "list",
-            "bt_app_loans": "=", "bt_credit_card": "="}
+            "bt_app_loans": "=", "bt_credit_card": "=",
+            "min_dscr": ">=", "min_promoter_share": ">=", "ltv_by_condition": "<=", "max_asset_age": "<=",
+            "cgtmse_accepted": "=", "udyam_classes": "list", "cgtmse_ceiling": "<="}
 PENDING, APPROVED = "pending", "approved"
 VERIFIED, PARTIALLY_VERIFIED, EXPIRED, UNVERIFIED = "VERIFIED", "PARTIALLY_VERIFIED", "EXPIRED", "UNVERIFIED"
 INTERNAL, REGULATOR, LENDER_OFFICIAL, PUBLIC = "", "regulator", "lender_official", "public"
@@ -175,6 +191,8 @@ TEMPLATE_EXAMPLES = {
     "constitutions": "Proprietorship, Partnership, LLP, Private Limited", "qualifications": "MBBS, MD, CA",
     "gross_receipts": "6 lakh", "occupancy": "Self-occupied, Rented", "valuation_basis": "Lower of the two",
     "employer_categories": "Listed, MNC, Government", "bt_app_loans": "No", "bt_credit_card": "Yes",
+    "min_dscr": "1.25", "min_promoter_share": "25%", "ltv_by_condition": "New 85%, Used 65%", "max_asset_age": "15",
+    "cgtmse_accepted": "Yes", "udyam_classes": "Micro, Small", "cgtmse_ceiling": "10 crore",
 }
 
 
@@ -186,8 +204,12 @@ def template_csv(kinds: Optional[List[str]] = None) -> str:
     w = csv.writer(buf)
     w.writerow(TEMPLATE_COLUMNS)
     for k in kinds:
-        row = {"lender": "Example Bank", "product": "Home Loan", "fact": k, "value": TEMPLATE_EXAMPLES.get(k, ""),
-               "source": "Credit policy, section n", "source_type": "internal",
+        scheme = k == "cgtmse_ceiling"
+        row = {"lender": "CGTMSE" if scheme else "Example Bank", "product": BUSINESS_FACT_PRODUCT.get(k, "Home Loan"),
+               "fact": k, "value": TEMPLATE_EXAMPLES.get(k, ""),
+               "source": "CGTMSE scheme guidelines" if scheme else "Credit policy, section n",
+               "source_type": "regulator" if scheme else "internal",
+               "source_url": "https://www.cgtmse.in/" if scheme else "",
                "customer_category": "Salaried" if k in ("salary_credits", "employer_categories") else ""}
         w.writerow([row.get(c, "") for c in TEMPLATE_COLUMNS])
     return buf.getvalue()
@@ -196,7 +218,7 @@ def template_csv(kinds: Optional[List[str]] = None) -> str:
 def import_csv(text: str, by: str = "") -> dict:
     """Validate every row first (nothing is saved if one is wrong), then add them as pending. A row identical to
     one already there is skipped."""
-    from app.services.banker_directory import canonical_lender, canonical_product, key
+    from app.services.banker_directory import canonical_lender, fact_product, key
     rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))
     if not rows:
         raise ValueError("The file has no rows.")
@@ -222,7 +244,7 @@ def import_csv(text: str, by: str = "") -> dict:
             raise ValueError(f"Row {n}: source_url must be a web address starting with https://, not '{url}'.")
         if stype in (REGULATOR, LENDER_OFFICIAL, PUBLIC) and not url:
             raise ValueError(f"Row {n}: a {stype.replace('_', ' ')} source needs its source_url.")
-        clean.append((lender, key(lender), canonical_product(r.get("product", "")), fact, r["value"][:300],
+        clean.append((lender, key(lender), fact_product(r.get("product", "")), fact, r["value"][:300],
                       r.get("unit", "")[:20], r.get("customer_category", "")[:60],
                       _date(r.get("effective_from", ""), n, "effective_from"),
                       _date(r.get("effective_until", ""), n, "effective_until"),
@@ -405,7 +427,7 @@ def delete(ids: List[int]) -> int:
 
 def current(lenders: List[str], facts: List[str], product: str = "", today: Optional[date] = None) -> List[dict]:
     """Approved rows in force today for these lenders and facts (and the product, or rows naming none)."""
-    from app.services.banker_directory import canonical_product, key
+    from app.services.banker_directory import fact_product, key
     if not lenders or not facts:
         return []
     today = (today or date.today()).isoformat()
@@ -416,7 +438,7 @@ def current(lenders: List[str], facts: List[str], product: str = "", today: Opti
     args: list = [APPROVED, *keys, *facts, today, today]
     if product:
         sql += " AND product IN (?, '')"
-        args.append(canonical_product(product))
+        args.append(fact_product(product))
     with closing(_db()) as db:
         return [dict(r) for r in db.execute(sql + " ORDER BY lender, product, fact, effective_from DESC LIMIT ?",
                                             (*args, MAX_ROWS_SHOWN))]

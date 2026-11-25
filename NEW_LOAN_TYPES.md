@@ -82,8 +82,28 @@ Equipment and Project Finance, and its facility checkpoints to Machinery, MSME a
 
 ## 3. Admins
 
-- **Lender facts.** Policy facts accept the new loan types, through the same approval flow as any other fact. An
-  approved fact becomes a rule the result can use. Until then the lender stays Unverified.
+- **Lender facts.** Policy facts accept the new loan types, through the same approval flow as any other fact. A fact
+  filed under "MSME Loan" or "Medical Equipment Loan" keeps that product. Other spellings are read as before, so
+  "MSME" alone still means Business Loan there. An approved fact becomes a rule the result can use. Until then the
+  lender stays Unverified. Six fact kinds exist for these loans. Each is checked against the figure the partner
+  sees:
+
+  | Fact kind | Written as | Checked against |
+  |---|---|---|
+  | `min_dscr` Minimum DSCR | `1.25` | the DSCR figure (instalment at an illustrative rate) |
+  | `min_promoter_share` Minimum promoter contribution | `25%` | promoter / customer / borrower share of cost |
+  | `ltv_by_condition` Maximum LTV by asset condition | `New 85%, Used 65%, Refurbished 60%` | Loan to value, for the asset's condition (a used, refinanced or taken-over machine is Used) |
+  | `max_asset_age` Maximum machine age at loan end | `15` | Machine age at loan end (Machinery only) |
+  | `cgtmse_accepted` Lends under CGTMSE cover | `Yes` / `No` | MSME cases asking for funding without collateral; `No` is a deviation, not a rejection |
+  | `udyam_classes` Udyam classes accepted | `Micro, Small` | the Udyam class answer (MSME only) |
+
+  A program is built from facts when it has a minimum CIBIL and two other criteria. The four business criteria
+  count towards the two (minimum DSCR, minimum promoter share, LTV by condition, machine age). A figure the answers
+  do not give makes its check unknown, never a pass. The CSV template in Policy facts has one example row per kind.
+- **CGTMSE ceiling.** File it once as the fact `cgtmse_ceiling` under the lender "CGTMSE": value `10 crore`, source
+  type regulator, with the scheme's URL and the date it applies from. Once approved, the CGTMSE screen uses it and
+  says "an approved fact". Until then it uses the labelled assumption in `business_figures.py`. It is a scheme
+  figure: no lender program is ever built from it.
 - **Saved chats.** A Machinery Loan case started on the old questions still opens and shows its result. If it is
   continued with the switch on, it is asked only the new questions it has not answered. Nothing is migrated or
   deleted.
@@ -95,6 +115,7 @@ Equipment and Project Finance, and its facility checkpoints to Machinery, MSME a
 | Suite | What it covers |
 |---|---|
 | `tests/test_business_intake.py`, `test_business_typed.py`, `test_business_figures.py`, `test_business_answer.py` | every branch's question order, validation and confirmations; typed details in English and Hinglish; hand-worked figures; a full case per type to a recommendation without the live model; switch off = old behaviour |
+| `tests/test_business_rules.py` | the six fact kinds read only when safe; programs built from them; each check against the code's figures, unknown when a figure is missing; the CGTMSE ceiling from an approved fact; facts keep the new product names |
 | `tests/system/test_system_business_loans.py` | the real server over HTTP: each type from its chip through all 15 headings to a result with its figures; list and tick-several checks; switch off |
 | `tests/e2e/test_e2e_business_loans.py` | the web app in Chromium: each type from its chip to the result's figures table; switch off shows the old chips |
 
@@ -140,11 +161,8 @@ old code ignores them.
 
 ## 6. Open points
 
-- **CGTMSE ceiling.** It is a dated assumption in code (₹10 crore from 1 April 2025, labelled). It does not yet read
-  an approved fact. An admin cannot change it without a code edit.
-- **Fact templates for the new rule kinds** are not built: minimum DSCR, minimum promoter share, maximum LTV by asset
-  condition, maximum machine age at maturity, CGTMSE accepted, and Udyam class. The rules engine (`Program`) has no
-  fields for them yet. Until they exist, approved facts for these loans can carry only today's fields, such as
-  amount, CIBIL, age and vintage, so most lenders stay Unverified.
+- **No lender facts yet.** The fact kinds exist (section 3), but no lender's values have been filed. Until the
+  credit team files and approves them, every lender stays Unverified for these loans. The CGTMSE ceiling fact is also
+  still to be filed.
 - **No lender parameter sets** for medical, MSME or project loans. The 6 machinery sets are all PENDING.
 - **A credit report per type**, like Construction Equipment's 8 sections, was deferred to later (audit decision 7).

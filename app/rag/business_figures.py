@@ -24,8 +24,8 @@ HIGH_CCOD_USE = 90.0           # % average CC/OD use that reads as stretched (ma
 LONG_COLLECTION_DAYS = 90
 DK = bi.DO_NOT_KNOW
 # EDIT THIS: the CGTMSE cover ceiling per borrower, as an assumption to check against the current scheme (raised to
-# ₹10 crore from 1 April 2025). Shown with this label; reading it from an approved fact is an open point
-# (NEW_LOAN_TYPES.md section 6).
+# ₹10 crore from 1 April 2025). Shown with this label until an admin approves a "CGTMSE cover ceiling" fact
+# (cgtmse_ceiling below), which then replaces it.
 CGTMSE_CEILING = (10e7, "assumption: the scheme's ceiling of ₹10 crore per borrower (from 1 April 2025); check the "
                         "current CGTMSE guidelines")
 
@@ -302,12 +302,64 @@ def _msme(case: dict, f: Figures):
     f.add("CGTMSE screen", *cgtmse_screen(case))
 
 
+CEILING_FACT = "cgtmse_ceiling"
+
+
+def cgtmse_ceiling() -> Tuple[float, str]:
+    """(ceiling in rupees, how it is labelled): the newest approved "CGTMSE cover ceiling" fact in force (filed by an
+    admin under the lender "CGTMSE"), else the labelled assumption CGTMSE_CEILING. A scheme figure, never a lender's
+    rule: fact_programs never builds a program from it."""
+    from app.services import policy_facts
+    try:
+        rows = policy_facts.current(["CGTMSE"], [CEILING_FACT])
+    except Exception:                                    # no database yet (a bare test): the assumption
+        rows = []
+    for r in sorted(rows, key=lambda r: r.get("effective_from") or "", reverse=True):
+        n = num(r.get("value"))
+        if n and n >= 1e5:
+            since = f" from {r['effective_from']}" if r.get("effective_from") else ""
+            return n, f"the scheme's ceiling per borrower{since}, an approved fact"
+    return CGTMSE_CEILING
+
+
+def _share(f: Optional[Figures], *labels: str) -> Optional[float]:
+    for label in labels:
+        row = f.get(label) if f else None
+        if row and row.value.endswith("%"):
+            return float(row.value.rstrip("%")) / 100
+    return None
+
+
+def asset_condition(case: dict) -> Optional[str]:
+    """New / Used / Refurbished: the condition a lender's LTV-by-condition rule is read for."""
+    lt = case.get("loan_type")
+    if lt == bi.MACHINERY and case.get("mach_request"):
+        return "New" if case["mach_request"] == "New machine" else "Used"
+    if lt == bi.MEDICAL and case.get("med_cond"):
+        return "Refurbished" if "efurbished" in case["med_cond"] else "New"
+    return None
+
+
+def rule_inputs(case: dict) -> dict:
+    """What the lender rules for these loans are checked against (rules.business_checks), read from the same figures
+    the partner sees. A value the figures could not work out is None: the check is then unknown, never a pass."""
+    f = figures(case)
+    dscr = f.get("DSCR") if f else None
+    ltv = _share(f, "Loan to value")
+    age = f.get("Machine age at loan end") if f else None
+    return {"dscr": float(dscr.value) if dscr else None,
+            "own_share": _share(f, "Promoter share of cost", "Promoter share of the assets", "Customer's own share",
+                                "Borrower's own share"),
+            "ltv": ltv, "condition": asset_condition(case),
+            "asset_age_at_end": float(age.value.split()[0]) if age else None}
+
+
 def cgtmse_screen(case: dict) -> Tuple[str, str]:
     """(result, why): whether the case looks eligible to be SCREENED for CGTMSE cover. Cover is the lender's and
-    CGTMSE's decision; the ceiling is an assumption (CGTMSE_CEILING), never a rule."""
+    CGTMSE's decision; the ceiling is an approved fact or the labelled assumption (cgtmse_ceiling), never a rule."""
     cls, free = case.get("udyam_class"), case.get("collateral_free")
     loan = _n(case, "loan_amount")
-    ceiling, label = CGTMSE_CEILING
+    ceiling, label = cgtmse_ceiling()
     if cls == "Medium":
         return "Not likely", "CGTMSE covers micro and small enterprises; the Udyam class given is Medium"
     if cls in ("Not registered", DK) or not cls:

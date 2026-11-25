@@ -283,6 +283,76 @@ def checkpoint_checks(p: Program, case: dict) -> List[tuple]:
     return checks
 
 
+# ------------------------------------------------------------------ the four business loans (NEW_LOAN_TYPES=on)
+def _business_rules(p: Program) -> bool:
+    return any(x is not None for x in (p.min_dscr, p.min_promoter_share, p.max_ltv_by_condition,
+                                       p.max_asset_age_at_maturity, p.cgtmse_accepted, p.udyam_classes))
+
+
+def business_checks(p: Program, case: dict) -> List[tuple]:
+    """The lender's rules for Project Finance, Machinery, Medical Equipment and MSME loans, against the figures the
+    code works out (business_figures.rule_inputs). Only a rule the lender has is checked; a figure the answers do not
+    give is unknown, never a pass."""
+    from app.rag import business_figures as bf
+    from app.rag import business_intake as bi
+    if not bi.applies(case) or not _business_rules(p):
+        return []
+    checks: List[tuple] = []
+    x = bf.rule_inputs(case)
+    if p.min_dscr is not None:
+        if x["dscr"] is None:
+            checks.append(("DSCR", UNKNOWN, f"DSCR not worked out: cash for repayment, the loan or existing EMIs not "
+                                            f"given (minimum {p.min_dscr:g})"))
+        else:
+            ok = x["dscr"] >= p.min_dscr
+            checks.append(("DSCR", PASS if ok else FAIL, f"{x['dscr']:.2f} {'meets' if ok else 'is below'} the minimum "
+                                                         f"{p.min_dscr:g} (instalment at an illustrative rate)"))
+    if p.min_promoter_share is not None:
+        if x["own_share"] is None:
+            checks.append(("Promoter contribution", UNKNOWN, f"Contribution or cost not given (minimum "
+                                                             f"{_pct(p.min_promoter_share, True)})"))
+        else:
+            ok = x["own_share"] >= p.min_promoter_share - 1e-9
+            checks.append(("Promoter contribution", PASS if ok else FAIL,
+                           f"{_pct(x['own_share'], True)} of the cost {'meets' if ok else 'is below'} the minimum "
+                           f"{_pct(p.min_promoter_share, True)}"))
+    if p.max_ltv_by_condition:
+        cond = x["condition"]
+        limit = p.max_ltv_by_condition.get(cond) if cond else None
+        if cond is None:
+            checks.append(("LTV for the asset's condition", UNKNOWN, "Whether the asset is new, used or refurbished "
+                                                                     "is not known"))
+        elif limit is None:
+            checks.append(("LTV for the asset's condition", UNKNOWN, f"The lender's LTV for {cond.lower()} assets is "
+                                                                     f"not loaded"))
+        elif x["ltv"] is None:
+            checks.append(("LTV for the asset's condition", UNKNOWN, f"Asset value not given (maximum "
+                                                                     f"{_pct(limit, True)} for {cond.lower()})"))
+        else:
+            ok = x["ltv"] <= limit + 1e-9
+            checks.append(("LTV for the asset's condition", PASS if ok else FAIL,
+                           f"{_pct(x['ltv'], True)} {'within' if ok else 'above'} the maximum {_pct(limit, True)} for "
+                           f"{cond.lower()} assets"))
+    if p.max_asset_age_at_maturity is not None and case.get("loan_type") == bi.MACHINERY:
+        a = x["asset_age_at_end"]
+        if a is None:
+            checks.append(("Machine age at loan end", UNKNOWN, f"Manufacture year not given (maximum "
+                                                               f"{p.max_asset_age_at_maturity:g} years)"))
+        else:
+            ok = a <= p.max_asset_age_at_maturity
+            checks.append(("Machine age at loan end", PASS if ok else FAIL,
+                           f"{a:g} years {'within' if ok else 'above'} the maximum {p.max_asset_age_at_maturity:g}"))
+    if case.get("loan_type") == bi.MSME:
+        if p.udyam_classes:
+            _list_check(checks, "Udyam class", case.get("udyam_class"), list(p.udyam_classes), "Udyam class")
+        if p.cgtmse_accepted is not None and case.get("collateral_free") == "Yes, without collateral":
+            checks.append(("CGTMSE", PASS if p.cgtmse_accepted else DEV,
+                           "The lender lends under CGTMSE cover; it applies for the cover" if p.cgtmse_accepted else
+                           "The lender does not lend under CGTMSE cover: funding without collateral needs another "
+                           "route with this lender"))
+    return checks
+
+
 def _ltv_limit(p: Program, req: float) -> Optional[float]:
     if p.ltv_slabs:
         for upto, ltv in p.ltv_slabs:
@@ -439,6 +509,7 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
     _location_check(checks, p, case)
     if cl_on:
         checks += checkpoint_checks(p, case)
+    checks += business_checks(p, case)
 
     if on and (monthly_income(case)[0] or 0) > MAX_PLAUSIBLE_MONTHLY_INCOME:
         checks.append(("Income check", UNKNOWN, f"{rupees(monthly_income(case)[0])} a month is unusually high; "

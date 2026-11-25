@@ -244,7 +244,8 @@ def test_shadow_mode_reports_what_would_change(monkeypatch, caplog):
 def test_every_new_fact_kind_has_a_label_an_operator_and_a_format():
     assert set(pf.FACT_FORMATS) <= set(pf.FACTS)
     assert set(pf.FACT_FORMATS) <= set(pf.OPERATOR)          # (property and location lists never had one)
-    assert set(pf.FACT_FORMATS) == set(fp._CHECKLIST)
+    # every one is read into a lender rule, except the CGTMSE ceiling: a scheme figure (business_figures), never a rule
+    assert set(pf.FACT_FORMATS) - {"cgtmse_ceiling"} == set(fp._CHECKLIST)
 
 
 @pytest.mark.parametrize("fact,value,expected", [

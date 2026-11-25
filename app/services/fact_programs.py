@@ -34,7 +34,9 @@ log = logging.getLogger(__name__)
 FILE_NAME = "approved_facts.yaml"
 SALARIED, SELF = "Salaried", "Self-Employed"
 PROFILE_LISTS = {SALARIED: ["Salaried"], SELF: ["Self-Employed Professional", "Self-Employed Business"]}
-CRITERIA = ("foir", "max_ltv", "min_monthly_income", "amount", "age")
+CRITERIA = ("foir", "max_ltv", "min_monthly_income", "amount", "age",
+            # the business loans' own criteria (a project or MSME lender rarely states a FOIR or income floor)
+            "min_dscr", "min_promoter_share", "max_ltv_by_condition", "max_asset_age_at_maturity")
 
 
 # ------------------------------------------------------------------ reading values
@@ -181,6 +183,47 @@ _CHECKLIST = {
 }
 
 
+# ---- the four business loans (NEW_LOAN_TYPES.md). Same rule: a value not read safely never becomes a rule.
+_UDYAM = {r"micro": "Micro", r"small": "Small", r"medium": "Medium"}
+_CONDITION = {"new": "New", "used": "Used", "second hand": "Used", "second-hand": "Used", "pre-owned": "Used",
+              "refurbished": "Refurbished"}
+
+
+def _dscr(v: str) -> dict:
+    nums = [float(x) for x in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)(?![\d.])", v or "")]
+    return {"min_dscr": nums[0]} if len(nums) == 1 and 1.0 <= nums[0] <= 3.0 else {}
+
+
+def _share(v: str) -> dict:
+    p = _one(_pcts(v))
+    return {"min_promoter_share": round(p / 100, 4)} if p is not None and 0 < p < 100 else {}
+
+
+def _ltv_by_condition(v: str) -> dict:
+    """'New 85%, Used 65%' -> ((New, 0.85), (Used, 0.65)); one part not read makes the whole value unread."""
+    out = {}
+    for part in [x.strip().lower() for x in re.split(r"[,;/|]", v or "") if x.strip()]:
+        m = re.fullmatch(r"(new|used|second[- ]hand|pre-owned|refurbished)\s*(?:machines?|equipment|assets?)?\s*[:=-]?\s*"
+                         r"(?:up ?to\s*)?(\d+(?:\.\d+)?)\s*%", part)
+        if not m or not 0 < float(m.group(2)) <= 100:
+            return {}
+        cond = _CONDITION[m.group(1)]
+        if cond in out and out[cond] != float(m.group(2)) / 100:
+            return {}
+        out[cond] = round(float(m.group(2)) / 100, 4)
+    return {"max_ltv_by_condition": tuple(sorted(out.items()))} if out else {}
+
+
+_CHECKLIST.update({
+    "min_dscr": _dscr,
+    "min_promoter_share": _share,
+    "ltv_by_condition": _ltv_by_condition,
+    "max_asset_age": lambda v: {"max_asset_age_at_maturity": n} if (n := _int_in(v, 1, 40)) else {},
+    "cgtmse_accepted": lambda v: {"cgtmse_accepted": yn} if (yn := _yes_no(v)) is not None else {},
+    "udyam_classes": _listed("udyam_classes", _UDYAM),
+})
+
+
 def parse(fact: str, value: str) -> Dict[str, float]:
     """Program fields for one fact value; {} when the value cannot be read safely."""
     if fact in _LISTS:
@@ -306,7 +349,8 @@ def _qualifies(f: Dict[str, float]) -> bool:
 
 
 _INT_FIELDS = ("min_cibil", "age_min", "age_max", "overdue_6m_max_count", "overdue_max_dpd", "enquiries_6m_max",
-               "renewal_months", "min_salary_credits")
+               "renewal_months", "min_salary_credits", "max_asset_age_at_maturity")
+_DICT_FIELDS = ("max_ltv_by_condition",)          # kept as sorted (key, value) pairs while values are compared
 
 
 def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Optional[List[str]], n: int,
@@ -320,7 +364,7 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
     if profiles:
         p["profiles"] = profiles
     for k, v in fields.items():
-        p[k] = list(v) if isinstance(v, tuple) else int(v) if k in _INT_FIELDS else v
+        p[k] = dict(v) if k in _DICT_FIELDS else list(v) if isinstance(v, tuple) else int(v) if k in _INT_FIELDS else v
     if verified:
         p["policy_last_verified"] = verified
     return p
@@ -338,6 +382,8 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
     report = []
     for f in facts:
         if f["fact"] in ("payout", "documents", "processing_fee"):
+            continue
+        if f["fact"] == "cgtmse_ceiling":            # a scheme figure (business_figures.cgtmse_ceiling), not a rule
             continue
         label = f"{f['lender']} / {f['product'] or 'no product'}: {f['fact']} '{f['value']}'"
         if f.get("source_type") == policy_facts.REGULATOR:
