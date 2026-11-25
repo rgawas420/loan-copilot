@@ -15,14 +15,20 @@ from tests.test_ai_rules import BASE, _account, empty  # noqa: F401  (the fixtur
 SECTIONS = ["Code", "Notes"]
 
 
-@pytest.fixture(autouse=True)
-def clean_traces():
-    rag_debug.init_db()
-    feedback.init_db()
+def _clear():
     with closing(db.connect()) as c:
         c.execute("DELETE FROM rag_traces")
         c.execute("DELETE FROM answer_feedback")
+
+
+@pytest.fixture(autouse=True)
+def clean_traces():
+    """Seeded traces before and after: later tests read rag_traces too (evals/build_golden_review.py)."""
+    rag_debug.init_db()
+    feedback.init_db()
+    _clear()
     yield
+    _clear()
 
 
 def _trace(intent="customer_case", product="Home Loan", rule=None, layout=None, verification="Conditional",
@@ -39,7 +45,8 @@ def _trace(intent="customer_case", product="Home Loan", rule=None, layout=None, 
         data["generation"] = {"correction": {"before": {"layout_issues": ["order"]}}}
     ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
     with closing(db.connect()) as c:
-        c.execute("INSERT INTO rag_traces(id, ts, origin, data) VALUES (?,?,?,?)", (tid, ts, "chat", json.dumps(data)))
+        c.execute("INSERT INTO rag_traces(id, ts, origin, mode, question, data) VALUES (?,?,?,?,?,?)",
+                  (tid, ts, "chat", "kb", "Seeded quality question", json.dumps(data)))
         if rating:
             c.execute("INSERT INTO answer_feedback(user_id, conversation_id, message_id, rating, trace_id, created) "
                       "VALUES (?,?,?,?,?,?)", (1, uuid.uuid4().hex, uuid.uuid4().hex, rating, tid, ts))
