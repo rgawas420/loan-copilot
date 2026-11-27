@@ -67,6 +67,9 @@ def mic_page(playwright_driver, voice_env):
         ctx.set_default_timeout(20_000)
         made.append(browser)
         page = ctx.new_page()
+        page._voice_logs = []
+        page.on("console", lambda m: page._voice_logs.append(f"{m.type}: {m.text}"))
+        page.on("pageerror", lambda e: page._voice_logs.append(f"pageerror: {e}"))
         sign_in(page, voice_env.account("Voice Partner"))
         return page
     yield make
@@ -87,12 +90,15 @@ def test_voice_is_hidden_when_switched_off(env, new_page):
 
 def test_a_spoken_question_is_asked_answered_and_spoken(voice_env, mic_page):
     voice_env.fake.transcripts = [Q1]
-    page = mic_page([(1.0, 2.6)], total=14)
+    # a long file: Chromium's fake microphone may start the file again when it ends, and that burst would be heard
+    # (rightly) as a second question
+    page = mic_page([(3.0, 4.6)], total=120)          # time for the microphone to open, even on a busy machine
     page.get_by_role("button", name="Talk to 9paisa").click()
     expect(_state(page)).to_have_attribute("data-voice-state", "listening")
     expect(page.locator(".msg.user").last).to_have_text(Q1, timeout=30_000)       # sent as a normal question
-    answer = page.locator(".msg.assistant").last
-    expect(answer).to_contain_text("Sample Lender A offers home loans up to 80%")
+    answer = page.locator(".msg.assistant").first
+    # the server's first knowledge-base answer can take a while (search warm-up)
+    expect(answer).to_contain_text("Sample Lender A offers home loans up to 80%", timeout=30_000)
     expect(_state(page)).to_have_attribute("data-voice-state", "speaking")         # only once the answer is complete
     expect(page.locator(".voice-caption")).to_contain_text("80 percent")          # spoken words, not "80%"
     expect(page.locator(".voice-caption")).not_to_contain_text("[S1]")
@@ -154,7 +160,13 @@ def _say(page):
 def _hold_mode(page):
     """Switch the voice bar to hold-to-talk (it stays chosen for the page, so only when it is not already)."""
     bar = page.locator(".voice-bar")
-    expect(bar).to_be_visible(timeout=15_000)          # the microphone can take a few seconds to open (an upload too)
+    try:
+        expect(bar).to_be_visible(timeout=15_000)      # the microphone can take a few seconds to open (an upload too)
+    except AssertionError:
+        print("\nDEBUG mic:", page.locator(".mic-btn").evaluate_all(
+            "els => els.map(e => [e.getAttribute('aria-label'), e.disabled, e.getAttribute('aria-pressed')])"),
+            "url:", page.url, "console:", getattr(page, "_voice_logs", [])[-10:])
+        raise
     if not bar.get_by_role("button", name="Hands-free").count():
         bar.get_by_role("button", name="Hold to talk").click()
     expect(bar.get_by_role("button", name="Hands-free")).to_be_visible()

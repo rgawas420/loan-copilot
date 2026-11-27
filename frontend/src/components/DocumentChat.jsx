@@ -700,7 +700,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           )}
         </div>
         <div className="composer-send">
-          <MicButton voice={voice} disabled={!chips.length} />
+          {/* never disabled: while an upload finishes there is a moment with no file chip, and a tap then was lost */}
+          <MicButton voice={voice} />
           {streaming ? (
             <button type="button" className="send-btn stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
               <span className="stop-square" />
