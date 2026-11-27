@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import current_user, optional_user, require_admin
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
+from app.core.streaming import close_on_disconnect
 from app.rag import llm, metering, policies
 from app.rag.providers import ByokError
 from app.rag.questionnaire import LOAN_TYPES, NeedsConfirm, apply_answer, next_payload, prune_case
@@ -134,6 +135,7 @@ def health():
             "report_patterns": (s.report_patterns or "off").strip().lower(),
             "new_loan_types": s.new_loan_types == "on",
             "new_questionnaire": (s.new_questionnaire or "off").strip().lower() == "on",
+            "voice_assistant": (s.voice_assistant or "off").strip().lower() == "on",
             "structured_programs": len(policies.load_programs())}
 
 
@@ -286,7 +288,8 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str 
             if status != "stopped":
                 _monitor_result(user, body.case, result, res, t0)      # as sent: its personal fields are redacted
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+    return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
 
 
 def _monitor_result(user, case: dict, result: Optional[dict], res, t0: float):
@@ -336,6 +339,7 @@ class ChatStreamIn(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=64)   # labels for the usage ledger only
     message_id: Optional[str] = Field(default=None, max_length=64)
     use_plan: bool = False            # retry on the Urban Money plan after the user's own key failed (BYOK)
+    via: Literal["", "voice"] = ""    # "voice": the question was spoken (answer monitoring marks it); nothing else changes
 
 
 def _sse(kind: str, payload) -> str:
@@ -479,9 +483,9 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
                                   confidence=seen["confidence"], state=state, error_state=seen["error_state"],
                                   provider=getattr(res, "billed_to", "plan"),
                                   latency_ms=int((time.monotonic() - seen["t0"]) * 1000),
-                                  report_pattern=pattern.get("report_pattern", ""))
+                                  report_pattern=pattern.get("report_pattern", ""), via=body.via)
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

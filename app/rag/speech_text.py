@@ -1,0 +1,305 @@
+"""What voice says, in plain code (VOICE_ASSISTANT_PROMPT.md 3d and section 1). No model call, no cost.
+
+speech(markdown)        the spoken version of a written answer: Indian money in lakh / crore, tables summarised
+                        (never read cell by cell; banker phone numbers and UM codes are never read aloud), markdown,
+                        citations, links and emoji dropped, about 20 seconds at a time ("say more"). Red flags,
+                        "lender rule not loaded", "Unverified" and the disclaimer are never dropped: when the cut
+                        falls before them, they are said anyway.
+clean_transcript(text)  what the speech service heard, made safe to use: "$" removed (Whisper adds dollars to
+                        Indian amounts), and a warning when it came back in a non-Roman script the app cannot read.
+readback(text, q)       a spoken answer to a questionnaire question: the value to send and the sentence to confirm
+                        it with ("I heard 45,000 rupees. Correct?"). Every number is confirmed before it is stored
+                        (decision 6); the questionnaire's own checks and confirmations still run after it.
+
+The written answer on screen never changes: this only decides what is spoken."""
+import re
+from typing import List, Optional, Tuple
+
+from app.rag.eligibility import num, num_list
+
+CHARS_PER_SECOND = 15
+DEFAULT_SECONDS = 20                    # decision 7: about 20 s, then "say more"
+DISCLAIMER = "Indicative only. Not a sanction. The lender makes the final decision."
+MORE = "Say more for the rest. The full answer is on screen."
+STATUSES = ("Policy Match", "Conditional Match", "Not Suitable", "Unverified")
+_KEEP = re.compile(r"red flag|lender rule not loaded|\bunverified\b|not a sanction|indicative only", re.I)
+_DISCLAIMER = re.compile(r"indicative only|not a sanction|lender makes the final decision", re.I)
+# Sections that are for reading, not hearing: the bankers table (names and phone numbers), UM codes, sources
+_SCREEN_ONLY = re.compile(r"banker|\bum codes?\b|source|reference", re.I)
+_SCREEN_ONLY_SAY = {"banker": "Banker contacts are on screen.", "um code": "", "source": "", "reference": ""}
+_RED = re.compile(r"red flags?|risks?|watch.?outs?|points to check|\bflags\b", re.I)
+_PRIVATE = re.compile(r"name|mobile|phone|e-?mail|\bpan\b|aadhaar|account|address|ifsc|gstin|contact", re.I)
+
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December"]
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]")
+_NON_ROMAN = re.compile(r"[ऀ-෿؀-ۿݐ-ݿ]")     # Indic scripts, Arabic / Urdu
+
+
+# ------------------------------------------------------------------ numbers
+def _trim(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".")
+
+
+def say_amount(n: float) -> str:
+    """Rupees as an Indian speaker says them: 85,000 / 12.5 lakh / 1.25 crore."""
+    sign, n = ("minus " if n < 0 else ""), abs(n)
+    if n >= 1e7:
+        return f"{sign}{_trim(n / 1e7)} crore"
+    if n >= 1e5:
+        return f"{sign}{_trim(n / 1e5)} lakh"
+    if n >= 1000:
+        whole = int(round(n))
+        return sign + (f"{whole // 1000},{whole % 1000:03d}" if whole % 1000 else f"{whole // 1000} thousand")
+    return sign + _trim(n)
+
+
+def indian_digits(n: float) -> str:
+    """Exact, as an Indian reader writes it: 45,00,000 / 1,23,45,678 / 85,000 (what a spoken amount is sent as; the
+    rounded "1.23 crore" is only ever said)."""
+    whole, frac = int(abs(n)), abs(n) - int(abs(n))
+    s = str(whole)
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        head = ",".join([head[max(0, i - 2):i] for i in range(len(head), 0, -2)][::-1])
+        s = f"{head},{tail}"
+    if frac:
+        s += f"{frac:.2f}"[1:].rstrip("0").rstrip(".")
+    return ("-" if n < 0 else "") + s
+
+
+def _money(m: re.Match) -> str:
+    value, unit = m.group(2), (m.group(3) or "").strip().lower()
+    if unit:
+        word = {"cr": "crore", "crores": "crore", "lac": "lakh", "lacs": "lakh", "lakhs": "lakh", "l": "lakh",
+                "k": "thousand"}.get(unit, unit)
+        return f"{value.replace(',', '')} {word} rupees"
+    n = num(value)
+    return f"{say_amount(n)} rupees" if n is not None else m.group(0)
+
+
+def _grouped(m: re.Match) -> str:
+    """A comma-grouped figure of a lakh or more, with no currency sign: said in lakh / crore."""
+    n = num(m.group(0))
+    return say_amount(n) if n is not None and n >= 1e5 else m.group(0)
+
+
+def _date(d: int, mth: int, y: int) -> str:
+    return f"{d} {_MONTHS[mth - 1]} {y}" if 1 <= mth <= 12 and 1 <= d <= 31 else f"{d}-{mth}-{y}"
+
+
+def _spoken_line(s: str) -> str:
+    """One line of text, as words a voice can say."""
+    s = re.sub(r"\[(?:S|s)?\d+(?:[,\s]+(?:S|s)?\d+)*\]|\[S#\]", "", s)                       # citations [S1], [1, 2]
+    s = re.sub(r"【[^】]{0,40}】", "", s)                     # the model's own citation style: 【S1】, 【S1†L3】
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)                                               # images
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)                                           # links: their text
+    s = re.sub(r"https?://\S+|www\.\S+", "", s)
+    s = re.sub(r"~\s?(?=[₹\d])", "about ", s)                                               # "~1.5x" before ~ is markup
+    s = re.sub(r"[*_`~]+", "", s)
+    s = _EMOJI.sub("", s)
+    s = re.sub(r"(?i)\b(PIN(?: code)?:?\s*)(\d{6})\b", lambda m: m.group(1) + " ".join(m.group(2)), s)
+    s = re.sub(r"(?<!\d)[6-9]\d{9}(?!\d)", "the number on screen", s)                       # mobile numbers
+    s = re.sub(r"(₹|\bRs\.?|\bINR)\s?(\d[\d,]*(?:\.\d+)?)(\s*(?:crores?|cr|lakhs?|lacs?|l|k)\b)?", _money, s, flags=re.I)
+    s = re.sub(r"(?<![\d.])\d{1,3}(?:,\d{2,3})+(?:\.\d+)?(?!\d|,\d)", _grouped, s)    # a sentence comma may follow
+    s = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", lambda m: _date(int(m.group(3)), int(m.group(2)), int(m.group(1))), s)
+    s = re.sub(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b",
+               lambda m: _date(int(m.group(1)), int(m.group(2)), int(m.group(3))), s)
+    s = re.sub(r"(\d)\s?%", r"\1 percent", s)
+    s = re.sub(r"\bp\.?\s?a\.?(?=\s|$|[,;)])", "a year", s, flags=re.I)
+    s = re.sub(r"(\d(?:\.\d+)?)x\b", r"\1 times", s)
+    for a, b in (("≥", " at least "), ("≤", " up to "), (">=", " at least "), ("<=", " up to "), ("~", "about "),
+                 ("&", " and "), ("→", ", then "), ("->", ", then "), ("|", ", "), ("•", "")):
+        s = s.replace(a, b)
+    s = re.sub(r"\s*/\s*(month|year|annum)\b", r" a \1", s)
+    s = re.sub(r"\s+([.,;:!?)])", r"\1", re.sub(r"\s+", " ", s))                          # "20 years ." -> "20 years."
+    return s.strip(" ,;:-")
+
+
+# ------------------------------------------------------------------ tables
+def _cells(line: str) -> List[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _table_summary(rows: List[str], heading: str) -> str:
+    """One or two sentences for a markdown table: lender outcomes by status, else a pointer to the screen."""
+    rows = [r for r in rows if not re.fullmatch(r"\|?[\s:|-]+\|?", r.strip())]
+    if not rows:
+        return ""
+    head, body = [h.lower() for h in _cells(rows[0])], [_cells(r) for r in rows[1:]]
+    if any("banker" in h or "phone" in h or "contact" in h for h in head) or _SCREEN_ONLY.search(heading or ""):
+        return "Banker contacts are on screen." if any("banker" in h for h in head) or "banker" in heading.lower() else ""
+    lender_col = next((i for i, h in enumerate(head) if "lender" in h), None)
+    groups = {}
+    for cells in body:
+        status = next((st for c in cells for st in STATUSES if st.lower() in c.lower()), None)
+        if status and lender_col is not None and lender_col < len(cells):
+            groups.setdefault(status, []).append(re.sub(r"[*_`]", "", cells[lender_col]).strip())
+    if not groups:
+        # a short key-value table (Document Chat's "| Metric | Value |", a calculator's result): its headline figures
+        # are said; never a customer profile, and never a name, number or address row
+        if len(head) == 2 and re.search(r"value|amount|figure|result", head[1]) and 0 < len(body) <= 6 \
+                and not re.search(r"profile|customer", heading or "", re.I):
+            said = [f"{_spoken_line(c[0]).rstrip('.:')}: {_spoken_line(c[1])}." for c in body
+                    if len(c) >= 2 and c[1].strip() not in ("", "-", "—") and not _PRIVATE.search(c[0])]
+            if said:
+                return " ".join(said)
+        return "The details are on screen." if body else ""
+    parts = []
+    for st in STATUSES:
+        names = groups.get(st)
+        if not names:
+            continue
+        who = ", ".join(names[:-1]) + " and " + names[-1] if 1 < len(names) <= 3 else names[0] if len(names) == 1 \
+            else f"{len(names)} lenders"
+        parts.append(f"{st}: {who}.")
+    return " ".join(parts) + " Details are on screen."
+
+
+# ------------------------------------------------------------------ the spoken answer
+def _sentences(markdown: str) -> List[Tuple[str, bool]]:
+    """(sentence, must keep) in order, from a written answer."""
+    out: List[Tuple[str, bool]] = []
+    lines, i, heading, skip = (markdown or "").splitlines(), 0, "", False
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if line.strip().startswith("```"):                        # code: never spoken
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                i += 1
+            i += 1
+            continue
+        if line.lstrip().startswith("|"):
+            block = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                block.append(lines[i])
+                i += 1
+            if not skip:
+                said = _table_summary(block, heading)
+                if said:
+                    out.append((said, bool(_KEEP.search(said))))
+            continue
+        i += 1
+        h = re.match(r"\s*#{1,6}\s+(.*)", line)
+        if h:
+            heading = _spoken_line(h.group(1))
+            screen = _SCREEN_ONLY.search(heading)
+            skip = bool(screen)
+            if screen:
+                say = next((v for k, v in _SCREEN_ONLY_SAY.items() if k in heading.lower()), "")
+                if say:
+                    out.append((say, False))
+            elif heading:
+                out.append((heading.rstrip(".:") + ".", bool(_KEEP.search(heading))))
+            continue
+        if skip or re.fullmatch(r"\s*([-*_]\s*){3,}", line) or not line.strip():
+            continue
+        bullet = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.*)", line)
+        text = _spoken_line((bullet.group(1) if bullet else line).lstrip("> "))
+        if not text:
+            continue
+        in_red = bool(_RED.search(heading))          # every line under a red-flags heading is kept (the heading too)
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9₹])", text):
+            sent = sent.strip()
+            if sent:
+                out.append((sent if sent[-1] in ".!?" else sent + ".", in_red or bool(_KEEP.search(sent))))
+    return out
+
+
+def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS) -> dict:
+    """The part of the answer to say now: {"text", "more", "next", "total"}. start = the "next" of the previous part
+    (0 for the first). The first part also says every must-keep sentence the cut left out, and the disclaimer once
+    when the answer carries it; later parts do not repeat them."""
+    items = _sentences(markdown)
+    has_disclaimer = any(_DISCLAIMER.search(s) for s, _ in items)
+    items = [(s, k) for s, k in items if not _DISCLAIMER.search(s)]            # said once, at the end
+    budget = max(1, int(seconds)) * CHARS_PER_SECOND
+    start = max(0, min(int(start), len(items)))
+    taken, used, j = [], 0, start
+    while j < len(items) and (not taken or used + len(items[j][0]) <= budget):
+        if start == 0 or not items[j][1]:                         # a later part skips what the first part said
+            taken.append(items[j][0])
+            used += len(items[j][0]) + 1
+        j += 1
+    if start == 0:
+        taken += [s for s, keep in items[j:] if keep]
+    more = any(not keep for _, keep in items[j:])                 # must-keep ones were said in the first part
+    if start == 0 and has_disclaimer:
+        taken.append(DISCLAIMER)
+    if more:
+        taken.append(MORE)
+    return {"text": " ".join(dict.fromkeys(taken)), "more": more, "next": j, "total": len(items)}
+
+
+# ------------------------------------------------------------------ what the partner said
+def clean_transcript(text: str) -> Tuple[str, Optional[str]]:
+    """(text to use, warning or None). "script": the speech came back in a script the app cannot read (Devanagari,
+    Urdu...): ask the partner to say it again or type it, rather than send it on."""
+    t = (text or "").strip()
+    t = re.sub(r"\$\s?(?=\d)", "", t)
+    t = re.sub(r"(?<=\d)\s?(?:USD|dollars?)\b", "", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t, ("script" if _NON_ROMAN.search(t) else None)
+
+
+_DK = re.compile(r"\b(don'?t know|do not know|not sure|no idea|pata nahi|pata nahin|maloom nahi|malum nahi)\b", re.I)
+_NOT_CHECKED = re.compile(r"\bnot (been )?checked\b|\bcheck nahi\b", re.I)
+_UNITS = {"age": "years", "years": "years", "months": "months", "months_long": "months", "percent": "percent"}
+UNCLEAR = "I did not catch that. Say it again, or type it."
+
+
+def readback(text: str, question: dict, loan_type: Optional[str] = None) -> dict:
+    """A spoken answer to one questionnaire question (the payload of /api/questionnaire/next: key, kind, options).
+    {"value": what to send to /api/questionnaire/answer, "say": what to say before sending, "confirm": whether to
+    wait for a yes first, "problem": None or "unclear" / "script"}. The server's own checks run after the yes."""
+    t, warning = clean_transcript(text)
+    if warning:
+        return {"value": None, "say": "I could not read that clearly. Say it again, or type it.", "confirm": False,
+                "problem": "script"}
+    kind, key = question.get("kind") or "text", question.get("key") or ""
+    if not t:
+        return {"value": None, "say": UNCLEAR, "confirm": False, "problem": "unclear"}
+    if kind == "sentence":                 # a whole message (a case description, a follow-up): confirmed when it holds
+        has_number = bool(re.search(r"\d", t))           # a figure, which may change the case
+        said = speech(t, seconds=120)["text"] if has_number else ""
+        return {"value": t, "say": f"I heard: {said} Correct?" if has_number else "", "confirm": has_number,
+                "problem": None}
+    if kind in ("choice", "multi", "text"):
+        return {"value": t, "say": "", "confirm": False, "problem": None}    # words, shown on screen; checked by the server
+    if kind.endswith("_dk") and _DK.search(t):
+        return {"value": "Do Not Know", "say": "I heard: do not know. Correct?", "confirm": True, "problem": None}
+    if kind == "cibil" and _NOT_CHECKED.search(t):
+        return {"value": "Not Checked", "say": "I heard: CIBIL not checked. Correct?", "confirm": True, "problem": None}
+    if kind in ("pin", "mobile"):
+        digits = re.sub(r"\D", "", t)
+        need = 6 if kind == "pin" else 10
+        if len(digits) != need:
+            return {"value": None, "say": UNCLEAR, "confirm": False, "problem": "unclear"}
+        label = "PIN code" if kind == "pin" else "mobile number"
+        return {"value": digits, "say": f"I heard {label} {' '.join(digits)}. Correct?", "confirm": True, "problem": None}
+    if kind == "money_list":
+        values = num_list(t) or []
+        if not values:
+            return {"value": None, "say": UNCLEAR, "confirm": False, "problem": "unclear"}
+        said = ", ".join(say_amount(v) for v in values)
+        return {"value": " / ".join(indian_digits(v) for v in values), "say": f"I heard {said} rupees. Correct?",
+                "confirm": True, "problem": None}
+    if kind == "date":
+        return {"value": t, "say": f"I heard {t}. Correct?", "confirm": True, "problem": None}
+    n = num(t)
+    if n is None:
+        return {"value": None, "say": UNCLEAR, "confirm": False, "problem": "unclear"}
+    value = str(int(n)) if float(n).is_integer() else _trim(n)
+    if kind.startswith("money"):
+        value = indian_digits(n)
+        say = f"I heard {say_amount(n)} rupees."
+        if key == "loan_amount" and loan_type:
+            from app.rag.questionnaire import AMOUNT_RANGE
+            lo, hi = AMOUNT_RANGE.get(loan_type, (None, None))
+            if lo and (n > hi * 10 or n < lo / 10):            # e.g. "25 lakh" heard as 25,000,000
+                say += f" That is far outside the usual range for a {loan_type}."
+        return {"value": value, "say": say + " Correct?", "confirm": True, "problem": None}
+    unit = _UNITS.get(kind, "")
+    label = "CIBIL" if kind == "cibil" else ""
+    said = " ".join(x for x in (label, _trim(n), unit) if x)
+    return {"value": value, "say": f"I heard {said}. Correct?", "confirm": True, "problem": None}

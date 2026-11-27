@@ -449,7 +449,35 @@ export const api = {
   audit: (adminKey) => request("/api/audit", { headers: adminHeaders(adminKey) }),
   kbStatus: () => request("/api/kb/status"),
   kbSync: (full = false) => request(`/api/kb/sync?full=${full}`, { method: "POST" }),
+
+  // voice (app/api/voice.py): 404 when VOICE_ASSISTANT is off for this account. A transcript is then sent through
+  // the chat's own endpoints, exactly like typed text.
+  voiceConfig: () => request("/api/voice/config"),
+  voiceTranscribe: (blob, seconds) => {
+    const fd = new FormData();
+    const ext = /mp4/.test(blob.type) ? "m4a" : /ogg/.test(blob.type) ? "ogg" : "webm";
+    fd.append("file", blob, `speech.${ext}`);
+    fd.append("seconds", String(Math.round(seconds * 10) / 10));
+    return request("/api/voice/transcribe", { body: fd });
+  },
+  voiceSpeech: (text, start = 0, seconds = 20) => request("/api/voice/speech", { body: { text, start, seconds } }),
+  voiceReadback: (text, question, loanType) =>
+    request("/api/voice/readback", { body: { text, question, loan_type: loanType || null } }),
 };
+
+/** The paid voice's MP3 for one piece of text (a Blob). Throws code "use_browser_voice" when the device's own voice
+ *  should be used instead. */
+export async function voiceSpeak(text, speaker, signal) {
+  const res = await fetch("/api/voice/speak", {
+    method: "POST", credentials: "same-origin", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, speaker: speaker || null }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw httpError(res.status, data.detail);
+  }
+  return res.blob();
+}
 
 // Multi-file upload with progress (fetch cannot report upload progress). onProgress gets 0..1.
 /** Stage files for checking. target: path of the document they update (optional). */
@@ -584,9 +612,9 @@ export async function streamChat(body, { onStatus, onToken, onReplace, onSources
 /** A Document Chat answer, streamed like the main chat's (status, token, replace, sources, verification, usage),
  *  then 'message' with the saved answer's id. replaceLast: regenerate / edit the chat's last question. */
 export async function streamDocChat(sid, question, { onStatus, onToken, onReplace, onSources, onVerification, onMessage, onCase, onUsage, signal,
-                                                      replaceLast = false }) {
+                                                      replaceLast = false, via = "" }) {
   let done = false;
-  await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question, replace_last: replaceLast }, (kind, data) => {
+  await readEvents(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/ask`, { question, replace_last: replaceLast, via }, (kind, data) => {
     if (kind === "status") onStatus?.(data);
     else if (kind === "token") onToken?.(data);
     else if (kind === "replace") onReplace?.(data);

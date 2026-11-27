@@ -161,6 +161,27 @@ class Settings(BaseSettings):
     # answer is checked for them in code, and a plainly ignored layout gets the existing single rewrite; drafts can
     # run in shadow. off = answers exactly as before.
     response_rules_v2: str = "off"
+    # Voice (app/services/voice.py, VOICE_ASSISTANT_PROMPT.md): speech in, the existing answer paths, speech out. off =
+    # no voice route answers and no microphone is shown; on = voice for the accounts VOICE_ASSISTANT_ONLY allows.
+    voice_assistant: str = "off"
+    voice_assistant_only: str = ""                       # empty = everyone; "admins"; or comma-separated emails
+    voice_stt_provider: str = "groq"                     # groq or sarvam: who turns speech into text
+    voice_stt_fallback: str = "sarvam"                   # tried when the first fails (needs its key); empty = none
+    # Groq: full large-v3, never turbo (turbo turned "pachchees lakh" into 25,000,000: VOICE_ASSISTANT_AUDIT.md 3a)
+    voice_stt_model: str = "whisper-large-v3"
+    voice_groq_api_key: str = ""                         # empty = GROQ_API_KEY
+    voice_groq_base_url: str = "https://api.groq.com/openai/v1"
+    voice_tts_provider: str = "sarvam"                   # sarvam, or browser (the device's own voice, no cost)
+    voice_tts_model: str = "bulbul:v3"
+    voice_tts_speakers: str = "priya,rahul"              # offered to partners; the first is the default
+    sarvam_api_key: str = ""
+    voice_max_seconds: int = 60                          # longest single utterance accepted
+    voice_max_upload_kb: int = 2048
+    voice_tts_max_chars: int = 2500                      # Sarvam's limit per request
+    # Prices (confirm on the providers' pages): what each call is charged at in the ledger and the AI budget
+    voice_groq_usd_per_hour: float = 0.111               # whisper-large-v3; billed for at least 10 s a request
+    voice_sarvam_stt_inr_per_hour: float = 30.0
+    voice_sarvam_tts_inr_per_10k_chars: float = 30.0
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)

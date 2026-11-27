@@ -103,8 +103,11 @@ def init_db():
     with read() as c:
         c.executescript(SCHEMA)
         # the report blueprint a New Chat answer followed, "<id> v<version>" (REPORT_PATTERNS=on); added later
-        if "report_pattern" not in {r["name"] for r in c.execute("PRAGMA table_info(answer_log)")}:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(answer_log)")}
+        if "report_pattern" not in cols:
             c.execute("ALTER TABLE answer_log ADD COLUMN report_pattern TEXT NOT NULL DEFAULT ''")
+        if "via" not in cols:            # "voice": the question was spoken (VOICE_ASSISTANT); empty = typed
+            c.execute("ALTER TABLE answer_log ADD COLUMN via TEXT NOT NULL DEFAULT ''")
 
 
 def _now() -> str:
@@ -286,9 +289,10 @@ def record(user: Optional[dict], source: str, kind: str, question: str, answer: 
            message_id=None, doc_session_id=None, doc_message_id=None, sources: Optional[list] = None,
            unsupported: Iterable[str] = (), confidence=None, state: str = "", error_state: str = "",
            regenerated: bool = False, provider: str = "plan", latency_ms: Optional[int] = None,
-           report_pattern: str = "") -> Optional[int]:
+           report_pattern: str = "", via: str = "") -> Optional[int]:
     """Record one answer when monitoring applies to this user. Never raises: an answer is never affected.
-    report_pattern: the report blueprint the answer followed ("home_loan v2"), so a reported answer can be traced."""
+    report_pattern: the report blueprint the answer followed ("home_loan v2"), so a reported answer can be traced.
+    via: "voice" when the question was spoken (the answer was also read aloud)."""
     try:
         uid = (user or {}).get("id")
         if not should_log(uid, source):
@@ -304,6 +308,8 @@ def record(user: Optional[dict], source: str, kind: str, question: str, answer: 
                           regenerated=regenerated, provider=provider, latency_ms=latency_ms)
             if report_pattern:
                 c.execute("UPDATE answer_log SET report_pattern=? WHERE id=?", (report_pattern[:80], rid))
+            if via == "voice":
+                c.execute("UPDATE answer_log SET via='voice' WHERE id=?", (rid,))
         _maybe_judge(rid, source, provider)
         return rid
     except Exception:
@@ -635,7 +641,7 @@ def answers(f: dict, offset: int = 0, limit: int = 50) -> dict:
     limit, offset = max(1, min(int(limit), 200)), max(0, int(offset))
     sql = (f"SELECT a.id, a.ts, a.user_id, a.source, a.kind, a.mode, a.question, a.loan_type, a.lenders, a.not_found, "
            f"a.flagged, a.confidence, a.state, a.error_state, a.regenerated, a.provider, a.rating, a.review_status, "
-           f"a.judge_verdict, a.report_pattern, u.name AS user_name, u.email AS user_email, s.id AS support_id, "
+           f"a.judge_verdict, a.report_pattern, a.via, u.name AS user_name, u.email AS user_email, s.id AS support_id, "
            f"COUNT(*) OVER () AS total FROM answer_log a LEFT JOIN users u ON u.id = a.user_id {_SUPPORT_JOIN} "
            f"WHERE {where} ORDER BY a.ts DESC, a.id DESC LIMIT ? OFFSET ?")
     with read() as c:

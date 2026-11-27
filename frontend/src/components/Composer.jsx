@@ -18,8 +18,9 @@ const drafts = new Map();
 // Focusing the box on a touch screen opens the keyboard over the answer being read: only do it with a mouse.
 const finePointer = () => window.matchMedia?.("(pointer: fine)").matches ?? true;
 
+// mic: the voice button (app/voice), shown left of Send when voice can be used in this mode.
 export default function Composer({ convKey, modes, defaultMode, question, busy, streaming, onSend, onStop, onMode,
-                                   placeholder: heroPlaceholder, prefill }) {
+                                   placeholder: heroPlaceholder, prefill, mic }) {
   const [text, setText] = useState("");
   const [override, setOverride] = useState(null);
   const [menu, setMenu] = useState(false);
@@ -116,15 +117,18 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
             )}
           </div>
         </div>
-        {streaming ? (
-          <button type="button" className="send-btn stop" aria-label="Stop generating" title="Stop" onClick={onStop}>
-            <span className="stop-square" />
-          </button>
-        ) : (
-          <button type="submit" className="send-btn" aria-label="Send" disabled={!canSend}>
-            {busy ? <span className="spinner light" /> : <Icon name="send" size={18} />}
-          </button>
-        )}
+        <div className="composer-send">
+          {mic}
+          {streaming ? (
+            <button type="button" className="send-btn stop" aria-label="Stop generating" title="Stop" onClick={onStop}>
+              <span className="stop-square" />
+            </button>
+          ) : (
+            <button type="submit" className="send-btn" aria-label="Send" disabled={!canSend}>
+              {busy ? <span className="spinner light" /> : <Icon name="send" size={18} />}
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

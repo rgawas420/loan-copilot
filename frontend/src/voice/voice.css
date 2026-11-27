@@ -1,0 +1,52 @@
+/* Voice: the composer's microphone and the voice bar (app colour tokens: light and dark follow the theme). */
+.composer-send{display:flex;align-items:center}
+.mic-btn{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);
+  background:transparent;color:var(--muted);margin-right:6px;cursor:pointer}
+.mic-btn:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.mic-btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.mic-btn:focus-visible,.voice-chip:focus-visible,.voice-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.voice-bar{margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);
+  box-shadow:var(--shadow);font-size:.9rem;color:var(--text)}
+.voice-bar.error{display:flex;align-items:center;gap:10px;justify-content:space-between;color:var(--danger);
+  background:var(--danger-soft);border-color:transparent}
+.voice-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:32px}
+.voice-status{font-weight:600}
+.voice-spacer{flex:1}
+.voice-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);
+  background:var(--surface);color:var(--text);font-size:.85rem;cursor:pointer;min-height:32px;touch-action:none;user-select:none}
+.voice-chip.yes{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.voice-chip.hold:active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.voice-link{border:0;background:none;color:var(--muted);font-size:.85rem;padding:6px 4px;cursor:pointer;text-decoration:underline}
+.voice-link:hover{color:var(--text)}
+.voice-caption{margin:6px 0 0;color:var(--muted);line-height:1.45;max-height:4.4em;overflow:auto;overflow-wrap:anywhere}
+.voice-caption b{color:var(--text);font-weight:600}
+.voice-caption.error{color:var(--danger)}
+
+.voice-meter{display:inline-flex;align-items:center;gap:3px;height:20px;--lvl:0}
+.voice-meter i{display:block;width:3px;border-radius:2px;background:var(--accent);height:calc(4px + var(--lvl) * 16px);
+  transition:height .08s linear}
+.voice-meter i:nth-child(2),.voice-meter i:nth-child(4){height:calc(4px + var(--lvl) * 11px)}
+.voice-bar.state-thinking .voice-meter i,.voice-bar.state-transcribing .voice-meter i{animation:voice-wait 1s ease-in-out infinite}
+.voice-bar.state-thinking .voice-meter i:nth-child(2),.voice-bar.state-transcribing .voice-meter i:nth-child(2){animation-delay:.15s}
+.voice-bar.state-thinking .voice-meter i:nth-child(3),.voice-bar.state-transcribing .voice-meter i:nth-child(3){animation-delay:.3s}
+.voice-bar.state-speaking .voice-meter i{animation:voice-wait .7s ease-in-out infinite;background:var(--text)}
+@keyframes voice-wait{0%,100%{height:4px}50%{height:14px}}
+.voice-left{font-size:.8rem;color:var(--warn)}
+.voice-row.center{justify-content:center}
+
+/* The full voice view: over the chat, the orb, large captions, the same buttons */
+.voice-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:16px;padding:24px 16px calc(24px + env(safe-area-inset-bottom));background:var(--bg);color:var(--text);text-align:center}
+.voice-status.big{font-size:1.15rem;margin:0}
+.voice-full-captions{width:100%;max-width:640px;min-height:5em}
+.voice-caption.big{font-size:1.1rem;max-height:9em;color:var(--text)}
+.voice-orb{--lvl:0;width:min(42vw,180px);aspect-ratio:1;border-radius:50%;background:var(--brand);
+  box-shadow:0 0 0 calc(var(--lvl) * 28px) var(--accent-soft);transform:scale(calc(.9 + var(--lvl) * .25));
+  transition:transform .08s linear,box-shadow .08s linear}
+.voice-orb.state-thinking,.voice-orb.state-transcribing{animation:voice-breathe 1.4s ease-in-out infinite}
+.voice-orb.state-speaking{animation:voice-breathe .8s ease-in-out infinite}
+.voice-orb.state-confirming{box-shadow:0 0 0 10px var(--accent-soft)}
+@keyframes voice-breathe{0%,100%{transform:scale(.92)}50%{transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.voice-meter i,.voice-orb{animation:none!important;transition:none}}
+@media (pointer:coarse){.mic-btn{width:var(--touch);height:var(--touch)}.voice-chip,.voice-link{min-height:var(--touch)}}

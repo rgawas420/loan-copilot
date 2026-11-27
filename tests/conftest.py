@@ -24,6 +24,7 @@ os.environ.update({
     "KB_CACHE_DIR": str(_tmp / "kb_cache"), "OCR_ENABLED": "false", "OCR_REVIEW": "false", "OCR_SECOND_READER": "off",
     "RAW_INDEX_DB": str(_tmp / "raw_index.db"),
     "DRIVE_SYNC_ENABLED": "false",
+    "SARVAM_API_KEY": "", "VOICE_ASSISTANT": "off", "VOICE_ASSISTANT_ONLY": "", "VOICE_GROQ_API_KEY": "",
     "GROQ_API_KEY": "", "TAVILY_API_KEY": "", "PINECONE_API_KEY": "", "OPENAI_API_KEY": "", "GOOGLE_CLIENT_ID": "", "EVAL_JUDGE_PROVIDER": "groq",
     "LLM_PROVIDER": "groq", "LLM_FALLBACK_PROVIDER": "openai","OPENAI_MODEL_SMART": "gpt-5-mini", "RAG_MODEL": "", "LIVE_CHECK": "false",
     "APP_ENV": "test",

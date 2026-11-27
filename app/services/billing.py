@@ -80,10 +80,15 @@ PLAN_DEFAULTS = {
     "seats": 1,
     "ai_allowance_minor": 0,
     "max_overage_minor": 0,               # most a seat can be charged for overage in one period (paise; 0 = no overage)
+    "voice_minutes": 0,                   # voice minutes per seat per billing period (app/services/voice.py); 0 = no voice
 }
 # Columns added after the first release, with their SQL default
 _PLAN_ADDED = {"byok_allowed": "INTEGER NOT NULL DEFAULT 1", "seats": "INTEGER NOT NULL DEFAULT 1",
-               "ai_allowance_minor": "INTEGER NOT NULL DEFAULT 0", "max_overage_minor": "INTEGER NOT NULL DEFAULT 0"}
+               "ai_allowance_minor": "INTEGER NOT NULL DEFAULT 0", "max_overage_minor": "INTEGER NOT NULL DEFAULT 0",
+               "voice_minutes": "INTEGER NOT NULL DEFAULT 0"}
+# Voice minutes the owner chose for the seeded paid plans (2026-11-27, VOICE_ASSISTANT_AUDIT.md section 4): set on
+# those plans once, when the column is first added; the Free plan and any other plan stay at 0 (no voice).
+VOICE_MINUTES_BY_CODE = {"starter": 60, "pro": 300, "business": 1000}
 JSON_FIELDS = ("allowed_models", "features", "external_ids")
 BOOL_FIELDS = ("rag_enabled", "allow_overage", "is_default", "is_active", "byok_allowed")
 
@@ -166,6 +171,9 @@ def init_db():
         for col, sql in _PLAN_ADDED.items():
             if col not in have:
                 c.execute(f"ALTER TABLE plans ADD COLUMN {col} {sql}")
+                if col == "voice_minutes":
+                    for code, minutes in VOICE_MINUTES_BY_CODE.items():
+                        c.execute("UPDATE plans SET voice_minutes=? WHERE code=?", (minutes, code))
         cols = {r["name"] for r in c.execute("PRAGMA table_info(charges)")}
         if "detail" not in cols:                       # per-seat breakdown of an overage charge, provider reference
             c.execute("ALTER TABLE charges ADD COLUMN detail TEXT")
@@ -174,7 +182,7 @@ def init_db():
     with transaction() as c:
         if c.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0:
             for p in SEED_PLANS:
-                _insert_plan(c, {**PLAN_DEFAULTS, **p})
+                _insert_plan(c, {**PLAN_DEFAULTS, "voice_minutes": VOICE_MINUTES_BY_CODE.get(p["code"], 0), **p})
 
 
 # ------------------------------------------------------------------ settings
@@ -298,7 +306,7 @@ def _validate_plan(p: dict):
         raise BillingError("Billing interval must be monthly or yearly.")
     for k in ("price_minor", "token_limit", "max_requests", "requests_per_minute", "max_concurrent", "max_context_tokens",
               "max_output_tokens", "max_file_mb", "max_files_per_month", "overage_price_per_1k_minor",
-              "max_overage_tokens", "trial_days", "ai_allowance_minor", "max_overage_minor"):
+              "max_overage_tokens", "trial_days", "ai_allowance_minor", "max_overage_minor", "voice_minutes"):
         if int(p[k]) < 0:
             raise BillingError(f"{k} cannot be negative.")
     if not 1 <= int(p["seats"]) <= 1000:

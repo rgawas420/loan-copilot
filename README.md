@@ -660,6 +660,22 @@ before or with it, because the business loans need it.
 The code is in `app/rag/category_flow.py` (the engine) and `app/rag/categories.py` (the categories). See
 [NEW_QUESTIONNAIRE.md](NEW_QUESTIONNAIRE.md) (guide, tests, release plan and open points).
 
+## Voice
+
+`VOICE_ASSISTANT` (`off` by default, `on`; `VOICE_ASSISTANT_ONLY` limits it to admins or named accounts) lets
+partners talk to New Chat, Knowledge Base questions and Document Chat and hear the answers.
+- **Same paths as typing:** what is said becomes text and goes through the same routes as typing. The finished,
+  figure-checked answer is read aloud.
+- **Read-back:** every spoken number is read back and stored only after a yes.
+- **Interrupting** stops the answer, on the server too.
+- **Providers:** listening is Groq Whisper `whisper-large-v3`. Speaking is Sarvam (`SARVAM_API_KEY`) or the device's own
+  voice.
+- **Money:** voice minutes per seat are a plan setting. Every voice call counts in the monthly AI budget.
+- **Privacy:** audio is never stored.
+
+The code is in `app/services/voice.py`, `app/rag/speech_text.py` and `frontend/src/voice/`. See
+[VOICE_ASSISTANT.md](VOICE_ASSISTANT.md) (guide, release plan and open points).
+
 ## Roles
 
 | Role | Can do | Set by |

@@ -36,8 +36,8 @@ class Env:
         self.data = Path(tempfile.mkdtemp(prefix="ume2e-"))
         self.fake = FakeOpenAI()
         # every login comes from 127.0.0.1 here, so the per-IP sign-in limit (10 a minute in production) is raised
-        self.server = Server(self.data, server_env(self.data, self.fake, AUTH_RATE_LIMIT_PER_MIN=1000,
-                                                   RATE_LIMIT_PER_MIN=100, **settings))
+        self.server = Server(self.data, server_env(self.data, self.fake, **{"AUTH_RATE_LIMIT_PER_MIN": 1000,
+                                                                            "RATE_LIMIT_PER_MIN": 100, **settings}))
         try:
             self.server.start()
             self.server.run_script(SEED_ADMIN.format(email=ADMIN, password=PASSWORD))
@@ -78,11 +78,18 @@ def env():
 
 
 @pytest.fixture(scope="session")
-def chromium():
+def playwright_driver():
+    """The one Playwright of the session (a thread can run only one): tests that need a browser launched with their
+    own flags (the voice tests' fake microphone) launch it from here."""
     with sync_playwright() as p:
-        browser = p.chromium.launch()
-        yield browser
-        browser.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def chromium(playwright_driver):
+    browser = playwright_driver.chromium.launch()
+    yield browser
+    browser.close()
 
 
 FAILURES = Path(tempfile.gettempdir()) / "ume2e-failures"

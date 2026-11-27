@@ -10,6 +10,12 @@ import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
+import { useVoice } from "../voice/useVoice.js";
+import { MicButton, VoiceBar } from "../voice/VoiceControls.jsx";
+
+// Composer modes voice can be used in (VOICE_ASSISTANT_PROMPT.md stages 4-5): knowledge-base questions, follow-ups on a
+// result, answers to the questionnaire and a whole case description; every spoken figure is read back first.
+const VOICE_MODES = ["kb", "ask", "answer", "describe"];
 
 const SUGGESTIONS = [
   { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
@@ -823,10 +829,17 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
     [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport,
      checklistOn, openChecklist, !!typedCase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const voice = useVoice({ convKey: c.key, messages, busy: !!busy, send: c.send, stop: c.stop, choose: c.choose,
+                           confirmAnswer: c.confirm, find: c.find, canFind: c.canFind, question: view.question,
+                           loanType: data.case?.loan_type, mode, modes: VOICE_MODES });
   const composer = c.status === "ready" && (
-    <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}
-              busy={!!busy && !c.streaming} streaming={c.streaming} onSend={c.send} onStop={c.stop} onMode={setMode}
-              placeholder={empty ? "Ask anything" : undefined} prefill={prefill} />
+    <>
+      <VoiceBar voice={voice} />
+      <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}
+                busy={!!busy && !c.streaming} streaming={c.streaming} onSend={c.send} onStop={c.stop} onMode={setMode}
+                placeholder={empty ? "Ask anything" : undefined} prefill={prefill}
+                mic={<MicButton voice={voice} disabled={!!busy} />} />
+    </>
   );
 
   function startRename() { setDraftTitle(title); setRenaming(true); }

@@ -26,6 +26,13 @@ import httpx
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON = sys.executable
 ANSWER = "Sample Lender A offers home loans up to 80% of the property value [S1]."
+TRANSCRIPT = "What is the maximum home loan LTV at Sample Lender A?"     # what a recording "says" (voice)
+
+
+def _form_field(raw: bytes, name: str) -> str:
+    """One text field of a multipart body (enough for the fake: the model the app asked for)."""
+    m = re.search(rb'name="' + name.encode() + rb'"\r\n\r\n([^\r]*)\r\n', raw)
+    return m.group(1).decode() if m else ""
 
 
 def free_port() -> int:
@@ -42,6 +49,13 @@ class FakeOpenAI:
         self.delay = 0.0                   # seconds before answering (slow provider)
         self.answer = ANSWER
         self.json_answer = None            # the reply to a JSON-mode call (response_format json_object), when set
+        # voice (app/services/voice.py reaches it through VOICE_GROQ_BASE_URL): what each recording "said"
+        self.transcriptions = []           # one entry per speech-to-text call: {"bytes", "model"}
+        self.transcript = TRANSCRIPT       # the default reply
+        self.transcripts = []              # replies used first, in order
+        self.transcript_seconds = 3.0
+        self.word_delay = 0.0              # seconds between streamed words (a slow answer that can be stopped mid-way)
+        self.streams_finished = self.streams_cut = 0
         self.port = free_port()
         fake = self
 
@@ -50,7 +64,16 @@ class FakeOpenAI:
                 pass
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path.endswith("/audio/transcriptions"):     # voice: Groq-style speech to text (multipart)
+                    fake.transcriptions.append({"bytes": len(raw), "model": _form_field(raw, "model")})
+                    if fake.fail:
+                        self._send(500, {"error": {"message": "upstream exploded", "type": "server_error"}})
+                        return
+                    text = fake.transcripts.pop(0) if fake.transcripts else fake.transcript
+                    self._send(200, {"text": text, "duration": fake.transcript_seconds})
+                    return
+                body = json.loads(raw or b"{}")
                 fake.calls.append(body)
                 if fake.delay:
                     time.sleep(fake.delay)
@@ -68,11 +91,17 @@ class FakeOpenAI:
                     self.send_header("Content-Type", "text/event-stream")
                     self.end_headers()
                     words = re.findall(r"\S+\s*", text) or [text]
-                    for w in words:
-                        self._chunk({"choices": [{"index": 0, "delta": {"content": w}, "finish_reason": None}]}, model)
-                    self._chunk({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}, model)
-                    self._chunk({"choices": [], "usage": usage}, model)
-                    self.wfile.write(b"data: [DONE]\n\n")
+                    try:
+                        for w in words:
+                            self._chunk({"choices": [{"index": 0, "delta": {"content": w}, "finish_reason": None}]}, model)
+                            if fake.word_delay:
+                                time.sleep(fake.word_delay)
+                        self._chunk({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}, model)
+                        self._chunk({"choices": [], "usage": usage}, model)
+                        self.wfile.write(b"data: [DONE]\n\n")
+                        fake.streams_finished += 1
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                        fake.streams_cut += 1             # the app hung up mid-answer (a stopped answer)
                     return
                 msg = {"role": "assistant", "content": text}
                 if body.get("tools"):                       # structured output through function calling
@@ -116,6 +145,9 @@ class FakeOpenAI:
     def reset(self):
         self.calls.clear()
         self.fail, self.delay, self.answer, self.json_answer = False, 0.0, ANSWER, None
+        self.transcriptions.clear()
+        self.transcript, self.transcripts, self.transcript_seconds = TRANSCRIPT, [], 3.0
+        self.word_delay, self.streams_finished, self.streams_cut = 0.0, 0, 0
 
     @property
     def base_url(self) -> str:
@@ -189,6 +221,9 @@ def server_env(data: Path, fake: Optional[FakeOpenAI], **overrides) -> dict:
         "OPENAI_BASE_URL": fake.base_url if fake else "http://127.0.0.1:9/v1",
         "OPENAI_API_BASE": fake.base_url if fake else "http://127.0.0.1:9/v1",
         "GROQ_API_KEY": "", "TAVILY_API_KEY": "", "PINECONE_API_KEY": "", "VISION_MODEL": "",
+        # voice: speech to text on the fake (Groq-style), never Sarvam; VOICE_ASSISTANT stays off unless a test sets it
+        "VOICE_GROQ_API_KEY": "gsk-system-test", "SARVAM_API_KEY": "",
+        "VOICE_GROQ_BASE_URL": fake.base_url if fake else "http://127.0.0.1:9/v1",
         "OPENAI_MODEL": "gpt-5-mini", "OPENAI_MODEL_SMART": "gpt-5-mini", "LLM_TIMEOUT_S": "20",
         "VECTOR_STORE": "local", "URBAN_MONEY_DIR": str(kb), "KB_SYNC_ON_STARTUP": "true", "WARMUP": "true",
         "STRUCTURED_DATA_DIR": str(data / "no_package"), "CHAT_HISTORY_DIR": str(data / "no_history"),

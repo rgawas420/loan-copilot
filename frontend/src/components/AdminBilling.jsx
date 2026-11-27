@@ -56,6 +56,9 @@ function Overview() {
         <Stat label="Tokens this month" value={compact(o.total_tokens)} note={`${tokens(o.llm_calls)} model calls`} />
         <Stat label="Average tokens / user" value={compact(o.avg_tokens_per_user)} />
         <Stat label="Overage revenue" value={inr(o.overage_revenue)} note={`${inr(o.overage_due)} due · ${inr(o.overage_accruing)} accruing`} />
+        {o.voice?.calls > 0 && <Stat label="Voice (month)" value={`${tokens(Math.round(o.voice.minutes))} min`}
+          note={`${inr(o.voice.cost_inr)} · ${tokens(Math.round(o.voice.heard_s / 60))} min heard · ` +
+                `${tokens(o.voice.spoken_chars)} characters spoken · ${o.voice.users} users`} />}
       </div>
       {o.estimated_calls > 0 && <p className="hint">{o.estimated_calls} call(s) this month have estimated token counts (the
         provider returned no usage, usually because an answer was stopped).</p>}
@@ -279,10 +282,10 @@ const EMPTY_PLAN = { name: "", description: "", price: 0, currency: "INR", billi
   allowed_models: [], max_requests: 0, requests_per_minute: 20, max_concurrent: 2, max_context_tokens: 16000,
   max_output_tokens: 1200, rag_enabled: true, max_file_mb: 5, max_files_per_month: 30, allow_overage: false,
   overage_price_per_1k: 0, max_overage_tokens: 0, trial_days: 0, features: [], external_ids: {}, is_default: false,
-  is_active: true, sort_order: 10, seats: 1, ai_allowance: 0, max_overage: 0 };
+  is_active: true, sort_order: 10, seats: 1, ai_allowance: 0, max_overage: 0, voice_minutes: 0 };
 const NUM = ["price", "token_limit", "max_requests", "requests_per_minute", "max_concurrent", "max_context_tokens", "max_output_tokens",
   "max_file_mb", "max_files_per_month", "overage_price_per_1k", "max_overage_tokens", "trial_days", "sort_order", "seats",
-  "ai_allowance", "max_overage"];
+  "ai_allowance", "max_overage", "voice_minutes"];
 
 function PlanForm({ plan, models, onSaved, onCancel }) {
   const [p, setP] = useState({ ...EMPTY_PLAN, ...plan });
@@ -323,6 +326,7 @@ function PlanForm({ plan, models, onSaved, onCancel }) {
         {field("max_file_mb", "Max file size (MB)", { type: "number", min: 0 })}
         {field("max_files_per_month", "Files per period (0 = no limit)", { type: "number", min: 0 })}
         {field("trial_days", "Free trial days", { type: "number", min: 0 })}
+        {field("voice_minutes", "Voice minutes per seat per period (0 = no voice)", { type: "number", min: 0, max: 100000 })}
         {field("overage_price_per_1k", "Overage price per 1,000 tokens (₹)", { type: "number", min: 0, step: "0.01" })}
         {field("max_overage_tokens", "Overage cap in tokens (0 = none)", { type: "number", min: 0 })}
         {field("max_overage", "Overage cap per seat per period, ₹ before GST (₹ allowance plans; 0 = no overage)", { type: "number", min: 0, step: "0.01" })}

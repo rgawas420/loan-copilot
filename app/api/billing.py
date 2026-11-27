@@ -253,6 +253,7 @@ class PlanIn(BaseModel):
     seats: Optional[int] = Field(default=None, ge=1, le=1000)
     ai_allowance: Optional[float] = Field(default=None, ge=0, le=10_000_000)   # rupees of AI cost per seat per period
     max_overage: Optional[float] = Field(default=None, ge=0, le=10_000_000)    # most a seat pays for overage a period
+    voice_minutes: Optional[int] = Field(default=None, ge=0, le=100_000)      # per seat per period; 0 = no voice
 
     def values(self) -> dict:
         d = self.model_dump(exclude_none=True)
@@ -381,7 +382,7 @@ def admin_plan_update(plan_id: int, body: PlanIn, admin=Depends(admin_user)):
 
 def _plan_audit(p: dict) -> dict:
     return {k: p.get(k) for k in ("name", "price_minor", "seats", "ai_allowance_minor", "token_limit", "allow_overage",
-                                  "max_overage_minor", "is_active", "is_default", "external_ids")}
+                                  "max_overage_minor", "is_active", "is_default", "external_ids", "voice_minutes")}
 
 
 @router.get("/admin/billing/prices")

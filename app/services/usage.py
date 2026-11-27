@@ -144,6 +144,8 @@ def init_db():
         _add_columns(c, "usage_ledger", {"org_id": "INTEGER", "cached_input_tokens": "INTEGER NOT NULL DEFAULT 0",
                                          "fx_rate": "REAL", "cost_inr": "REAL"})
         _add_columns(c, "model_prices", {"cached_input_per_1m": "REAL", "per_call": "REAL"})
+        # Calls priced by quantity, not tokens (voice: audio seconds heard, characters spoken): how much, in what unit
+        _add_columns(c, "usage_ledger", {"units": "REAL", "unit": "TEXT"})
         _add_columns(c, "ai_requests", {"org_id": "INTEGER"})
         c.execute("CREATE INDEX IF NOT EXISTS usage_ledger_org ON usage_ledger(org_id, created)")
         c.execute("""CREATE TABLE IF NOT EXISTS seat_usage(subscription_id INTEGER NOT NULL, period_start TEXT NOT NULL,
@@ -482,11 +484,14 @@ def split_input(input_tokens: int, chars: Optional[Dict[str, int]]) -> Dict[str,
 def record(res: Optional[Reservation], *, provider: str, model: str, input_tokens: int, output_tokens: int,
            total_tokens: Optional[int] = None, source: str = "provider", purpose: str = "", status: str = "completed",
            breakdown: Optional[Dict[str, int]] = None, user_id: Optional[int] = None,
-           billed_to: Optional[str] = None, cached_input_tokens: int = 0) -> dict:
+           billed_to: Optional[str] = None, cached_input_tokens: int = 0, cost_usd: Optional[float] = None,
+           units: Optional[float] = None, unit: Optional[str] = None) -> dict:
     """Append one LLM call (or web search) to the ledger, with its cost in USD and in rupees at the rate used, and
     update the period and seat counters (one transaction). billed_to: who paid the provider ("plan", or "user_key" for
     the partner's own key: then the cost is only an estimate for them, and the plan's counters are left alone);
-    default: the reservation's. cached_input_tokens: the part of input_tokens the provider served from its cache."""
+    default: the reservation's. cached_input_tokens: the part of input_tokens the provider served from its cache.
+    cost_usd: a call priced by quantity rather than tokens (voice): this cost, with `units` of `unit` kept on the row;
+    it counts in the AI budget and the seat allowance like any call, and adds no tokens."""
     billed = billed_to or (res.billed_to if res else PLAN)
     input_tokens, output_tokens = max(0, int(input_tokens)), max(0, int(output_tokens))
     cached_input_tokens = min(max(0, int(cached_input_tokens or 0)), input_tokens)
@@ -495,10 +500,14 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
     parts = split_input(input_tokens, breakdown)
     alerts = []
     with transaction() as c:
-        price = price_for(c, provider, model, t)
-        ic, oc, tc = cost(price, input_tokens, output_tokens, cached_input_tokens)
+        if cost_usd is not None:              # priced by quantity: no token price applies
+            price, (ic, oc, tc) = None, (0.0, 0.0, round(max(0.0, float(cost_usd)), 8))
+            usd = tc
+        else:
+            price = price_for(c, provider, model, t)
+            ic, oc, tc = cost(price, input_tokens, output_tokens, cached_input_tokens)
+            usd = tc if price is not None else spend.unpriced_cost_usd(c, input_tokens, output_tokens)
         fx = spend.config(c)["usd_to_inr"]
-        usd = tc if price is not None else spend.unpriced_cost_usd(c, input_tokens, output_tokens)
         cost_inr = round(usd * fx, 6)
         if billed == PLAN:                    # the app's money: counted against the monthly AI budget
             alerts = spend.add(c, cost_inr, res.id if res else None)
@@ -526,8 +535,9 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
                      feature, purpose, provider, model, input_tokens, output_tokens, total_tokens, system_tokens,
                      history_tokens, context_tokens, question_tokens, other_tokens, usage_source, input_cost,
                      output_cost, total_cost, cost_currency, price_id, overage_tokens, billing_period_start,
-                     billing_period_end, request_status, created, billed_to, org_id, cached_input_tokens, fx_rate, cost_inr)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     billing_period_end, request_status, created, billed_to, org_id, cached_input_tokens, fx_rate, cost_inr,
+                     units, unit)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (res.id if res else None, res.user_id if res else user_id, sub_id,
                    res.plan.get("id") if res and res.plan else None, res.conversation_id if res else None,
                    res.message_id if res else None, res.feature if res else "system", purpose, provider, model,
@@ -535,7 +545,7 @@ def record(res: Optional[Reservation], *, provider: str, model: str, input_token
                    parts["question"], parts["other"], source, ic, oc, tc, price["currency"] if price else None,
                    price["id"] if price else None, overage, res.period_start if res else None,
                    res.period_end if res else None, status, t, billed, res.org_id if res else None,
-                   cached_input_tokens, fx, cost_inr))
+                   cached_input_tokens, fx, cost_inr, units, unit))
     spend.announce(alerts)
     return {"input_tokens": input_tokens, "output_tokens": output_tokens, "total_tokens": total, "cost": tc,
             "cost_inr": cost_inr, "cached_input_tokens": cached_input_tokens, "billed_to": billed}
@@ -793,9 +803,10 @@ PURPOSES = {"answer": "Answer", "answer_check": "Checking an answer", "query_rew
             "doc_chat_answer": "Document Chat answer",
             "explain": "Explaining a match", "grade_kb": "Checking evidence", "rewrite_query": "Search preparation",
             "recommend_from_text": "Recommendation from documents", "web_guidance": "General guidance",
-            "key_test": "Checking your API key", "": "AI call"}
+            "key_test": "Checking your API key", "speech_to_text": "Listening (voice)",
+            "text_to_speech": "Speaking (voice)", "": "AI call"}
 FEATURES = {"chat": "Question", "recommend": "Lender match", "intake": "Case description", "doc_chat": "Document Chat",
-            "system": "System"}
+            "voice": "Voice", "system": "System"}
 
 
 def history(user_id: Optional[int] = None, *, admin: bool = False, limit: int = 50, offset: int = 0,
@@ -884,7 +895,12 @@ def admin_overview() -> dict:
                                 WHERE created>=? AND billed_to='plan' GROUP BY feature ORDER BY t DESC""",
                              (month,)).fetchall()
         estimated = one("SELECT COUNT(*) FROM usage_ledger WHERE created>=? AND usage_source='estimated' AND billed_to='plan'", month)
+        voice = c.execute("""SELECT COALESCE(SUM(CASE WHEN unit='audio_s' THEN units END), 0) heard,
+                             COALESCE(SUM(CASE WHEN unit='chars' THEN units END), 0) spoken, COALESCE(SUM(total_cost), 0) cost,
+                             COUNT(*) calls, COUNT(DISTINCT user_id) users FROM usage_ledger
+                             WHERE created>=? AND feature='voice' AND billed_to='plan'""", (month,)).fetchone()
     user_count = len(users)
+    from app.services.voice import TTS_CHARS_PER_SECOND      # minutes as plans count them: heard + paid voice spoken
     return {
         "month_start": month, "usd_to_inr": fx,
         "total_users": user_count, "active_subscribers": len(paid),
@@ -909,6 +925,9 @@ def admin_overview() -> dict:
         "features": [{"feature": r["feature"], "label": FEATURES.get(r["feature"], r["feature"]), "total_tokens": r["t"],
                       "cost_inr": round(r["cost"] * fx, 2), "calls": r["calls"]} for r in features],
         "ai_budget": spend.status(),                     # the month's hard budget (IST month), alerts, unpriced models
+        "voice": {"heard_s": round(voice["heard"], 1), "spoken_chars": int(voice["spoken"]),
+                  "minutes": round((voice["heard"] + voice["spoken"] / TTS_CHARS_PER_SECOND) / 60, 1),
+                  "cost_inr": round(voice["cost"] * fx, 2), "calls": voice["calls"], "users": voice["users"]},
     }
 
 

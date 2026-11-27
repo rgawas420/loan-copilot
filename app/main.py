@@ -20,6 +20,7 @@ from app.api.routes import router
 from app.api.support import router as support_router
 from app.api.answer_quality import router as answer_quality_router
 from app.api.institutions import router as institutions_router
+from app.api.voice import router as voice_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
 from app.intelligence import rule_store
@@ -164,6 +165,7 @@ app.include_router(answer_quality_router)
 app.include_router(institutions_router)
 app.include_router(ai_rules_router)
 app.include_router(report_patterns_router)
+app.include_router(voice_router)                      # 404 on every route unless VOICE_ASSISTANT=on (app/api/voice.py)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

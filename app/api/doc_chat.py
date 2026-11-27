@@ -139,6 +139,7 @@ class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     use_plan: bool = False
     replace_last: bool = False                            # regenerate / edit: replaces the chat's last question
+    via: Literal["", "voice"] = ""                        # "voice": spoken (answer monitoring marks it)
 
 
 class RateIn(BaseModel):
@@ -286,9 +287,10 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
                                   "".join(seen["text"]), mode="doc", doc_session_id=sid, doc_message_id=seen["mid"],
                                   sources=seen["sources"], unsupported=seen["unsupported"],
                                   regenerated=body.replace_last, provider=getattr(res, "billed_to", "plan"),
-                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000))
+                                  latency_ms=int((time.monotonic() - seen["t0"]) * 1000), via=body.via)
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    from app.core.streaming import close_on_disconnect             # Stop / a voice interruption ends it cleanly
+    return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

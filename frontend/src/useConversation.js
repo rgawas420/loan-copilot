@@ -251,6 +251,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
       loan_type: e.data.case.loan_type || null,
       attachment_ids: (ask.attachments || []).map((a) => a.id), partial: continueFrom,
       conversation_id: isDraft(resolve(key)) ? null : resolve(key), message_id: msgId, use_plan: usePlan,
+      via: ask.via === "voice" ? "voice" : "",
     };
     let buf = "", timer = 0, wrote = !!continueFrom;
     const flush = () => {
@@ -301,14 +302,15 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     }
   }, [patch, updateMsg, onUsage]);
 
-  /** A typed message. mode: describe (free-text intake), answer (current question), ask (follow-up), kb. */
-  const send = useCallback(async (text, mode, attachments = []) => {
+  /** A typed (or spoken: via "voice") message. mode: describe (free-text intake), answer (current question), ask
+   *  (follow-up), kb. */
+  const send = useCallback(async (text, mode, attachments = [], { via = "" } = {}) => {
     const key = currentKey.current;
     text = text.trim();
     if (!text || !begin(key, mode === "ask" || mode === "kb" ? "stream" : mode)) return;
     const userId = uid();
     patch(key, (e) => ({ data: withMessages(e.data, { id: userId, role: "user", text, mode,
-      ...(attachments.length ? { attachments } : {}) }) }));
+      ...(attachments.length ? { attachments } : {}), ...(via === "voice" ? { via } : {}) }) }));
     if (mode === "ask" || mode === "kb") {
       const replyId = uid();
       patch(key, (e) => ({ data: withMessages(e.data, { id: replyId, role: "assistant", kind: "answer", mode,

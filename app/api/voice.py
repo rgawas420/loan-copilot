@@ -1,0 +1,90 @@
+"""Voice routes (app/services/voice.py). With VOICE_ASSISTANT off, or for an account the rollout does not include,
+every route answers 404, as if it did not exist. These routes only listen and speak: a transcript is sent by the app
+to the existing chat, questionnaire and Document Chat endpoints exactly as typed text."""
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from app.api.deps import current_user
+from app.core.config import get_settings
+from app.core.ratelimit import rate_limited
+from app.services import usage, voice
+
+router = APIRouter(prefix="/api/voice", tags=["voice"])
+
+AUDIO_TYPES = ("audio/", "video/webm", "video/mp4")      # MediaRecorder labels some audio-only recordings video/*
+
+
+def voice_user(user=Depends(current_user)):
+    if not voice.allowed(user):
+        raise HTTPException(404, "Not Found")
+    return user
+
+
+def _http(e) -> HTTPException:
+    """A refusal (VoiceError, or the plan's / budget's QuotaError) as the chats send them: {code, message}."""
+    return HTTPException(e.status, e.detail())
+
+
+@router.get("/config")
+def config(user=Depends(voice_user)):
+    """Whether voice can be used, the paid voice and its speakers, and the minutes left this period."""
+    return voice.status(user)
+
+
+@router.post("/transcribe", dependencies=[Depends(rate_limited)])
+def transcribe(file: UploadFile = File(...), seconds: float = Form(default=0, ge=0, le=3600),
+               user=Depends(voice_user)):
+    """One utterance of the partner's speech as text. The audio is not stored."""
+    ctype = (file.content_type or "").lower()
+    if not ctype.startswith(AUDIO_TYPES):
+        raise HTTPException(415, {"code": "voice_format", "message": "Send the recording as audio."})
+    limit = get_settings().voice_max_upload_kb * 1024
+    audio = file.file.read(limit + 1)
+    try:
+        return voice.transcribe(user, audio, file.filename or "speech.webm", ctype.split(";")[0], seconds)
+    except (voice.VoiceError, usage.QuotaError) as e:
+        raise _http(e)
+
+
+class SpeechIn(BaseModel):
+    text: str = Field(max_length=100_000)                    # the written answer, as shown on screen
+    start: int = Field(default=0, ge=0, le=10_000)           # "next" of the part said before; 0 = the first part
+    seconds: int = Field(default=20, ge=5, le=120)
+
+
+@router.post("/speech", dependencies=[Depends(rate_limited)])
+def speech(body: SpeechIn, user=Depends(voice_user)):
+    """The part of a written answer to say now (app/rag/speech_text.py). Plain code: no model, no cost."""
+    from app.rag.speech_text import speech as spoken
+    return spoken(body.text, body.start, body.seconds)
+
+
+class ReadbackIn(BaseModel):
+    text: str = Field(max_length=2000)                       # what the partner said (the transcript)
+    question: Dict[str, Any]                                 # the question as /api/questionnaire/next gave it
+    loan_type: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/readback", dependencies=[Depends(rate_limited)])
+def readback(body: ReadbackIn, user=Depends(voice_user)):
+    """The value a spoken answer gives, and the sentence that confirms it before it is sent. No model, no cost."""
+    from app.rag.speech_text import readback as rb
+    return rb(body.text, body.question, body.loan_type)
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)        # the service applies the provider's own limit
+    speaker: Optional[str] = Field(default=None, max_length=60)
+
+
+@router.post("/speak", dependencies=[Depends(rate_limited)])
+def speak(body: SpeakIn, user=Depends(voice_user)):
+    """MP3 of the text in the paid voice; 503 "use_browser_voice" tells the app to use the device's voice."""
+    try:
+        audio = voice.speak(user, body.text, body.speaker)
+    except (voice.VoiceError, usage.QuotaError) as e:
+        raise _http(e)
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})

@@ -280,6 +280,29 @@ function lenderRows(r, concerns) {
   return rows;
 }
 
+/** The recommendation as text for voice (/api/voice/speech makes it speakable): the status, the best fit, the
+ *  eligibility figure, the other lenders by status, red flags and what is missing: the same values this card shows,
+ *  never banker contacts or UM codes. Code only: nothing is recomputed or invented. */
+export function resultSpeechText(r) {
+  if (!r) return "";
+  const lines = [`${STATUS_TEXT[r.status] || r.status || "Result"}.`];
+  if (r.top_lender) {
+    lines.push(`${r.top_lender}${r.program ? `, ${r.program},` : ""} is the best fit for this case` +
+               (r.status === "Strong Match" ? "." : ", subject to the conditions on screen."));
+  } else if (r.message) lines.push(r.message);
+  if (r.indicative_eligibility) lines.push(`Indicative eligibility: ${r.indicative_eligibility}.`);
+  const others = (r.alternative_lenders || []).filter((a) => a.lender && a.lender !== r.top_lender);
+  if (others.length) {
+    lines.push("", "| Lender | Status |", "|---|---|",
+               ...others.map((a) => `| ${a.lender} | ${statusLabel(a.status)} |`), "");
+  }
+  if (r.red_flags?.length) lines.push("### Red flags", ...r.red_flags.map((x) => `- ${x}`));
+  const missing = (r.missing_fields || []).map(label);
+  if (missing.length) lines.push("### Missing information", ...missing.slice(0, 5).map((x) => `- ${x}`));
+  lines.push("", "Indicative only. Not a sanction. The lender makes the final decision.");
+  return lines.join("\n");
+}
+
 export default function ResultView({ result: r, isAdmin = false }) {
   const textOnly = r.evidence_source === "private_kb";
   const concerns = (r.concerns_or_deviations || []).filter((c) => !TEXT_ONLY.test(c));

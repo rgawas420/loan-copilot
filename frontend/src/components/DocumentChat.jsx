@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, streamDocChat } from "../api.js";
 import { withoutCites } from "../sources.js";
+import { useVoice } from "../voice/useVoice.js";
+import { MicButton, VoiceBar } from "../voice/VoiceControls.jsx";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
@@ -513,7 +515,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   }
 
   // replaceLast: regenerate or edit - the chat's last question and its answer are replaced (here and on the server).
-  async function send(q, { replaceLast = false } = {}) {
+  // via: "voice" when the question was spoken (answer monitoring marks it)
+  async function send(q, { replaceLast = false, via = "" } = {}) {
     const question = (q ?? text).trim();
     if (!question || streaming || waitForFiles) return;
     if (q == null) setText("");
@@ -537,6 +540,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
       await streamDocChat(id, question, {
         signal: ctrl.signal,
         replaceLast,
+        via,
         onMessage: (d) => patch(() => ({ id: d.id, files: d.files || [], verification_status: d.verification_status })),
         onCase: (c) => setLoanCase(c),
         onStatus: (s) => patch(() => ({ stage: s.text })),
@@ -596,7 +600,18 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   const hint = waitForFiles ? `Reading ${stillReading.length === 1 ? "your document" : `${stillReading.length} documents`}… you can ask once one is ready.`
     : stillReading.length ? `Still reading ${stillReading.map((f) => shortName(f.name, 28)).join(", ")}: this answer will not use ${stillReading.length === 1 ? "it" : "them"}.`
     : "";
+  // Voice (VOICE_ASSISTANT_PROMPT.md stage 6): a spoken question goes through this chat's own send, its answer is
+  // spoken once complete; while nothing is readable yet the question waits, and the partner is told so once.
+  const voiceMessages = useMemo(() => messages.map((x) => (x.role === "assistant" ? { ...x, kind: "answer" } : x)),
+    [messages]);
+  const voice = useVoice({
+    convKey: sid, messages: voiceMessages, busy: streaming || waitForFiles, send: (q) => send(q, { via: "voice" }),
+    stop: () => abortRef.current?.abort(), mode: "doc", modes: ["doc"],
+    waiting: waitForFiles ? "Still reading your document. I will ask as soon as it is ready." : null,
+  });
   const composer = (
+    <>
+    <VoiceBar voice={voice} />
     <form className={`composer doc-composer${chips.length ? " has-files" : ""}`} onSubmit={(e) => { e.preventDefault(); send(); }}
           onClick={(e) => { if (e.target === e.currentTarget) inputRef.current?.focus(); }}>
       {undo && (
@@ -684,15 +699,19 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
             </button>
           )}
         </div>
-        {streaming ? (
-          <button type="button" className="send-btn stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
-            <span className="stop-square" />
-          </button>
-        ) : (
-          <button type="submit" className="send-btn" aria-label="Send" disabled={!text.trim() || waitForFiles}><Icon name="send" size={18} /></button>
-        )}
+        <div className="composer-send">
+          <MicButton voice={voice} disabled={!chips.length} />
+          {streaming ? (
+            <button type="button" className="send-btn stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
+              <span className="stop-square" />
+            </button>
+          ) : (
+            <button type="submit" className="send-btn" aria-label="Send" disabled={!text.trim() || waitForFiles}><Icon name="send" size={18} /></button>
+          )}
+        </div>
       </div>
     </form>
+    </>
   );
 
   const dragFiles = (e) => e.dataTransfer?.types?.includes("Files");
