@@ -29,15 +29,15 @@ def _voice(monkeypatch):
         monkeypatch.setattr(s, k, v)
     calls = {"groq": 0, "sarvam_stt": 0, "sarvam_tts": 0}
 
-    def groq(audio, filename, ctype):
+    def groq(audio, filename, ctype, language=None):
         calls["groq"] += 1
         return "Net salary is 45,000 per month.", 4.2
 
-    def sarvam_stt(audio, filename, ctype):
+    def sarvam_stt(audio, filename, ctype, language=None):
         calls["sarvam_stt"] += 1
         return "Customer ka salary 50,000 hai"
 
-    def sarvam_tts(text, speaker):
+    def sarvam_tts(text, speaker, language=None):
         calls["sarvam_tts"] += 1
         calls["speaker"] = speaker
         return b"ID3fake-mp3"

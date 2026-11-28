@@ -1,5 +1,6 @@
 // Thin client for the FastAPI backend. Every function throws an Error with a readable message.
 // The login session is an HttpOnly cookie, sent automatically on same-origin requests.
+import { screenLanguage } from "./i18n.js";
 
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
@@ -32,11 +33,13 @@ const qs = (filters) => new URLSearchParams(Object.entries(filters).filter(([, v
 
 export const api = {
   health: () => request("/api/health"),
-  next: (caseData) => request("/api/questionnaire/next", { body: { case: caseData } }),
+  // language (MULTILINGUAL): the screens' (hi / mr); the server also follows an answer typed in Hindi or Marathi
+  next: (caseData) => request("/api/questionnaire/next", { body: { case: caseData, language: screenLanguage() } }),
   loanChecklist: (caseData) => request("/api/checklist", { body: { case: caseData } }),
   // confirm: the partner checked an unusual answer (422 code "confirm_answer") and sends it again
   answer: (caseData, key, value, confirm = false) =>
-    request("/api/questionnaire/answer", { body: { case: caseData, key, value: String(value), confirm } }),
+    request("/api/questionnaire/answer", { body: { case: caseData, key, value: String(value), confirm,
+                                                   language: screenLanguage() } }),
   intake: (caseData, text, conversationId, usePlan = false) =>
     request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null, use_plan: usePlan } }),
   // a chat loan case's details into the case sheet (the questionnaire checks them; existing answers are kept)
@@ -453,24 +456,31 @@ export const api = {
   // voice (app/api/voice.py): 404 when VOICE_ASSISTANT is off for this account. A transcript is then sent through
   // the chat's own endpoints, exactly like typed text.
   voiceConfig: () => request("/api/voice/config"),
-  voiceTranscribe: (blob, seconds) => {
+  // language (MULTILINGUAL): the chat's language ("hi", "hi-latn", "mr", "mr-latn"; null = English)
+  voiceTranscribe: (blob, seconds, language = null) => {
     const fd = new FormData();
     const ext = /mp4/.test(blob.type) ? "m4a" : /ogg/.test(blob.type) ? "ogg" : "webm";
     fd.append("file", blob, `speech.${ext}`);
     fd.append("seconds", String(Math.round(seconds * 10) / 10));
+    if (language) fd.append("language", language);
     return request("/api/voice/transcribe", { body: fd });
   },
-  voiceSpeech: (text, start = 0, seconds = 20) => request("/api/voice/speech", { body: { text, start, seconds } }),
-  voiceReadback: (text, question, loanType) =>
-    request("/api/voice/readback", { body: { text, question, loan_type: loanType || null } }),
+  voiceSpeech: (text, start = 0, seconds = 20, language = null) =>
+    request("/api/voice/speech", { body: { text, start, seconds, language } }),
+  voiceReadback: (text, question, loanType, language = null) =>
+    request("/api/voice/readback", { body: { text, question, loan_type: loanType || null, language } }),
+  // the account's language preference and, with conversation_id, the chat's language (app/api/multilingual.py)
+  setLanguage: (language) => request("/api/language", { method: "PUT", body: { language } }),
+  language: (conversationId) =>
+    request(`/api/language${conversationId ? `?conversation_id=${encodeURIComponent(conversationId)}` : ""}`),
 };
 
 /** The paid voice's MP3 for one piece of text (a Blob). Throws code "use_browser_voice" when the device's own voice
  *  should be used instead. */
-export async function voiceSpeak(text, speaker, signal) {
+export async function voiceSpeak(text, speaker, signal, language = null) {
   const res = await fetch("/api/voice/speak", {
     method: "POST", credentials: "same-origin", signal, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, speaker: speaker || null }),
+    body: JSON.stringify({ text, speaker: speaker || null, language }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

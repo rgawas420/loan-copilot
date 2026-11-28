@@ -19,20 +19,14 @@ import { api } from "../api.js";
 import { resultSpeechText } from "../components/ResultView.jsx";
 import { VoiceInput, voiceSupported } from "./input.js";
 import { VoiceOutput } from "./output.js";
+import { MORE, NO, STOP, YES, phrase } from "./phrases.js";
 
 let configCache = null;                    // one /api/voice/config per page load (null: not asked yet)
 
-const STOP = /^(stop|stop it|bas|chup|ruko?|enough)[.!]?$/i;
-const MORE = /^(more|say more|tell me more|continue|go on|aur|aur batao|aage|aage batao)[.!]?$/i;
-const YES = /^(yes|yeah|yep|yup|correct|right|that'?s right|haan|haa|han|ha|ji|ji haan|haan ji|theek hai|thik hai|ok|okay|sahi|sahi hai|bilkul)\b[\s.,!]*(correct|hai|ji)?[.!]?$/i;
-const NO = /^(no|nope|nahi|nahin|na|galat|wrong|not correct|incorrect)\b[\s.,!]*/i;
 const FIND = /\b(find (suitable )?(banks?|lenders?)|(suitable )?(banks?|lenders?) (dikhao|batao|dhundo)|search (the )?(banks?|lenders?))\b/i;
-const SCRIPT = "I could not read that clearly. Say it again, or type it.";
-const AGAIN = "Okay. Say it again.";
-const ON_SCREEN = "The answer is on screen.";
-const MULTI = "Tick the ones that apply on screen, then select Done.";
 // While an answer is written and its figures checked (5-11 s measured in stage 4), short spoken cues: at most two.
-const CUES = [[2000, "One moment."], [10000, "Still checking the figures."]];
+// Everything voice says itself is in the chat's language (phrases.js; MULTILINGUAL Stage 6).
+const CUES = [[2000, "oneMoment"], [10000, "checking"]];
 const SILENCE_S = 0.85;                    // input.js SILENCE_MS: the speech ended this long before the recording did
 const debug = () => { try { return localStorage.getItem("voiceDebug") === "1"; } catch { return false; } };
 const REFUSED = {                           // a refusal ends voice; the partner keeps typing
@@ -40,22 +34,23 @@ const REFUSED = {                           // a refusal ends voice; the partner
   seat_not_covered: true,
 };
 
-function optionsText(q) {
+function optionsText(q, lang) {
   if (!q?.options?.length) return "";
-  if (q.kind === "multi") return ` ${MULTI}`;
-  if (q.options.length > 6) return " Pick one of the options on screen, or say it.";
-  const o = q.options;
-  return ` Options: ${o.length > 1 ? `${o.slice(0, -1).join(", ")} or ${o.at(-1)}` : o[0]}.`;
+  if (q.kind === "multi") return ` ${phrase("multi", lang)}`;
+  if (q.options.length > 6) return ` ${phrase("pickOne", lang)}`;
+  const o = q.option_labels?.length === q.options.length ? q.option_labels : q.options;   // the words shown
+  const list = o.length > 1 ? `${o.slice(0, -1).join(", ")} ${phrase("or", lang)} ${o.at(-1)}` : o[0];
+  return ` ${phrase("options", lang)} ${list}.`;
 }
 
 /** What a finished assistant message says, as text for /api/voice/speech (null: nothing to say). question: the
  *  open question now (its options are spoken with it). */
-function spokenOf(m, question) {
+function spokenOf(m, question, lang) {
   if (m.role !== "assistant" || m.streaming) return null;
   if (m.kind === "answer") return m.stopped ? null : m.error || m.text || null;
   if (m.kind === "result") return resultSpeechText(m.result);
-  if (m.kind === "question") return m.text ? m.text + (question?.key === m.key ? optionsText(question) : "") : null;
-  if (m.kind === "error" && m.confirm) return `${m.text} Say yes if it is correct, or say the right answer.`;
+  if (m.kind === "question") return m.text ? m.text + (question?.key === m.key ? optionsText(question, lang) : "") : null;
+  if (m.kind === "error" && m.confirm) return `${m.text} ${phrase("sayYes", lang)}`;
   if (m.kind === "note" || m.kind === "error") return m.text || null;
   return null;
 }
@@ -63,8 +58,9 @@ function spokenOf(m, question) {
 /** The chat's own (useConversation): messages, busy, send(text, mode), stop(), choose(value) for the open question,
  *  confirmAnswer(value) for "please check this answer", find() and canFind for "Find suitable banks". question: the
  *  open question; loanType: the case's; mode: the composer's mode now; modes: those voice may be used in. */
-export function useVoice({ convKey, messages, busy, send, stop, choose, confirmAnswer, find, canFind, question, loanType,
-                           mode, modes, waiting }) {
+export function useVoice({ convKey, langKey, messages, busy, send, stop, choose, confirmAnswer, find, canFind, question,
+                           loanType, mode, modes, waiting }) {
+  // langKey: the chat as /api/language knows it (New Chat: its id; Document Chat: "doc:<session id>")
   // waiting: why the chat cannot take a question yet (Document Chat: "still reading your document"); said once while
   // what the partner asked is held, and the question goes as soon as it can
   const [config, setConfig] = useState(configCache);
@@ -91,6 +87,17 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
   const waitSaid = useRef(false);
   useEffect(() => { if (!waiting) waitSaid.current = false; }, [waiting]);
   const timing = useRef(null);                         // this turn: end of speech, text, sent (performance.now())
+  // the chat's language (MULTILINGUAL): asked again after each answer, since a message can change it
+  const lang = useRef(null);
+  useEffect(() => {
+    if (!on || busy || !langKey || String(langKey).startsWith("draft:")) return;
+    api.language(langKey).then((r) => {
+      const conv = r?.available ? r.conversation?.language : null;
+      const pref = r?.available && ["hi", "mr"].includes(r.preference) ? r.preference : null;
+      lang.current = conv && conv !== "en" ? conv : (conv === "en" ? null : pref);
+      output.current?.setLang(lang.current);
+    }).catch(() => {});
+  }, [on, busy, langKey, messages.length]);
 
   useEffect(() => {
     if (configCache !== null) return;
@@ -133,13 +140,13 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
     const t = turn.current;
     let part = null;
     for (let tries = 0; !part && tries < 2; tries += 1) {
-      try { part = await api.voiceSpeech(md, start, 20); } catch (err) {
+      try { part = await api.voiceSpeech(md, start, 20, lang.current); } catch (err) {
         if (err.status !== 429 || tries) break;        // too many requests a minute: once more after a pause
         await new Promise((r) => { setTimeout(r, 2000); });
       }
     }
     if (t !== turn.current) return;                    // the partner started talking meanwhile
-    if (!part) { await sayText(ON_SCREEN); return; }   // never silent: the answer itself is on screen
+    if (!part) { await sayText(phrase("onScreen", lang.current)); return; }   // never silent: the answer itself is on screen
     more.current = part.more ? { md, next: part.next } : null;
     await sayText(part.text);
   }, [sayText]);
@@ -161,7 +168,7 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
     if (msgs.length <= spokenUpTo.current) return;
     const fresh = msgs.slice(spokenUpTo.current);
     spokenUpTo.current = msgs.length;
-    const md = fresh.map((m) => spokenOf(m, q)).filter(Boolean).join("\n\n");
+    const md = fresh.map((m) => spokenOf(m, q, lang.current)).filter(Boolean).join("\n\n");
     if (md) speakFrom(md, 0);
     else setState((st) => (st === "thinking" ? "listening" : st));   // e.g. a stopped answer while the partner talks
   }, [speakFrom]);
@@ -183,8 +190,9 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
   // Waiting for an answer: short cues, so silence is not mistaken for a dead line. The answer stops a cue (say()).
   useEffect(() => {
     if (!on || state !== "thinking") return undefined;
-    const timers = CUES.map(([ms, text]) => setTimeout(async () => {
+    const timers = CUES.map(([ms, key]) => setTimeout(async () => {
       if (live.current.state !== "thinking" || !output.current || live.current.waiting) return;
+      const text = phrase(key, lang.current);
       const t = turn.current;                          // anything said after this (the answer) is a newer turn
       input.current?.setStrict(true);
       setSaying(text);                                 // captions show the cue too
@@ -224,7 +232,7 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
   /** No to a read-back: ask again. */
   const reject = useCallback(async () => {
     awaiting.current = null;
-    await sayText(AGAIN);
+    await sayText(phrase("again", lang.current));
   }, [sayText]);
 
   /** What the partner said, after the commands: read back what needs it, then act. */
@@ -232,9 +240,9 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
     const L = live.current;
     const q = L.mode === "answer" ? L.question : null;
     if (q) {
-      if (q.kind === "multi") { await sayText(MULTI); return; }
-      const r = await api.voiceReadback(text, q, L.loanType);
-      if (r.problem || r.value == null) { await sayText(r.say || SCRIPT); return; }
+      if (q.kind === "multi") { await sayText(phrase("multi", lang.current)); return; }
+      const r = await api.voiceReadback(text, q, L.loanType, lang.current);
+      if (r.problem || r.value == null) { await sayText(r.say || phrase("script", lang.current)); return; }
       const act = ({ choose: ch }) => ch(r.value);     // the same as typing it or tapping its chip
       if (!r.confirm) { queue(act); return; }
       awaiting.current = { act };
@@ -243,7 +251,7 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
       return;
     }
     const m = L.mode;
-    const r = await api.voiceReadback(text, { kind: "sentence" });
+    const r = await api.voiceReadback(text, { kind: "sentence" }, null, lang.current);
     const act = ({ send: s }) => s(r.value, m, [], { via: "voice" });
     if (!r.confirm) { queue(act); return; }
     awaiting.current = { act };
@@ -256,11 +264,15 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
     setState("transcribing");
     timing.current = { end: performance.now() - SILENCE_S * 1000 };
     try {
-      const r = await api.voiceTranscribe(blob, seconds);
+      const r = await api.voiceTranscribe(blob, seconds, lang.current);
       timing.current.text = performance.now();
       setLeft((l) => (l == null ? l : Math.max(0, l - (r.seconds || 0))));
       let text = (r.text || "").trim();
-      if (r.warning === "script") { setCaption(""); await sayText(SCRIPT, awaiting.current ? "confirming" : "listening"); return; }
+      if (r.warning === "script") {
+        setCaption("");
+        await sayText(phrase("script", lang.current), awaiting.current ? "confirming" : "listening");
+        return;
+      }
       if (!text) { setState(awaiting.current ? "confirming" : "listening"); return; }
       setCaption(text);
       if (STOP.test(text)) { output.current?.stop(); setState(awaiting.current ? "confirming" : "listening"); return; }
@@ -271,7 +283,7 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
         awaiting.current = null;
         if (no) {
           text = text.slice(no[0].length).trim();      // "no, 45 lakh": the correction itself
-          if (!text) { await sayText(AGAIN); return; }
+          if (!text) { await sayText(phrase("again", lang.current)); return; }
         }
       } else if (YES.test(text)) {                     // "yes" to the questionnaire's "please check this answer"
         const last = live.current.messages.at(-1);
@@ -296,7 +308,7 @@ export function useVoice({ convKey, messages, busy, send, stop, choose, confirmA
     if (!allowed || on) return;
     setError("");
     if (config && config.in_plan === false) { setError("Voice is not included in your plan."); return; }
-    const out = new VoiceOutput({ premium: !!config?.premium_voice, speaker: config?.default_speaker });
+    const out = new VoiceOutput({ premium: !!config?.premium_voice, speaker: config?.default_speaker, lang: lang.current });
     out.unlock();                                      // inside the tap: sound may play later
     output.current = out;
     const inp = new VoiceInput({ onSpeechStart, onUtterance, maxSeconds: config?.max_seconds || 60, auto: handsFree,

@@ -42,6 +42,14 @@ LOAN_TERMS = ["CIBIL", "FOIR", "EMI", "LAP", "LTV", "ABB", "DSCR", "lakh", "cror
               "top-up", "salaried", "self-employed", "proprietorship", "ITR", "GST", "home loan", "Bajaj"]
 WHISPER_PROMPT = ("Indian loan conversation, English and Hinglish in Roman script. Amounts are in rupees: lakh, "
                   "crore, hazaar. Terms: " + ", ".join(LOAN_TERMS) + ".")
+# MULTILINGUAL Stage 6: a chat in Hindi or Marathi (Devanagari) is heard in that language, so the transcript comes back
+# in Devanagari; a chat in English letters (English, Hinglish, Marathi-English) is heard as before (Roman script).
+WHISPER_LANGUAGE = {"hi": "hi", "mr": "mr"}
+WHISPER_PROMPTS = {
+    "hi": "भारतीय लोन की बातचीत। रकम रुपये में: लाख, करोड़, हज़ार। शब्द: EMI, CIBIL, ROI, FOIR, LTV, LAP, ITR, GST।",
+    "mr": "भारतीय कर्जाबद्दल संभाषण. रक्कम रुपयांमध्ये: लाख, कोटी, हजार. शब्द: EMI, CIBIL, ROI, FOIR, LTV, LAP, ITR, GST.",
+}
+SARVAM_LANGUAGE = {"hi": "hi-IN", "mr": "mr-IN"}
 
 
 class VoiceError(Exception):
@@ -172,8 +180,9 @@ def _client() -> httpx.Client:
     return _http
 
 
-def groq_transcribe(audio: bytes, filename: str, content_type: str) -> tuple:
-    """(text, seconds) from Groq Whisper; seconds is the audio's length as Groq measured it."""
+def groq_transcribe(audio: bytes, filename: str, content_type: str, language: Optional[str] = None) -> tuple:
+    """(text, seconds) from Groq Whisper; seconds is the audio's length as Groq measured it. language: the chat's
+    (MULTILINGUAL): Hindi / Marathi chats are heard in that language."""
     s = get_settings()
     key = _groq_key()
     if not key:
@@ -181,35 +190,39 @@ def groq_transcribe(audio: bytes, filename: str, content_type: str) -> tuple:
     r = _client().post(s.voice_groq_base_url.rstrip("/") + "/audio/transcriptions",
                    headers={"Authorization": f"Bearer {key}"},
                    files={"file": (filename, audio, content_type)},
-                   data={"model": s.voice_stt_model, "language": "en", "prompt": WHISPER_PROMPT,
+                   data={"model": s.voice_stt_model, "language": WHISPER_LANGUAGE.get(language or "", "en"),
+                         "prompt": WHISPER_PROMPTS.get(language or "", WHISPER_PROMPT),
                          "response_format": "verbose_json", "temperature": "0"})
     r.raise_for_status()
     body = r.json()
     return (body.get("text") or "").strip(), float(body.get("duration") or 0)
 
 
-def sarvam_transcribe(audio: bytes, filename: str, content_type: str) -> str:
-    """Text from Sarvam speech to text (saaras:v4, Roman-script output). Sarvam does not return the length."""
+def sarvam_transcribe(audio: bytes, filename: str, content_type: str, language: Optional[str] = None) -> str:
+    """Text from Sarvam speech to text (saaras:v4): Devanagari for a Hindi / Marathi chat, Roman script otherwise.
+    Sarvam does not return the length."""
     s = get_settings()
     if not s.sarvam_api_key:
         raise RuntimeError("no Sarvam key")
     r = _client().post("https://api.sarvam.ai/speech-to-text",
                    headers={"api-subscription-key": s.sarvam_api_key},
                    files={"file": (filename, audio, content_type)},
-                   data={"model": "saaras:v4", "mode": "translit", "language_code": "unknown",
+                   data={"model": "saaras:v4", "mode": "transcribe" if language in SARVAM_LANGUAGE else "translit",
+                         "language_code": SARVAM_LANGUAGE.get(language or "", "unknown"),
                          "keyterms": json.dumps(LOAN_TERMS)})
     r.raise_for_status()
     return (r.json().get("transcript") or "").strip()
 
 
-def sarvam_speak(text: str, speaker: str) -> bytes:
-    """MP3 audio of the text from Sarvam Bulbul."""
+def sarvam_speak(text: str, speaker: str, language: Optional[str] = None) -> bytes:
+    """MP3 audio of the text from Sarvam Bulbul, in the chat's language (hi-IN / mr-IN; en-IN otherwise)."""
     s = get_settings()
     if not s.sarvam_api_key:
         raise RuntimeError("no Sarvam key")
     r = _client().post("https://api.sarvam.ai/text-to-speech",
                    headers={"api-subscription-key": s.sarvam_api_key},
-                   json={"text": text, "language_code": "en-IN", "speaker": speaker, "model": s.voice_tts_model,
+                   json={"text": text, "language_code": SARVAM_LANGUAGE.get(language or "", "en-IN"),
+                         "speaker": speaker, "model": s.voice_tts_model,
                          "output_audio_codec": "mp3", "pace": 1.0})
     r.raise_for_status()
     audios = r.json().get("audios") or []
@@ -234,7 +247,8 @@ def _stt_worst_inr(seconds: float) -> float:
     return max(groq, sarvam)
 
 
-def transcribe(user: dict, audio: bytes, filename: str, content_type: str, client_seconds: float) -> dict:
+def transcribe(user: dict, audio: bytes, filename: str, content_type: str, client_seconds: float,
+               language: Optional[str] = None) -> dict:
     """The partner's speech as text: {"text", "seconds", "provider"}. client_seconds (what the browser recorded) is
     used only where the provider does not measure the length (Sarvam), clamped to the allowed maximum."""
     s = get_settings()
@@ -247,9 +261,9 @@ def transcribe(user: dict, audio: bytes, filename: str, content_type: str, clien
     for provider in _stt_order():
         try:                                      # only the provider call: a recording error must not re-bill
             if provider == "groq":
-                text, measured = groq_transcribe(audio, filename, content_type)
+                text, measured = groq_transcribe(audio, filename, content_type, language)
             else:
-                text, measured = sarvam_transcribe(audio, filename, content_type), 0.0
+                text, measured = sarvam_transcribe(audio, filename, content_type, language), 0.0
         except Exception as e:                    # the next provider, if any; never the audio or the text in logs
             log.warning("Voice: speech to text failed on %s (%s)", provider, type(e).__name__)
             continue
@@ -261,7 +275,8 @@ def transcribe(user: dict, audio: bytes, filename: str, content_type: str, clien
             _record(ticket, "speech_to_text", "sarvam", "saaras:v4",
                     seconds / 3600 * s.voice_sarvam_stt_inr_per_hour / _fx(), seconds, STT_UNIT)
         from app.rag.speech_text import clean_transcript
-        text, warning = clean_transcript(text)       # "$" dropped; "script" when it came back in Devanagari / Urdu
+        # "$" dropped; "script" for a script the app cannot read (Urdu ...; Devanagari unless MULTILINGUAL is on)
+        text, warning = clean_transcript(text, devanagari=language is not None)
         return {"text": text, "seconds": round(seconds, 1), "provider": provider, "warning": warning}
     raise VoiceError(503, "voice_unavailable", UNAVAILABLE)
 
@@ -270,7 +285,7 @@ def _browser_voice() -> VoiceError:
     return VoiceError(503, "use_browser_voice", "Use the device's own voice.")
 
 
-def speak(user: dict, text: str, speaker: Optional[str] = None) -> bytes:
+def speak(user: dict, text: str, speaker: Optional[str] = None, language: Optional[str] = None) -> bytes:
     """MP3 audio of the text in the paid voice. VoiceError "use_browser_voice" when the paid voice is not set up or
     fails: the app then speaks with the device's own voice (no cost, no minutes)."""
     s = get_settings()
@@ -288,7 +303,7 @@ def speak(user: dict, text: str, speaker: Optional[str] = None) -> bytes:
     cost_inr = len(text) / 10_000 * s.voice_sarvam_tts_inr_per_10k_chars
     ticket = admit(user, cost_inr)
     try:
-        audio = sarvam_speak(text, speaker)
+        audio = sarvam_speak(text, speaker, language)
     except Exception as e:
         log.warning("Voice: text to speech failed on sarvam (%s)", type(e).__name__)
         raise _browser_voice()

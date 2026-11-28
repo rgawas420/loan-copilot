@@ -6,6 +6,7 @@ import ChatView from "./components/ChatView.jsx";
 import Icon from "./components/Icon.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
+import { setPreference, useLanguage } from "./i18n.js";
 
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
@@ -90,6 +91,11 @@ function MonitoringNotice() {
 const byUpdated = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updated || "").localeCompare(a.updated || "");
 
 function Workspace({ user, onLogout }) {
+  useLanguage();                                      // every screen re-renders when the language changes
+  useEffect(() => {                                   // the account's preference (another device may have set it)
+    api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
+      .catch(() => {});
+  }, []);
   const [route, setRoute] = useState(parseRoute);
   const [conversations, setConversations] = useState([]);
   const [listLoading, setListLoading] = useState(true);

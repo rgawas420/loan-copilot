@@ -29,17 +29,22 @@ function pieces(text) {
   return out;
 }
 
-function deviceVoice() {
+/** The device voice for the language: Hindi text a hi-IN voice, Marathi an mr-IN voice; text in English letters
+ *  (English, Hinglish, Marathi-English) an Indian-English voice. null when the device has none: for Marathi then
+ *  captions only (MULTILINGUAL_AUDIT.md decision 6), never an English voice reading Devanagari. */
+export function deviceVoice(lang = null) {
   const voices = window.speechSynthesis?.getVoices?.() || [];
   const by = (re) => voices.find((v) => re.test(v.lang) && /female|heera|veena|neerja|swara|kalpana|zira|samantha/i.test(v.name))
     || voices.find((v) => re.test(v.lang));
+  if (lang === "hi") return by(/^hi[-_]?/i);
+  if (lang === "mr") return by(/^mr[-_]?/i);
   return by(/^en[-_]IN/i) || by(/^en[-_]GB/i) || by(/^en/i) || null;
 }
 
 export class VoiceOutput {
   /** premium: the server's paid voice is on; speaker: the partner's choice. onSpeaking(bool): for the screen. */
-  constructor({ premium = false, speaker = null, onSpeaking } = {}) {
-    Object.assign(this, { premium, speaker, onSpeaking });
+  constructor({ premium = false, speaker = null, onSpeaking, lang = null } = {}) {
+    Object.assign(this, { premium, speaker, onSpeaking, lang });
     this.audio = null; this.ctrl = null; this.run = 0; this.unlocked = false;
   }
 
@@ -55,6 +60,9 @@ export class VoiceOutput {
     } catch { this.el = null; }
     try { window.speechSynthesis?.speak(new SpeechSynthesisUtterance("")); } catch { /* no device voice */ }
   }
+
+  /** The chat's language changed (MULTILINGUAL): the voice to use from now on. */
+  setLang(lang) { this.lang = lang || null; }
 
   /** Say the text; resolves when it has been said or stop() was called. */
   async say(text) {
@@ -89,7 +97,7 @@ export class VoiceOutput {
     this.cues = this.cues || new Map();
     if (this.premium) {
       try {
-        if (!this.cues.has(text)) this.cues.set(text, await voiceSpeak(text, this.speaker));
+        if (!this.cues.has(text)) this.cues.set(text, await voiceSpeak(text, this.speaker, undefined, this.lang));
         if (run === this.run) await this.play(this.cues.get(text), run);
         return;
       } catch { /* the device's voice below */ }
@@ -99,7 +107,7 @@ export class VoiceOutput {
 
   fetch(text) {
     this.ctrl = this.ctrl && !this.ctrl.signal.aborted ? this.ctrl : new AbortController();
-    return voiceSpeak(text, this.speaker, this.ctrl.signal);
+    return voiceSpeak(text, this.speaker, this.ctrl.signal, this.lang);
   }
 
   play(blob, run) {
@@ -124,9 +132,13 @@ export class VoiceOutput {
     return new Promise((resolve) => {
       const synth = window.speechSynthesis;
       if (!synth || run !== this.run) { resolve(); return; }
+      const v = deviceVoice(this.lang);
+      if (!v && /[\u0900-\u097F]/.test(text)) {      // Devanagari and no voice for it: the captions carry it
+        setTimeout(resolve, 1200 + text.length * 60);
+        return;
+      }
       const u = new SpeechSynthesisUtterance(text);
-      const v = deviceVoice();
-      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-IN";
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = this.lang === "hi" ? "hi-IN" : "en-IN";
       u.rate = 1.0;
       // some browsers never report the end (or a headless one never speaks): resolve after the time it should take
       const safety = setTimeout(() => { done(); }, 2500 + text.length * 90);

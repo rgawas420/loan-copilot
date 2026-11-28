@@ -199,14 +199,15 @@ def _sentences(markdown: str) -> List[Tuple[str, bool]]:
         if not text:
             continue
         in_red = bool(_RED.search(heading))          # every line under a red-flags heading is kept (the heading too)
-        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9₹])", text):
+        for sent in re.split(r"(?<=[.!?।])\s+(?=[A-Z0-9₹\u0900-\u097F])", text):
             sent = sent.strip()
             if sent:
-                out.append((sent if sent[-1] in ".!?" else sent + ".", in_red or bool(_KEEP.search(sent))))
+                end = "" if sent[-1] in ".!?।" else ("।" if re.search(r"[\u0900-\u097F]", sent) else ".")
+                out.append((sent + end, in_red or bool(_KEEP.search(sent))))
     return out
 
 
-def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS) -> dict:
+def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS, lang: Optional[str] = None) -> dict:
     """The part of the answer to say now: {"text", "more", "next", "total"}. start = the "next" of the previous part
     (0 for the first). The first part also says every must-keep sentence the cut left out, and the disclaimer once
     when the answer carries it; later parts do not repeat them."""
@@ -228,18 +229,50 @@ def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS) -> dic
         taken.append(DISCLAIMER)
     if more:
         taken.append(MORE)
-    return {"text": " ".join(dict.fromkeys(taken)), "more": more, "next": j, "total": len(items)}
+    return {"text": spoken_in(" ".join(dict.fromkeys(taken)), lang), "more": more, "next": j, "total": len(items)}
+
+
+# the words the speakable text adds ("rupees", "percent" ...) as a Hindi / Marathi voice says them (MULTILINGUAL)
+_SPOKEN_WORDS = {
+    "hi": [("rupees", "रुपये"), ("percent", "प्रतिशत"), ("lakh", "लाख"), ("crore", "करोड़"), ("thousand", "हज़ार"),
+           ("a year", "सालाना"), ("a month", "महीना"), ("times", "गुना"), ("at least", "कम से कम"), ("up to", "तक"),
+           ("about", "लगभग"), ("the number on screen", "स्क्रीन पर दिया नंबर"),
+           ("years", "साल"), ("months", "महीने")],
+    "mr": [("rupees", "रुपये"), ("percent", "टक्के"), ("lakh", "लाख"), ("crore", "कोटी"), ("thousand", "हजार"),
+           ("a year", "वार्षिक"), ("a month", "महिना"), ("times", "पट"), ("at least", "किमान"), ("up to", "पर्यंत"),
+           ("about", "सुमारे"), ("the number on screen", "स्क्रीनवरील नंबर"),
+           ("years", "वर्षे"), ("months", "महिने")],
+    "hi-latn": [("rupees", "rupaye"), ("the number on screen", "screen par diya number"), ("years", "saal")],
+    "mr-latn": [("rupees", "rupaye"), ("the number on screen", "screen varil number"), ("years", "varshe")],
+}
+
+
+def spoken_in(text: str, lang: Optional[str]) -> str:
+    """The speakable text in the chat's language: the app's own sentences from the catalogue (app/rag/localise.py),
+    then the words this module adds. English (None) unchanged."""
+    if not lang:
+        return text
+    from app.rag.localise import localise
+    out = localise(text, lang)
+    for en, word in _SPOKEN_WORDS.get(lang, []):
+        out = re.sub(rf"(?<![A-Za-z]){re.escape(en)}(?![A-Za-z])", word, out)
+    return out
 
 
 # ------------------------------------------------------------------ what the partner said
-def clean_transcript(text: str) -> Tuple[str, Optional[str]]:
-    """(text to use, warning or None). "script": the speech came back in a script the app cannot read (Devanagari,
-    Urdu...): ask the partner to say it again or type it, rather than send it on."""
+def clean_transcript(text: str, devanagari: bool = False) -> Tuple[str, Optional[str]]:
+    """(text to use, warning or None). "script": the speech came back in a script the app cannot read (Urdu ...;
+    Devanagari too unless devanagari=True, a Hindi / Marathi chat with MULTILINGUAL on): ask the partner to say it
+    again or type it, rather than send it on."""
     t = (text or "").strip()
+    if devanagari:
+        from app.rag.indic_numbers import ascii_digits
+        t = ascii_digits(t)                       # "४११००१" -> "411001": read back and sent as the app reads it
     t = re.sub(r"\$\s?(?=\d)", "", t)
     t = re.sub(r"(?<=\d)\s?(?:USD|dollars?)\b", "", t, flags=re.I)
     t = re.sub(r"\s+", " ", t).strip()
-    return t, ("script" if _NON_ROMAN.search(t) else None)
+    other = _NON_ROMAN.search(re.sub(r"[\u0900-\u097F]", "", t) if devanagari else t)
+    return t, ("script" if other else None)
 
 
 _DK = re.compile(r"\b(don'?t know|do not know|not sure|no idea|pata nahi|pata nahin|maloom nahi|malum nahi)\b", re.I)
@@ -248,11 +281,20 @@ _UNITS = {"age": "years", "years": "years", "months": "months", "months_long": "
 UNCLEAR = "I did not catch that. Say it again, or type it."
 
 
-def readback(text: str, question: dict, loan_type: Optional[str] = None) -> dict:
+def readback(text: str, question: dict, loan_type: Optional[str] = None, lang: Optional[str] = None) -> dict:
+    """As _readback, with what is said in the chat's language (MULTILINGUAL Stage 6). lang: the chat's language when
+    MULTILINGUAL is on (then a transcript in Devanagari is read too); None = English, as before."""
+    out = _readback(text, question, loan_type, lang)
+    if lang and out.get("say"):
+        out["say"] = spoken_in(out["say"], lang)
+    return out
+
+
+def _readback(text: str, question: dict, loan_type: Optional[str] = None, lang: Optional[str] = None) -> dict:
     """A spoken answer to one questionnaire question (the payload of /api/questionnaire/next: key, kind, options).
     {"value": what to send to /api/questionnaire/answer, "say": what to say before sending, "confirm": whether to
     wait for a yes first, "problem": None or "unclear" / "script"}. The server's own checks run after the yes."""
-    t, warning = clean_transcript(text)
+    t, warning = clean_transcript(text, devanagari=lang is not None)
     if warning:
         return {"value": None, "say": "I could not read that clearly. Say it again, or type it.", "confirm": False,
                 "problem": "script"}
@@ -266,9 +308,11 @@ def readback(text: str, question: dict, loan_type: Optional[str] = None) -> dict
                 "problem": None}
     if kind in ("choice", "multi", "text"):
         return {"value": t, "say": "", "confirm": False, "problem": None}    # words, shown on screen; checked by the server
-    if kind.endswith("_dk") and _DK.search(t):
+    from app.rag.indic_words import answer_kind
+    said_kind = answer_kind(t)                       # "माहित नाही", "चेक नाही केला" (MULTILINGUAL)
+    if kind.endswith("_dk") and (_DK.search(t) or said_kind == "dont_know"):
         return {"value": "Do Not Know", "say": "I heard: do not know. Correct?", "confirm": True, "problem": None}
-    if kind == "cibil" and _NOT_CHECKED.search(t):
+    if kind == "cibil" and (_NOT_CHECKED.search(t) or said_kind == "not_checked"):
         return {"value": "Not Checked", "say": "I heard: CIBIL not checked. Correct?", "confirm": True, "problem": None}
     if kind in ("pin", "mobile"):
         digits = re.sub(r"\D", "", t)

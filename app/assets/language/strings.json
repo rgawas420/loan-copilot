@@ -786,6 +786,206 @@
    "mr": "बँकर्सचे संपर्क स्क्रीनवर आहेत.",
    "mr-latn": "Bankers che contact screen var aahet.",
    "status": "draft"
+  },
+  {
+   "en": "REPORT STATUS:",
+   "hi": "रिपोर्ट की स्थिति:",
+   "hi-latn": "Report status:",
+   "mr": "अहवालाची स्थिती:",
+   "mr-latn": "Report status:",
+   "status": "draft"
+  },
+  {
+   "en": "AI-generated analysis of the uploaded documents. Not a credit approval. Verify the figures against the source documents before sharing or relying on them.",
+   "hi": "अपलोड किए गए दस्तावेज़ों का AI से बना विश्लेषण। यह क्रेडिट मंज़ूरी नहीं है। साझा करने या भरोसा करने से पहले आंकड़े मूल दस्तावेज़ों से मिलाएँ।",
+   "hi-latn": "Upload kiye gaye documents ka AI analysis. Yeh credit approval nahi hai. Share karne ya bharosa karne se pehle figures original documents se milaiye.",
+   "mr": "अपलोड केलेल्या कागदपत्रांचे AI ने केलेले विश्लेषण. ही क्रेडिट मंजुरी नाही. शेअर करण्याआधी किंवा विश्वास ठेवण्याआधी आकडे मूळ कागदपत्रांशी जुळवा.",
+   "mr-latn": "Upload kelelya documents che AI analysis. Hi credit approval nahi. Share karnyaadhi kinva vishwas thevnyaadhi figures mool documents shi julva.",
+   "status": "draft"
+  },
+  {
+   "en": "Report details",
+   "hi": "रिपोर्ट का विवरण",
+   "hi-latn": "Report details",
+   "mr": "अहवालाचा तपशील",
+   "mr-latn": "Report details",
+   "status": "draft"
+  },
+  {
+   "en": "Report ID",
+   "hi": "रिपोर्ट ID",
+   "hi-latn": "Report ID",
+   "mr": "अहवाल ID",
+   "mr-latn": "Report ID",
+   "status": "draft"
+  },
+  {
+   "en": "Prepared on",
+   "hi": "तैयार की गई",
+   "hi-latn": "Banaya gaya",
+   "mr": "तयार केल्याची तारीख",
+   "mr-latn": "Tayar kelyachi tarikh",
+   "status": "draft"
+  },
+  {
+   "en": "Prepared by",
+   "hi": "तैयार करने वाले",
+   "hi-latn": "Banane wale",
+   "mr": "तयार करणारे",
+   "mr-latn": "Tayar karnare",
+   "status": "draft"
+  },
+  {
+   "en": "Chat",
+   "hi": "चैट",
+   "hi-latn": "Chat",
+   "mr": "चॅट",
+   "mr-latn": "Chat",
+   "status": "draft"
+  },
+  {
+   "en": "Documents",
+   "hi": "दस्तावेज़",
+   "hi-latn": "Documents",
+   "mr": "कागदपत्रे",
+   "mr-latn": "Documents",
+   "status": "draft"
+  },
+  {
+   "en": "Source verification",
+   "hi": "स्रोत की जाँच",
+   "hi-latn": "Source verification",
+   "mr": "स्रोताची पडताळणी",
+   "mr-latn": "Source verification",
+   "status": "draft"
+  },
+  {
+   "en": "Read from the uploads; lender verification pending",
+   "hi": "अपलोड से पढ़ा गया; लेंडर की जाँच बाकी",
+   "hi-latn": "Uploads se padha gaya; lender verification baaki",
+   "mr": "अपलोडमधून वाचले; लेंडरची पडताळणी बाकी",
+   "mr-latn": "Uploads madhun vachle; lender verification baki",
+   "status": "draft"
+  },
+  {
+   "en": "Not available",
+   "hi": "उपलब्ध नहीं",
+   "hi-latn": "Available nahi",
+   "mr": "उपलब्ध नाही",
+   "mr-latn": "Available nahi",
+   "status": "draft"
+  },
+  {
+   "en": "Document",
+   "hi": "फ़ाइल",
+   "hi-latn": "Document",
+   "mr": "फाइल",
+   "mr-latn": "Document",
+   "status": "draft"
+  },
+  {
+   "en": "Pages",
+   "hi": "पेज",
+   "hi-latn": "Pages",
+   "mr": "पाने",
+   "mr-latn": "Pages",
+   "status": "draft"
+  },
+  {
+   "en": "Cited as",
+   "hi": "हवाला",
+   "hi-latn": "Cited as",
+   "mr": "संदर्भ क्रमांक",
+   "mr-latn": "Cited as",
+   "status": "draft"
+  },
+  {
+   "en": "Not cited",
+   "hi": "हवाला नहीं",
+   "hi-latn": "Cite nahi",
+   "mr": "संदर्भ नाही",
+   "mr-latn": "Cite nahi",
+   "status": "draft"
+  },
+  {
+   "en": "Customer case",
+   "hi": "ग्राहक का केस",
+   "hi-latn": "Customer case",
+   "mr": "ग्राहकाचा केस",
+   "mr-latn": "Customer case",
+   "status": "draft"
+  },
+  {
+   "en": "Detail",
+   "hi": "विवरण",
+   "hi-latn": "Detail",
+   "mr": "तपशील",
+   "mr-latn": "Detail",
+   "status": "draft"
+  },
+  {
+   "en": "Value",
+   "hi": "मूल्य",
+   "hi-latn": "Value",
+   "mr": "मूल्य",
+   "mr-latn": "Value",
+   "status": "draft"
+  },
+  {
+   "en": "Typed by the partner in this chat (not read from the documents), as it stood when this answer was written.",
+   "hi": "इस चैट में पार्टनर ने लिखा (दस्तावेज़ों से नहीं पढ़ा), जैसा यह जवाब लिखते समय था।",
+   "hi-latn": "Is chat mein partner ne likha (documents se nahi padha), jaisa yeh jawab likhte samay tha.",
+   "mr": "या चॅटमध्ये पार्टनरने लिहिले (कागदपत्रांतून वाचले नाही), हे उत्तर लिहिले तेव्हा होते तसे.",
+   "mr-latn": "Ya chat madhe partner ne lihile (documents madhun vachle nahi), he uttar lihile tevha hote tase.",
+   "status": "draft"
+  },
+  {
+   "en": "Question",
+   "hi": "सवाल",
+   "hi-latn": "Sawal",
+   "mr": "प्रश्न",
+   "mr-latn": "Prashna",
+   "status": "draft"
+  },
+  {
+   "en": "Sources and document trail",
+   "hi": "स्रोत और दस्तावेज़ का क्रम",
+   "hi-latn": "Sources aur document trail",
+   "mr": "स्रोत आणि कागदपत्रांचा माग",
+   "mr-latn": "Sources ani document trail",
+   "status": "draft"
+  },
+  {
+   "en": "Ref",
+   "hi": "संदर्भ",
+   "hi-latn": "Ref",
+   "mr": "संदर्भ",
+   "mr-latn": "Ref",
+   "status": "draft"
+  },
+  {
+   "en": "Location",
+   "hi": "जगह",
+   "hi-latn": "Location",
+   "mr": "ठिकाण",
+   "mr-latn": "Location",
+   "status": "draft"
+  },
+  {
+   "en": "Passage used",
+   "hi": "इस्तेमाल हुआ हिस्सा",
+   "hi-latn": "Use hua hissa",
+   "mr": "वापरलेला भाग",
+   "mr-latn": "Vaparlela bhag",
+   "status": "draft"
+  },
+  {
+   "en": "Important:",
+   "hi": "ज़रूरी:",
+   "hi-latn": "Zaroori:",
+   "mr": "महत्त्वाचे:",
+   "mr-latn": "Mahatvache:",
+   "status": "draft"
   }
  ]
 }

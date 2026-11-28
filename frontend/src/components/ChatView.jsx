@@ -13,6 +13,7 @@ import { LimitCard, OwnKeyFailCard, UsageWarning } from "./Usage.jsx";
 import { useVoice } from "../voice/useVoice.js";
 import { MicButton, VoiceBar } from "../voice/VoiceControls.jsx";
 
+import { t as tr } from "../i18n.js";
 // Composer modes voice can be used in (VOICE_ASSISTANT_PROMPT.md stages 4-5): knowledge-base questions, follow-ups on a
 // result, answers to the questionnaire and a whole case description; every spoken figure is read back first.
 const VOICE_MODES = ["kb", "ask", "answer", "describe"];
@@ -75,7 +76,7 @@ function ImageViewer({ id, name, onClose }) {
   return (
     <dialog ref={ref} className="img-viewer" onClose={onClose} onCancel={onClose} aria-label={name}
             onClick={(e) => { if (e.target === ref.current) onClose(); }}>
-      <button className="icon-btn img-viewer-close" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+      <button className="icon-btn img-viewer-close" aria-label={tr("Close")} onClick={onClose}><Icon name="x" /></button>
       <img src={fileUrl(id)} alt={name} />
       <p className="img-viewer-name">{name}</p>
     </dialog>
@@ -114,7 +115,7 @@ function SourceDialog({ src, isAdmin, onClose }) {
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="src-title" title={src.source}><Icon name="file" size={18} /> {srcTitle(src)}</h2>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+          <button className="icon-btn" aria-label={tr("Close")} onClick={onClose}><Icon name="x" /></button>
         </div>
         <p className="hint">
           {[src.ref, srcWhere(src), src.version ? `Version ${src.version}` : "", src.edition ? `Edition: ${src.edition}` : "",
@@ -127,7 +128,7 @@ function SourceDialog({ src, isAdmin, onClose }) {
           : "The passage the answer was based on:"}</p>
         <blockquote className="excerpt">{src.excerpt || "No excerpt available."}</blockquote>
         {isAdmin && src.primary && !src.attachment && (
-          <a className="btn btn-ghost btn-sm" href={api.kbDownloadUrl(src.source)} download>Download the document</a>
+          <a className="btn btn-ghost btn-sm" href={api.kbDownloadUrl(src.source)} download>{tr("Download the document")}</a>
         )}
       </div>
     </dialog>
@@ -152,7 +153,7 @@ function Sources({ sources, isAdmin }) {
   const shown = all ? sources : sources.slice(0, 4);
   return (
     <div className="sources-block">
-      <h4>Sources</h4>
+      <h4>{tr("Sources")}</h4>
       <div className="source-cards">
         {shown.map((s, i) => s.basis || (s.app && !isAdmin) ? (
           <div key={i} className="source-card static">
@@ -233,14 +234,14 @@ function SponsoredCard({ ad }) {
         </div>
       </div>
       {view === "why" && (
-        <p className="ad-why">{ad.why} <button className="link small" onClick={() => setView("card")}>Close</button></p>
+        <p className="ad-why">{ad.why} <button className="link small" onClick={() => setView("card")}>{tr("Close")}</button></p>
       )}
       {view === "report" && (
         <div className="ad-why" role="group" aria-label="Report this ad">
           <span>What's wrong with this ad?</span>
           <div className="chips">
             {REPORT_REASONS.map(([k, l]) => <button key={k} className="chip" onClick={() => report(k)}>{l}</button>)}
-            <button className="link small" onClick={() => setView("card")}>Cancel</button>
+            <button className="link small" onClick={() => setView("card")}>{tr("Cancel")}</button>
           </div>
         </div>
       )}
@@ -301,8 +302,8 @@ function FeedbackReasons({ onSend, onSkip }) {
   const [reason, setReason] = useState(null);
   const [comment, setComment] = useState("");
   return (
-    <div className="feedback-why" role="group" aria-label="What was wrong with this answer?">
-      <span>What was wrong?</span>
+    <div className="feedback-why" role="group" aria-label={tr("What was wrong with this answer?")}>
+      <span>{tr("What was wrong?")}</span>
       <div className="chips">
         {FEEDBACK_REASONS.map(([k, l]) => (
           <button key={k} className={`chip${reason === k ? " on" : ""}`} aria-pressed={reason === k} onClick={() => setReason(k)}>{l}</button>
@@ -311,11 +312,11 @@ function FeedbackReasons({ onSend, onSkip }) {
       {reason && (
         <form className="feedback-comment" onSubmit={(e) => { e.preventDefault(); onSend(reason, comment.trim()); }}>
           <input type="text" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} autoFocus
-                 placeholder="Optional: the correct value, or where you saw it" aria-label="Details" />
-          <button className="btn btn-primary btn-sm">Send</button>
+                 placeholder={tr("Optional: the correct value, or where you saw it")} aria-label={tr("Details")} />
+          <button className="btn btn-primary btn-sm">{tr("Send")}</button>
         </form>
       )}
-      <button className="link small" onClick={onSkip}>Skip</button>
+      <button className="link small" onClick={onSkip}>{tr("Skip")}</button>
     </div>
   );
 }
@@ -333,7 +334,7 @@ const ERROR_TITLES = {
 /** Next steps for this answer's state (server-chosen): send it now, or put it in the composer to complete. */
 function Suggestions({ items, disabled, onPick }) {
   return (
-    <div className="chips subtle suggestions" role="group" aria-label="Suggested next steps">
+    <div className="chips subtle suggestions" role="group" aria-label={tr("Suggested next steps")}>
       {items.map((a) => (
         <button key={a.label} type="button" className={`chip${a.send ? "" : " ghost"}`} disabled={disabled}
                 onClick={() => onPick(a)}>{a.label}</button>
@@ -358,7 +359,7 @@ function MoreBankers({ search, loaded, onMore }) {
       {rows.length > 0 && (
         <div className="md-table">
           <table>
-            <thead><tr><th>#</th><th>Lender</th><th>Banker / RM</th><th>Phone</th><th>Type of loan</th><th>Last listed</th><th>Note</th></tr></thead>
+            <thead><tr><th>#</th><th>{tr("Lender")}</th><th>{tr("Banker / RM")}</th><th>{tr("Phone")}</th><th>{tr("Type of loan")}</th><th>{tr("Last listed")}</th><th>{tr("Note")}</th></tr></thead>
             <tbody>
               {rows.map((b, i) => (
                 <tr key={`${b.lender}|${b.name}|${b.phone}`}>
@@ -400,7 +401,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
     <div className={`msg assistant kind-answer${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className={`logo${m.streaming ? " live" : ""}`} aria-hidden="true"></span>
       <div className="msg-body">
-        {thinking && !m.stages?.length && <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>Thinking</p>}
+        {thinking && !m.stages?.length && <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{tr("Thinking")}</p>}
         {thinking && m.stages?.length > 0 && <Stages stages={m.stages} />}
         {(m.places?.places?.length > 0 || m.places?.missing?.length > 0) && <PlacesMap places={m.places} />}
         {text && <Markdown text={text} streaming={m.streaming} onCite={citable ? openCite : null} />}
@@ -408,7 +409,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {m.streaming && m.checking && (
           <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{typeof m.checking === "string" ? m.checking : "Double-checking figures against the sources"}</p>
         )}
-        {m.stopped && <p className="msg-flag">Stopped</p>}
+        {m.stopped && <p className="msg-flag">{tr("Stopped")}</p>}
 
         {m.limit && (m.limit.code === "byok_failed"
           ? <OwnKeyFailCard fail={m.limit} busy={!!busy} onUsePlan={() => actions.retryOnPlan(m.id)} />
@@ -419,16 +420,16 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
             <div><b>{ERROR_TITLES[m.errorState] || "Something went wrong."}</b><p>{m.error}</p>
               {m.errorState !== "REQUEST_TOO_LARGE" && (          // the same question would fail the same way
                 <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.retry(m.id)}>
-                  <Icon name="refresh" size={14} />Try again</button>)}</div>
+                  <Icon name="refresh" size={14} />{tr("Try again")}</button>)}</div>
           </div>
         )}
         {m.interrupted && (
           <div className="msg-alert" role="alert">
             <Icon name="alert" size={18} />
-            <div><b>Connection interrupted.</b><p>The response may be incomplete.</p>
+            <div><b>{tr("Connection interrupted.")}</b><p>{tr("The response may be incomplete.")}</p>
               <div className="row-gap">
-                <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.resume(m.id)}><Icon name="play" size={14} />Continue</button>
-                <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.retry(m.id)}><Icon name="refresh" size={14} />Retry</button>
+                <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.resume(m.id)}><Icon name="play" size={14} />{tr("Continue")}</button>
+                <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => actions.retry(m.id)}><Icon name="refresh" size={14} />{tr("Retry")}</button>
               </div></div>
           </div>
         )}
@@ -439,17 +440,17 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         )}
         {!m.streaming && !m.error && m.state?.state === "KNOWLEDGE_BASE_GAP" && actions.askSupport && !supportLink && (
           <div className="kb-gap-help">
-            <p>Need this answer? Our support team can find it for you.</p>
+            <p>{tr("Need this answer? Our support team can find it for you.")}</p>
             <div className="kb-gap-actions">
               <button className="btn btn-primary btn-sm" onClick={() => actions.askSupport(m.id)}>
-                <Icon name="chat" size={15} />Chat with support</button>
-              <a className="btn btn-ghost btn-sm" href="#/support">Help &amp; Support</a>
+                <Icon name="chat" size={15} />{tr("Chat with support")}</button>
+              <a className="btn btn-ghost btn-sm" href="#/support">{tr("Help & Support")}</a>
             </div>
           </div>
         )}
         {!m.streaming && !m.error && m.state?.retry && (
           <button className="btn btn-ghost btn-sm state-retry" disabled={!!busy} onClick={() => actions.retry(m.id)}>
-            <Icon name="refresh" size={14} />Try again</button>
+            <Icon name="refresh" size={14} />{tr("Try again")}</button>
         )}
         {!m.streaming && !m.error && m.state?.more_bankers && (
           <MoreBankers search={m.state.more_bankers} loaded={m.moreBankers} onMore={() => actions.moreBankers(m.id)} />
@@ -461,23 +462,23 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {!m.streaming && !m.error && isLast && actions.openTypedChecklist && (
           // a typed customer profile (the loan case in the chip): its checklist in the tab beside the chat
           <p className="cl-open"><button type="button" className="link" onClick={actions.openTypedChecklist}>
-            <Icon name="checks" size={15} />Open the 21-point checklist for this case</button></p>
+            <Icon name="checks" size={15} />{tr("Open the 21-point checklist for this case")}</button></p>
         )}
 
         {!m.streaming && !m.error && m.text && (
           <div className={`msg-actions${isLast ? " show" : ""}`}>
             <button className={`icon-btn subtle${m.feedback === "up" ? " on" : ""}`} aria-pressed={m.feedback === "up"}
-                    aria-label="Good response" title="Good response" onClick={() => { setAskWhy(false); actions.rate(m.id, "up"); }}><Icon name="up" size={16} /></button>
+                    aria-label={tr("Good response")} title={tr("Good response")} onClick={() => { setAskWhy(false); actions.rate(m.id, "up"); }}><Icon name="up" size={16} /></button>
             <button className={`icon-btn subtle${m.feedback === "down" ? " on" : ""}`} aria-pressed={m.feedback === "down"}
-                    aria-label="Bad response" title="Bad response" onClick={rateDown}><Icon name="down" size={16} /></button>
+                    aria-label={tr("Bad response")} title={tr("Bad response")} onClick={rateDown}><Icon name="down" size={16} /></button>
             {m.replyTo && (
-              <button className="icon-btn subtle" aria-label="Regenerate" title="Regenerate" disabled={!!busy}
+              <button className="icon-btn subtle" aria-label={tr("Regenerate")} title={tr("Regenerate")} disabled={!!busy}
                       onClick={() => actions.regenerate(m.id)}><Icon name="refresh" size={16} /></button>
             )}
             <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"}
                     onClick={() => copy(text)}><Icon name={copied ? "check" : "copy"} size={16} /></button>
             {actions.askSupport && (
-              <button className="icon-btn subtle" aria-label="Ask support about this answer" title="Ask support about this answer"
+              <button className="icon-btn subtle" aria-label={tr("Ask support about this answer")} title={tr("Ask support about this answer")}
                       onClick={() => actions.askSupport(m.id)}><Icon name="chat" size={16} /></button>
             )}
           </div>
@@ -488,7 +489,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         )}
         {m.feedbackReason && m.feedback === "down" && !askWhy && (
           <p className="ad-note">Thanks. An admin will check this answer against its sources.
-            {actions.askSupport && !supportLink && <> Need a reply? <button className="link small" onClick={() => actions.askSupport(m.id)}>Ask support about this answer</button></>}</p>
+            {actions.askSupport && !supportLink && <> Need a reply? <button className="link small" onClick={() => actions.askSupport(m.id)}>{tr("Ask support about this answer")}</button></>}</p>
         )}
         {!m.streaming && <SupportNote link={supportLink} />}
         {!m.streaming && !m.error && m.ad && <SponsoredCard ad={m.ad} />}
@@ -507,7 +508,7 @@ function MultiChips({ options, onDone }) {
     return o === NONE_OPTION ? [o] : [...p.filter((x) => x !== NONE_OPTION), o];
   });
   return (
-    <div className="chips" role="group" aria-label="Tick the ones that apply">
+    <div className="chips" role="group" aria-label={tr("Tick the ones that apply")}>
       {options.map((o) => (
         <button key={o} className={`chip${picked.includes(o) ? " on" : ""}`} aria-pressed={picked.includes(o)}
                 onClick={() => toggle(o)}>{picked.includes(o) && <Icon name="check" size={14} />}{o}</button>
@@ -524,22 +525,26 @@ function MultiChips({ options, onDone }) {
 function QuestionActions({ question, canGoBack, onChoose, onBack }) {
   return (
     <div className="q-actions">
-      <span className="req">{question.required_note || "Required"}</span>
+      <span className="req">{question.required_note || tr("Required")}</span>
       {question.options && question.kind === "multi" && <MultiChips key={question.key} options={question.options} onDone={onChoose} />}
       {question.options && question.kind !== "multi" && (
-        <div className="chips" role="group" aria-label="Options">
-          {question.options.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
+        <div className="chips" role="group" aria-label={tr("Options")}>
+          {question.options.map((o, i) => (            // the shown words (MULTILINGUAL); the value sent is the option
+            <button key={o} className="chip" onClick={() => onChoose(o)}>{question.option_labels?.[i] || o}</button>
+          ))}
         </div>
       )}
       {!question.options && question.quick?.length > 0 && (
         // a typed answer, or one tap for "Do Not Know" (the 21-point checklist's number questions)
-        <div className="chips" role="group" aria-label="Quick answers">
-          {question.quick.map((o) => <button key={o} className="chip" onClick={() => onChoose(o)}>{o}</button>)}
+        <div className="chips" role="group" aria-label={tr("Quick answers")}>
+          {question.quick.map((o, i) => (
+            <button key={o} className="chip" onClick={() => onChoose(o)}>{question.quick_labels?.[i] || o}</button>
+          ))}
         </div>
       )}
       {canGoBack && (
         <div className="chips subtle">
-          <button className="chip ghost" onClick={onBack}><Icon name="back" size={14} />Back</button>
+          <button className="chip ghost" onClick={onBack}><Icon name="back" size={14} />{tr("Back")}</button>
         </div>
       )}
     </div>
@@ -589,17 +594,17 @@ function UserMessage({ m, editable, hasLater, busy, onEdit }) {
         {m.attachments?.length > 0 && <SentFiles files={m.attachments} />}
         {editing ? (
           <form className="q-edit" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            <label className="sr-only" htmlFor={`q-edit-${m.id}`}>Edit your question</label>
+            <label className="sr-only" htmlFor={`q-edit-${m.id}`}>{tr("Edit your question")}</label>
             <textarea id={`q-edit-${m.id}`} ref={box} rows={1} value={draft} disabled={saving}
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Escape") { e.preventDefault(); cancel(); }
                         else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
                       }} />
-            {hasLater && <p className="q-edit-note">Later messages in this chat will be replaced.</p>}
+            {hasLater && <p className="q-edit-note">{tr("Later messages in this chat will be replaced.")}</p>}
             {error && <p className="err" role="alert">{error}</p>}
             <div className="q-edit-bar">
-              <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={cancel}>Cancel</button>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={cancel}>{tr("Cancel")}</button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={!ready}>{saving ? "Sending…" : "Send"}</button>
             </div>
           </form>
@@ -611,7 +616,7 @@ function UserMessage({ m, editable, hasLater, busy, onEdit }) {
                 <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy question"} title={copied ? "Copied" : "Copy"}
                         onClick={copy}><Icon name={copied ? "check" : "copy"} size={16} /></button>
                 {editable && (
-                  <button ref={editBtn} className="icon-btn subtle" aria-label="Edit question" title="Edit" disabled={!!busy}
+                  <button ref={editBtn} className="icon-btn subtle" aria-label={tr("Edit question")} title={tr("Edit")} disabled={!!busy}
                           onClick={() => { setDraft(m.text); setError(""); }}><Icon name="edit" size={16} /></button>
                 )}
               </div>
@@ -698,23 +703,23 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet, onCheckl
   const run = (fn) => () => { setOpen(false); fn(); };
   return (
     <div className="top-menu" ref={ref}>
-      <button className="icon-btn" aria-label="Chat options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button className="icon-btn" aria-label={tr("Chat options")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="more" size={20} />
       </button>
       {open && (
         <div className="menu down" role="menu">
-          <button role="menuitem" onClick={run(onSheet)}><Icon name="sheet" />Case sheet</button>
+          <button role="menuitem" onClick={run(onSheet)}><Icon name="sheet" />{tr("Case sheet")}</button>
           {onChecklist && (     /* phones: the header's Checklist button is hidden, so it is here too */
             <button role="menuitem" onClick={run(onChecklist)}><Icon name="checks" />
               Checklist{checklistCount ? ` (${checklistCount.met}/${checklistCount.applicable} met)` : ""}</button>
           )}
           {conv && <>
-            <button role="menuitem" onClick={run(onRename)}><Icon name="edit" />Rename</button>
+            <button role="menuitem" onClick={run(onRename)}><Icon name="edit" />{tr("Rename")}</button>
             <button role="menuitem" onClick={run(() => onPin(!conv.pinned))}><Icon name="pin" />{conv.pinned ? "Unpin" : "Pin"}</button>
-            <button role="menuitem" onClick={run(() => onArchive(true))}><Icon name="archive" />Archive</button>
+            <button role="menuitem" onClick={run(() => onArchive(true))}><Icon name="archive" />{tr("Archive")}</button>
             {confirm
-              ? <button role="menuitem" className="danger-text" onClick={run(onDelete)}><Icon name="trash" />Confirm delete</button>
-              : <button role="menuitem" className="danger-text" onClick={() => setConfirm(true)}><Icon name="trash" />Delete</button>}
+              ? <button role="menuitem" className="danger-text" onClick={run(onDelete)}><Icon name="trash" />{tr("Confirm delete")}</button>
+              : <button role="menuitem" className="danger-text" onClick={() => setConfirm(true)}><Icon name="trash" />{tr("Delete")}</button>}
           </>}
         </div>
       )}
@@ -734,11 +739,11 @@ function LoanCaseChip({ lc, onCopy }) {
                           : "Follow-up questions are answered for this case. Name another customer to switch."}>
       <span className="loan-case-tag">{lc.paused ? `${name} paused` : name}</span>
       <span className="loan-case-items">{items}</span>
-      {lc.paused ? <span className="loan-case-note">General questions</span>
+      {lc.paused ? <span className="loan-case-note">{tr("General questions")}</span>
                  : updated && <span className="loan-case-note">{updated}</span>}
       {onCopy && !lc.paused && (
         <button type="button" className="loan-case-copy" onClick={onCopy}
-                title="Put this case's details into the case sheet (answers already there are kept)">
+                title={tr("Put this case's details into the case sheet (answers already there are kept)")}>
           Copy to case sheet
         </button>
       )}
@@ -829,7 +834,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
     [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport,
      checklistOn, openChecklist, !!typedCase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const voice = useVoice({ convKey: c.key, messages, busy: !!busy, send: c.send, stop: c.stop, choose: c.choose,
+  const voice = useVoice({ convKey: c.key, langKey: c.key, messages, busy: !!busy, send: c.send, stop: c.stop, choose: c.choose,
                            confirmAnswer: c.confirm, find: c.find, canFind: c.canFind, question: view.question,
                            loanType: data.case?.loan_type, mode, modes: VOICE_MODES });
   const composer = c.status === "ready" && (
@@ -854,11 +859,11 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
     <div className={`chat-main${empty ? " is-empty" : ""}${sheetOpen ? " sheet-open" : ""}${sheetOpen && checklistOn && panel === "checklist" ? " wide-panel" : ""}`}>
       <header className="topbar">
         {!sidebarOpen && (
-          <button className="icon-btn" aria-label="Open sidebar" onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
+          <button className="icon-btn" aria-label={tr("Open sidebar")} onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
         )}
         {renaming ? (
           <form className="title-edit" onSubmit={saveRename}>
-            <label htmlFor="title-input" className="sr-only">Chat name</label>
+            <label htmlFor="title-input" className="sr-only">{tr("Chat name")}</label>
             <input id="title-input" autoFocus maxLength={120} value={draftTitle} onChange={(e) => setDraftTitle(e.target.value)}
                    onBlur={saveRename} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(false); }} />
           </form>
@@ -869,18 +874,18 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
           <button className={`btn btn-ghost btn-sm sheet-toggle${sheetOpen && panel === "sheet" ? " on" : ""}`}
                   aria-expanded={sheetOpen && panel === "sheet"}
                   onClick={() => { setPanel("sheet"); setSheetOpen((o) => !(o && panel === "sheet")); }}>
-            <Icon name="sheet" size={16} /><span>Case sheet</span><span className="count">{answeredCount}</span>
+            <Icon name="sheet" size={16} /><span>{tr("Case sheet")}</span><span className="count">{answeredCount}</span>
           </button>
         )}
         {checklistOn && hasLoanType && (
           <button className={`btn btn-ghost btn-sm sheet-toggle${sheetOpen && panel === "checklist" ? " on" : ""}`}
                   aria-expanded={sheetOpen && panel === "checklist"}
                   onClick={() => { setPanel("checklist"); setSheetOpen((o) => !(o && panel === "checklist")); }}>
-            <Icon name="checks" size={16} /><span>Checklist</span>
+            <Icon name="checks" size={16} /><span>{tr("Checklist")}</span>
             {clCounts && <span className="count">{clCounts.met}/{clCounts.applicable}</span>}
           </button>
         )}
-        <button className="icon-btn" aria-label="New chat" title="New chat" onClick={onNewChat}><Icon name="compose" size={20} /></button>
+        <button className="icon-btn" aria-label={tr("New chat")} title={tr("New chat")} onClick={onNewChat}><Icon name="compose" size={20} /></button>
         <TopMenu conv={conv} onRename={startRename} onPin={onPin} onArchive={onArchive} onDelete={onDelete}
                  onSheet={() => { setPanel("sheet"); setSheetOpen(true); }}
                  onChecklist={checklistOn && hasLoanType ? openChecklist : null} checklistCount={clCounts} />
@@ -894,7 +899,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
         {empty && (
           <div className="hero">
             <span className="logo xl" aria-hidden="true"></span>
-            <h2>How can I help you?</h2>
+            <h2>{tr("How can I help you?")}</h2>
             <UsageWarning usage={usage} onView={onViewUsage} />
             <div className="hero-composer">{composer}</div>
             <div className="suggestions">
@@ -907,13 +912,13 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
               {checklistOn && view.question?.options && (
                 <button className="suggestion" disabled={!!busy}
                         onClick={() => { openChecklist(); document.querySelector(".case-start .chip")?.focus(); }}>
-                  <b>Loan checklist</b><span>Check a case against the 21 lender checkpoints. Pick the loan type below to start.</span>
+                  <b>{tr("Loan checklist")}</b><span>{tr("Check a case against the 21 lender checkpoints. Pick the loan type below to start.")}</span>
                 </button>
               )}
             </div>
             {view.question?.options && (
               <div className="case-start">
-                <p>Or match lenders for a case. Pick the loan type:</p>
+                <p>{tr("Or match lenders for a case. Pick the loan type:")}</p>
                 <div className="chips center" role="group" aria-label={view.question.text}>
                   {view.question.options.map((o) => (
                     <button key={o} className="chip" disabled={!!busy} onClick={() => c.choose(o)}>{o}</button>
@@ -944,21 +949,21 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
       {!empty && (
         <div className="composer-wrap">
           {!atBottom && (
-            <button className="jump" aria-label="Scroll to the latest message" onClick={() => toBottom(true)}>
+            <button className="jump" aria-label={tr("Scroll to the latest message")} onClick={() => toBottom(true)}>
               <Icon name="arrowDown" size={18} />
             </button>
           )}
           {c.canFind && !busy && c.status === "ready" && (
             <div className="ready-bar">
               <span>{c.hasResult ? "The case changed since the last search." : view.message}</span>
-              <button className="btn btn-primary btn-sm" onClick={c.find}>Find suitable banks</button>
+              <button className="btn btn-primary btn-sm" onClick={c.find}>{tr("Find suitable banks")}</button>
             </div>
           )}
           <UsageWarning usage={usage} onView={onViewUsage} />
           {data.loanCase && c.status === "ready" &&
             <LoanCaseChip lc={data.loanCase} onCopy={!busy && c.id ? c.copyCaseToSheet : null} />}
           {composer}
-          <p className="fineprint">AI answers can be wrong. Lender matches are indicative, not a sanction.</p>
+          <p className="fineprint">{tr("AI answers can be wrong. Lender matches are indicative, not a sanction.")}</p>
         </div>
       )}
 

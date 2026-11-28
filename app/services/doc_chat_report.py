@@ -161,6 +161,7 @@ def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
     case: the chat's customer case as it was when the answer was written ([(label, value)], typed by the partner)."""
     ids = itertools.count()
     row = lambda *cells, **kw: _row(next(ids), cells, **kw)
+    L = _labels(msg.get("text") or "", user)              # the report's own words in the answer's language
     sources = (msg.get("sources") or []) if with_sources else []
     refs = {s.get("ref") for s in sources if s.get("ref")}
     files = list(session.get("files") or [])
@@ -172,32 +173,34 @@ def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
     chat = session.get("title") or "Untitled chat"
     chat += "…" if len(chat) >= 80 else ""               # a title from the first question is cut at 80 characters
     h = [f"<h1>{escape(title)}</h1>",
-         '<p class="status"><b>REPORT STATUS:</b> AI-generated analysis of the uploaded documents. Not a credit '
-         "approval. Verify the figures against the source documents before sharing or relying on them.</p>",
-         "<h2>01 | Report details</h2><table>",
-         row("Report ID", escape(report_id).replace("-", "‑"),                    # non-breaking hyphens
-             "Prepared on", escape(_when(msg.get("created"))), keys=(0, 2)),
-         row("Prepared by", escape(who) or "Not available", "Chat", escape(chat),
+         f'<p class="status"><b>{L("REPORT STATUS:")}</b> ' + L("AI-generated analysis of the uploaded documents. Not "
+         "a credit approval. Verify the figures against the source documents before sharing or relying on them.")
+         + "</p>",
+         f"<h2>01 | {L('Report details')}</h2><table>",
+         row(L("Report ID"), escape(report_id).replace("-", "‑"),                    # non-breaking hyphens
+             L("Prepared on"), escape(_when(msg.get("created"))), keys=(0, 2)),
+         row(L("Prepared by"), escape(who) or L("Not available"), L("Chat"), escape(chat),
              keys=(0, 2)),
-         row("Documents", str(len(files)), "Source verification", "Read from the uploads; lender verification pending",
-             keys=(0, 2)),
+         row(L("Documents"), str(len(files)), L("Source verification"),
+             L("Read from the uploads; lender verification pending"), keys=(0, 2)),
          "</table>"]
     if files and with_sources:
-        h += ['<table class="sm">', row("Document", "Pages", "Cited as", head=True)]
+        h += ['<table class="sm">', row(L("Document"), L("Pages"), L("Cited as"), head=True)]
         for f in files:
             cited = ", ".join(s["ref"] for s in sources if s.get("file") == f["name"] and s.get("ref"))
-            h.append(row(escape(f["name"]), str(f["pages"]) if f.get("pages") else "Not available", cited or "Not cited"))
+            h.append(row(escape(f["name"]), str(f["pages"]) if f.get("pages") else L("Not available"),
+                         cited or L("Not cited")))
         h.append("</table>")
     n = 1
     if case:                                              # what the partner typed about the customer, at that time
         n += 1
-        h += [f"<h2>{n:02d} | Customer case</h2>", '<table class="sm">', row("Detail", "Value", head=True)]
-        h += [row(escape(k), escape(v)) for k, v in case]
-        h += ["</table>", '<p class="note">Typed by the partner in this chat (not read from the documents), as it '
-              "stood when this answer was written.</p>"]
+        h += [f"<h2>{n:02d} | {L('Customer case')}</h2>", '<table class="sm">', row(L("Detail"), L("Value"), head=True)]
+        h += [row(escape(L(k)), escape(v)) for k, v in case]
+        h += ["</table>", '<p class="note">' + L("Typed by the partner in this chat (not read from the documents), as "
+                                                 "it stood when this answer was written.") + "</p>"]
     n += 1
-    h += [f"<h2>{n:02d} | Question</h2>",
-          f'<div class="question" id="bg-b{next(ids)}-q-0">{escape(question or "Not available").replace(chr(10), "<br>")}</div>']
+    h += [f"<h2>{n:02d} | {L('Question')}</h2>",
+          f'<div class="question" id="bg-b{next(ids)}-q-0">{escape(question or L("Not available")).replace(chr(10), "<br>")}</div>']
     answer = msg.get("text") or ""
     if not with_sources:                                  # [D#] point to the trail this reader does not get
         answer = source_policy.CITE_MARKERS.sub("", answer)
@@ -211,9 +214,9 @@ def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
                  f"answer could not be matched to {where}: {escape(', '.join(map(str, unsupported)))}.</div>")
     if with_sources:                                      # admins: only the passages the answer actually used
         n += 1
-        h.append(f"<h2>{n:02d} | Sources and document trail</h2>")
+        h.append(f"<h2>{n:02d} | {L('Sources and document trail')}</h2>")
         if sources:
-            h += ['<table class="sm">', row("Ref", "Document", "Location", "Passage used", head=True)]
+            h += ['<table class="sm">', row(L("Ref"), L("Document"), L("Location"), L("Passage used"), head=True)]
             for s in sources:
                 ex = re.sub(r"\s+", " ", s.get("excerpt") or "").strip()
                 ex = ex[:300] + ("…" if len(ex) > 300 else "")
@@ -223,8 +226,19 @@ def body(question: str, msg: dict, session: dict, user: dict, report_id: str,
                   "page or section the passage was read from.</p>"]
         else:
             h.append('<p class="note">The answer cites no passage of the documents.</p>')
-    h.append(f'<p class="important"><b>Important:</b> {escape(DISCLAIMER)}</p>')
+    h.append(f'<p class="important"><b>{L("Important:")}</b> {escape(L(DISCLAIMER))}</p>')
     return title, "\n".join(h)
+
+
+def _labels(answer: str, user: dict):
+    """L(text): the report's own words in the answer's language when MULTILINGUAL is on for this account (catalogue:
+    app/assets/language/strings.json, whole labels only, never inside the answer); English otherwise. The page header
+    and footer stay the same on every report."""
+    from app.rag import language, localise
+    from app.services import multilingual
+    lang = (language.detect(answer) if multilingual.mode() == "on" and multilingual.allowed(user) else None)
+    exact = {e["en"]: e[lang] for e in localise.catalogue() if lang and e.get(lang)}
+    return lambda text: exact.get(text, text)
 
 
 def _fonts() -> Tuple[pymupdf.Font, pymupdf.Font]:

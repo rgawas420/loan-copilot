@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import "./voice.css";
 
+import { t as tr } from "../i18n.js";
 const STATUS = {
   starting: "Starting the microphone…", listening: "Listening", hearing: "Listening…", transcribing: "Got it…",
   thinking: "Thinking…", speaking: "Speaking", confirming: "Is that correct? Say yes or no", off: "",
@@ -83,31 +84,31 @@ function Controls({ voice, full, onFull }) {
   return (
     <>
       {state === "speaking" && (
-        <button type="button" className="voice-chip" onClick={voice.silence}>Stop speaking</button>
+        <button type="button" className="voice-chip" onClick={voice.silence}>{tr("Stop speaking")}</button>
       )}
       {state === "confirming" && (
         <>
-          <button type="button" className="voice-chip yes" onClick={voice.yes}>Yes, correct</button>
-          <button type="button" className="voice-chip" onClick={voice.no}>Say it again</button>
+          <button type="button" className="voice-chip yes" onClick={voice.yes}>{tr("Yes, correct")}</button>
+          <button type="button" className="voice-chip" onClick={voice.no}>{tr("Say it again")}</button>
         </>
       )}
       {voice.handsFree ? (
         <button type="button" className="voice-link" onClick={() => voice.setHandsFree(false)}
-                title="For noisy rooms: talk only while holding the button">Hold to talk</button>
+                title={tr("For noisy rooms: talk only while holding the button")}>{tr("Hold to talk")}</button>
       ) : (
         <>
-          <button type="button" className="voice-chip hold" aria-label="Hold to talk"
+          <button type="button" className="voice-chip hold" aria-label={tr("Hold to talk")}
                   onPointerDown={(e) => { e.preventDefault(); voice.hold(true); }}
                   onPointerUp={() => voice.hold(false)} onPointerLeave={(e) => { if (e.buttons) voice.hold(false); }}
                   onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) voice.hold(true); }}
                   onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") voice.hold(false); }}>
             <MicIcon size={15} /> Hold to talk
           </button>
-          <button type="button" className="voice-link" onClick={() => voice.setHandsFree(true)}>Hands-free</button>
+          <button type="button" className="voice-link" onClick={() => voice.setHandsFree(true)}>{tr("Hands-free")}</button>
         </>
       )}
       <button type="button" className="voice-link" onClick={onFull}>{full ? "Keyboard" : "Full screen"}</button>
-      <button type="button" className="voice-link" onClick={voice.end}>End voice</button>
+      <button type="button" className="voice-link" onClick={voice.end}>{tr("End voice")}</button>
     </>
   );
 }
@@ -117,7 +118,7 @@ function Captions({ voice, big }) {
     <>
       {(voice.saying || voice.caption) && (
         <p className={`voice-caption${big ? " big" : ""}`}>
-          {voice.saying ? <><b>9paisa:</b> {voice.saying}</> : <><b>You:</b> {voice.caption}</>}
+          {voice.saying ? <><b>9paisa:</b> {voice.saying}</> : <><b>{tr("You:")}</b> {voice.caption}</>}
         </p>
       )}
       {voice.error && <p className="voice-caption error">{voice.error}</p>}
@@ -143,7 +144,7 @@ export function VoiceBar({ voice }) {
     return voice.error ? (
       <div className="voice-bar error" role="alert">
         <span>{voice.error}</span>
-        <button type="button" className="voice-link" onClick={voice.clearError}>Dismiss</button>
+        <button type="button" className="voice-link" onClick={voice.clearError}>{tr("Dismiss")}</button>
       </div>
     ) : null;
   }
@@ -152,7 +153,7 @@ export function VoiceBar({ voice }) {
   const note = minutesLeft(voice.left);
   if (full) {
     return (
-      <div className="voice-full" role="dialog" aria-modal="true" aria-label="Voice" data-voice-state={state}>
+      <div className="voice-full" role="dialog" aria-modal="true" aria-label={tr("Voice")} data-voice-state={state}>
         <Orb level={voice.level} state={state} />
         <p className="voice-status big" role="status" aria-live="polite">{STATUS[state] || ""}</p>
         {note && <p className="voice-left">{note}</p>}

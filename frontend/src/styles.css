@@ -13,7 +13,7 @@
   --r:12px;
   --touch:44px;                               /* minimum touch target on coarse pointers */
   --scroll-shadow:rgba(0,0,0,.16);            /* edge shade on tables that scroll sideways */
-  --font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font:"Inter","Noto Sans Devanagari",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){

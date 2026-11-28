@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../api.js";
 import Icon from "./Icon.jsx";
 import { UsageMeter } from "./Usage.jsx";
 import { useInstallPrompt } from "../pwa.js";
 import { THEMES, getTheme, setTheme } from "../theme.js";
 
+import { LANGUAGES, setPreference, t as tr, useLanguage } from "../i18n.js";
 function groupOf(iso) {
   const d = new Date(iso), now = new Date();
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -46,7 +48,7 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
     return (
       <li className="chat-item editing">
         <form onSubmit={rename}>
-          <label className="sr-only" htmlFor={`rn-${conv.id}`}>Chat name</label>
+          <label className="sr-only" htmlFor={`rn-${conv.id}`}>{tr("Chat name")}</label>
           <input id={`rn-${conv.id}`} autoFocus maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)}
                  onBlur={rename} onKeyDown={(e) => { if (e.key === "Escape") { setMode(null); setTitle(conv.title); } }} />
         </form>
@@ -61,8 +63,8 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
         <div className="confirm-row">
           <button className="btn btn-danger btn-sm" onClick={async () => {
             try { await onDelete(conv.id); } catch (err) { setError(err.message); setMode(null); }
-          }}>Delete</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setMode(null)}>Cancel</button>
+          }}>{tr("Delete")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setMode(null)}>{tr("Cancel")}</button>
         </div>
       </li>
     );
@@ -82,7 +84,7 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
               <Icon name="pin" />{conv.pinned ? "Unpin" : "Pin"}
             </button>
           )}
-          <button role="menuitem" onClick={() => { setMenu(false); setTitle(conv.title); setMode("rename"); }}><Icon name="edit" />Rename</button>
+          <button role="menuitem" onClick={() => { setMenu(false); setTitle(conv.title); setMode("rename"); }}><Icon name="edit" />{tr("Rename")}</button>
           <button role="menuitem" onClick={() => { setMenu(false); onArchive(conv.id, !archivedView).catch((e) => setError(e.message)); }}>
             <Icon name="archive" />{archivedView ? "Unarchive" : "Archive"}
           </button>
@@ -96,12 +98,40 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
   );
 }
 
+/** Auto, English, हिंदी or मराठी for this account (MULTILINGUAL): the screens' language, and the first language of a
+ *  new chat. Shown only when the server offers it (GET /api/language says available). */
+function LanguagePicker() {
+  const lang = useLanguage();
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.language().then((r) => { if (live) setAvailable(!!r?.available); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (!available) return null;
+  const choose = (v) => {
+    setPreference(v);                                  // at once on screen; the server keeps it for the account
+    api.setLanguage(v).catch(() => {});
+  };
+  return (
+    <div className="theme-row" role="group" aria-label={tr("Language")}>
+      <span>{tr("Language")}</span>
+      <div className="theme-opts lang-opts">
+        {LANGUAGES.map(([id, name]) => (
+          <button key={id} type="button" role="menuitemradio" aria-checked={lang === id} title={name} aria-label={name}
+                  className={lang === id ? "on" : ""} onClick={() => choose(id)}>{id === "auto" ? "A" : id === "en" ? "En" : name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Light, Dark or System, on this browser. The menu stays open, so the choice can be seen and changed. */
 function ThemePicker() {
   const [theme, pick] = useState(getTheme);
   return (
-    <div className="theme-row" role="group" aria-label="Theme">
-      <span>Theme</span>
+    <div className="theme-row" role="group" aria-label={tr("Theme")}>
+      <span>{tr("Theme")}</span>
       <div className="theme-opts">
         {THEMES.map(([id, name, icon]) => (
           <button key={id} type="button" role="menuitemradio" aria-checked={theme === id} aria-label={`${name} theme`} title={name}
@@ -125,14 +155,15 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
         <div className="menu up" role="menu">
           <div className="menu-head"><b>{user.name}</b><span>{user.email}</span></div>
           <ThemePicker />
+          <LanguagePicker />
           {user.role === "admin" && (page === "admin"
-            ? <button role="menuitem" onClick={() => { setOpen(false); onChat(); }}><Icon name="compose" />Back to chats</button>
+            ? <button role="menuitem" onClick={() => { setOpen(false); onChat(); }}><Icon name="compose" />{tr("Back to chats")}</button>
             : <button role="menuitem" onClick={() => { setOpen(false); onAdmin(); }}><Icon name="shield" />Admin console</button>)}
-          {onBilling && <button role="menuitem" onClick={() => { setOpen(false); onBilling(); }}><Icon name="card" />Usage &amp; billing</button>}
-          {onKeys && <button role="menuitem" onClick={() => { setOpen(false); onKeys(); }}><Icon name="key" />AI provider keys</button>}
-          <button role="menuitem" onClick={() => { setOpen(false); onPassword(); }}><Icon name="key" />Change password</button>
+          {onBilling && <button role="menuitem" onClick={() => { setOpen(false); onBilling(); }}><Icon name="card" />{tr("Usage & billing")}</button>}
+          {onKeys && <button role="menuitem" onClick={() => { setOpen(false); onKeys(); }}><Icon name="key" />{tr("AI provider keys")}</button>}
+          <button role="menuitem" onClick={() => { setOpen(false); onPassword(); }}><Icon name="key" />{tr("Change password")}</button>
           {canInstall && (
-            <button role="menuitem" onClick={() => { setOpen(false); install(); }}><Icon name="download" />Install app</button>
+            <button role="menuitem" onClick={() => { setOpen(false); install(); }}><Icon name="download" />{tr("Install app")}</button>
           )}
           {iosHint && (
             <button role="menuitem" onClick={() => setIosHelp((v) => !v)} aria-expanded={iosHelp}>
@@ -140,14 +171,14 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
             </button>
           )}
           {iosHint && iosHelp && (
-            <p className="menu-note">In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>
+            <p className="menu-note">In Safari, tap <b>{tr("Share")}</b>, then <b>{tr("Add to Home Screen")}</b>.</p>
           )}
-          <button role="menuitem" onClick={onLogout}><Icon name="logout" />Log out</button>
+          <button role="menuitem" onClick={onLogout}><Icon name="logout" />{tr("Log out")}</button>
         </div>
       )}
       <button className="user-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="avatar">{initials}</span>
-        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}{user.role === "support_manager" && <small>Support</small>}</span>
+        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}{user.role === "support_manager" && <small>{tr("Support")}</small>}</span>
       </button>
     </div>
   );
@@ -167,26 +198,26 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
   }
 
   return (
-    <nav className="sidebar" aria-label="Chats">
+    <nav className="sidebar" aria-label={tr("Chats")}>
       <div className="side-top">
-        <button className="icon-btn" aria-label="Close sidebar" title="Close sidebar" onClick={onCollapse}>
+        <button className="icon-btn" aria-label={tr("Close sidebar")} title={tr("Close sidebar")} onClick={onCollapse}>
           <Icon name="sidebar" size={20} />
         </button>
-        <button className="icon-btn" aria-label="New chat" title="New chat" onClick={onNew}><Icon name="compose" size={20} /></button>
+        <button className="icon-btn" aria-label={tr("New chat")} title={tr("New chat")} onClick={onNew}><Icon name="compose" size={20} /></button>
       </div>
 
       <button className="side-new" onClick={onNew}>
-        <span className="logo" aria-hidden="true"></span><span>New chat</span><Icon name="compose" />
+        <span className="logo" aria-hidden="true"></span><span>{tr("New chat")}</span><Icon name="compose" />
       </button>
       {onDocs && (
         <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>
-          <Icon name="file" /><span>Document Chat</span>
+          <Icon name="file" /><span>{tr("Document Chat")}</span>
         </button>
       )}
       {onSupport && (
         <button className={`side-link${page === "support" ? " active" : ""}`} onClick={onSupport}
                 aria-label={supportUnread ? `Help & Support, ${supportUnread} unread` : undefined}>
-          <Icon name="chat" /><span>Help &amp; Support</span>
+          <Icon name="chat" /><span>{tr("Help & Support")}</span>
           {supportUnread > 0 && <span className="sup-count" aria-hidden="true">{supportUnread}</span>}
         </button>
       )}
@@ -201,15 +232,15 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
         <button className={`side-link${page === "admin" ? " active" : ""}`} onClick={inboxUnread ? onInbox : onAdmin}
                 aria-label={inboxUnread ? `Admin console, ${inboxUnread} support conversations unread` : undefined}>
           <Icon name="shield" /><span>Admin console</span>
-          {inboxUnread > 0 && <span className="sup-count" aria-hidden="true" title="Unread support conversations">{inboxUnread}</span>}
+          {inboxUnread > 0 && <span className="sup-count" aria-hidden="true" title={tr("Unread support conversations")}>{inboxUnread}</span>}
         </button>
       )}
 
       {docsPage ? (
         <div className="side-list">
           <section>
-            <h2>Document chats</h2>
-            {!docSessions.length && <p className="side-empty">Your document chats appear here until they expire.</p>}
+            <h2>{tr("Document chats")}</h2>
+            {!docSessions.length && <p className="side-empty">{tr("Your document chats appear here until they expire.")}</p>}
             <ul>
               {docSessions.map((s) => (
                 <li key={s.id} className={`chat-item${s.id === activeDocId ? " active" : ""}`}>
@@ -226,14 +257,14 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       ) : (<>
       <div className="side-search">
         <Icon name="search" />
-        <label htmlFor="chat-search" className="sr-only">Search chats</label>
-        <input id="chat-search" type="search" placeholder="Search chats" value={query} onChange={(e) => onQuery(e.target.value)} />
+        <label htmlFor="chat-search" className="sr-only">{tr("Search chats")}</label>
+        <input id="chat-search" type="search" placeholder={tr("Search chats")} value={query} onChange={(e) => onQuery(e.target.value)} />
       </div>
 
       <div className="side-list">
-        {loading && !conversations.length && <p className="side-empty">Loading chats…</p>}
+        {loading && !conversations.length && <p className="side-empty">{tr("Loading chats…")}</p>}
         {archivedView && (
-          <button className="side-back" onClick={() => onArchivedView(false)}><Icon name="back" size={16} />Archived chats</button>
+          <button className="side-back" onClick={() => onArchivedView(false)}><Icon name="back" size={16} />{tr("Archived chats")}</button>
         )}
         {!loading && !conversations.length && (
           <p className="side-empty">{query ? "No chats match your search." : archivedView ? "No archived chats." : "Your chats will appear here."}</p>
@@ -250,7 +281,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
           </section>
         ))}
         {!archivedView && (
-          <button className="side-archived" onClick={() => onArchivedView(true)}><Icon name="archive" size={15} />Archived chats</button>
+          <button className="side-archived" onClick={() => onArchivedView(true)}><Icon name="archive" size={15} />{tr("Archived chats")}</button>
         )}
       </div>
       </>)}

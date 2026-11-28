@@ -23,6 +23,16 @@ def voice_user(user=Depends(current_user)):
     return user
 
 
+def _language(user, requested: Optional[str]) -> Optional[str]:
+    """The chat's language for voice (MULTILINGUAL=on and the account in the rollout); None = as before (English)."""
+    from app.rag.localise import LANGS
+    from app.services import multilingual
+    req = (requested or "").strip().lower()
+    if req not in LANGS or multilingual.mode() != "on" or not multilingual.allowed(user):
+        return None
+    return req
+
+
 def _http(e) -> HTTPException:
     """A refusal (VoiceError, or the plan's / budget's QuotaError) as the chats send them: {code, message}."""
     return HTTPException(e.status, e.detail())
@@ -36,7 +46,7 @@ def config(user=Depends(voice_user)):
 
 @router.post("/transcribe", dependencies=[Depends(rate_limited)])
 def transcribe(file: UploadFile = File(...), seconds: float = Form(default=0, ge=0, le=3600),
-               user=Depends(voice_user)):
+               language: Optional[str] = Form(default=None, max_length=10), user=Depends(voice_user)):
     """One utterance of the partner's speech as text. The audio is not stored."""
     ctype = (file.content_type or "").lower()
     if not ctype.startswith(AUDIO_TYPES):
@@ -44,7 +54,8 @@ def transcribe(file: UploadFile = File(...), seconds: float = Form(default=0, ge
     limit = get_settings().voice_max_upload_kb * 1024
     audio = file.file.read(limit + 1)
     try:
-        return voice.transcribe(user, audio, file.filename or "speech.webm", ctype.split(";")[0], seconds)
+        return voice.transcribe(user, audio, file.filename or "speech.webm", ctype.split(";")[0], seconds,
+                                _language(user, language))
     except (voice.VoiceError, usage.QuotaError) as e:
         raise _http(e)
 
@@ -53,38 +64,41 @@ class SpeechIn(BaseModel):
     text: str = Field(max_length=100_000)                    # the written answer, as shown on screen
     start: int = Field(default=0, ge=0, le=10_000)           # "next" of the part said before; 0 = the first part
     seconds: int = Field(default=20, ge=5, le=120)
+    language: Optional[str] = Field(default=None, max_length=10)   # the chat's (MULTILINGUAL)
 
 
 @router.post("/speech", dependencies=[Depends(rate_limited)])
 def speech(body: SpeechIn, user=Depends(voice_user)):
     """The part of a written answer to say now (app/rag/speech_text.py). Plain code: no model, no cost."""
     from app.rag.speech_text import speech as spoken
-    return spoken(body.text, body.start, body.seconds)
+    return spoken(body.text, body.start, body.seconds, _language(user, body.language))
 
 
 class ReadbackIn(BaseModel):
     text: str = Field(max_length=2000)                       # what the partner said (the transcript)
     question: Dict[str, Any]                                 # the question as /api/questionnaire/next gave it
     loan_type: Optional[str] = Field(default=None, max_length=80)
+    language: Optional[str] = Field(default=None, max_length=10)   # the chat's (MULTILINGUAL)
 
 
 @router.post("/readback", dependencies=[Depends(rate_limited)])
 def readback(body: ReadbackIn, user=Depends(voice_user)):
     """The value a spoken answer gives, and the sentence that confirms it before it is sent. No model, no cost."""
     from app.rag.speech_text import readback as rb
-    return rb(body.text, body.question, body.loan_type)
+    return rb(body.text, body.question, body.loan_type, _language(user, body.language))
 
 
 class SpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=5000)        # the service applies the provider's own limit
     speaker: Optional[str] = Field(default=None, max_length=60)
+    language: Optional[str] = Field(default=None, max_length=10)   # the chat's (MULTILINGUAL)
 
 
 @router.post("/speak", dependencies=[Depends(rate_limited)])
 def speak(body: SpeakIn, user=Depends(voice_user)):
     """MP3 of the text in the paid voice; 503 "use_browser_voice" tells the app to use the device's voice."""
     try:
-        audio = voice.speak(user, body.text, body.speaker)
+        audio = voice.speak(user, body.text, body.speaker, _language(user, body.language))
     except (voice.VoiceError, usage.QuotaError) as e:
         raise _http(e)
     return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})

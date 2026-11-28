@@ -331,6 +331,51 @@ amounts, yes / no, a full case).
   their fixed tables stay as the app built them.
 - 7 new tests (`tests/test_multilingual_doc_chat.py`).
 
+**Stage 6 (2026-11-28), voice:**
+- **Listening follows the chat's language** (sent by the app from `/api/language`).
+  - Hindi / Marathi (Devanagari) chats: Whisper is called with `language=hi` / `mr` and a prompt in that language;
+    Sarvam with `hi-IN` / `mr-IN` and Devanagari output.
+  - English, Hinglish and Marathi-English chats are heard in Roman script as before.
+  - Devanagari transcripts are accepted (digits turned into 0-9); other scripts still get "say it again".
+- **Read-back in the language:** "मी ऐकले 25 लाख रुपये. बरोबर आहे का?", "Maine suna 25 lakh rupaye. Sahi hai?", PIN,
+  "माहित नाही", "चेक नाही केला". Yes / no / stop / more are understood in Devanagari and Marathi too ("हो", "होय",
+  "नाही", "नको", "थांबा", "अजून"). Voice's own phrases (cues, "say it again", options) come in the language
+  (`frontend/src/voice/phrases.js`).
+- **Spoken answers:** Devanagari sentences are split on "।". "Rupees / percent / lakh / crore / years" become
+  "रुपये / टक्के or प्रतिशत / लाख / कोटी or करोड़ / वर्षे or साल"; the disclaimer and "say more" are translated.
+- **Speaking:**
+  - Sarvam `hi-IN` / `mr-IN` (needs the key).
+  - Device voices: Hindi → a `hi-IN` voice; Marathi → an `mr-IN` voice if the device has one, else captions only
+    (decision 6). English letters → Indian English.
+- **Equivalence:** a Home Loan case spoken in all four forms (Whisper-style transcripts, read back, then sent) gives
+  the same stored case as typed English.
+- **Not measured yet:** how well Whisper and Sarvam actually hear Hindi and Marathi speech. This waits for your
+  recordings.
+- 23 new tests (`tests/test_multilingual_voice.py`); the voice suites pass (105).
+
+**Stage 7 (2026-11-28), screens and PDFs:**
+- **Screen translations:** `frontend/src/i18n.js` with `t()`, Hindi and Marathi dictionaries (`src/i18n/hi.js`,
+  `mr.js`; 130 strings, DRAFT). They cover the composer, the voice bar, the sidebar and user menu, New Chat
+  (empty state, chips, answer actions, feedback, case sheet buttons) and Document Chat. The admin console stays
+  English (decision 4).
+- **Language in the user menu:** Auto / En / हिंदी / मराठी beside Theme, shown only when `/api/language` says it is
+  available. It is saved for the account (and on the browser for the first paint), and every screen follows it at
+  once.
+- **Questionnaire:** the app sends the screen language; the chips show the translated labels and send the
+  canonical option.
+- **Font:** Noto Sans Devanagari added to the font stack.
+- **PDF reports:** the body's own labels (report details, prepared by / on, customer case, question, sources,
+  important) follow the answer's language with the switch on. The page header and footer stay the same on every
+  report (brand, report ID, page). Devanagari in the body renders correctly (shaping checked in Stage 0).
+- **End to end** (`tests/e2e/test_e2e_multilingual.py`, real browser):
+  - a partner switches to मराठी, sees the screens and the questionnaire in Marathi, answers "पंचेचाळीस लाख",
+    "४११००१", "चौतीस" and a Marathi option label, then switches back to English, kept after a reload;
+  - on a 390 px phone in dark mode, Marathi does not scroll sideways.
+- **Still English on screen:**
+  - Help & Support, the billing / plans and usage pages, the password dialog, own API keys, the result card's
+    detailed tables, the checklist panel, the case sheet fields and error toasts from the server;
+  - the mobile app (decision 5: later).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**

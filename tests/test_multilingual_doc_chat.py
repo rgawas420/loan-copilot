@@ -89,3 +89,21 @@ def test_the_answer_log_keeps_the_doc_turns_language(monkeypatch, ml):
                          "ORDER BY id DESC", (sid,)).fetchone()
     assert row is not None and dict(row) == {"language": "mr", "answer_language": "mr",
                                              "working_text": "What is the processing fee in this policy?"}
+
+
+def test_a_marathi_answer_report_has_marathi_labels(monkeypatch):
+    from app.services import doc_chat_report as report
+    msg = {"text": "प्रोसेसिंग फी कर्जाच्या 1% आहे.", "created": 1764300000, "sources": []}
+    session = {"title": "HDFC LAP", "files": [{"name": "hdfc-lap.pdf", "pages": 31}]}
+    user = {"id": 1, "name": "A", "email": "a@example.com", "role": "user"}
+    monkeypatch.setattr(get_settings(), "multilingual", "on")
+    monkeypatch.setattr(get_settings(), "multilingual_only", "")
+    _, html = report.body("प्रोसेसिंग फी किती?", msg, session, user, "R-1", case=[("Monthly Income", "₹2,00,000")])
+    for label in ("अहवालाचा तपशील", "तयार करणारे", "ग्राहकाचा केस", "मासिक उत्पन्न", "प्रश्न", "महत्त्वाचे:"):
+        assert label in html, label
+    assert "₹2,00,000" in html and "1%" in html                       # values as written
+    monkeypatch.setattr(get_settings(), "multilingual", "off")
+    _, html = report.body("प्रोसेसिंग फी किती?", msg, session, user, "R-1")
+    assert "Report details" in html and "अहवालाचा तपशील" not in html
+    pdf = report.render(html, "Report", "R-1", "28-11-2026")               # renders
+    assert pdf[:4] == b"%PDF"

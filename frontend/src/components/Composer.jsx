@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { inputModeFor } from "../format.js";
 import Icon from "./Icon.jsx";
 
+import { t as tr } from "../i18n.js";
 // Text only: files are read in Document Chat, not attached in chat.
 export const MODES = {
   kb: { label: "Ask anything", short: "Ask", icon: "book",
@@ -82,7 +83,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
 
   const placeholder = mode === "answer" && question
     ? (question.options ? "Pick an option above, or type it" : question.placeholder || "Type your answer")
-    : mode === "kb" && heroPlaceholder ? heroPlaceholder : MODES[mode].placeholder;
+    : mode === "kb" && heroPlaceholder ? heroPlaceholder : tr(MODES[mode].placeholder);
 
   return (
     <form className={`composer${streaming ? " is-streaming" : ""}`} onSubmit={submit}
@@ -90,7 +91,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
             if (e.target === e.currentTarget || e.target.classList?.contains("composer-bar")) ref.current?.focus();
           }}>
       {pinHint && <p className="composer-hint">{pinHint}</p>}
-      <label htmlFor="composer-input" className="sr-only">{MODES[mode].label}</label>
+      <label htmlFor="composer-input" className="sr-only">{tr(MODES[mode].label)}</label>
       <textarea id="composer-input" ref={ref} rows={1} value={text} maxLength={2000}
                 placeholder={placeholder} inputMode={mode === "answer" ? inputModeFor(question?.kind) : "text"}
                 enterKeyHint="send"
@@ -102,7 +103,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
             <button type="button" className="mode-btn" aria-haspopup="menu" aria-expanded={menu}
                     disabled={modes.length < 2} onClick={() => setMenu((m) => !m)}>
               <Icon name={MODES[mode].icon} size={15} />
-              {MODES[mode].short}
+              {tr(MODES[mode].short)}
               {modes.length > 1 && <Icon name="chevron" size={14} />}
             </button>
             {menu && (
@@ -110,7 +111,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
                 {modes.map((m) => (
                   <button key={m} type="button" role="menuitemradio" aria-checked={m === mode}
                           onClick={() => { setOverride(m); setMenu(false); ref.current?.focus(); }}>
-                    {m === mode ? <Icon name="check" /> : <span className="icon-gap" />}{MODES[m].label}
+                    {m === mode ? <Icon name="check" /> : <span className="icon-gap" />}{tr(MODES[m].label)}
                   </button>
                 ))}
               </div>
@@ -120,11 +121,11 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
         <div className="composer-send">
           {mic}
           {streaming ? (
-            <button type="button" className="send-btn stop" aria-label="Stop generating" title="Stop" onClick={onStop}>
+            <button type="button" className="send-btn stop" aria-label={tr("Stop generating")} title={tr("Stop")} onClick={onStop}>
               <span className="stop-square" />
             </button>
           ) : (
-            <button type="submit" className="send-btn" aria-label="Send" disabled={!canSend}>
+            <button type="submit" className="send-btn" aria-label={tr("Send")} disabled={!canSend}>
               {busy ? <span className="spinner light" /> : <Icon name="send" size={18} />}
             </button>
           )}

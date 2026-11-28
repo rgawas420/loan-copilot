@@ -9,6 +9,7 @@ import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
 import VerificationStatus from "./VerificationStatus.jsx";
 import "./document-chat.css";
 
+import { t as tr } from "../i18n.js";
 // Document Chat: questions about the user's own uploaded documents, answered only from them, with citations to
 // the file and page. Files are temporary unless the user saves them (app/services/doc_chat_store.py).
 
@@ -51,12 +52,12 @@ function PassageDialog({ src, sid, onClose }) {
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="dsrc-title"><Icon name="file" size={18} /> {src.file}</h2>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+          <button className="icon-btn" aria-label={tr("Close")} onClick={onClose}><Icon name="x" /></button>
         </div>
         {!page ? (
           <>
             <p className="hint">{[src.ref, src.label].filter(Boolean).join(" · ")}</p>
-            <p className="hint">The passage the answer used:</p>
+            <p className="hint">{tr("The passage the answer used:")}</p>
             <blockquote className="excerpt">{src.excerpt || "No excerpt available."}</blockquote>
             {canOpen && (
               <button className="btn btn-ghost btn-sm" disabled={loading} onClick={() => load(src.order)}>
@@ -96,7 +97,7 @@ function Sources({ sources, onOpen }) {
   if (!sources?.length) return null;
   return (
     <div className="sources-block">
-      <h4>Sources</h4>
+      <h4>{tr("Sources")}</h4>
       <div className="source-cards">
         {sources.map((s) => (
           <button key={s.ref} className="source-card" onClick={() => onOpen(s)} title={`${s.file}${s.label ? ` · ${s.label}` : ""}`}>
@@ -129,7 +130,7 @@ function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownloa
           <p className="msg-flag">Check these figures against the document: {m.unsupported.join(", ")}</p>
         )}
         {m.error && (
-          <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>Something went wrong.</b><p>{m.error}</p></div></div>
+          <div className="msg-alert" role="alert"><Icon name="alert" size={18} /><div><b>{tr("Something went wrong.")}</b><p>{m.error}</p></div></div>
         )}
         {!m.streaming && isAdmin && <Sources sources={m.sources} onOpen={setSrc} />}
         {!m.streaming && m.files?.length > 0 && (       /* the user's own files this answer used */
@@ -140,9 +141,9 @@ function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownloa
             {m.id && !m.error && (
               <>
                 <button className={`icon-btn subtle${m.feedback === "up" ? " on" : ""}`} aria-pressed={m.feedback === "up"}
-                        aria-label="Good response" title="Good response" onClick={() => onRate(m, "up")}><Icon name="up" size={16} /></button>
+                        aria-label={tr("Good response")} title={tr("Good response")} onClick={() => onRate(m, "up")}><Icon name="up" size={16} /></button>
                 <button className={`icon-btn subtle${m.feedback === "down" ? " on" : ""}`} aria-pressed={m.feedback === "down"}
-                        aria-label="Bad response" title="Bad response" onClick={() => onRate(m, "down")}><Icon name="down" size={16} /></button>
+                        aria-label={tr("Bad response")} title={tr("Bad response")} onClick={() => onRate(m, "down")}><Icon name="down" size={16} /></button>
               </>
             )}
             {isLast && (
@@ -160,7 +161,7 @@ function Answer({ m, sid, isAdmin, isLast, busy, onRegenerate, onRate, onDownloa
                 <Icon name="download" size={16} /></button>
             )}
             {canAsk && (
-              <button className="icon-btn subtle" aria-label="Ask support about this answer" title="Ask support about this answer"
+              <button className="icon-btn subtle" aria-label={tr("Ask support about this answer")} title={tr("Ask support about this answer")}
                       onClick={() => onAskSupport(m.id)}><Icon name="chat" size={16} /></button>
             )}
           </div>
@@ -223,7 +224,7 @@ function Chip({ f, onOpen, onRemove }) {
         <span className="doc-chip-text"><b>{shortName(f.name, narrow ? 15 : 22)}</b><small>{state}</small></span>
       </button>
       {(f.id || failed) && (
-        <button type="button" className="doc-chip-x" aria-label={`Remove ${f.name} from this chat`} title="Remove" onClick={() => onRemove(f)}>
+        <button type="button" className="doc-chip-x" aria-label={`Remove ${f.name} from this chat`} title={tr("Remove")} onClick={() => onRemove(f)}>
           <Icon name="x" size={12} />
         </button>
       )}
@@ -255,10 +256,10 @@ function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry, on
       </span>
       <span className="doc-row-acts">
         {f.superseded_by && onUseAgain && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onUseAgain(f)}>Use again</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onUseAgain(f)}>{tr("Use again")}</button>
         )}
         {f.id && failed && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRetry(f)}><Icon name="refresh" size={14} />Retry</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRetry(f)}><Icon name="refresh" size={14} />{tr("Retry")}</button>
         )}
         {f.id && f.status === "ready" && (canSave || f.mode === "retained") && (
           <button type="button" className={`icon-btn subtle${f.mode === "retained" ? " on" : ""}`} aria-pressed={f.mode === "retained"}
@@ -267,7 +268,7 @@ function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry, on
                   onClick={() => onRetain(f, f.mode !== "retained")}><Icon name="pin" size={16} /></button>
         )}
         {(f.id || failed) && (
-          <button type="button" className="icon-btn subtle" aria-label={`Remove ${f.name} from this chat`} title="Remove from this chat"
+          <button type="button" className="icon-btn subtle" aria-label={`Remove ${f.name} from this chat`} title={tr("Remove from this chat")}
                   onClick={() => onRemove(f)}><Icon name="x" size={16} /></button>
         )}
       </span>
@@ -284,11 +285,11 @@ function FilesDialog({ files, focus, expires, canSave, canAdd, max, onClose, onA
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="dfiles-title"><Icon name="file" size={18} /> Files in this chat ({files.length})</h2>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+          <button className="icon-btn" aria-label={tr("Close")} onClick={onClose}><Icon name="x" /></button>
         </div>
         <div className="doc-files-tools">
-          <button type="button" className="btn btn-sm" disabled={!canAdd} onClick={onAdd}><Icon name="plus" size={15} />Add files</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onSaved}><Icon name="folder" size={15} />Saved documents</button>
+          <button type="button" className="btn btn-sm" disabled={!canAdd} onClick={onAdd}><Icon name="plus" size={15} />{tr("Add files")}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onSaved}><Icon name="folder" size={15} />{tr("Saved documents")}</button>
           <span className="hint">{files.length} of {max}</span>
         </div>
         {temporary && expires && (
@@ -299,7 +300,7 @@ function FilesDialog({ files, focus, expires, canSave, canAdd, max, onClose, onA
             {files.map((f) => <FileRow key={f.id || f.key} f={f} expires={expires} canSave={canSave}
                                        focused={focus != null && (f.id || f.key) === focus} files={files} {...acts} />)}
           </ul>
-        ) : <p className="hint">No files in this chat yet.</p>}
+        ) : <p className="hint">{tr("No files in this chat yet.")}</p>}
       </div>
     </dialog>
   );
@@ -337,7 +338,7 @@ function SavedDialog({ onClose, onAttach, attachedIds }) {
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id="saved-title"><Icon name="folder" size={18} /> Saved documents</h2>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+          <button className="icon-btn" aria-label={tr("Close")} onClick={onClose}><Icon name="x" /></button>
         </div>
         {lib && <p className="hint">{size(lib.used_bytes)} of {size(lib.quota_bytes)} used. Saved documents stay until you delete them.</p>}
         {error && <p className="msg-error">{error}</p>}
@@ -605,7 +606,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   const voiceMessages = useMemo(() => messages.map((x) => (x.role === "assistant" ? { ...x, kind: "answer" } : x)),
     [messages]);
   const voice = useVoice({
-    convKey: sid, messages: voiceMessages, busy: streaming || waitForFiles, send: (q) => send(q, { via: "voice" }),
+    convKey: sid, langKey: sid ? `doc:${sid}` : null, messages: voiceMessages, busy: streaming || waitForFiles, send: (q) => send(q, { via: "voice" }),
     stop: () => abortRef.current?.abort(), mode: "doc", modes: ["doc"],
     waiting: waitForFiles ? "Still reading your document. I will ask as soon as it is ready." : null,
   });
@@ -617,7 +618,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
       {undo && (
         <div className="doc-toast" role="status">
           <span>Removed {shortName(undo.name, 30)}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={undoRemove}>Undo</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={undoRemove}>{tr("Undo")}</button>
         </div>
       )}
       {session?.suggestions?.[0] && (() => {             /* a newer copy of a file already here: the partner decides */
@@ -627,9 +628,9 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
             <span><b>{shortName(s.file_name, 30)}</b> looks like a newer copy of <b>{shortName(s.replaces_name, 30)}</b> ({s.reason}).</span>
             <span className="doc-version-acts">
               <button type="button" className="btn btn-primary btn-sm"
-                      onClick={() => act(() => api.docReplaces(sid, s.file, s.replaces))}>Replace older</button>
+                      onClick={() => act(() => api.docReplaces(sid, s.file, s.replaces))}>{tr("Replace older")}</button>
               <button type="button" className="btn btn-ghost btn-sm"
-                      onClick={() => act(() => api.docKeepBoth(sid, s.file, s.replaces))}>Keep both</button>
+                      onClick={() => act(() => api.docKeepBoth(sid, s.file, s.replaces))}>{tr("Keep both")}</button>
             </span>
           </div>
         );
@@ -642,7 +643,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
             <span><b>{shortName(p.file_name, 30)}</b> is for a different person than <b>{shortName(p.other_name, 30)}</b> ({p.reason}).</span>
             <span className="doc-version-acts">
               <button type="button" className="btn btn-ghost btn-sm" title="A co-applicant's document: keep both in this chat"
-                      onClick={() => act(() => api.docSameCase(sid, p.file, p.other))}>Same case</button>
+                      onClick={() => act(() => api.docSameCase(sid, p.file, p.other))}>{tr("Same case")}</button>
               <button type="button" className="btn btn-ghost btn-sm" title="Take it out; start a new Document Chat for that customer"
                       onClick={() => { removeFile({ id: p.file, name: p.file_name }); setError("Removed. Start a new Document Chat for that customer's documents."); }}>
                 Not this customer</button>
@@ -651,8 +652,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
         );
       })()}
       {loanCase?.items?.length > 0 && (                 /* what the partner told us about this customer (no figures) */
-        <p className="doc-case" role="status" title="Follow-up questions in this chat are about this customer">
-          <span className="loan-case-tag">Customer case</span>{loanCase.items.map((i) => i.value).join(" · ")}
+        <p className="doc-case" role="status" title={tr("Follow-up questions in this chat are about this customer")}>
+          <span className="loan-case-tag">{tr("Customer case")}</span>{loanCase.items.map((i) => i.value).join(" · ")}
           {loanCase.updated?.length > 0 && <span className="loan-case-note"> · Updated: {loanCase.updated.join(", ")}</span>}
         </p>
       )}
@@ -662,7 +663,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
         </ul>
       )}
       {hint && <p className="composer-hint doc-hint">{hint}</p>}
-      <label htmlFor="doc-input" className="sr-only">Ask about your documents</label>
+      <label htmlFor="doc-input" className="sr-only">{tr("Ask about your documents")}</label>
       <textarea id="doc-input" ref={inputRef} rows={1} value={text} maxLength={4000} enterKeyHint="send"
                 placeholder={chips.length ? "Ask about these documents" : "Attach a document, then ask"}
                 onChange={(e) => setText(e.target.value)}
@@ -670,7 +671,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
       <div className="composer-bar">
         <div className="composer-tools">
           <div className="doc-add" ref={addRef}>
-            <button type="button" className="tool-btn" aria-label="Add files" title="Add PDF, Word, Excel, CSV, text or images"
+            <button type="button" className="tool-btn" aria-label={tr("Add files")} title={tr("Add PDF, Word, Excel, CSV, text or images")}
                     aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)}>
               <Icon name="plus" size={18} />
             </button>
@@ -679,9 +680,9 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
                 <button type="button" role="menuitem" disabled={full} onClick={() => pickFiles(fileRef)}>
                   <Icon name="file" />{TOUCH ? "Upload from device" : "Upload files"}</button>
                 {camera && (
-                  <button type="button" role="menuitem" disabled={full} onClick={() => pickFiles(cameraRef)}><Icon name="image" />Take a photo</button>
+                  <button type="button" role="menuitem" disabled={full} onClick={() => pickFiles(cameraRef)}><Icon name="image" />{tr("Take a photo")}</button>
                 )}
-                <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />Saved documents</button>
+                <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />{tr("Saved documents")}</button>
                 {full && <p className="menu-note">This chat has {maxFiles} files, the most it can hold.</p>}
               </div>
             )}
@@ -703,11 +704,11 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           {/* never disabled: while an upload finishes there is a moment with no file chip, and a tap then was lost */}
           <MicButton voice={voice} />
           {streaming ? (
-            <button type="button" className="send-btn stop" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
+            <button type="button" className="send-btn stop" aria-label={tr("Stop generating")} onClick={() => abortRef.current?.abort()}>
               <span className="stop-square" />
             </button>
           ) : (
-            <button type="submit" className="send-btn" aria-label="Send" disabled={!text.trim() || waitForFiles}><Icon name="send" size={18} /></button>
+            <button type="submit" className="send-btn" aria-label={tr("Send")} disabled={!text.trim() || waitForFiles}><Icon name="send" size={18} /></button>
           )}
         </div>
       </div>
@@ -724,7 +725,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
          onDrop={(e) => { setDragging(false); if (e.dataTransfer?.files?.length) { e.preventDefault(); attach(e.dataTransfer.files); } }}>
       <header className="topbar doc-top">
         {!sidebarOpen && (
-          <button className="icon-btn" aria-label="Open sidebar" onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
+          <button className="icon-btn" aria-label={tr("Open sidebar")} onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>
         )}
         <div className="doc-titles">
           <h1 className="top-title" title={session?.title || "Document Chat"}>{session?.title || "Document Chat"}</h1>
@@ -735,32 +736,32 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
           )}
         </div>
         <span className="doc-top-acts">
-          <button className="icon-btn" aria-label="New document chat" title="New document chat" onClick={onNew}><Icon name="compose" size={20} /></button>
-          {sid && <button className="icon-btn" aria-label="Delete this chat" title="Delete this chat" onClick={deleteChat}><Icon name="trash" size={18} /></button>}
+          <button className="icon-btn" aria-label={tr("New document chat")} title={tr("New document chat")} onClick={onNew}><Icon name="compose" size={20} /></button>
+          {sid && <button className="icon-btn" aria-label={tr("Delete this chat")} title={tr("Delete this chat")} onClick={deleteChat}><Icon name="trash" size={18} /></button>}
         </span>
         <div className="doc-more" ref={moreRef}>
-          <button className="icon-btn" aria-label="Chat options" aria-haspopup="menu" aria-expanded={moreOpen}
+          <button className="icon-btn" aria-label={tr("Chat options")} aria-haspopup="menu" aria-expanded={moreOpen}
                   onClick={() => setMoreOpen((o) => !o)}><Icon name="more" size={20} /></button>
           {moreOpen && (
             <div className="menu" role="menu">
-              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onNew(); }}><Icon name="compose" />New document chat</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onNew(); }}><Icon name="compose" />{tr("New document chat")}</button>
               {chips.length > 0 && (
                 <button type="button" role="menuitem" onClick={() => openFiles()}><Icon name="file" />Files ({chips.length})</button>
               )}
-              <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />Saved documents</button>
+              <button type="button" role="menuitem" onClick={openSaved}><Icon name="folder" />{tr("Saved documents")}</button>
               {expiring && <p className="menu-note">Deleted in {timeLeft(session.expires_at)} if unused, except saved files.</p>}
               {sid && (
                 <button type="button" role="menuitem" className="danger-text" onClick={() => { setMoreOpen(false); deleteChat(); }}>
-                  <Icon name="trash" />Delete chat</button>
+                  <Icon name="trash" />{tr("Delete chat")}</button>
               )}
             </div>
           )}
         </div>
       </header>
-      {dragging && <div className="doc-drop" aria-hidden="true"><Icon name="file" size={28} />Drop files to add them to this chat</div>}
+      {dragging && <div className="doc-drop" aria-hidden="true"><Icon name="file" size={28} />{tr("Drop files to add them to this chat")}</div>}
 
       <div className="thread-scroll" ref={scroller}>
-        {status === "loading" && <div className="thread"><p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>Loading chat</p></div>}
+        {status === "loading" && <div className="thread"><p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{tr("Loading chat")}</p></div>}
         {(status === "missing" || status === "error") && (
           <div className="thread"><p className="msg-error center">
             {status === "missing" ? "This chat has expired or was deleted. Its temporary files are no longer kept." : "The chat could not be loaded."}</p></div>
@@ -768,7 +769,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
         {empty && (
           <div className="hero">
             <span className="logo xl" aria-hidden="true"></span>
-            <h2>Chat with your documents</h2>
+            <h2>{tr("Chat with your documents")}</h2>
             <p className="doc-intro">
               Upload a sanction letter, policy, bank statement or financials and ask anything, or have it explained,
               summarized or drafted into a customer email. Every fact comes from your files, with its file and page.
@@ -805,7 +806,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
                   <div className="user-col">
                     {editable && editing != null ? (
                       <form className="doc-edit" onSubmit={(e) => { e.preventDefault(); if (editing.trim()) send(editing, { replaceLast: true }); }}>
-                        <label htmlFor="doc-edit-input" className="sr-only">Edit your question</label>
+                        <label htmlFor="doc-edit-input" className="sr-only">{tr("Edit your question")}</label>
                         <textarea id="doc-edit-input" value={editing} maxLength={4000} rows={3} autoFocus
                                   onChange={(e) => setEditing(e.target.value)}
                                   onKeyDown={(e) => {
@@ -813,8 +814,8 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
                                     else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (editing.trim()) send(editing, { replaceLast: true }); }
                                   }} />
                         <div className="doc-edit-bar">
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>Cancel</button>
-                          <button type="submit" className="btn btn-sm" disabled={!editing.trim()}>Send</button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>{tr("Cancel")}</button>
+                          <button type="submit" className="btn btn-sm" disabled={!editing.trim()}>{tr("Send")}</button>
                         </div>
                       </form>
                     ) : (
@@ -822,7 +823,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
                         <div className="bubble">{m.text}</div>
                         {editable && (
                           <div className="msg-actions">
-                            <button className="icon-btn subtle" aria-label="Edit question" title="Edit question"
+                            <button className="icon-btn subtle" aria-label={tr("Edit question")} title={tr("Edit question")}
                                     onClick={() => setEditing(m.text)}><Icon name="edit" size={15} /></button>
                           </div>
                         )}
@@ -840,7 +841,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
         <div className="composer-wrap">
           {error && <p className="msg-error">{error}</p>}
           {composer}
-          <p className="fineprint">Facts come from your documents (general explanations are marked) and can still be wrong: check the cited page.</p>
+          <p className="fineprint">{tr("Facts come from your documents (general explanations are marked) and can still be wrong: check the cited page.")}</p>
         </div>
       )}
       {filesOpen && (
