@@ -20,7 +20,7 @@ def _scale(v: float, unit: str | None) -> float:
 
 def _clean(x) -> str:
     # normalise: "25 लाख", "40 lakhacha", "85 हज़ार" (were read as 25 / 40 / 85)
-    s = normalise(str(x)).lower().replace(",", "").replace("₹", " ")
+    s = normalise(str(x), whole=True).lower().replace(",", "").replace("₹", " ")
     return re.sub(r"\brs\.?", " ", s).replace("inr", " ")
 
 
@@ -109,7 +109,10 @@ VALUATION_KEYS = ["market_value", "valuation", "collateral_value"]
 
 def unknown_answer(v) -> bool:
     """Not given, or answered "Do Not Know" (in any of its usual forms)."""
-    return v is None or str(v).strip() == "" or str(v).strip().lower() in DONT_KNOW
+    if v is None or str(v).strip() == "" or str(v).strip().lower() in DONT_KNOW:
+        return True
+    from app.rag.indic_words import answer_kind              # "माहित नाही", "पता नहीं", "malum nahi"
+    return answer_kind(str(v)) in ("dont_know", "not_checked")
 
 
 def age_at_maturity(case) -> Optional[float]:

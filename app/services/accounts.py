@@ -263,6 +263,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         answer_log.forget_user(user_id)                             # monitored answers and notice acknowledgements
         from app.services import loan_cases
         loan_cases.forget_user(user_id, c)                          # loan case memory of their chats
+        from app.services import multilingual
+        multilingual.forget_user(user_id, c)                        # language preference, chats' languages
         c.execute("DELETE FROM users WHERE id=?", (user_id,))      # sessions and conversations cascade
         c.commit()
     return public_user(row)
@@ -387,8 +389,9 @@ def delete_conversation(user_id: int, cid: str) -> bool:
         if n and sqldb.table_exists(c, "recommendations"):
             c.execute("DELETE FROM recommendations WHERE conversation_id=? AND user_id=?", (cid, user_id))
         if n:
-            from app.services import loan_cases
+            from app.services import loan_cases, multilingual
             loan_cases.forget(user_id, cid, c)                      # the chat's loan case memory
+            multilingual.forget(user_id, cid, c)                    # the chat's language
         c.commit()
     return n > 0
 

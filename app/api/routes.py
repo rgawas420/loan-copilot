@@ -20,7 +20,7 @@ from app.core.streaming import close_on_disconnect
 from app.rag import llm, metering, policies
 from app.rag.providers import ByokError
 from app.rag.questionnaire import LOAN_TYPES, NeedsConfirm, apply_answer, next_payload, prune_case
-from app.services import accounts, audit, byok, source_policy, usage
+from app.services import accounts, audit, byok, multilingual, source_policy, usage
 from app.services.ingestion import ALLOWED_EXTENSIONS, POLICY_EXTENSIONS, file_hash, load_and_chunk
 
 log = logging.getLogger(__name__)
@@ -136,6 +136,7 @@ def health():
             "new_loan_types": s.new_loan_types == "on",
             "new_questionnaire": (s.new_questionnaire or "off").strip().lower() == "on",
             "voice_assistant": (s.voice_assistant or "off").strip().lower() == "on",
+            "multilingual": multilingual.mode(),
             "structured_programs": len(policies.load_programs())}
 
 

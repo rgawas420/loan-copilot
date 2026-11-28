@@ -108,6 +108,11 @@ def init_db():
             c.execute("ALTER TABLE answer_log ADD COLUMN report_pattern TEXT NOT NULL DEFAULT ''")
         if "via" not in cols:            # "voice": the question was spoken (VOICE_ASSISTANT); empty = typed
             c.execute("ALTER TABLE answer_log ADD COLUMN via TEXT NOT NULL DEFAULT ''")
+        # MULTILINGUAL: the language the answer was written in, the English the app worked from (a translation), and
+        # why that language ("message", "conversation", "asked", "preference"); empty for answers before
+        for col in ("answer_language", "working_text", "language_source"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE answer_log ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
 
 def _now() -> str:
@@ -310,6 +315,12 @@ def record(user: Optional[dict], source: str, kind: str, question: str, answer: 
                 c.execute("UPDATE answer_log SET report_pattern=? WHERE id=?", (report_pattern[:80], rid))
             if via == "voice":
                 c.execute("UPDATE answer_log SET via='voice' WHERE id=?", (rid,))
+            from app.services import multilingual          # the language answered in, and the English worked from
+            lang = multilingual.logged(uid, conversation_id, question)
+            if lang:
+                c.execute("UPDATE answer_log SET answer_language=?, working_text=?, language_source=? WHERE id=?",
+                          (lang["answer_language"], redact(lang["working_text"], personal_values(case))[:TEXT_CHARS],
+                           lang["language_source"], rid))
         _maybe_judge(rid, source, provider)
         return rid
     except Exception:

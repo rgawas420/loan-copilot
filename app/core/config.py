@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     # answer is checked for them in code, and a plainly ignored layout gets the existing single rewrite; drafts can
     # run in shadow. off = answers exactly as before.
     response_rules_v2: str = "off"
+    # Multilingual (app/services/multilingual.py, MULTILINGUAL_PROMPT.md): the conversation keeps its language, the
+    # account sets a preferred one. off = each message's own language, as before; shadow = decided and logged only.
+    multilingual: str = "off"
+    multilingual_only: str = ""                          # empty = everyone; "admins"; or comma-separated emails
     # Voice (app/services/voice.py, VOICE_ASSISTANT_PROMPT.md): speech in, the existing answer paths, speech out. off =
     # no voice route answers and no microphone is shown; on = voice for the accounts VOICE_ASSISTANT_ONLY allows.
     voice_assistant: str = "off"

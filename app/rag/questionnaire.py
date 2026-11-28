@@ -461,6 +461,13 @@ def match_option(options: List[str], value: str):
     for words, target in ((_YES, "yes"), (_NO, "no"), (_DK, "do not know")):
         if v in words and target in lowered:
             return lowered[target]
+    from app.rag.indic_words import answer_kind           # "हो", "नाही", "माहित नाही", "nako", "malum nahi"
+    kind = answer_kind(value)
+    target = {"yes": "yes", "no": "no", "dont_know": "do not know", "not_checked": "not checked"}.get(kind or "")
+    if target and target in lowered:
+        return lowered[target]
+    if kind == "not_checked" and "do not know" in lowered:
+        return lowered["do not know"]
     if v in _ALIASES and _ALIASES[v].lower() in lowered:
         return lowered[_ALIASES[v].lower()]
     if len(v) >= 3:
@@ -502,7 +509,8 @@ def validate(q: Q, value):
         return (p, None) if re.fullmatch(r"[1-9]\d{5}", p) else (
             None, "PIN code must be 6 digits and cannot start with 0, e.g. 411001.")
     if kind == "cibil":
-        if _NOT_CHECKED.fullmatch(v):
+        from app.rag.indic_words import answer_kind
+        if _NOT_CHECKED.fullmatch(v) or answer_kind(v) == "not_checked":     # "check nahi kela", "चेक नाही केला"
             return "Not Checked", None
         n = num(v)
         if n is not None and 300 <= n <= 900:

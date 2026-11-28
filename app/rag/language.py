@@ -19,28 +19,80 @@ _MR_WORDS = re.compile(r"(आहे|आहेत|काय|किती|सा�
                        r"करायचे|ची |चा |चे |ला )")
 _HI_WORDS = re.compile(r"(है|हैं|क्या|कितना|कितनी|के लिए|मुझे|नहीं|कैसे|कौन|चाहिए|में |और |बताओ|बताइए|मिलेगा)")
 # Marathi in English letters: words that do not occur in English questions.
-_MR_LATIN = re.compile(r"\b(aahe|ahe|aahet|kiti|kay|kasa|kashi|kase|sathi|mala|pahije|havay|milel|miltat|karaycha|"
-                       r"karayche|sanga|sang|nahi|kontya|konta|konti|kuthe|madhe|madhye|mhanje|tyacha|tyachi|"
-                       r"cha|chi|che|la|vr|var|pn|pan)\b", re.I)
+_MR_LATIN = re.compile(r"\b(aahe|ahe|aahet|ahet|kiti|kay|kasa|kashi|kase|sathi|mala|pahije|havay|havet|milel|miltat|"
+                       r"karaycha|karayche|sanga|sang|nahi|kontya|konta|konti|konte|kuthe|madhe|madhye|mhanje|"
+                       r"tyacha|tyachi|lagtat|lagel|lagte|lagtil|asel|astil|ani|aani|tar|hoil|hotil|zale|zala|zali|"
+                       r"yeil|yetil|kela|keli|kele|dya|ghya|majha|maza|majhi|mazi|amcha|tumcha|tumhi|aamhi|aadhi|"
+                       r"aadhich|adhich|chalu|pagar|hapta|cha|chi|che|la|vr|var|pn|pan)\b", re.I)
 # Hindi in English letters: words that do not occur in English questions ("nahi" is Marathi too)
-_HI_LATIN = re.compile(r"\b(hai|hain|kya|kitna|kitni|kitne|kaise|kaun|konsa|konsi|chahiye|mujhe|uska|uski|uske|mera|"
-                       r"meri|sakta|sakata|sakti|sakte|raha|rahi|rahe|batao|bataiye|bataye|milega|milegi|karna|karo|"
-                       r"kijiye|yeh|aur|wala|wali|abhi|kyun|nahin|hoga|hogi|lena|dena)\b", re.I)
-_ASK_MARATHI =re.compile(r"\b(in|into)\s+marathi\b|marathi\s*(madhe|madhye|t)\b|मराठीत|मराठीमध्ये", re.I)
-_ASK_ENGLISH = re.compile(r"\b(in|into)\s+english\b|इंग्रजीत", re.I)
+_HI_LATIN = re.compile(r"\b(hai|hain|kya|kitna|kitni|kitne|kaise|kaun|konsa|konsi|kaunsa|kaunsi|kaunse|chahiye|"
+                       r"mujhe|uska|uski|uske|mera|meri|sakta|sakata|sakti|sakte|raha|rahi|rahe|batao|bataiye|"
+                       r"bataye|milega|milegi|milenge|karna|karo|kijiye|yeh|aur|wala|wali|abhi|kyun|nahin|hoga|hogi|"
+                       r"lena|dena|liye|mein|hua|hue|tha|thi|gaya|agar|pehle|pahle|unka|unki|apna|apni|kar|"
+                       r"karta|karti|karte|ka|ki|ke|ko|se)\b", re.I)
+# words that are Hinglish only when another Hindi word is there too (short, or English elsewhere)
+_HI_WEAK = {"ka", "ki", "ke", "ko", "se", "kar", "mein"}
+_ASK_MARATHI = re.compile(r"\b(in|into)\s+marathi\b|marathi\s*(madhe|madhye|t|mein|me)\b|मराठीत|मराठीमध्ये|"
+                          r"मराठी\s*(में|मध्ये)", re.I)
+_ASK_HINDI = re.compile(r"\b(in|into)\s+hindi\b|hindi\s*(mein|me|madhe|madhye|t)\b|हिंदीत|हिंदीमध्ये|हिंदी\s*में|"
+                        r"हिन्दी\s*में", re.I)
+_ASK_ENGLISH = re.compile(r"\b(in|into)\s+english\b|english\s*(mein|me|madhe|madhye|t)\b|इंग्रजीत|इंग्लिश\s*में|"
+                          r"अंग्रेज़ी\s*में|अंग्रेजी\s*में|इंग्रजीमध्ये", re.I)
+
+
+def asked_for(question: str) -> Optional[str]:
+    """The language the partner asks the answer to be in ("in Marathi", "हिंदी में", "answer in English"): "mr",
+    "hi", "en", or None when they do not ask."""
+    q = question or ""
+    if _ASK_ENGLISH.search(q):
+        return "en"
+    if _ASK_MARATHI.search(q):
+        return "mr"
+    if _ASK_HINDI.search(q):
+        return "hi"
+    return None
+
+
+# a reply that says nothing about language: figures, codes, a yes / no, an option, a name, a loan term
+_NEUTRAL_WORDS = re.compile(r"^(?:lakhs?|lacs?|crores?|cr|k|rs|inr|thousand|hazaa?r|years?|yrs?|months?|saal|varsh\w*|"
+                            r"emi|cibil|roi|ltv|foir|abb|itr|gst|pan|kyc|nri|bt|od|cc|lap|pl|hl|bl|na|n/?a|ok|okay|"
+                            r"yes|no|y|n|haan|ha|ho|nahi|nako|ji|salaried|self[- ]?employed|business|professional|"
+                            r"ready|possession|under|construction|resale|fresh|flat|plot|home|loan|personal|car|"
+                            r"bank|transfer|cheque|cash|monthly|yearly|annual|male|female|owned|rented|leased|"
+                            r"do|not|know|checked|pvt|ltd|llp|private|limited|proprietorship|partnership)$", re.I)
+
+
+def is_neutral(text: str) -> bool:
+    """A reply that keeps the conversation's language: "25 lakh", "780", "411001", "हो", "haan", "Salaried",
+    "Ready Possession", a tapped option. Not neutral: a sentence ("What is HDFC ROI?")."""
+    from app.rag.indic_words import answer_kind
+    t = (text or "").strip()
+    if not t:
+        return True
+    if answer_kind(t):
+        return True
+    if _DEVANAGARI.search(t):
+        return False                                  # Devanagari words say Hindi or Marathi: detect() decides
+    words = re.findall(r"[A-Za-z][A-Za-z/'-]*", t)
+    if not words:
+        return True                                   # figures, codes, punctuation
+    if len(words) <= 3 and len(t) <= 40 and "?" not in t:
+        return all(_NEUTRAL_WORDS.match(w) or w[0].isupper() for w in words)   # options, names, loan terms
+    return False
 
 
 def detect(question: str) -> Optional[str]:
     q = question or ""
-    if _ASK_ENGLISH.search(q):
+    asked = asked_for(q)
+    if asked == "en":
         return None
-    if _ASK_MARATHI.search(q):
-        return "mr"
+    if asked in ("mr", "hi"):
+        return asked
     if len(_DEVANAGARI.findall(q)) >= 3:
         return "hi" if len(_HI_WORDS.findall(q)) > len(_MR_WORDS.findall(q)) else "mr"
     hi = {w.lower() for w in _HI_LATIN.findall(q)}
     mr = {w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan", "nahi"}
-    if len(hi) >= 2 and len(hi) > len(mr):
+    if len(hi) >= 2 and hi - _HI_WEAK and len(hi) > len(mr):       # "ka", "ki", "ke" alone are not enough
         return "hi-latn"
     if len({w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan"}) >= 1 \
             and len(_MR_LATIN.findall(q)) >= 2:

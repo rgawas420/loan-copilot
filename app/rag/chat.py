@@ -30,6 +30,7 @@ from langchain_core.documents import Document
 
 from app import intelligence
 from app.intelligence import instructions, layout_check, preference, validator
+from app.services import multilingual
 from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -1212,10 +1213,13 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "sources", []
         return
     llm = _llm()
-    lang, asked = language.detect(question), question
-    if not partial and language.needs_translation(lang):  # routes and search read English; the answer stays in lang
+    # the answer's language: the message's own, or (MULTILINGUAL=on) the conversation's for a reply like "25 lakh"
+    turn = multilingual.for_answer(question, user_id, _conversation_id())
+    lang, asked = turn.language, question
+    if not partial and turn.translate:            # routes and search read English; the answer stays in lang
         yield "status", {"stage": "search", "text": "Reading your question"}
         question = language.to_english(question)
+        turn.notes["english"] = question          # the English worked from (answer log)
     er = evidence_router.classify(question, history) if not partial and not attachments and mode == "kb" else None
     if er is not None and er.followup:              # "child plan" after an SBI Life question: about SBI Life
         question = er.question
@@ -1430,9 +1434,11 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         return {"answer": answer, "sources": [], "unsupported_figures": [], "not_found": False, "llm_skipped": False,
                 "trace_id": tid, "trace": data}
     llm = _llm(required=require_llm)
-    lang, asked = language.detect(question), question
-    if llm is not None and language.needs_translation(lang):
+    turn = multilingual.for_answer(question, user_id, _conversation_id())
+    lang, asked = turn.language, question
+    if llm is not None and turn.translate:
         question = language.to_english(question)
+        turn.notes["english"] = question          # the English worked from (answer log)
     er = evidence_router.classify(question, history) if not attachments and mode == "kb" else None
     if er is not None and er.followup:
         question = er.question
