@@ -1,0 +1,248 @@
+# Multilingual support: Stage 0 audit
+
+Date: 2026-11-28. Branch `byok` at b5865bf. Prompt: `MULTILINGUAL_PROMPT.md`.
+No product code was changed for this audit. Everything below was measured with local code only (no model calls),
+plus the local `audit.db` answer log. Items that need the real model, voice recordings or production data are
+listed in section 7 and wait for your OK.
+
+---
+
+## 1. Summary
+
+1. **A Marathi partner who types a full case loses most of it today.** On 2026-11-28 a Business Loan case was typed
+   in Marathi with about 10 details: amount ३०,००,०००, Pune, business owner, age ३२, 5 years in business, income
+   १,००,००० a month, no obligations, CIBIL ८५०, ABB, ITR/GST, NA property. 9paisa kept **2** (loan type and
+   CIBIL) and replied in English ("Noted for Case 1 … Still not given: Monthly Income, …").
+   - The same case in English gives 7 details from the same code (`case_memory.read`).
+   - Root cause:
+     - The case reader is English-only.
+     - The English translation made for search did not reach it for this message.
+     - Probable reason: the translator is told to keep place names "as written", so "रॉयल हॉटेल, पुणे" stays in
+       Devanagari, and `language._translate` throws away any translation that still contains Devanagari
+       (`app/rag/language.py:134`). It then falls back to the original Marathi.
+     - **To confirm with one model call** (section 7).
+2. **Devanagari unit words are ignored, so amounts come out 1,00,000 times too small.**
+   - "25 लाख" and "२५ लाख" read as **₹25**, "85 हज़ार" as **₹85** and "1.5 करोड़" as **₹1.50**
+     (`eligibility.num`). The questionnaire accepts "२५ लाख" as a valid loan amount.
+   - Its "unusual answer" check asks back ("₹25 looks low for a Home Loan … send it again"). If the partner
+     resends, ₹25 is stored.
+   - Case details given as free text go through the same reader with no such check.
+   - **This is a live bug for every partner who writes a unit in Devanagari.**
+3. **Hindi and Marathi number words are not read at all.**
+   - Examples: pachchees, पंचवीस, dedh, सव्वा, अडीच, साडेतीन, ek, don, das.
+   - Only 13 of 45 number phrases come out right (all of them digits with English units).
+4. **Yes / no / don't-know and options work only in English letters.** Only 4 of 27 answers matched:
+   - "haan", "ho" and "nahi" work;
+   - "हो", "होय", "नाही", "नहीं", "माहित नाही", "पता नहीं", "nako", "naukri" / "नोकरी" and "ready aahe" do not.
+5. **Language detection is mostly good: 47 of 50.**
+   - It misses short Hinglish and Marathi questions that are mostly English words ("personal loan ke liye kaunse
+     documents chahiye?").
+   - It has no memory: a "25 lakh" or "हो" reply in a Marathi conversation counts as English.
+6. **Answers the model writes already follow the partner's language.** A Marathi KB answer came back in Marathi.
+   **Answers the app builds are English**: the profile layout, eligibility snapshot, "Noted for Case", bankers, Doc
+   Chat layouts and the questionnaire. Partners who wrote in Hinglish or Marathi got English profile tables.
+7. **Voice refuses Devanagari.**
+   - A spoken "पंचवीस लाख" or "हो" gets "I could not read that clearly".
+   - A spoken "pachchees lakh" gets "I did not catch that".
+   - Listening is fixed to English (`voice.py:184`) and speaking to `en-IN` (`voice.py:212`, `output.js:129`).
+   - Spoken Marathi answers come out mixed ("EMI 18,500 rupees दरमहा. FOIR 42 percent. The details are on
+     screen.").
+8. **PDF reports already render Devanagari correctly** in the body (letters and joined letters checked on a
+   rendered page). Only the page header and footer use the Latin-only font. Re-check in the Docker image before
+   release.
+9. **There is a lot of fixed text** (counted roughly):
+   - questionnaire and intakes: about 352 question texts and 184 option labels, plus hints and errors;
+   - app-built answers: about 1,000 sentences and labels;
+   - web screens: about 660 strings;
+   - mobile: about 80 strings in 35 screens.
+
+---
+
+## 2. Where text comes in and goes out today
+
+| Place | In (understanding) | Out (answer / screen) | Language today |
+|---|---|---|---|
+| New Chat / KB chat (`app/rag/chat.py`) | `language.detect` per message; `to_english` for routing and search (1215-1218, 1433-1435) | Model answer in partner's language (`language.rules`); app-built parts English | Mixed |
+| Case memory (`app/rag/case_memory.py`) | `read()` English patterns only; gets the translation when one is made | "Noted for Case …", "Still not given …" English | English |
+| Profile answer (`profile.py`, `bankers.py`) | via translation | 7-section layout, UM codes, banker table: English | English |
+| Typed calculations (`typed_calc.py`, `calc_question.py`, `doc_calc.py`) | `num()` English units only | Tables and lines English | English |
+| Questionnaire / checklist / intakes (`questionnaire.py`, `checklist*.py`, `car_intake.py`, `business_intake.py`) | `validate` + `match_option`: English and a few Hinglish words | Questions, options, hints, errors English | English |
+| Rules engine, formulas, eligibility | canonical values | statuses and reasons English | English (correct: canonical) |
+| Document Chat (`doc_chat_answer.py`, `statement.py`, `gst.py`, `financials.py`, `income_docs.py`, `cross_check.py`) | `to_english` for routing (390-393) | Model parts follow language; layouts English | Mixed |
+| Web search / official answers (`websearch.py`, `official_answer.py`) | language passed | Model answer follows language | Follows |
+| Not-found replies | | `NOT_FOUND` in hi / hi-latn / mr / mr-latn | Follows |
+| Voice (`services/voice.py`, `rag/speech_text.py`, `frontend/src/voice/`) | Whisper `language="en"`, Roman-script prompt; Sarvam `saaras:v4` translit; Devanagari refused | `en-IN` voice; read-back English | English only |
+| PDF reports (`services/doc_chat_report.py`) | | Body follows answer; header English | Works in body |
+| Invoices (`services/invoices.py`) | | English | English (fine) |
+| Web screens (`frontend/src`) | | no translation layer | English |
+| Mobile (`mobile/`, Expo) | same API | no translation layer | English |
+| Admin console | | English | English |
+| Answer log (`answer_log.language`) | stores detected language | admin views | Stored, not shown or filtered |
+
+---
+
+## 3. Measured baseline (local code, no model)
+
+Script: `ml_baseline.py` in the session scratchpad (re-runnable).
+Test set: 50 questions, 10 for each of the 5 forms (KB, case, calculation, Doc Chat), plus 6 short replies, 45
+number phrases, 27 option answers, voice transcripts and a Devanagari PDF.
+
+| Check | Result | Misses |
+|---|---|---|
+| Detection, English | 10 / 10 | |
+| Detection, Hindi | 10 / 10 | |
+| Detection, Hinglish | 9 / 10 | "personal loan ke liye kaunse documents chahiye?": English |
+| Detection, Marathi | 10 / 10 | |
+| Detection, Marathi + English | 8 / 10 | "personal loan sathi konte documents lagtat?", "pagar 85000 ani EMI 30000 asel tar FOIR kiti?": English |
+| Short replies keep the conversation's language | not possible | detection is per message only |
+| Number phrases | **13 / 45** | Devanagari units read as 1 (25 लाख → 25); every number word fails |
+| Option answers | **4 / 27** | every Devanagari yes / no / don't-know; naukri, धंधा, vyavsay, ready aahe, under construction hai |
+| PIN in Devanagari digits ("४११००१") | refused | age and CIBIL in Devanagari digits are accepted: inconsistent |
+| "check nahi kela" for CIBIL | refused | "Not Checked" in Hinglish or Marathi |
+| Voice: Devanagari transcript | refused ("script") | |
+| Voice: "pachchees lakh" | "I did not catch that" | |
+| Voice: spoken Marathi answer | mixed English unit words and English closing line | |
+| PDF with Devanagari | correct in body | header and footer font Latin-only |
+
+### Real messages in the local answer log
+- `audit.db` holds 349 answers: 325 English, 13 Hinglish, 6 Marathi, 5 Marathi in English letters. These are
+  local test data, not production.
+- Hinglish and Marathi cases ("majha kade ek customer ahe tyachi salary 1.20 lakh ahe …"):
+  - lenders and figures came back, but in an English profile layout;
+  - "CIBIL ok" was stored as the CIBIL value "ok";
+  - "salary" did not set Employment = Salaried;
+  - "hadapasar" (Hadapsar, Pune) was not taken as the location.
+- Marathi KB question ("HDFC balance transfer policy give me in marathi"): answered in Marathi, cited.
+- Marathi Devanagari case of 2026-11-28: 2 of about 10 details kept (summary point 1).
+
+---
+
+## 4. Voice findings
+
+- Listening:
+  - Groq Whisper `whisper-large-v3` with `language="en"` and a Roman-script prompt;
+  - Sarvam `saaras:v4` in `translit` mode (Roman output) as the backup, untested (no key).
+- `clean_transcript` refuses any Devanagari, and `readback` handles English and a few Hinglish words only.
+- Speaking: Sarvam `bulbul:v3` with `en-IN`, or the browser's `en-IN` voice.
+- Not measured yet: how Whisper large-v3 handles Hindi and Marathi speech, in each script. This needs recordings
+  (yours, or partners', with consent) or approved synthetic speech (section 7).
+- Expected from the providers' published language lists (to verify): Sarvam covers `hi-IN` and `mr-IN` for both
+  listening and speaking. Browsers usually have a `hi-IN` voice; `mr-IN` is rare.
+
+## 5. Cost
+
+- **Today:**
+  - every non-English chat message already makes one fast-model translation call (`query_rewrite`, cached);
+  - the fast model is `gpt-5-mini` (OpenAI) or `openai/gpt-oss-20b` (Groq, seed price $0.075 / $0.30 per
+    million tokens in `usage.py`);
+  - at about 400 tokens in and 80 out, that is well under ₹0.05 a message.
+- **Added by this project:**
+  - string catalogues cost nothing at runtime;
+  - number words, yes / no and the glossary are local code;
+  - possibly one more fast call for free-text case extraction where translation alone is not enough (Stage 2
+    decides from measurements);
+  - voice in Hindi or Marathi through Sarvam at the configured ₹30 an hour for listening and ₹30 per 10,000
+    characters for speaking, the same as English through Sarvam.
+- **Expected impact on the Rs 50k a month cap:** small. Re-check after Stage 2 with real counts.
+
+## 6. Size of the work (rough counts)
+
+| Area | Fixed English text |
+|---|---|
+| Questionnaire (249 questions) + business intakes (169) + car intake | about 352 unique question texts, 184 option labels, plus hints, placeholders and errors |
+| Checklist (`checklist.py`, `checklist_flow.py`) | about 200 |
+| App-built answers (profile, bankers, statement, GST, financials, income, cross-check, CE report, formulas, eligibility, follow-ups) | about 1,000 |
+| Web partner screens (`frontend/src`, excluding admin) | about 660 |
+| Mobile (`mobile/src`, 35 screens) | about 80 |
+| Admin console | not counted (recommended to stay English) |
+
+---
+
+## 7. Not done yet: needs your OK
+
+1. **Real-model baseline (small cost, about ₹50-100).**
+   - The 50 test questions through translation and answers on the local server.
+   - One translation call on the Marathi case to confirm why it was thrown away (summary point 1).
+   - Uses your OpenAI or Groq keys.
+2. **Voice samples.**
+   - Hindi, Hinglish, Marathi and Marathi-English speech to test Whisper (and Sarvam if a key comes).
+   - Either your recordings (about 20 short clips) or synthetic speech you approve.
+3. **Production language counts (read-only).**
+   - One query on the production answer log to see how many real partners write in each language today.
+   - Read-only over SSH, no changes.
+
+---
+
+## 7a. Results after approval (2026-11-28)
+
+**Cause of the lost Marathi case: confirmed.**
+- The translator (`gpt-5-mini`) kept every figure in Devanagari ("३०,००,००० रुपये", "CIBIL: ८५०"), as its prompt
+  told it to keep numbers "as written". Any Devanagari in the reply discarded the whole translation.
+- It also **changed a figure**: "१,००,०००" became "१,०,०००".
+
+**Live bugs fixed (decision 12, uncommitted):**
+- New `app/rag/indic_numbers.py`. It turns Devanagari digits into 0-9 and reads the unit words लाख / लक्ष, करोड़ /
+  करोड / कोटी / कोटि, हज़ार / हजार and रुपये. It also handles Marathi and Hindi endings after a figure ("40
+  lakhacha", "२५ लाखावर", "85 hazarachi"); "85 hazar" is now read as thousand in case memory too.
+- Used by `eligibility.num` (every amount reader), `case_memory.read` / `amount_of`, and `questionnaire.validate`.
+  Answers are stored as read ("२५ लाख" → "25 lakh", "४११००१" → "411001").
+- `language._translate`:
+  - digits and units are made plain before the model sees the question;
+  - names and places are asked for in English letters;
+  - a word or two left in Devanagari no longer discards the translation; only a mostly-Devanagari reply does;
+  - **a translation that drops or changes any figure is not used.**
+- Three more live bugs found and fixed along the way:
+  - "40 lakhacha flat" and "25 lakhavar" were read as ₹40 and ₹25;
+  - case memory read "salary 85 hazar" as ₹85;
+  - a PIN in Devanagari digits was refused.
+- The same Marathi case with the real model now keeps **7 details** (loan type, self-employed, Pune, income
+  ₹1,00,000, amount ₹30,00,000, CIBIL 850, age 32), the same as English.
+- Tests:
+  - `tests/test_indic_numbers.py`: 44 tests;
+  - after the final code, 1,002 related tests pass (language, numbers, questionnaire, intakes, checklist, case
+    memory, calculations, rules, profile, bankers, voice);
+  - full non-golden regression on the first version: 3,570 passed and 1 failed. The one failure was the checklist
+    system test timing out under load; it passes on its own in 24-31 s.
+- Plain English amounts skip the new step at once, so `num()` is no slower than before.
+
+**Real-model translation baseline (40 non-English questions):**
+- 37 translated with the correct meaning. The 3 not translated are the detection misses in section 3.
+- **Every figure kept in all 40.**
+- Translation adds about 3.3 s on average.
+- One reading gap: "hapta" is translated as "installment", which case memory does not take as EMI. This is for the
+  Stage 2 glossary.
+
+**Real-model answers (9 questions):**
+- Hindi and Marathi in Devanagari: the KB question and the case are both answered in that language, with the same
+  figure as English (HDFC from 7.60%).
+- Hinglish and Marathi-English cases: answered in the partner's style ("Haan, 45 lakh Home Loan … match karte hain";
+  "Ho, … multiple lenders fit hotaat").
+- **Short KB questions in Hinglish and Marathi-English ("HDFC home loan cha ROI kiti aahe?") came back in English**
+  even though detection was right. One answer path ignores the language; Stage 3 finds and fixes it.
+
+**Production (read-only, 2026-10-30 to 2026-11-27):**
+- 325 answers: 316 English and 9 Marathi in English letters (2.8%), from 2 of 12 partners.
+- No Devanagari or Hindi yet.
+
+**Voice samples:** waiting for your recordings (about 20 short clips: Hindi, Hinglish, Marathi, Marathi-English;
+amounts, yes / no, a full case).
+
+## 8. Decisions
+
+**2026-11-28: the user approved every recommendation below.**
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 1 | Languages and scripts in scope | All five forms at once. Answers follow the partner's script (Devanagari in, Devanagari out; English letters in, English letters out). |
+| 2 | Who reviews the Hindi / Marathi text and owns the glossary | The model drafts the catalogue and glossary into a review sheet; you, or a Hindi / Marathi-speaking colleague who knows loans, approve each line. You own the glossary. Nothing ships unreviewed. |
+| 3 | Account language switch | Auto / English / हिंदी / मराठी in the user menu. It sets the screens and the starting language of new chats; answers still follow what the partner writes. |
+| 4 | Admin console | Stays English. |
+| 5 | Mobile app | Later: after the web version is stable (an extra stage after Stage 8). The API changes in Stages 1-6 already serve it. |
+| 6 | Voice providers | Get a Sarvam key: needed for Marathi speech in and out (Whisper's Marathi is expected to be weak; Stage 6 measures it). Without a paid voice: Hindi in the browser's `hi-IN` voice; for Marathi, captions only unless a `hi-IN` voice reading Marathi sounds acceptable in a test. |
+| 7 | Reading documents written in Marathi / Hindi (7/12, sale deeds, certificates) | Not in this project. Document Chat's readers are built for figures in English statements and returns; land records are a separate project. Questions about English documents in any language are in scope. |
+| 8 | Policy quoting | Show the English original next to the explanation only for eligibility conditions, cut-offs and exclusions, not for every sentence. |
+| 9 | PDFs and invoices | Answer PDFs in the answer's language (the body already works; header and footer get a Devanagari font). GST invoices stay English. |
+| 10 | Cost | Accept: at most one extra fast-model call per non-English message, metered and inside the existing cap. |
+| 11 | Evaluation | I draft a 250-question set (50 per form, real-style cases from the answer log and the voice tests); you approve it. A golden run with the switch on happens at Stage 8, only with your OK. |
+| 12 | **Fix the two live bugs now** (Devanagari units read as ×1; translation thrown away for Devanagari names) | Yes, as a small separate fix before Stage 1, not behind the switch: these give wrong amounts today. Plus tests. |
+| 13 | Approve section 7 items 1-3 | Yes to 1 and 3; for 2, your recordings if possible (real accents beat synthetic). |
