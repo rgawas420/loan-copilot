@@ -138,11 +138,14 @@ def _fake_model_reset(request):
 
 
 def sign_in(page: Page, email: str, password: str = PASSWORD):
-    page.goto("/")
+    # The first page of a newly launched browser (the voice tests launch their own) took up to 10 s to fire "load"
+    # late in a full run, close to the 15-20 s default timeout. The fill below waits for the form anyway, so only
+    # wait for the HTML here, with room to spare.
+    page.goto("/", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Continue").click()
-    expect(page.get_by_role("heading", name="How can I help you?")).to_be_visible()
+    expect(page.get_by_role("heading", name="How can I help you?")).to_be_visible(timeout=30_000)
 
 
 def user_menu(page: Page, name: str):

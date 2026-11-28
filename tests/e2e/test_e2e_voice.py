@@ -282,6 +282,8 @@ def test_full_voice_view_shortcut_and_a_dark_phone(voice_env, mic_page):
     44 px touch targets where the pointer is coarse (here: fine, so only the width is checked)."""
     voice_env.fake.transcripts = [Q1]
     page = mic_page([(1.0, 2.6)], total=40, viewport=(390, 844), dark=True)
+    # the shortcut works once voice is known to be available here, which is when the microphone button appears
+    expect(page.get_by_role("button", name="Talk to 9paisa")).to_be_enabled()
     page.locator("body").click()
     page.keyboard.press("Control+Shift+Space")                      # the shortcut starts voice
     expect(_state(page)).to_be_visible(timeout=15_000)
