@@ -72,8 +72,10 @@ def _ask(server, admin, n):
     p = Browser(server.base, f"10.9.3.{n}")
     p.login(email, PASSWORD)
     conv = p.post("/api/conversations", json={"title": "Report case"}).json()
+    # the first question to a fresh server reads the knowledge base first: past 60 s when the full suite keeps the
+    # machine busy (the e2e tests allow 240 s for the same thing)
     return sse(p.post("/api/chat/stream", json={"mode": "kb", "question": QUESTION, "conversation_id": conv["id"],
-                                                "message_id": "m1"}).text)
+                                                "message_id": "m1"}, timeout=240).text)
 
 
 def _answer_prompt(fake) -> tuple:
