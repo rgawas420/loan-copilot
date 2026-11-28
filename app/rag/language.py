@@ -59,7 +59,8 @@ _NEUTRAL_WORDS = re.compile(r"^(?:lakhs?|lacs?|crores?|cr|k|rs|inr|thousand|haza
                             r"yes|no|y|n|haan|ha|ho|nahi|nako|ji|salaried|self[- ]?employed|business|professional|"
                             r"ready|possession|under|construction|resale|fresh|flat|plot|home|loan|personal|car|"
                             r"bank|transfer|cheque|cash|monthly|yearly|annual|male|female|owned|rented|leased|"
-                            r"do|not|know|checked|pvt|ltd|llp|private|limited|proprietorship|partnership)$", re.I)
+                            r"do|not|know|checked|pvt|ltd|llp|private|limited|proprietorship|partnership|"
+                            r"thanks|thank|you|hi|hello|hey|please|great|fine|sure|done|good)$", re.I)
 
 
 def is_neutral(text: str) -> bool:
@@ -102,8 +103,9 @@ def detect(question: str) -> Optional[str]:
 
 _KEEP = """Keep exactly as given, never translated or transliterated: lender, product, program and banker names; phone
 numbers, codes and URLs; every figure, written with the digits 0-9 (never Devanagari digits), with its unit (₹, %,
-lakh, crore); the [S#] / [W#] citations; and every row of a table the app built (only its heading may be
-translated). If the information is not found, reply with the exact English not-found sentence."""
+lakh, crore); the [S#] / [W#] citations; every row of a table the app built (only its heading may be
+translated); and these markers exactly as written in English: "**Customer Profile**", "### Bankers",
+"**Also check:**". If the information is not found, reply with the exact English not-found sentence."""
 
 RULES = {
     "mr": "Language: the user writes in Marathi. Write the whole answer in clear, simple Marathi (Devanagari script).\n" + _KEEP,
@@ -117,8 +119,22 @@ RULES = {
 }
 
 
-def rules(lang: Optional[str]) -> str:
-    return RULES.get(lang or "", "")
+_QUOTE = ("When you state a lender's condition, cut-off or exclusion (minimum CIBIL, income, age, vintage, "
+          "documents, negative profiles), put the lender's English wording beside your explanation in brackets, e.g. "
+          "(\"minimum 2 years ITR\"), so its meaning cannot change in translation.")
+
+
+def rules(lang: Optional[str], original: Optional[str] = None, quote: bool = False) -> str:
+    """The answer's language rule. original: the partner's own words when the model is given an English
+    translation of them: shown so the answer follows their language and style, not the translation's (short
+    Hinglish questions were answered in English when only the translation was there). quote (MULTILINGUAL=on): a
+    lender's condition keeps its English wording beside the explanation."""
+    base = RULES.get(lang or "", "")
+    if not base:
+        return ""
+    own = (f"\nThe partner's own words (answer in this language and style, not in English): {original.strip()}"
+           if original and original.strip() else "")
+    return base + ("\n" + _QUOTE if quote else "") + own
 
 
 def needs_translation(lang: Optional[str]) -> bool:

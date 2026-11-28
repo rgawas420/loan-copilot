@@ -242,5 +242,15 @@ def for_answer(text: str, user_id: Optional[int], conversation_id: Optional[str]
                      old or "en", new.source)
         before.notes.update({"shadow": new.language or "en", "shadow_source": new.source})
         return before
+    new.notes["on"] = True                 # the app's own answers are translated too (app/rag/localise.py)
     _remember(user_id, conversation_id, text, new)
     return new
+
+
+def current(user_id: Optional[int], conversation_id: Optional[str]) -> Optional[str]:
+    """The conversation's stored language when MULTILINGUAL is on for this account (None = English or off). For app
+    replies sent before a message is read (the checklist's "what is still pending?")."""
+    if mode() != "on" or not allowed(_user(user_id)):
+        return None
+    stored = conversation_language(user_id, conversation_id)
+    return None if not stored or stored["language"] == "en" else stored["language"]

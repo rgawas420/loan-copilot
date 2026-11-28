@@ -1,0 +1,593 @@
+{
+ "about": "Fixed text of answers the app writes itself (no model), in Hindi and Marathi (app/rag/localise.py). {name} is a value kept exactly as written. A missing language falls back to English; for English-letter forms (hi-latn, mr-latn) short labels stay English, as partners write them. DRAFT written by the model on 2026-11-28; status 'approved' once reviewed (MULTILINGUAL_AUDIT.md decision 2). The markers '### Bankers', '**Also check:**' and '**Customer Profile**' are never translated: follow-ups read them back.",
+ "strings": [
+  {
+   "en": "I can list the bankers to approach once I know a little more.",
+   "hi": "थोड़ी और जानकारी मिलने पर संपर्क करने के लिए बैंकर्स की सूची दी जा सकती है।",
+   "hi-latn": "Thodi aur jaankari milne par contact karne ke liye bankers ki list di ja sakti hai.",
+   "mr": "थोडी अधिक माहिती मिळाल्यावर संपर्क करण्यासाठी बँकर्सची यादी देता येईल.",
+   "mr-latn": "Thodi adhik mahiti milalyavar contact karnyasathi bankers chi yadi deta yeil.",
+   "status": "draft"
+  },
+  {
+   "en": "### Customer Profile",
+   "hi": "### ग्राहक प्रोफ़ाइल",
+   "mr": "### ग्राहक प्रोफाइल",
+   "status": "draft"
+  },
+  {
+   "en": "### Eligibility Snapshot",
+   "hi": "### पात्रता का अनुमान",
+   "mr": "### पात्रतेचा अंदाज",
+   "status": "draft"
+  },
+  {
+   "en": "### Needed to list bankers",
+   "hi": "### बैंकर्स की सूची के लिए ज़रूरी जानकारी",
+   "hi-latn": "### Bankers ki list ke liye zaroori details",
+   "mr": "### बँकर्सच्या यादीसाठी आवश्यक माहिती",
+   "mr-latn": "### Bankers chya yadisathi lagnari mahiti",
+   "status": "draft"
+  },
+  {
+   "en": "### Also needed for an accurate eligibility check",
+   "hi": "### सही पात्रता जाँच के लिए यह भी चाहिए",
+   "hi-latn": "### Sahi eligibility check ke liye yeh bhi chahiye",
+   "mr": "### अचूक पात्रता तपासणीसाठी हेही लागेल",
+   "mr-latn": "### Achuk eligibility check sathi he pan lagel",
+   "status": "draft"
+  },
+  {
+   "en": "Reply with these details and I'll match the bankers from the latest RM lists.",
+   "hi": "ये जानकारी भेजें, फिर नवीनतम RM सूचियों से बैंकर्स मिलाए जाएँगे।",
+   "hi-latn": "Yeh details bhejiye, phir latest RM lists se bankers match kiye jayenge.",
+   "mr": "ही माहिती पाठवा, मग नवीन RM याद्यांमधून बँकर्स जुळवले जातील.",
+   "mr-latn": "Hi mahiti pathva, mag latest RM lists madhun bankers match kele jatil.",
+   "status": "draft"
+  },
+  {
+   "en": "This is an indicative calculation, not a lender's approval.",
+   "hi": "यह अनुमानित गणना है, किसी लेंडर की मंज़ूरी नहीं।",
+   "hi-latn": "Yeh indicative calculation hai, kisi lender ki approval nahi.",
+   "mr": "ही अंदाजे गणना आहे, कोणत्याही लेंडरची मंजुरी नाही.",
+   "mr-latn": "Hi indicative calculation aahe, konatyahi lender chi approval nahi.",
+   "status": "draft"
+  },
+  {
+   "en": "| Field | Details |",
+   "hi": "| विवरण | जानकारी |",
+   "mr": "| तपशील | माहिती |",
+   "status": "draft"
+  },
+  {
+   "en": "Loan Type",
+   "hi": "लोन का प्रकार",
+   "mr": "कर्जाचा प्रकार",
+   "status": "draft"
+  },
+  {
+   "en": "Employment",
+   "hi": "रोज़गार",
+   "mr": "नोकरी / व्यवसाय",
+   "status": "draft"
+  },
+  {
+   "en": "Monthly Income",
+   "hi": "मासिक आय",
+   "mr": "मासिक उत्पन्न",
+   "status": "draft"
+  },
+  {
+   "en": "Annual Income",
+   "hi": "वार्षिक आय",
+   "mr": "वार्षिक उत्पन्न",
+   "status": "draft"
+  },
+  {
+   "en": "Annual Turnover",
+   "hi": "वार्षिक टर्नओवर",
+   "mr": "वार्षिक उलाढाल",
+   "status": "draft"
+  },
+  {
+   "en": "Business Vintage",
+   "hi": "व्यवसाय की अवधि",
+   "mr": "व्यवसायाचा कालावधी",
+   "status": "draft"
+  },
+  {
+   "en": "Property Type",
+   "hi": "प्रॉपर्टी का प्रकार",
+   "mr": "मालमत्तेचा प्रकार",
+   "status": "draft"
+  },
+  {
+   "en": "Property Value",
+   "hi": "प्रॉपर्टी का मूल्य",
+   "mr": "मालमत्तेची किंमत",
+   "status": "draft"
+  },
+  {
+   "en": "Property Location",
+   "hi": "प्रॉपर्टी का स्थान",
+   "mr": "मालमत्तेचे ठिकाण",
+   "status": "draft"
+  },
+  {
+   "en": "Required Loan",
+   "hi": "आवश्यक लोन",
+   "mr": "आवश्यक कर्ज",
+   "status": "draft"
+  },
+  {
+   "en": "Existing Loan Outstanding",
+   "hi": "मौजूदा लोन बकाया",
+   "mr": "सध्याच्या कर्जाची थकबाकी",
+   "status": "draft"
+  },
+  {
+   "en": "Existing Loans",
+   "hi": "मौजूदा लोन",
+   "mr": "सध्याची कर्जे",
+   "status": "draft"
+  },
+  {
+   "en": "Existing EMI",
+   "hi": "मौजूदा EMI",
+   "mr": "सध्याचा EMI",
+   "status": "draft"
+  },
+  {
+   "en": "Co-applicant Income",
+   "hi": "सह-आवेदक की आय",
+   "mr": "सह-अर्जदाराचे उत्पन्न",
+   "status": "draft"
+  },
+  {
+   "en": "Interest Rate / ROI",
+   "hi": "ब्याज दर / ROI",
+   "mr": "व्याजदर / ROI",
+   "status": "draft"
+  },
+  {
+   "en": "Tenure",
+   "hi": "अवधि",
+   "mr": "कालावधी",
+   "status": "draft"
+  },
+  {
+   "en": "Age",
+   "hi": "उम्र",
+   "mr": "वय",
+   "status": "draft"
+  },
+  {
+   "en": "| Location |",
+   "hi": "| स्थान |",
+   "mr": "| ठिकाण |",
+   "status": "draft"
+  },
+  {
+   "en": "| Other |",
+   "hi": "| अन्य |",
+   "mr": "| इतर |",
+   "status": "draft"
+  },
+  {
+   "en": "Not provided (not deducted)",
+   "hi": "नहीं बताया (घटाया नहीं)",
+   "hi-latn": "Nahi bataya (ghataya nahi)",
+   "mr": "दिलेले नाही (वजा केले नाही)",
+   "mr-latn": "Dilele nahi (vaja kele nahi)",
+   "status": "draft"
+  },
+  {
+   "en": "Not provided",
+   "hi": "नहीं बताया",
+   "hi-latn": "Nahi bataya",
+   "mr": "दिलेले नाही",
+   "mr-latn": "Dilele nahi",
+   "status": "draft"
+  },
+  {
+   "en": "Assumptions:",
+   "hi": "मान्यताएँ:",
+   "mr": "गृहीतके:",
+   "status": "draft"
+  },
+  {
+   "en": "interest (app default)",
+   "hi": "ब्याज (ऐप का डिफ़ॉल्ट)",
+   "mr": "व्याज (ॲपचा डीफॉल्ट)",
+   "status": "draft"
+  },
+  {
+   "en": "existing EMI not provided (none deducted)",
+   "hi": "मौजूदा EMI नहीं बताई गई (कुछ नहीं घटाया)",
+   "hi-latn": "existing EMI nahi batayi (kuch ghataya nahi)",
+   "mr": "सध्याचा EMI दिलेला नाही (काहीही वजा केले नाही)",
+   "mr-latn": "existing EMI dilela nahi (kahi vaja kela nahi)",
+   "status": "draft"
+  },
+  {
+   "en": "total EMIs limited to {limit} of net monthly income.",
+   "hi": "कुल EMI शुद्ध मासिक आय के {limit} तक सीमित।",
+   "hi-latn": "total EMI net monthly income ke {limit} tak limited.",
+   "mr": "एकूण EMI निव्वळ मासिक उत्पन्नाच्या {limit} पर्यंत मर्यादित.",
+   "mr-latn": "ekun EMI net monthly income chya {limit} paryant limited.",
+   "status": "draft"
+  },
+  {
+   "en": "These are scenarios, not a lender's offer.",
+   "hi": "ये केवल अनुमान हैं, किसी लेंडर का ऑफ़र नहीं।",
+   "hi-latn": "Yeh sirf scenarios hain, kisi lender ka offer nahi.",
+   "mr": "हे फक्त अंदाज आहेत, कोणत्याही लेंडरची ऑफर नाही.",
+   "mr-latn": "He fakt scenarios aahet, konatyahi lender chi offer nahi.",
+   "status": "draft"
+  },
+  {
+   "en": "| Calculation |",
+   "hi": "| गणना |",
+   "mr": "| गणना |",
+   "status": "draft"
+  },
+  {
+   "en": "EMI limit",
+   "hi": "EMI सीमा",
+   "mr": "EMI मर्यादा",
+   "status": "draft"
+  },
+  {
+   "en": "Maximum total monthly EMIs",
+   "hi": "अधिकतम कुल मासिक EMI",
+   "mr": "जास्तीत जास्त एकूण मासिक EMI",
+   "status": "draft"
+  },
+  {
+   "en": "Less existing EMI",
+   "hi": "घटाएँ: मौजूदा EMI",
+   "mr": "वजा: सध्याचा EMI",
+   "status": "draft"
+  },
+  {
+   "en": "Available for the new loan's EMI",
+   "hi": "नए लोन की EMI के लिए उपलब्ध",
+   "mr": "नवीन कर्जाच्या EMI साठी उपलब्ध",
+   "status": "draft"
+  },
+  {
+   "en": "Eligibility: {n} years",
+   "hi": "पात्रता: {n} साल",
+   "hi-latn": "Eligibility: {n} saal",
+   "mr": "पात्रता: {n} वर्षे",
+   "mr-latn": "Eligibility: {n} varshe",
+   "status": "draft"
+  },
+  {
+   "en": "Requested loan:",
+   "hi": "माँगा गया लोन:",
+   "mr": "मागितलेले कर्ज:",
+   "status": "draft"
+  },
+  {
+   "en": "Eligibility was not calculated:",
+   "hi": "पात्रता की गणना नहीं हुई:",
+   "hi-latn": "Eligibility calculate nahi hui:",
+   "mr": "पात्रतेची गणना झाली नाही:",
+   "mr-latn": "Eligibility calculate zali nahi:",
+   "status": "draft"
+  },
+  {
+   "en": "the loan type (for example Home Loan, LAP, Personal Loan, Business Loan)",
+   "hi": "लोन का प्रकार (जैसे Home Loan, LAP, Personal Loan, Business Loan)",
+   "hi-latn": "loan ka type (jaise Home Loan, LAP, Personal Loan, Business Loan)",
+   "mr": "कर्जाचा प्रकार (उदा. Home Loan, LAP, Personal Loan, Business Loan)",
+   "mr-latn": "loan cha type (udaharanarth Home Loan, LAP, Personal Loan, Business Loan)",
+   "status": "draft"
+  },
+  {
+   "en": "the city where the property is or the loan is needed",
+   "hi": "वह शहर जहाँ प्रॉपर्टी है या लोन चाहिए",
+   "hi-latn": "woh shahar jahan property hai ya loan chahiye",
+   "mr": "प्रॉपर्टी असलेले किंवा कर्ज हवे असलेले शहर",
+   "mr-latn": "property aslele kinva loan have aslele shahar",
+   "status": "draft"
+  },
+  {
+   "en": "the EMI of the existing loan(s), or 'none'",
+   "hi": "मौजूदा लोन की EMI, या 'कोई नहीं'",
+   "hi-latn": "existing loan ki EMI, ya 'none'",
+   "mr": "सध्याच्या कर्जाचा EMI, किंवा 'काही नाही'",
+   "mr-latn": "existing loan cha EMI, kinva 'none'",
+   "status": "draft"
+  },
+  {
+   "en": "existing EMIs (or 'none')",
+   "hi": "मौजूदा EMI (या 'कोई नहीं')",
+   "hi-latn": "existing EMI (ya 'none')",
+   "mr": "सध्याचे EMI (किंवा 'काही नाही')",
+   "mr-latn": "existing EMI (kinva 'none')",
+   "status": "draft"
+  },
+  {
+   "en": "- the CIBIL score",
+   "hi": "- CIBIL स्कोर",
+   "mr": "- CIBIL स्कोअर",
+   "status": "draft"
+  },
+  {
+   "en": "employment type (salaried / self-employed) and, if salaried, the employer category",
+   "hi": "रोज़गार का प्रकार (नौकरी / स्व-रोज़गार) और नौकरी हो तो नियोक्ता की श्रेणी",
+   "hi-latn": "employment type (salaried / self-employed) aur salaried ho to employer category",
+   "mr": "नोकरी की व्यवसाय (पगारदार / स्वयंरोजगार) आणि पगारदार असल्यास कंपनीचा प्रकार",
+   "mr-latn": "employment type (salaried / self-employed) ani salaried asel tar employer category",
+   "status": "draft"
+  },
+  {
+   "en": "the customer's monthly net income",
+   "hi": "ग्राहक की शुद्ध मासिक आय",
+   "hi-latn": "customer ki net monthly income",
+   "mr": "ग्राहकाचे निव्वळ मासिक उत्पन्न",
+   "mr-latn": "customer che net monthly income",
+   "status": "draft"
+  },
+  {
+   "en": "the business's net profit (ITR / audited accounts)",
+   "hi": "व्यवसाय का शुद्ध लाभ (ITR / ऑडिटेड अकाउंट्स)",
+   "hi-latn": "business ka net profit (ITR / audited accounts)",
+   "mr": "व्यवसायाचा निव्वळ नफा (ITR / ऑडिटेड अकाउंट्स)",
+   "mr-latn": "business cha net profit (ITR / audited accounts)",
+   "status": "draft"
+  },
+  {
+   "en": "Noted for Case {n} of {total} ({case}):",
+   "hi": "केस {n}/{total} ({case}) के लिए दर्ज किया:",
+   "hi-latn": "Case {n}/{total} ({case}) ke liye note kiya:",
+   "mr": "केस {n}/{total} ({case}) साठी नोंदवले:",
+   "mr-latn": "Case {n}/{total} ({case}) sathi note kele:",
+   "status": "draft"
+  },
+  {
+   "en": "Noted for Case {n} ({case}):",
+   "hi": "केस {n} ({case}) के लिए दर्ज किया:",
+   "hi-latn": "Case {n} ({case}) ke liye note kiya:",
+   "mr": "केस {n} ({case}) साठी नोंदवले:",
+   "mr-latn": "Case {n} ({case}) sathi note kele:",
+   "status": "draft"
+  },
+  {
+   "en": "(the earlier value is kept in the case history and no longer used)",
+   "hi": "(पिछला मान केस इतिहास में रखा गया है और अब उपयोग नहीं होगा)",
+   "hi-latn": "(purana value case history mein rakha hai, ab use nahi hoga)",
+   "mr": "(आधीचे मूल्य केस इतिहासात ठेवले आहे आणि आता वापरले जाणार नाही)",
+   "mr-latn": "(aadhiche value case history madhe thevle aahe, aata vaparle janar nahi)",
+   "status": "draft"
+  },
+  {
+   "en": " updated: ",
+   "hi": " बदला: ",
+   "hi-latn": " update kiya: ",
+   "mr": " बदलले: ",
+   "mr-latn": " update kele: ",
+   "status": "draft"
+  },
+  {
+   "en": "- No change:",
+   "hi": "- कोई बदलाव नहीं:",
+   "hi-latn": "- Koi change nahi:",
+   "mr": "- बदल नाही:",
+   "mr-latn": "- Kahi badal nahi:",
+   "status": "draft"
+  },
+  {
+   "en": "(already recorded).",
+   "hi": "(पहले से दर्ज)।",
+   "hi-latn": "(pehle se record hai).",
+   "mr": "(आधीच नोंदवलेले).",
+   "mr-latn": "(aadhich record aahe).",
+   "status": "draft"
+  },
+  {
+   "en": "Ask me to calculate eligibility, or any lender question for this case.",
+   "hi": "इस केस के लिए पात्रता की गणना या किसी भी लेंडर से जुड़ा सवाल पूछें।",
+   "hi-latn": "Is case ke liye eligibility calculate karne ko kahiye, ya koi bhi lender ka sawal puchhiye.",
+   "mr": "या केससाठी पात्रतेची गणना किंवा कोणत्याही लेंडरबद्दल प्रश्न विचारा.",
+   "mr-latn": "Ya case sathi eligibility calculate karayla sanga, kinva konatyahi lender baddal prashna vichara.",
+   "status": "draft"
+  },
+  {
+   "en": "Still not given:",
+   "hi": "अभी तक नहीं दिया:",
+   "hi-latn": "Abhi tak nahi diya:",
+   "mr": "अजून दिलेले नाही:",
+   "mr-latn": "Ajun dilele nahi:",
+   "status": "draft"
+  },
+  {
+   "en": "Not noted, please type again with the figure:",
+   "hi": "दर्ज नहीं किया, कृपया आंकड़े के साथ फिर लिखें:",
+   "hi-latn": "Note nahi kiya, please figure ke saath dobara likhiye:",
+   "mr": "नोंदवले नाही, कृपया आकड्यासह पुन्हा लिहा:",
+   "mr-latn": "Note kele nahi, krupaya figure sobat punha liha:",
+   "status": "draft"
+  },
+  {
+   "en": "(the figure could not be matched to your message).",
+   "hi": "(आंकड़ा आपके संदेश से मेल नहीं खाया)।",
+   "hi-latn": "(figure aapke message se match nahi hua).",
+   "mr": "(आकडा तुमच्या संदेशाशी जुळला नाही).",
+   "mr-latn": "(figure tumchya message shi match zala nahi).",
+   "status": "draft"
+  },
+  {
+   "en": "Nothing to undo for Case {n} ({case}): it has no update to take back.",
+   "hi": "केस {n} ({case}) में वापस लेने लायक कोई अपडेट नहीं है।",
+   "hi-latn": "Case {n} ({case}) mein wapas lene layak koi update nahi hai.",
+   "mr": "केस {n} ({case}) मध्ये मागे घेण्यासारखा कोणताही बदल नाही.",
+   "mr-latn": "Case {n} ({case}) madhe mage ghenyasarkha kahi badal nahi.",
+   "status": "draft"
+  },
+  {
+   "en": "Undone for Case {n} ({case}):",
+   "hi": "केस {n} ({case}) के लिए वापस लिया:",
+   "hi-latn": "Case {n} ({case}) ke liye wapas liya:",
+   "mr": "केस {n} ({case}) साठी मागे घेतले:",
+   "mr-latn": "Case {n} ({case}) sathi mage ghetle:",
+   "status": "draft"
+  },
+  {
+   "en": ": back to {value} (removed {old})",
+   "hi": ": फिर से {value} ({old} हटाया)",
+   "hi-latn": ": wapas {value} ({old} hataya)",
+   "mr": ": पुन्हा {value} ({old} काढले)",
+   "mr-latn": ": punha {value} ({old} kadhle)",
+   "status": "draft"
+  },
+  {
+   "en": ": removed ({old})",
+   "hi": ": हटाया ({old})",
+   "hi-latn": ": hataya ({old})",
+   "mr": ": काढले ({old})",
+   "mr-latn": ": kadhle ({old})",
+   "status": "draft"
+  },
+  {
+   "en": "Which customer do you mean? This chat has {n} cases: {cases}.",
+   "hi": "आप किस ग्राहक की बात कर रहे हैं? इस चैट में {n} केस हैं: {cases}।",
+   "hi-latn": "Aap kis customer ki baat kar rahe hain? Is chat mein {n} cases hain: {cases}.",
+   "mr": "तुम्ही कोणत्या ग्राहकाबद्दल बोलत आहात? या चॅटमध्ये {n} केस आहेत: {cases}.",
+   "mr-latn": "Tumhi konatya customer baddal bolat aahat? Ya chat madhe {n} cases aahet: {cases}.",
+   "status": "draft"
+  },
+  {
+   "en": "The best {n} of {total} matched bankers: newest RM lists first, one banker per lender before a second. Select **Show more bankers** below for the rest.",
+   "hi": "जुड़े {total} बैंकर्स में से सबसे अच्छे {n}: नवीनतम RM सूचियाँ पहले, हर लेंडर का एक बैंकर पहले। बाकी के लिए नीचे **Show more bankers** चुनें।",
+   "hi-latn": "{total} matched bankers mein se best {n}: latest RM lists pehle, har lender ka ek banker pehle. Baaki ke liye neeche **Show more bankers** select kariye.",
+   "mr": "जुळलेल्या {total} बँकर्सपैकी सर्वोत्तम {n}: नवीन RM याद्या आधी, प्रत्येक लेंडरचा एक बँकर आधी. बाकीच्यांसाठी खाली **Show more bankers** निवडा.",
+   "mr-latn": "{total} matched bankers paiki best {n}: latest RM lists aadhi, pratyek lender cha ek banker aadhi. Baki sathi khali **Show more bankers** select kara.",
+   "status": "draft"
+  },
+  {
+   "en": "{n} matched bankers, newest RM lists first.",
+   "hi": "{n} जुड़े बैंकर्स, नवीनतम RM सूचियाँ पहले।",
+   "hi-latn": "{n} matched bankers, latest RM lists pehle.",
+   "mr": "{n} जुळलेले बँकर्स, नवीन RM याद्या आधी.",
+   "mr-latn": "{n} matched bankers, latest RM lists aadhi.",
+   "status": "draft"
+  },
+  {
+   "en": "{n} matched banker, newest RM lists first.",
+   "hi": "{n} जुड़ा बैंकर, नवीनतम RM सूचियाँ पहले।",
+   "hi-latn": "{n} matched banker, latest RM lists pehle.",
+   "mr": "{n} जुळलेला बँकर, नवीन RM याद्या आधी.",
+   "mr-latn": "{n} matched banker, latest RM lists aadhi.",
+   "status": "draft"
+  },
+  {
+   "en": "These come from RM lists still pending admin approval.",
+   "hi": "ये RM सूचियाँ अभी एडमिन की मंज़ूरी के लिए लंबित हैं।",
+   "hi-latn": "Yeh RM lists abhi admin approval ke liye pending hain.",
+   "mr": "या RM याद्या अजून ॲडमिनच्या मंजुरीसाठी प्रलंबित आहेत.",
+   "mr-latn": "Ya RM lists ajun admin approval sathi pending aahet.",
+   "status": "draft"
+  },
+  {
+   "en": "Numbers are as listed in the RM lists; confirm with the banker before sharing them with a customer.",
+   "hi": "नंबर RM सूचियों के अनुसार हैं; ग्राहक को देने से पहले बैंकर से पुष्टि करें।",
+   "hi-latn": "Numbers RM lists ke hisaab se hain; customer ko dene se pehle banker se confirm kariye.",
+   "mr": "नंबर RM याद्यांप्रमाणे आहेत; ग्राहकाला देण्याआधी बँकरकडून खात्री करा.",
+   "mr-latn": "Numbers RM lists pramane aahet; customer la denya aadhi banker kadun confirm kara.",
+   "status": "draft"
+  },
+  {
+   "en": "**{what} in {city}**",
+   "hi": "**{city} में {what}**",
+   "hi-latn": "**{city} mein {what}**",
+   "mr": "**{city} मधील {what}**",
+   "mr-latn": "**{city} madhil {what}**",
+   "status": "draft"
+  },
+  {
+   "en": "| # | Lender | Banker / RM | Phone |",
+   "hi": "| # | लेंडर | बैंकर / RM | फ़ोन |",
+   "mr": "| # | लेंडर | बँकर / RM | फोन |",
+   "status": "draft"
+  },
+  {
+   "en": "| Type of loan | Note |",
+   "hi": "| लोन का प्रकार | टिप्पणी |",
+   "mr": "| कर्जाचा प्रकार | टीप |",
+   "status": "draft"
+  },
+  {
+   "en": "| Not stated |",
+   "hi": "| उल्लेख नहीं |",
+   "mr": "| नमूद नाही |",
+   "status": "draft"
+  },
+  {
+   "en": "**Still to confirm for this case** (from the 21-point checklist):",
+   "hi": "**इस केस में अभी पुष्टि बाकी है** (21-बिंदु चेकलिस्ट से):",
+   "hi-latn": "**Is case mein abhi confirm karna baaki hai** (21-point checklist se):",
+   "mr": "**या केसमध्ये अजून खात्री करायची बाकी** (21-मुद्द्यांच्या चेकलिस्टमधून):",
+   "mr-latn": "**Ya case madhe ajun confirm karayche baki aahe** (21-point checklist madhun):",
+   "status": "draft"
+  },
+  {
+   "en": "- Nothing: every checkpoint the matched lenders' loaded rules check is answered.",
+   "hi": "- कुछ नहीं: जुड़े लेंडर्स के लोड किए गए नियम जिन चेकपॉइंट को जाँचते हैं, उन सबका जवाब मिल चुका है।",
+   "hi-latn": "- Kuch nahi: matched lenders ke loaded rules jo checkpoints check karte hain, sabka jawab mil gaya hai.",
+   "mr": "- काही नाही: जुळलेल्या लेंडर्सचे लोड केलेले नियम जे चेकपॉइंट तपासतात, त्या सर्वांची उत्तरे मिळाली आहेत.",
+   "mr-latn": "- Kahi nahi: matched lenders che loaded rules je checkpoints tapastat, tya sarvanchi uttare milali aahet.",
+   "status": "draft"
+  },
+  {
+   "en": "(needed by {who})",
+   "hi": "({who} के लिए ज़रूरी)",
+   "hi-latn": "({who} ke liye zaroori)",
+   "mr": "({who} साठी आवश्यक)",
+   "mr-latn": "({who} sathi lagel)",
+   "status": "draft"
+  },
+  {
+   "en": "For **{lender}** ({status}): {met} of {total} checkpoints met",
+   "hi": "**{lender}** ({status}) के लिए: {total} में से {met} चेकपॉइंट पूरे",
+   "hi-latn": "**{lender}** ({status}) ke liye: {total} mein se {met} checkpoints met",
+   "mr": "**{lender}** ({status}) साठी: {total} पैकी {met} चेकपॉइंट पूर्ण",
+   "mr-latn": "**{lender}** ({status}) sathi: {total} paiki {met} checkpoints met",
+   "status": "draft"
+  },
+  {
+   "en": ", {n} not met",
+   "hi": ", {n} पूरे नहीं",
+   "hi-latn": ", {n} met nahi",
+   "mr": ", {n} पूर्ण नाहीत",
+   "mr-latn": ", {n} met nahi",
+   "status": "draft"
+  },
+  {
+   "en": ", {n} need credit approval",
+   "hi": ", {n} को क्रेडिट मंज़ूरी चाहिए",
+   "hi-latn": ", {n} ko credit approval chahiye",
+   "mr": ", {n} साठी क्रेडिट मंजुरी लागेल",
+   "mr-latn": ", {n} sathi credit approval lagel",
+   "status": "draft"
+  },
+  {
+   "en": ", {n} with no rule loaded",
+   "hi": ", {n} के नियम लोड नहीं",
+   "hi-latn": ", {n} ke rules load nahi",
+   "mr": ", {n} चे नियम लोड नाहीत",
+   "mr-latn": ", {n} che rules load nahit",
+   "status": "draft"
+  },
+  {
+   "en": "Open the **Checklist** tab beside the chat to see every checkpoint for each lender.",
+   "hi": "हर लेंडर के सभी चेकपॉइंट देखने के लिए चैट के पास **Checklist** टैब खोलें।",
+   "hi-latn": "Har lender ke saare checkpoints dekhne ke liye chat ke paas **Checklist** tab kholiye.",
+   "mr": "प्रत्येक लेंडरचे सर्व चेकपॉइंट पाहण्यासाठी चॅटशेजारील **Checklist** टॅब उघडा.",
+   "mr-latn": "Pratyek lender che sagle checkpoints pahanyasathi chat shejari **Checklist** tab ugada.",
+   "status": "draft"
+  }
+ ]
+}

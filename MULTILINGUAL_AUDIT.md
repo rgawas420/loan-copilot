@@ -253,6 +253,35 @@ amounts, yes / no, a full case).
     not a language fault. Nothing language-specific to fix in search.
 - 15 new tests (`tests/test_multilingual_understanding.py`).
 
+**Stage 3 (2026-11-28), answers:**
+- **Short Hinglish and Marathi-English KB questions answered in English: fixed.**
+  - The model only saw the English translation; it is now also shown the partner's own words (`language.rules`,
+    both switch positions, since it fixes an existing rule).
+  - Real model: "HDFC home loan cha ROI kiti aahe?" → "HDFC Home Loan cha ROI 7.60% p.a. pasun start hoto";
+    "personal loan ke liye kaunse documents chahiye?" → "Personal loan ke liye normally yeh documents lagte hain".
+    Same figures as English.
+- **The app's own replies in the partner's language** (MULTILINGUAL=on).
+  - New `app/rag/localise.py` with the catalogue `app/assets/language/strings.json`: 82 strings, DRAFT, needs your
+    review.
+  - Covers the "need more details" profile reply (customer table, eligibility snapshot, missing details), "Noted for
+    Case" with its update / undo / which-case replies, the banker table's sentences, and the checklist "still to
+    confirm" reply.
+  - Values, names, figures and citations are never changed (tested). Devanagari forms translate labels; the
+    English-letter forms keep short labels in English and translate sentences.
+- **Follow-ups keep working.** Earlier answers are read back in English (`localise.to_english`): the
+  translate-then-read-back round trip gives the exact original in all four languages. "### Bankers",
+  "**Also check:**" and "**Customer Profile**" are never translated, by the app or by the model.
+- **Policy quoting (decision 8, MULTILINGUAL=on).** A lender's condition, cut-off or exclusion keeps its English
+  wording in brackets beside the explanation.
+- **Still English** (left for later; built from many variable pieces):
+  - the long "Requested loan: not yet known: …" explanation;
+  - typed-calculation and CE report sections;
+  - the evidence router's "which policy?" question;
+  - the Document Chat layouts (Stage 5) and the questionnaire (Stage 4).
+- **Equivalence:** the same detail in Hindi, Hinglish, Marathi and Marathi-English is noted as the same value
+  (₹2,00,000, Monthly Income) through the real chat path.
+- 22 new tests (`tests/test_multilingual_answers.py`).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**

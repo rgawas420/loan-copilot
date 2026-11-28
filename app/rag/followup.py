@@ -136,8 +136,11 @@ DETAIL_KEYS = ("loan_type", "employment", "property_location", "property_type", 
 
 # ------------------------------------------------------------------ reading the previous answer
 def read_table(answer: str) -> Optional[tuple]:
-    """(fields, other) from the "Customer Profile" table of an app answer, or None. "Not provided" is left out."""
-    i = (answer or "").find("Customer Profile")
+    """(fields, other) from the "Customer Profile" table of an app answer, or None. "Not provided" is left out.
+    An answer the app wrote in Hindi or Marathi (app/rag/localise.py) is read in its English form."""
+    from app.rag.localise import to_english
+    answer = to_english(answer or "")
+    i = answer.find("Customer Profile")
     if i < 0:
         return None
     fields, other = {}, []
@@ -159,7 +162,10 @@ def read_table(answer: str) -> Optional[tuple]:
 
 
 def read_lenders(answer: str) -> tuple:
-    """(lenders in the bankers table, "Also check" lenders) of a profile answer."""
+    """(lenders in the bankers table, "Also check" lenders) of a profile answer (a translated one in its English
+    form: app/rag/localise.py)."""
+    from app.rag.localise import to_english
+    answer = to_english(answer or "")
     shown, also, section = [], [], ""
     for line in (answer or "").splitlines():
         s = line.strip()

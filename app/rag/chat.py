@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (attachment_search, bankers, calc_question, case_memory, drafting, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (attachment_search, bankers, calc_question, case_memory, drafting, localise, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, policy_gap, retrieval, smalltalk, states, typed_calc, websearch)
 from langchain_core.documents import Document
 
@@ -160,7 +160,9 @@ class Prepared:
     """Everything decided before generation: retrieval, context, prompt and whether to answer at all."""
 
     def __init__(self, mode, question, case, result, loan_type, history, attachments, partial, use_llm=True, profile=None,
-                 lang=None, asked=None, typed=None, memory=None):
+                 lang=None, asked=None, typed=None, memory=None, ml_on=False):
+        # ml_on: MULTILINGUAL=on for this turn (app/services/multilingual.py): stricter language rules
+        self.ml_on = ml_on
         # lang / asked: a Marathi or Hindi question arrives here translated to English (routing and search need
         # English); lang is the language to answer in, asked the partner's own words
         # memory: the chat's loan case this question is about (app/rag/case_memory.py), or None
@@ -344,7 +346,8 @@ class Prepared:
         elif self.memory and not (self.direct or self.not_found or self.banker_table):
             from app.rag import report_patterns
             self.report_figures = report_patterns.followup_section(self.memory)
-        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language),
+        own = self.asked if self.asked and self.asked.strip() != (question or "").strip() else None
+        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language, own, quote=self.ml_on),
                                                self.instructions.text if self.instructions else "",
                                                self.report.rules if self.report else "") if x)
         self._result, self._partial = result, partial
@@ -1198,7 +1201,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     pending = None if partial else _checklist_pending(question, case)
     if pending:                                      # "what is still pending?": the case's checklist, no model call
         _record_direct(mode, question, "checklist", pending, 0.0, user_id, "chat")
-        yield "token", pending
+        yield "token", localise.localise(pending, multilingual.current(user_id, _conversation_id()))
         yield "sources", []
         return
     what = None if partial else smalltalk.kind(question, attachments)
@@ -1216,6 +1219,8 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     # the answer's language: the message's own, or (MULTILINGUAL=on) the conversation's for a reply like "25 lakh"
     turn = multilingual.for_answer(question, user_id, _conversation_id())
     lang, asked = turn.language, question
+    # the app's own replies (no model) in the answer's language, when MULTILINGUAL is on (app/rag/localise.py)
+    local = (lambda t: localise.localise(t, lang)) if turn.notes.get("on") else (lambda t: t)
     if not partial and turn.translate:            # routes and search read English; the answer stays in lang
         yield "status", {"stage": "search", "text": "Reading your question"}
         question = language.to_english(question)
@@ -1225,7 +1230,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         question = er.question
     if er is not None and er.kind == evidence_router.AMBIGUOUS:      # "SBI Life insurance policy": which plan, what?
         text, info = _clarify(mode, question, er, user_id, "chat")
-        yield "token", text
+        yield "token", local(text)
         yield "sources", []
         yield "state", info
         return
@@ -1242,7 +1247,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if memory is not None and memory.relation == "clarify":
         text, info = _case_direct(mode, question, memory, memory.direct, states.CLARIFICATION_REQUIRED,
                                   [states.action(o, o) for o in memory.options], user_id)
-        yield "token", text
+        yield "token", local(text)
         yield "sources", []
         yield "state", info
         return
@@ -1253,7 +1258,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                                   [], user_id)
         if memory.case is not None and memory.case.id:
             yield "case", memory.event()
-        yield "token", text
+        yield "token", local(text)
         yield "sources", []
         yield "state", info
         return
@@ -1281,7 +1286,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                                   acts, user_id)
         if memory.event():
             yield "case", memory.event()
-        yield "token", text
+        yield "token", local(text)
         yield "sources", []
         yield "state", info
         return
@@ -1326,13 +1331,13 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
                 states.action("Suitable lenders", "Which lenders suit this case?")]
             text, info = _case_direct(mode, question, memory, memory.noted_reply(), states.MORE_INFORMATION_REQUIRED,
                                       acts, user_id)
-            yield "token", text
+            yield "token", local(text)
             yield "sources", []
             yield "state", info
             return
     if route is not None and route.direct:
         text, info, _ = _direct_route(mode, question, route, user_id, "chat")
-        yield "token", text
+        yield "token", local(text)
         yield "sources", []
         yield "state", info
         return
@@ -1346,7 +1351,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if prof:
         llm = get_llm("rag", max_tokens=profiles.MAX_TOKENS) or llm
     prep = Prepared(mode, question, case, result, loan_type, history, attachments, partial, profile=prof,
-                    lang=lang, asked=asked, typed=typed, memory=memory)
+                    lang=lang, asked=asked, typed=typed, memory=memory, ml_on=bool(turn.notes.get("on")))
     prep.route, prep.route_obj = (route.trace() if route else None), route
     yield "status", _status_after_search(prep)
     official, web_note = _official_target(prep, llm), ""
@@ -1361,7 +1366,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         prep.state_info = states.decide(prep, post, None)
         _record(prep, text, post, None, {}, user_id, "chat")
         _remember(prep, user_id)
-        yield "token", text
+        yield "token", local(text)
         yield "sources", post["sources"]
         yield "state", _with_undo(prep.state_info, memory)
         return
