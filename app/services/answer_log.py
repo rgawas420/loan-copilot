@@ -316,7 +316,9 @@ def record(user: Optional[dict], source: str, kind: str, question: str, answer: 
             if via == "voice":
                 c.execute("UPDATE answer_log SET via='voice' WHERE id=?", (rid,))
             from app.services import multilingual          # the language answered in, and the English worked from
-            lang = multilingual.logged(uid, conversation_id, question)
+            from app.services.loan_cases import doc_scope            # a Document Chat turn is kept by session
+            lang = multilingual.logged(uid, conversation_id or (doc_scope(doc_session_id) if doc_session_id else None),
+                                       question)
             if lang:
                 c.execute("UPDATE answer_log SET answer_language=?, working_text=?, language_source=? WHERE id=?",
                           (lang["answer_language"], redact(lang["working_text"], personal_values(case))[:TEXT_CHARS],

@@ -588,6 +588,204 @@
    "mr": "प्रत्येक लेंडरचे सर्व चेकपॉइंट पाहण्यासाठी चॅटशेजारील **Checklist** टॅब उघडा.",
    "mr-latn": "Pratyek lender che sagle checkpoints pahanyasathi chat shejari **Checklist** tab ugada.",
    "status": "draft"
+  },
+  {
+   "en": "I couldn't find this in the attached documents.",
+   "hi": "जोड़े गए दस्तावेज़ों में यह नहीं मिला।",
+   "hi-latn": "Attached documents mein yeh nahi mila.",
+   "mr": "जोडलेल्या कागदपत्रांमध्ये हे सापडले नाही.",
+   "mr-latn": "Attached documents madhe he sapadle nahi.",
+   "status": "draft"
+  },
+  {
+   "en": "Your documents are still being read; ask again in a moment.",
+   "hi": "आपके दस्तावेज़ अभी पढ़े जा रहे हैं; थोड़ी देर में फिर पूछें।",
+   "hi-latn": "Aapke documents abhi padhe ja rahe hain; thodi der mein phir puchhiye.",
+   "mr": "तुमची कागदपत्रे अजून वाचली जात आहेत; थोड्या वेळाने पुन्हा विचारा.",
+   "mr-latn": "Tumchi documents ajun vachli jat aahet; thodya velane punha vichara.",
+   "status": "draft"
+  },
+  {
+   "en": "Attach a document to this chat first, then ask your question.",
+   "hi": "पहले इस चैट में दस्तावेज़ जोड़ें, फिर सवाल पूछें।",
+   "hi-latn": "Pehle is chat mein document attach kariye, phir sawal puchhiye.",
+   "mr": "आधी या चॅटमध्ये कागदपत्र जोडा, मग प्रश्न विचारा.",
+   "mr-latn": "Aadhi ya chat madhe document attach kara, mag prashna vichara.",
+   "status": "draft"
+  },
+  {
+   "en": "To match lenders I need {need}: the RM lists are by product and city.",
+   "hi": "लेंडर्स मिलाने के लिए {need} चाहिए: RM सूचियाँ प्रोडक्ट और शहर के अनुसार हैं।",
+   "hi-latn": "Lenders match karne ke liye {need} chahiye: RM lists product aur shahar ke hisaab se hain.",
+   "mr": "लेंडर्स जुळवण्यासाठी {need} लागेल: RM याद्या प्रोडक्ट आणि शहरानुसार आहेत.",
+   "mr-latn": "Lenders match karnyasathi {need} lagel: RM lists product ani shaharanusar aahet.",
+   "status": "draft"
+  },
+  {
+   "en": "the loan type (e.g. LAP, home loan)",
+   "hi": "लोन का प्रकार (जैसे LAP, home loan)",
+   "hi-latn": "loan ka type (jaise LAP, home loan)",
+   "mr": "कर्जाचा प्रकार (उदा. LAP, home loan)",
+   "mr-latn": "loan cha type (udaharanarth LAP, home loan)",
+   "status": "draft"
+  },
+  {
+   "en": "the city (where the property or customer is)",
+   "hi": "शहर (जहाँ प्रॉपर्टी या ग्राहक है)",
+   "hi-latn": "shahar (jahan property ya customer hai)",
+   "mr": "शहर (जिथे प्रॉपर्टी किंवा ग्राहक आहे)",
+   "mr-latn": "shahar (jithe property kinva customer aahe)",
+   "status": "draft"
+  },
+  {
+   "en": "For example: \"LAP in Pune\".",
+   "hi": "उदाहरण: \"LAP in Pune\"।",
+   "hi-latn": "Jaise: \"LAP in Pune\".",
+   "mr": "उदाहरण: \"LAP in Pune\".",
+   "mr-latn": "Udaharanarth: \"LAP in Pune\".",
+   "status": "draft"
+  },
+  {
+   "en": "What the documents give so far:",
+   "hi": "दस्तावेज़ों से अब तक मिली जानकारी:",
+   "hi-latn": "Documents se ab tak mili jaankari:",
+   "mr": "कागदपत्रांतून आतापर्यंत मिळालेली माहिती:",
+   "mr-latn": "Documents madhun aatapryant milaleli mahiti:",
+   "status": "draft"
+  },
+  {
+   "en": "Indicative calculation only. Lender eligibility needs current lender policy, bureau, DPD, enquiries, employer, KYC, title and fraud checks.",
+   "hi": "केवल अनुमानित गणना। लेंडर की पात्रता के लिए लेंडर की मौजूदा पॉलिसी, ब्यूरो, DPD, enquiries, नियोक्ता, KYC, टाइटल और फ्रॉड जाँच ज़रूरी है।",
+   "hi-latn": "Sirf indicative calculation. Lender eligibility ke liye current lender policy, bureau, DPD, enquiries, employer, KYC, title aur fraud checks zaroori hain.",
+   "mr": "फक्त अंदाजे गणना. लेंडरच्या पात्रतेसाठी लेंडरची सध्याची पॉलिसी, ब्यूरो, DPD, enquiries, नियोक्ता, KYC, टायटल आणि फ्रॉड तपासणी आवश्यक आहे.",
+   "mr-latn": "Fakt indicative calculation. Lender eligibility sathi current lender policy, bureau, DPD, enquiries, employer, KYC, title ani fraud checks avashyak aahet.",
+   "status": "draft"
+  },
+  {
+   "en": "| Item | Value |",
+   "hi": "| विवरण | मूल्य |",
+   "mr": "| बाब | मूल्य |",
+   "status": "draft"
+  },
+  {
+   "en": "**Not calculated: the documents give different values for the same input.**",
+   "hi": "**गणना नहीं हुई: दस्तावेज़ एक ही इनपुट के अलग-अलग मान देते हैं।**",
+   "hi-latn": "**Calculate nahi hua: documents ek hi input ke alag-alag values dete hain.**",
+   "mr": "**गणना झाली नाही: कागदपत्रे एकाच इनपुटची वेगवेगळी मूल्ये देतात.**",
+   "mr-latn": "**Calculate zale nahi: documents ekach input che vegvegle values detat.**",
+   "status": "draft"
+  },
+  {
+   "en": "This Document Chat is for one customer, so their documents and figures never mix with another's. For another customer, start a new Document Chat and attach their documents there.",
+   "hi": "यह Document Chat एक ग्राहक के लिए है, ताकि उनके दस्तावेज़ और आंकड़े किसी दूसरे से न मिलें। दूसरे ग्राहक के लिए नया Document Chat शुरू करें और उनके दस्तावेज़ वहाँ जोड़ें।",
+   "hi-latn": "Yeh Document Chat ek customer ke liye hai, taaki unke documents aur figures kisi aur se na milen. Doosre customer ke liye naya Document Chat shuru kariye aur unke documents wahan attach kariye.",
+   "mr": "हा Document Chat एका ग्राहकासाठी आहे, म्हणजे त्यांची कागदपत्रे आणि आकडे दुसऱ्या कोणाशी मिसळत नाहीत. दुसऱ्या ग्राहकासाठी नवीन Document Chat सुरू करा आणि त्यांची कागदपत्रे तिथे जोडा.",
+   "mr-latn": "Ha Document Chat eka customer sathi aahe, mhanje tyanchi documents ani figures dusrya konashi mislat nahit. Dusrya customer sathi navin Document Chat suru kara ani tyanchi documents tithe attach kara.",
+   "status": "draft"
+  },
+  {
+   "en": "I heard {what} rupees. Correct?",
+   "hi": "मैंने सुना {what} रुपये। सही है?",
+   "hi-latn": "Maine suna {what} rupaye. Sahi hai?",
+   "mr": "मी ऐकले {what} रुपये. बरोबर आहे का?",
+   "mr-latn": "Mi aikle {what} rupaye. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard {what} rupees. That is far outside the usual range for a {loan}. Correct?",
+   "hi": "मैंने सुना {what} रुपये। यह {loan} की सामान्य सीमा से बहुत बाहर है। सही है?",
+   "hi-latn": "Maine suna {what} rupaye. Yeh {loan} ki normal range se bahut bahar hai. Sahi hai?",
+   "mr": "मी ऐकले {what} रुपये. हे {loan} च्या नेहमीच्या मर्यादेपेक्षा खूप वेगळे आहे. बरोबर आहे का?",
+   "mr-latn": "Mi aikle {what} rupaye. He {loan} chya nehmichya maryadepeksha khup vegle aahe. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard PIN code {digits}. Correct?",
+   "hi": "मैंने सुना PIN code {digits}। सही है?",
+   "hi-latn": "Maine suna PIN code {digits}. Sahi hai?",
+   "mr": "मी ऐकले PIN code {digits}. बरोबर आहे का?",
+   "mr-latn": "Mi aikle PIN code {digits}. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard mobile number {digits}. Correct?",
+   "hi": "मैंने सुना मोबाइल नंबर {digits}। सही है?",
+   "hi-latn": "Maine suna mobile number {digits}. Sahi hai?",
+   "mr": "मी ऐकले मोबाइल नंबर {digits}. बरोबर आहे का?",
+   "mr-latn": "Mi aikle mobile number {digits}. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard: do not know. Correct?",
+   "hi": "मैंने सुना: पता नहीं। सही है?",
+   "hi-latn": "Maine suna: pata nahi. Sahi hai?",
+   "mr": "मी ऐकले: माहित नाही. बरोबर आहे का?",
+   "mr-latn": "Mi aikle: mahit nahi. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard: CIBIL not checked. Correct?",
+   "hi": "मैंने सुना: CIBIL चेक नहीं हुआ। सही है?",
+   "hi-latn": "Maine suna: CIBIL check nahi hua. Sahi hai?",
+   "mr": "मी ऐकले: CIBIL तपासलेला नाही. बरोबर आहे का?",
+   "mr-latn": "Mi aikle: CIBIL check kela nahi. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard: {what} Correct?",
+   "hi": "मैंने सुना: {what} सही है?",
+   "hi-latn": "Maine suna: {what} Sahi hai?",
+   "mr": "मी ऐकले: {what} बरोबर आहे का?",
+   "mr-latn": "Mi aikle: {what} Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I heard {what}. Correct?",
+   "hi": "मैंने सुना {what}। सही है?",
+   "hi-latn": "Maine suna {what}. Sahi hai?",
+   "mr": "मी ऐकले {what}. बरोबर आहे का?",
+   "mr-latn": "Mi aikle {what}. Barobar aahe ka?",
+   "status": "draft"
+  },
+  {
+   "en": "I did not catch that. Say it again, or type it.",
+   "hi": "मैं समझ नहीं पाया। फिर से बोलिए, या लिख दीजिए।",
+   "hi-latn": "Main samajh nahi paya. Phir se boliye, ya likh dijiye.",
+   "mr": "मला समजले नाही. पुन्हा सांगा, किंवा टाइप करा.",
+   "mr-latn": "Mala samajle nahi. Punha sanga, kinva type kara.",
+   "status": "draft"
+  },
+  {
+   "en": "I could not read that clearly. Say it again, or type it.",
+   "hi": "मैं साफ़ नहीं समझ पाया। फिर से बोलिए, या लिख दीजिए।",
+   "hi-latn": "Main saaf nahi samajh paya. Phir se boliye, ya likh dijiye.",
+   "mr": "मला नीट समजले नाही. पुन्हा सांगा, किंवा टाइप करा.",
+   "mr-latn": "Mala neet samajle nahi. Punha sanga, kinva type kara.",
+   "status": "draft"
+  },
+  {
+   "en": "Indicative only. Not a sanction. The lender makes the final decision.",
+   "hi": "यह केवल अनुमान है, मंज़ूरी नहीं। अंतिम फ़ैसला लेंडर करेगा।",
+   "hi-latn": "Yeh sirf anumaan hai, sanction nahi. Final decision lender karega.",
+   "mr": "हा फक्त अंदाज आहे, मंजुरी नाही. अंतिम निर्णय लेंडर घेईल.",
+   "mr-latn": "Ha fakt andaj aahe, sanction nahi. Antim nirnay lender ghel.",
+   "status": "draft"
+  },
+  {
+   "en": "Say more for the rest. The full answer is on screen.",
+   "hi": "बाकी सुनने के लिए 'और' बोलिए। पूरा जवाब स्क्रीन पर है।",
+   "hi-latn": "Baaki sunne ke liye 'aur' boliye. Poora jawab screen par hai.",
+   "mr": "बाकीचे ऐकण्यासाठी 'अजून' म्हणा. पूर्ण उत्तर स्क्रीनवर आहे.",
+   "mr-latn": "Bakiche aiknyasathi 'ajun' mhana. Purna uttar screen var aahe.",
+   "status": "draft"
+  },
+  {
+   "en": "Banker contacts are on screen.",
+   "hi": "बैंकर्स के संपर्क स्क्रीन पर हैं।",
+   "hi-latn": "Bankers ke contact screen par hain.",
+   "mr": "बँकर्सचे संपर्क स्क्रीनवर आहेत.",
+   "mr-latn": "Bankers che contact screen var aahet.",
+   "status": "draft"
   }
  ]
 }

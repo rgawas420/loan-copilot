@@ -954,6 +954,8 @@ def _finish_session(sid: str) -> dict:
         try:                                             # the chat's case memory (the main database)
             from app.services import loan_cases
             loan_cases.forget(srow["owner"], loan_cases.doc_scope(sid))
+            from app.services import multilingual
+            multilingual.forget(srow["owner"], loan_cases.doc_scope(sid))      # the session's language
         except Exception:
             log.exception("Could not delete the Document Chat case memory of %s", sid)
     return done

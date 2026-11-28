@@ -24,7 +24,7 @@ import re
 import time
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (attachment_search, context_budget, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_lenders,
+from app.rag import (attachment_search, context_budget, localise, cross_check, doc_calc, doc_chat_search, doc_coverage, doc_lenders,
                      doc_policy,
                      doc_route, financials, grounding, gst, income_docs, language, spelling, statement)
 from app import intelligence
@@ -362,11 +362,17 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             loan_cases.rewind(owner, loan_cases.doc_scope(sid), since=since)
     history = [m for m in store.messages(owner, sid, limit=HISTORY_TURNS * 2) if m["role"] in ("user", "assistant")]
     store.add_message(owner, sid, "user", question)
+    # the answer's language: the message's own, or (MULTILINGUAL=on) the session's for a reply like "25 lakh"; the
+    # app's own replies then come in it too (app/services/multilingual.py, app/rag/localise.py)
+    from app.services import loan_cases, multilingual
+    turn = multilingual.for_answer(question, owner, loan_cases.doc_scope(sid))
+    ml_on = bool(turn.notes.get("on"))
+    local = (lambda t: localise.localise(t, turn.language)) if ml_on else (lambda t: t)
     files = store.session_files(owner, sid, only_ready=True)
     waiting = [f for f in store.session_files(owner, sid, only_ready=False) if f["status"] in ("uploaded", "processing")]
     if not files:
-        text = ("Your documents are still being read; ask again in a moment." if waiting
-                else "Attach a document to this chat first, then ask your question.")
+        text = local("Your documents are still being read; ask again in a moment." if waiting
+                     else "Attach a document to this chat first, then ask your question.")
         mid = store.add_message(owner, sid, "assistant", text, meta={"direct": True})
         yield "token", text
         yield "sources", []
@@ -390,8 +396,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # A question in Hindi or Marathi (Devanagari or English letters) is routed and searched in English, as in New
     # Chat (app/rag/language.py): "customer ko kitna loan mil sakta hai?" must reach the eligibility calculation.
     # The answer stays in the user's language; the model and the calculation still get the user's own words.
-    english = (language.to_english(question) if use_llm and language.needs_translation(language.detect(question))
-               else question)
+    english = language.to_english(question) if use_llm and turn.translate else question
+    if english != question:
+        turn.notes["english"] = english               # the English worked from (answer log)
     # The chat's customer case: details the partner typed (loan type, income, CIBIL ...), kept across the whole chat
     # with corrections and what-ifs (app/rag/case_memory.py, one customer per Document Chat). The documents' own
     # figures are never stored there: they are read from the files (doc_calc.facts).
@@ -402,7 +409,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         direct = _case_reply(memory)
         if direct is not None:
             memory.commit()
-            text = direct() if callable(direct) else direct
+            text = local(direct() if callable(direct) else direct)
             mid = store.add_message(owner, sid, "assistant", text,
                                     meta={"direct": True, "case_memory": memory.trace(), "case": _case_version(owner, sid)})
             if memory.event():
@@ -423,9 +430,10 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
                  **(memory.hypothetical if memory is not None else {})}
         lend = doc_lenders.run(typed, files, use_llm)
         if lend.ask:
-            mid = store.add_message(owner, sid, "assistant", lend.ask,
+            ask = local(lend.ask)
+            mid = store.add_message(owner, sid, "assistant", ask,
                                     meta={"direct": True, "lenders": "ask", "case": _case_version(owner, sid)})
-            yield "token", lend.ask
+            yield "token", ask
             yield "sources", []
             yield "message", {"id": mid}
             return
@@ -582,7 +590,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         "income": inc_an is not None, "cross_check": cross is not None, "analysis": bool(analysis)}),
         typed_case.get("loan_type") or (lend.fields.get("loan_type") if lend else "") or "",
         instructions.customer_profile(typed_case)))
-    rules = "\n\n".join(x for x in (rules, language.rules(language.detect(question)),
+    rules = "\n\n".join(x for x in (rules, language.rules(turn.language, quote=ml_on),
                                      applied.text if applied else "") if x)
     max_tokens = ANALYSIS_TOKENS if show_fin or gst_an or inc_an or cross or period_data else ANSWER_TOKENS
     fit = None
@@ -672,7 +680,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # app's own table replaces the model's text.
     template_used = False
     if calc and figures:
-        answer, figures, template_used = calc.template(cite), [], True
+        answer, figures, template_used = local(calc.template(cite)), [], True
         yield "replace", answer
     # Lender claims checked against the app's match (AI_ENGINE=on): one rewrite, then the failing lines are removed.
     removed, status = 0, None
@@ -728,6 +736,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     meta.update(intelligence.for_document_answer(
         meta, typed_case.get("loan_type") or "", applied.trace() if applied else None,
         lend.plan.trace() if lend is not None and lend.plan else None))
+    if ml_on and turn.language and NOT_FOUND in answer:     # the sentence the checks read, shown in the language
+        answer = answer.replace(NOT_FOUND, local(NOT_FOUND))
+        yield "replace", answer
     mid = store.add_message(owner, sid, "assistant", answer, sources, meta)
     store.record("answer", owner, sid, detail=json.dumps({**{k: meta[k] for k in ("passages", "context_chars", "seconds",
                                                                                  "search_s", "first_token_s", "not_found",

@@ -312,6 +312,25 @@ amounts, yes / no, a full case).
 - The chat's checklist "still to confirm" reply also uses the questionnaire phrases.
 - 28 new tests (`tests/test_multilingual_questionnaire.py`).
 
+**Stage 5 (2026-11-28), Document Chat:**
+- **The session keeps its language** the way a New Chat does (`multilingual.for_answer` with the session as the chat,
+  `doc:<id>`). Deleting the session deletes it.
+- **What the model is told:** the answer's language and, with MULTILINGUAL on, to quote lender conditions in English.
+  The model already gets the partner's own words; routing and search get the translation.
+- **The app's own replies come in the language:** "attach a document first" / "still being read", the case "noted"
+  reply, "to match lenders I need the loan type and the city" with the documents' table, and the calculation table
+  the app puts in place of a wrong model answer. 12 catalogue lines were added (94 in all).
+- **The "not found" sentence** stays English while the app checks it, then is saved and shown in the partner's
+  language. It still counts as not found.
+- **The answer log** keeps the Document Chat turn's language and the English worked from.
+- **Short fragments keep the chat's language** (all chats): a message of up to 3 words with no English sentence
+  words ("page 30", "processing fee?", "ok thanks"). "What is ROI?" is still English.
+- **Not in this project (decision 7):** reading documents written in Marathi or Hindi.
+- **Still English:** the long analysis layouts (statement, GST, financials, income, cross-checks) are written by the
+  model from English section names. With the language rule the model writes them in the partner's language;
+  their fixed tables stay as the app built them.
+- 7 new tests (`tests/test_multilingual_doc_chat.py`).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**

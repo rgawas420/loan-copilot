@@ -77,9 +77,19 @@ def is_neutral(text: str) -> bool:
     words = re.findall(r"[A-Za-z][A-Za-z/'-]*", t)
     if not words:
         return True                                   # figures, codes, punctuation
-    if len(words) <= 3 and len(t) <= 40 and "?" not in t:
-        return all(_NEUTRAL_WORDS.match(w) or w[0].isupper() for w in words)   # options, names, loan terms
+    if len(words) <= 3 and len(t) <= 40:
+        # options, names, loan terms ("Salaried", "Kolte Patil"), or a short fragment with no English sentence in it
+        # ("page 30", "processing fee?"): a Marathi chat stays Marathi; "What is ROI?" is English
+        return not any(w.lower() in _ENGLISH_SENTENCE for w in words)
     return False
+
+
+# words that make a short message an English sentence rather than a fragment
+_ENGLISH_SENTENCE = {"what", "which", "who", "whom", "whose", "where", "when", "why", "how", "is", "are", "was", "were",
+                     "am", "the", "a", "an", "please", "give", "show", "tell", "can", "could", "does", "did", "will",
+                     "would", "should", "i", "me", "my", "we", "our", "they", "their", "it", "this", "that", "these",
+                     "those", "need", "want", "explain", "list", "find", "send", "answer", "english", "of", "for",
+                     "in", "to", "and", "or", "with", "from", "about"}
 
 
 def detect(question: str) -> Optional[str]:

@@ -142,7 +142,8 @@ def test_asked_for(text, asked):
 @pytest.mark.parametrize("text, neutral", [
     ("25 lakh", True), ("780", True), ("411001", True), ("हो", True), ("haan", True), ("Salaried", True),
     ("Ready Possession", True), ("Kolte Patil", True), ("Do Not Know", True), ("", True),
-    ("What is HDFC ROI?", False), ("Which banks give LAP in Nashik for commercial property", False),
+    ("page 30", True), ("processing fee?", True), ("ok thanks", True),
+    ("What is HDFC ROI?", False), ("Is it eligible?", False), ("answer in English", False), ("Which banks give LAP in Nashik for commercial property", False),
     ("ग्राहकाचा पगार ८५ हजार आहे", False),
 ])
 def test_neutral_replies(text, neutral):
