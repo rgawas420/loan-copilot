@@ -449,7 +449,7 @@ _ALIASES = {"neft": "Bank Transfer", "imps": "Bank Transfer", "rtgs": "Bank Tran
             "ready": "Ready Possession", "uc": "Under Construction", "rp": "Ready Possession"}
 
 
-def match_option(options: List[str], value: str):
+def match_option(options: List[str], value: str, _again: bool = False):
     """The option a typed answer means: the option itself (any case), a known alias, or the one option the words
     start or appear in. None when no option, or more than one, fits."""
     raw = re.sub(r"\s+", " ", value.lower()).strip()
@@ -477,6 +477,32 @@ def match_option(options: List[str], value: str):
         within = [o for o in options if re.search(rf"\b{re.escape(v)}\b", o.lower())]
         if len(within) == 1:
             return within[0]
+    return _option_in_any_language(options, value) if not _again else None
+
+
+_COPULA = re.compile(r"\s+(?:aahe|ahe|aahet|ahet|hai|hain|aahe na|hai na|आहे|आहेत|है|हैं)\s*[.!।]?\s*$", re.I)
+
+
+def _option_in_any_language(options: List[str], value: str):
+    """An answer in Hindi or Marathi, either script ("नोकरी", "स्वयंरोजगार व्यवसाय", "ready aahe", "dhanda"): the
+    option's own translated label (app/assets/language/questions.json), then the loan glossary's term, matched once
+    more in English. None when nothing fits: the question is asked again, never guessed."""
+    from app.rag import indic_words, localise
+    plain = _COPULA.sub("", value.strip())
+    flat = {o.lower().replace("-", " "): o for o in options}
+    for candidate in (value.strip(), plain):
+        en = localise.option_english(candidate, options)
+        if en and en.lower().replace("-", " ") in flat:
+            return flat[en.lower().replace("-", " ")]
+        t = indic_words.term(candidate)
+        if t:
+            for word in (t.get("value"), t["english"]):
+                if word:
+                    got = match_option(options, word, _again=True) or flat.get(word.lower().replace("-", " "))
+                    if got:
+                        return got
+    if plain != value.strip():
+        return match_option(options, plain, _again=True)
     return None
 
 

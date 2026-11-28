@@ -37,7 +37,7 @@ def _pattern(template: str) -> re.Pattern:
         if m.group(1) in _NUMBERS:                                 # counts: digits only
             out.append(rf"(?P<{m.group(1)}>\d[\d,]*)")
         else:
-            out.append(rf"(?P<{m.group(1)}>[^\n|]+?)")
+            out.append(rf"(?P<{m.group(1)}>[^\n|]*?)")                # may be empty: the "s" of a plural
         pos = m.end()
     out.append(re.escape(template[pos:]))
     body = "".join(out)
@@ -77,7 +77,8 @@ def localise(text: str, lang: Optional[str]) -> str:
     """The app's own answer text in lang ("hi", "hi-latn", "mr", "mr-latn"); English (None) is returned as is."""
     if not text or lang not in LANGS:
         return text or ""
-    return _apply(text, _rules(lang))
+    # the answers' own catalogue, then the questionnaire's longer phrases (a checklist item in "still to confirm")
+    return _apply(_apply(text, _rules(lang)), _ui_rules(lang)[2])
 
 
 def to_english(text: str) -> str:
@@ -85,6 +86,116 @@ def to_english(text: str) -> str:
     if not text or not re.search(r"[ऀ-ॿ]|[a-z]{3,}", text):
         return text or ""
     return _apply(text, _reverse())
+
+
+# ------------------------------------------------------------------ the questionnaire (Stage 4)
+QUESTIONS_FILE = STRINGS_FILE.parent / "questions.json"
+
+
+@lru_cache(maxsize=1)
+def questions_catalogue() -> List[dict]:
+    """Questionnaire, checklist and intake text (scripts/draft_language_catalogue.py)."""
+    try:
+        return json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))["strings"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def _words(s: str) -> int:
+    return len(re.findall(r"[A-Za-z]{2,}", _PLACEHOLDER.sub("", s)))
+
+
+@lru_cache(maxsize=8)
+def _ui_rules(lang: str):
+    """(exact, templates, fragments) for lang. Exact: whole strings (a question, an option, a label). Templates: whole
+    messages with {p1}-style values. Fragments: pieces of 3+ words (never an option or a short label, which could be
+    part of a name: "Bank" in "HDFC Bank"), replaced inside a message built from pieces."""
+    exact, templates, fragments = {}, [], []
+    for e in questions_catalogue() + catalogue():
+        t = e.get(lang)
+        if not t or t == e["en"]:
+            continue
+        if _PLACEHOLDER.search(e["en"]):
+            templates.append((re.compile(r"\s*" + _pattern(e["en"]).pattern + r"\s*"), t, e["en"]))
+        else:
+            exact.setdefault(e["en"].strip(), t)
+        if _words(e["en"]) >= 3 and e.get("where") != "option":
+            fragments.append((e["en"], t))
+    fragments.sort(key=lambda r: len(r[0]), reverse=True)
+    return exact, tuple(templates), tuple((_pattern(en), out) for en, out in fragments)
+
+
+def ui(text: Optional[str], lang: Optional[str]) -> Optional[str]:
+    """One piece of questionnaire text in lang: the whole string, a whole message with values, or (a message built
+    from pieces) its longer pieces. English when the catalogue has no form for it."""
+    if not text or lang not in LANGS:
+        return text
+    exact, templates, fragments = _ui_rules(lang)
+    s = text.strip()
+    if s in exact:
+        return exact[s]
+    for rx, out, en in templates:
+        m = rx.fullmatch(s)
+        if m:
+            values = m.groupdict()
+            for name in re.findall(r"(?<=[A-Za-z])\{(\w+)\}", en):     # "question{p2}": the English plural "s"
+                values[name] = ""
+            return _fill(out, values)
+    return _apply(text, fragments)
+
+
+def ui_payload(payload: dict, lang: Optional[str]) -> dict:
+    """A questionnaire response (/api/questionnaire/next, /answer) with its text in lang. Keys, option values and the
+    partner's answers never change; option_labels / quick_labels carry the shown words beside the values."""
+    if not payload or lang not in LANGS:
+        return payload
+    out = dict(payload)
+    q = out.get("question")
+    if q:
+        q = dict(q)
+        for k in ("text", "placeholder", "required_note"):
+            if q.get(k):
+                q[k] = ui(q[k], lang)
+        if q.get("options"):
+            q["option_labels"] = [ui(o, lang) for o in q["options"]]
+        if q.get("quick"):
+            q["quick_labels"] = [ui(o, lang) for o in q["quick"]]
+        if isinstance(q.get("checkpoint"), dict) and q["checkpoint"].get("heading"):
+            q["checkpoint"] = {**q["checkpoint"],
+                               "heading": " · ".join(ui(p, lang) for p in q["checkpoint"]["heading"].split(" · "))}
+        out["question"] = q
+    if out.get("message"):
+        out["message"] = ui(out["message"], lang)
+    if isinstance(out.get("summary"), list):
+        out["summary"] = [{**s, "label": ui(s.get("label"), lang)} if isinstance(s, dict) else s for s in out["summary"]]
+    out["language"] = lang
+    return out
+
+
+@lru_cache(maxsize=1)
+def _option_words() -> Dict[str, List[str]]:
+    """Every catalogue form of a short label (an option) -> the English labels it translates (several English
+    options can share one translation: "New" and "Fresh" are both "नया")."""
+    from app.rag.indic_words import _key
+    out: Dict[str, List[str]] = {}
+    for e in questions_catalogue():
+        if _words(e["en"]) > 4:
+            continue
+        for lang in LANGS:
+            if e.get(lang) and e["en"] not in out.setdefault(_key(e[lang]), []):
+                out[_key(e[lang])].append(e["en"])
+    return out
+
+
+def option_english(value: str, options: Optional[List[str]] = None) -> Optional[str]:
+    """The English option a typed label means ("स्वयंरोजगार व्यवसाय" -> "Self-Employed Business"): among the offered
+    options when given; None when none fits, or when two offered options share the label."""
+    from app.rag.indic_words import _key
+    found = _option_words().get(_key(value or ""), [])
+    if options is not None:
+        flat = {o.lower().replace("-", " ") for o in options}
+        found = [f for f in found if f.lower().replace("-", " ") in flat]
+    return found[0] if len(found) == 1 else None
 
 
 def missing(lang: str) -> List[str]:

@@ -31,6 +31,7 @@ class CaseIn(BaseModel):
     case: Dict[str, Any]
     case_id: Optional[str] = None
     use_plan: bool = False            # retry on the Urban Money plan after the user's own key failed (BYOK)
+    language: Optional[str] = None    # MULTILINGUAL: the chat's language (hi, hi-latn, mr, mr-latn; en / empty = English)
 
 
 class SaveIn(CaseIn):
@@ -43,6 +44,7 @@ class AnswerIn(BaseModel):
     value: Optional[str] = None
     skip: bool = False                # refused: every question is required (kept so old clients get a clear error)
     confirm: bool = False             # the partner checked an unusual answer and sent it again
+    language: Optional[str] = None    # MULTILINGUAL: as CaseIn.language; an answer typed in Hindi / Marathi also sets it
 
 
 class IntakeIn(BaseModel):
@@ -141,22 +143,41 @@ def health():
 
 
 # ------------------------------------------------------------------ questionnaire
+def _ui_language(user, requested: Optional[str], value: Optional[str] = None) -> Optional[str]:
+    """The questionnaire's language (MULTILINGUAL=on, for an account the rollout includes): the chat's language the
+    app sends, else the language of the answer typed. None = English (and always with the switch off)."""
+    if multilingual.mode() != "on" or not multilingual.allowed(user):
+        return None
+    from app.rag import language, localise
+    req = (requested or "").strip().lower()
+    if req in localise.LANGS:
+        return req
+    if req == "en":
+        return None
+    return language.detect(value or "") if value else None
+
+
 @router.post("/questionnaire/next")
-def questionnaire_next(body: CaseIn):
+def questionnaire_next(body: CaseIn, user=Depends(optional_user)):
+    from app.rag import localise
     case = prune_case(body.case)
-    return {"case": case, **next_payload(case)}
+    return {"case": case, **localise.ui_payload(next_payload(case), _ui_language(user, body.language))}
 
 
 @router.post("/questionnaire/answer")
-def questionnaire_answer(body: AnswerIn):
+def questionnaire_answer(body: AnswerIn, user=Depends(optional_user)):
     """Validate one answer and return the updated case and next question. An unusual answer (a Personal Loan of
-    5 crore) is answered with 422 code "confirm_answer": the same answer sent again with confirm=true is stored."""
+    5 crore) is answered with 422 code "confirm_answer": the same answer sent again with confirm=true is stored.
+    MULTILINGUAL=on: questions and messages in the chat's language; answers in any language map to the option."""
+    from app.rag import localise
+    lang = _ui_language(user, body.language, body.value)
     case, err = apply_answer(prune_case(body.case), body.key, body.value, body.skip, body.confirm)
     if isinstance(err, NeedsConfirm):
-        raise HTTPException(422, {"code": "confirm_answer", "message": str(err), "key": body.key, "value": body.value})
+        raise HTTPException(422, {"code": "confirm_answer", "message": localise.ui(str(err), lang), "key": body.key,
+                                  "value": body.value})
     if err:
-        raise HTTPException(422, err)
-    return {"case": case, **next_payload(case)}
+        raise HTTPException(422, localise.ui(err, lang) if isinstance(err, str) else err)
+    return {"case": case, **localise.ui_payload(next_payload(case), lang)}
 
 
 @router.post("/checklist")

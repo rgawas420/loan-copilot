@@ -1,56 +1,794 @@
 {
-  "about": "Words Hindi and Marathi partners use for loan terms -> the app's English term (app/rag/indic_words.py). DRAFT written by the model on 2026-11-28; every entry stays status 'draft' until the reviewer marks it 'approved' (MULTILINGUAL_AUDIT.md decision 2). Draft entries are used to recognise language and routes only, never to set a case value on their own.",
-  "terms": [
-    {"english": "salary", "field": "monthly_income", "words": ["pagar", "pagaar", "pagaru", "tankhwah", "tankha", "tanakha", "salary", "पगार", "तनख्वाह", "तनख़्वाह", "वेतन", "सैलरी", "सॅलरी"], "status": "draft"},
-    {"english": "income", "field": "monthly_income", "words": ["kamai", "kamaai", "utpanna", "aamdani", "aamdaani", "कमाई", "आमदनी", "उत्पन्न", "आय", "इनकम"], "status": "draft"},
-    {"english": "monthly", "field": null, "words": ["mahina", "mahine", "mahinyala", "mahinyache", "dar mahina", "darmahina", "per mahina", "मासिक", "महिना", "महीना", "महिन्याला", "दरमहा", "हर महीने", "प्रति माह"], "status": "draft"},
-    {"english": "yearly", "field": null, "words": ["saal", "salana", "saalana", "varshik", "varshala", "वार्षिक", "सालाना", "वर्षाला", "प्रति वर्ष"], "status": "draft"},
-    {"english": "EMI", "field": "existing_emi", "words": ["hapta", "hafta", "haptaa", "kisht", "kist", "kishti", "emi", "हप्ता", "हफ्ता", "किस्त", "किश्त", "ईएमआय", "ईएमआई"], "status": "draft"},
-    {"english": "loan", "field": null, "words": ["karj", "karja", "karz", "karza", "loan", "कर्ज", "कर्जा", "क़र्ज़", "कर्ज़", "ऋण", "लोन"], "status": "draft"},
-    {"english": "interest rate", "field": "interest_rate", "words": ["vyaj", "vyaaj", "byaj", "byaaj", "vyajdar", "byaj dar", "व्याज", "व्याजदर", "ब्याज", "ब्याज दर"], "status": "draft"},
-    {"english": "salaried", "field": "employment", "value": "Salaried", "words": ["naukri", "nokri", "naukari", "nokari", "naukriwala", "pagari", "service", "नोकरी", "नौकरी", "नोकरदार", "पगारदार"], "status": "draft"},
-    {"english": "business", "field": "employment", "value": "Self-employed", "words": ["dhanda", "dhandha", "vyavsay", "vyavasay", "vyapar", "vyapaar", "karobar", "dukan", "dukaan", "धंधा", "धंदा", "व्यवसाय", "व्यापार", "कारोबार", "दुकान", "उद्योग"], "status": "draft"},
-    {"english": "businessman", "field": "employment", "value": "Self-employed", "words": ["vyapari", "vyavsayik", "dukandar", "व्यापारी", "व्यावसायिक", "दुकानदार", "व्यवसायिक"], "status": "draft"},
-    {"english": "doctor", "field": "employment", "value": "Self-employed professional", "words": ["daktar", "doctor", "डॉक्टर", "डाक्टर", "वैद्य"], "status": "draft"},
-    {"english": "farmer", "field": null, "words": ["shetkari", "kisan", "kheti", "sheti", "शेतकरी", "किसान", "खेती", "शेती"], "status": "draft"},
-    {"english": "house", "field": null, "words": ["ghar", "makan", "मकान", "घर", "सदनिका", "flat", "फ्लॅट", "फ्लैट"], "status": "draft"},
-    {"english": "home loan", "field": "loan_type", "value": "Home Loan", "words": ["ghar loan", "gharasathi loan", "ghar ke liye loan", "gruh karj", "griha rin", "गृह कर्ज", "गृहकर्ज", "गृह ऋण", "होम लोन", "घर कर्ज"], "status": "draft"},
-    {"english": "loan against property", "field": "loan_type", "value": "LAP", "words": ["property var loan", "property par loan", "malmatta taran karj", "मालमत्ता तारण कर्ज", "प्रॉपर्टी पर लोन", "संपत्ति पर लोन", "मालमत्तेवर कर्ज"], "status": "draft"},
-    {"english": "personal loan", "field": "loan_type", "value": "Personal Loan", "words": ["vaiyaktik karj", "niji rin", "वैयक्तिक कर्ज", "पर्सनल लोन", "व्यक्तिगत ऋण", "निजी लोन"], "status": "draft"},
-    {"english": "business loan", "field": "loan_type", "value": "Business Loan", "words": ["vyavsay karj", "dhandha loan", "vyavsayik karj", "व्यावसायिक कर्ज", "व्यवसाय कर्ज", "बिजनेस लोन", "बिझनेस लोन", "व्यापार ऋण"], "status": "draft"},
-    {"english": "car loan", "field": "loan_type", "value": "Car Loan", "words": ["gadi loan", "gaadi loan", "car sathi loan", "गाडी लोन", "गाड़ी लोन", "कार लोन", "वाहन कर्ज"], "status": "draft"},
-    {"english": "education loan", "field": "loan_type", "value": "Education Loan", "words": ["shikshan karj", "padhai loan", "शैक्षणिक कर्ज", "शिक्षण कर्ज", "एज्युकेशन लोन", "शिक्षा ऋण"], "status": "draft"},
-    {"english": "property", "field": null, "words": ["malmatta", "jamin", "zameen", "jameen", "sampatti", "मालमत्ता", "जमीन", "ज़मीन", "संपत्ति", "प्रॉपर्टी", "प्रोपर्टी"], "status": "draft"},
-    {"english": "plot", "field": null, "words": ["plot", "bhukhand", "प्लॉट", "प्लाट", "भूखंड"], "status": "draft"},
-    {"english": "land record (7/12 extract)", "field": null, "words": ["satbara", "saat baara", "7/12", "सातबारा", "७/१२"], "status": "draft"},
-    {"english": "non-agricultural land (NA)", "field": null, "words": ["akrushik", "na plot", "अकृषिक", "बिनशेती"], "status": "draft"},
-    {"english": "mortgage / collateral", "field": null, "words": ["taran", "giravi", "girvi", "तारण", "गिरवी", "गहाण", "बंधक"], "status": "draft"},
-    {"english": "documents", "field": null, "words": ["kagadpatra", "kagdpatre", "kagaz", "kaagaz", "kagaj", "documents", "कागदपत्रे", "कागदपत्र", "कागज़", "कागज", "दस्तऐवज", "दस्तावेज", "डॉक्यूमेंट"], "status": "draft"},
-    {"english": "bank statement", "field": null, "words": ["bank statement", "khate utara", "बँक स्टेटमेंट", "बैंक स्टेटमेंट", "खाते उतारा"], "status": "draft"},
-    {"english": "average balance (ABB)", "field": null, "words": ["sarasari shillak", "average balance", "सरासरी शिल्लक", "सरासरी बॅलन्स", "औसत बैलेंस", "औसत शेष"], "status": "draft"},
-    {"english": "cheque bounce", "field": null, "words": ["cheque bounce", "check bounce", "chek bounce", "चेक बाउन्स", "चेक बाउंस", "धनादेश परत"], "status": "draft"},
-    {"english": "CIBIL score", "field": "cibil", "words": ["cibil", "sibil", "civil score", "credit score", "सिबिल", "सिबील", "क्रेडिट स्कोर", "क्रेडिट स्कोअर"], "status": "draft"},
-    {"english": "existing loan", "field": null, "words": ["chalu loan", "chalu karj", "chal raha loan", "aadhicha loan", "चालू कर्ज", "चालू लोन", "चल रहा लोन", "आधीचे कर्ज", "पुराना लोन"], "status": "draft"},
-    {"english": "outstanding", "field": "existing_outstanding", "words": ["baki", "baaki", "thakbaki", "बाकी", "थकबाकी", "शेष राशि"], "status": "draft"},
-    {"english": "eligibility", "field": null, "words": ["patrata", "yogyata", "kiti loan milel", "kitna loan milega", "पात्रता", "योग्यता", "किती लोन मिळेल", "कितना लोन मिलेगा"], "status": "draft"},
-    {"english": "bank", "field": null, "words": ["bank", "bank", "बँक", "बैंक"], "status": "draft"},
-    {"english": "lender", "field": null, "words": ["karjdata", "lender", "finance", "kampani", "कर्जदाता", "ऋणदाता", "फायनान्स", "फाइनेंस"], "status": "draft"},
-    {"english": "age", "field": "age", "words": ["vay", "umar", "umra", "वय", "उम्र", "उमर"], "status": "draft"},
-    {"english": "years", "field": null, "words": ["varsh", "varshe", "saal", "sal", "वर्ष", "वर्षे", "साल"], "status": "draft"},
-    {"english": "tenure", "field": "tenure", "words": ["kalavadhi", "mudat", "avadhi", "कालावधी", "मुदत", "अवधि"], "status": "draft"},
-    {"english": "turnover", "field": "annual_turnover", "words": ["ulaadhal", "ulaadhaal", "bikri", "turnover", "उलाढाल", "बिक्री", "टर्नओव्हर", "टर्नओवर"], "status": "draft"},
-    {"english": "profit", "field": null, "words": ["nafa", "fayda", "munafa", "नफा", "फायदा", "मुनाफ़ा", "मुनाफा", "लाभ"], "status": "draft"},
-    {"english": "rent", "field": null, "words": ["bhade", "kiraya", "bhada", "भाडे", "किराया", "भाडं"], "status": "draft"},
-    {"english": "co-applicant", "field": null, "words": ["sah arjdar", "sah-arjdar", "co applicant", "सह-अर्जदार", "सहअर्जदार", "सह-आवेदक", "सह आवेदक"], "status": "draft"},
-    {"english": "processing fee", "field": null, "words": ["processing fee", "prakriya shulk", "प्रक्रिया शुल्क", "प्रोसेसिंग फी", "प्रोसेसिंग फीस"], "status": "draft"},
-    {"english": "balance transfer", "field": null, "words": ["balance transfer", "bt", "loan transfer", "बॅलन्स ट्रान्सफर", "बैलेंस ट्रांसफर", "कर्ज हस्तांतरण"], "status": "draft"},
-    {"english": "top-up", "field": null, "words": ["top up", "topup", "टॉप अप", "टॉप-अप"], "status": "draft"},
-    {"english": "sanction", "field": null, "words": ["manjuri", "manjoori", "sanction", "मंजुरी", "मंजूरी", "स्वीकृति", "सँक्शन"], "status": "draft"},
-    {"english": "disbursement", "field": null, "words": ["vitaran", "disbursement", "वितरण", "डिस्बर्समेंट"], "status": "draft"},
-    {"english": "guarantor", "field": null, "words": ["jamindar", "jamanatdar", "guarantor", "जामीनदार", "जमानतदार", "गारंटर"], "status": "draft"},
-    {"english": "rupees", "field": null, "words": ["rupaye", "rupay", "rupaya", "rupees", "रुपये", "रुपए", "रुपया"], "status": "draft"},
-    {"english": "lakh", "field": null, "words": ["lakh", "lac", "laakh", "लाख", "लक्ष"], "status": "draft"},
-    {"english": "crore", "field": null, "words": ["crore", "karod", "karor", "koti", "करोड़", "करोड", "कोटी"], "status": "draft"},
-    {"english": "thousand", "field": null, "words": ["hazar", "hazaar", "hajar", "हजार", "हज़ार"], "status": "draft"}
-  ]
+ "about": "Words Hindi and Marathi partners use for loan terms -> the app's English term (app/rag/indic_words.py). DRAFT written by the model on 2026-11-28; every entry stays status 'draft' until the reviewer marks it 'approved' (MULTILINGUAL_AUDIT.md decision 2). Draft entries are used to recognise language and routes only, never to set a case value on their own.",
+ "terms": [
+  {
+   "english": "salary",
+   "field": "monthly_income",
+   "words": [
+    "pagar",
+    "pagaar",
+    "pagaru",
+    "tankhwah",
+    "tankha",
+    "tanakha",
+    "salary",
+    "पगार",
+    "तनख्वाह",
+    "तनख़्वाह",
+    "वेतन",
+    "सैलरी",
+    "सॅलरी"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "income",
+   "field": "monthly_income",
+   "words": [
+    "kamai",
+    "kamaai",
+    "utpanna",
+    "aamdani",
+    "aamdaani",
+    "कमाई",
+    "आमदनी",
+    "उत्पन्न",
+    "आय",
+    "इनकम"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "monthly",
+   "field": null,
+   "words": [
+    "mahina",
+    "mahine",
+    "mahinyala",
+    "mahinyache",
+    "dar mahina",
+    "darmahina",
+    "per mahina",
+    "मासिक",
+    "महिना",
+    "महीना",
+    "महिन्याला",
+    "दरमहा",
+    "हर महीने",
+    "प्रति माह"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "yearly",
+   "field": null,
+   "words": [
+    "saal",
+    "salana",
+    "saalana",
+    "varshik",
+    "varshala",
+    "वार्षिक",
+    "सालाना",
+    "वर्षाला",
+    "प्रति वर्ष"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "EMI",
+   "field": "existing_emi",
+   "words": [
+    "hapta",
+    "hafta",
+    "haptaa",
+    "kisht",
+    "kist",
+    "kishti",
+    "emi",
+    "हप्ता",
+    "हफ्ता",
+    "किस्त",
+    "किश्त",
+    "ईएमआय",
+    "ईएमआई"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "loan",
+   "field": null,
+   "words": [
+    "karj",
+    "karja",
+    "karz",
+    "karza",
+    "loan",
+    "कर्ज",
+    "कर्जा",
+    "क़र्ज़",
+    "कर्ज़",
+    "ऋण",
+    "लोन"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "interest rate",
+   "field": "interest_rate",
+   "words": [
+    "vyaj",
+    "vyaaj",
+    "byaj",
+    "byaaj",
+    "vyajdar",
+    "byaj dar",
+    "व्याज",
+    "व्याजदर",
+    "ब्याज",
+    "ब्याज दर"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "salaried",
+   "field": "employment",
+   "value": "Salaried",
+   "words": [
+    "naukri",
+    "nokri",
+    "naukari",
+    "nokari",
+    "naukriwala",
+    "pagari",
+    "service",
+    "नोकरी",
+    "नौकरी",
+    "नोकरदार",
+    "पगारदार"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "business",
+   "field": "employment",
+   "value": "Self-employed",
+   "words": [
+    "dhanda",
+    "dhandha",
+    "vyavsay",
+    "vyavasay",
+    "vyapar",
+    "vyapaar",
+    "karobar",
+    "dukan",
+    "dukaan",
+    "धंधा",
+    "धंदा",
+    "व्यवसाय",
+    "व्यापार",
+    "कारोबार",
+    "दुकान",
+    "उद्योग"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "businessman",
+   "field": "employment",
+   "value": "Self-employed",
+   "words": [
+    "vyapari",
+    "vyavsayik",
+    "dukandar",
+    "व्यापारी",
+    "व्यावसायिक",
+    "दुकानदार",
+    "व्यवसायिक"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "doctor",
+   "field": "employment",
+   "value": "Self-employed professional",
+   "words": [
+    "daktar",
+    "doctor",
+    "डॉक्टर",
+    "डाक्टर",
+    "वैद्य"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "farmer",
+   "field": null,
+   "words": [
+    "shetkari",
+    "kisan",
+    "kheti",
+    "sheti",
+    "शेतकरी",
+    "किसान",
+    "खेती",
+    "शेती"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "house",
+   "field": null,
+   "words": [
+    "ghar",
+    "makan",
+    "मकान",
+    "घर",
+    "सदनिका",
+    "flat",
+    "फ्लॅट",
+    "फ्लैट"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "home loan",
+   "field": "loan_type",
+   "value": "Home Loan",
+   "words": [
+    "ghar loan",
+    "gharasathi loan",
+    "ghar ke liye loan",
+    "gruh karj",
+    "griha rin",
+    "गृह कर्ज",
+    "गृहकर्ज",
+    "गृह ऋण",
+    "होम लोन",
+    "घर कर्ज"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "loan against property",
+   "field": "loan_type",
+   "value": "LAP",
+   "words": [
+    "property var loan",
+    "property par loan",
+    "malmatta taran karj",
+    "मालमत्ता तारण कर्ज",
+    "प्रॉपर्टी पर लोन",
+    "संपत्ति पर लोन",
+    "मालमत्तेवर कर्ज"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "personal loan",
+   "field": "loan_type",
+   "value": "Personal Loan",
+   "words": [
+    "vaiyaktik karj",
+    "niji rin",
+    "वैयक्तिक कर्ज",
+    "पर्सनल लोन",
+    "व्यक्तिगत ऋण",
+    "निजी लोन"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "business loan",
+   "field": "loan_type",
+   "value": "Business Loan",
+   "words": [
+    "vyavsay karj",
+    "dhandha loan",
+    "vyavsayik karj",
+    "व्यावसायिक कर्ज",
+    "व्यवसाय कर्ज",
+    "बिजनेस लोन",
+    "बिझनेस लोन",
+    "व्यापार ऋण"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "car loan",
+   "field": "loan_type",
+   "value": "Car Loan",
+   "words": [
+    "gadi loan",
+    "gaadi loan",
+    "car sathi loan",
+    "गाडी लोन",
+    "गाड़ी लोन",
+    "कार लोन",
+    "वाहन कर्ज"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "education loan",
+   "field": "loan_type",
+   "value": "Education Loan",
+   "words": [
+    "shikshan karj",
+    "padhai loan",
+    "शैक्षणिक कर्ज",
+    "शिक्षण कर्ज",
+    "एज्युकेशन लोन",
+    "शिक्षा ऋण"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "property",
+   "field": null,
+   "words": [
+    "malmatta",
+    "jamin",
+    "zameen",
+    "jameen",
+    "sampatti",
+    "मालमत्ता",
+    "जमीन",
+    "ज़मीन",
+    "संपत्ति",
+    "प्रॉपर्टी",
+    "प्रोपर्टी"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "plot",
+   "field": null,
+   "words": [
+    "plot",
+    "bhukhand",
+    "प्लॉट",
+    "प्लाट",
+    "भूखंड"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "land record (7/12 extract)",
+   "field": null,
+   "words": [
+    "satbara",
+    "saat baara",
+    "7/12",
+    "सातबारा",
+    "७/१२"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "non-agricultural land (NA)",
+   "field": null,
+   "words": [
+    "akrushik",
+    "na plot",
+    "अकृषिक",
+    "बिनशेती"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "mortgage / collateral",
+   "field": null,
+   "words": [
+    "taran",
+    "giravi",
+    "girvi",
+    "तारण",
+    "गिरवी",
+    "गहाण",
+    "बंधक"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "documents",
+   "field": null,
+   "words": [
+    "kagadpatra",
+    "kagdpatre",
+    "kagaz",
+    "kaagaz",
+    "kagaj",
+    "documents",
+    "कागदपत्रे",
+    "कागदपत्र",
+    "कागज़",
+    "कागज",
+    "दस्तऐवज",
+    "दस्तावेज",
+    "डॉक्यूमेंट"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "bank statement",
+   "field": null,
+   "words": [
+    "bank statement",
+    "khate utara",
+    "बँक स्टेटमेंट",
+    "बैंक स्टेटमेंट",
+    "खाते उतारा"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "average balance (ABB)",
+   "field": null,
+   "words": [
+    "sarasari shillak",
+    "average balance",
+    "सरासरी शिल्लक",
+    "सरासरी बॅलन्स",
+    "औसत बैलेंस",
+    "औसत शेष"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "cheque bounce",
+   "field": null,
+   "words": [
+    "cheque bounce",
+    "check bounce",
+    "chek bounce",
+    "चेक बाउन्स",
+    "चेक बाउंस",
+    "धनादेश परत"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "CIBIL score",
+   "field": "cibil",
+   "words": [
+    "cibil",
+    "sibil",
+    "civil score",
+    "credit score",
+    "सिबिल",
+    "सिबील",
+    "क्रेडिट स्कोर",
+    "क्रेडिट स्कोअर"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "existing loan",
+   "field": null,
+   "words": [
+    "chalu loan",
+    "chalu karj",
+    "chal raha loan",
+    "aadhicha loan",
+    "चालू कर्ज",
+    "चालू लोन",
+    "चल रहा लोन",
+    "आधीचे कर्ज",
+    "पुराना लोन"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "outstanding",
+   "field": "existing_outstanding",
+   "words": [
+    "baki",
+    "baaki",
+    "thakbaki",
+    "बाकी",
+    "थकबाकी",
+    "शेष राशि"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "eligibility",
+   "field": null,
+   "words": [
+    "patrata",
+    "yogyata",
+    "kiti loan milel",
+    "kitna loan milega",
+    "पात्रता",
+    "योग्यता",
+    "किती लोन मिळेल",
+    "कितना लोन मिलेगा"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "bank",
+   "field": null,
+   "words": [
+    "bank",
+    "bank",
+    "बँक",
+    "बैंक"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "lender",
+   "field": null,
+   "words": [
+    "karjdata",
+    "lender",
+    "finance",
+    "kampani",
+    "कर्जदाता",
+    "ऋणदाता",
+    "फायनान्स",
+    "फाइनेंस"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "age",
+   "field": "age",
+   "words": [
+    "vay",
+    "umar",
+    "umra",
+    "वय",
+    "उम्र",
+    "उमर"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "years",
+   "field": null,
+   "words": [
+    "varsh",
+    "varshe",
+    "saal",
+    "sal",
+    "वर्ष",
+    "वर्षे",
+    "साल"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "tenure",
+   "field": "tenure",
+   "words": [
+    "kalavadhi",
+    "mudat",
+    "avadhi",
+    "कालावधी",
+    "मुदत",
+    "अवधि"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "turnover",
+   "field": "annual_turnover",
+   "words": [
+    "ulaadhal",
+    "ulaadhaal",
+    "bikri",
+    "turnover",
+    "उलाढाल",
+    "बिक्री",
+    "टर्नओव्हर",
+    "टर्नओवर"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "profit",
+   "field": null,
+   "words": [
+    "nafa",
+    "fayda",
+    "munafa",
+    "नफा",
+    "फायदा",
+    "मुनाफ़ा",
+    "मुनाफा",
+    "लाभ"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "rent",
+   "field": null,
+   "words": [
+    "bhade",
+    "kiraya",
+    "bhada",
+    "भाडे",
+    "किराया",
+    "भाडं"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "co-applicant",
+   "field": null,
+   "words": [
+    "sah arjdar",
+    "sah-arjdar",
+    "co applicant",
+    "सह-अर्जदार",
+    "सहअर्जदार",
+    "सह-आवेदक",
+    "सह आवेदक"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "processing fee",
+   "field": null,
+   "words": [
+    "processing fee",
+    "prakriya shulk",
+    "प्रक्रिया शुल्क",
+    "प्रोसेसिंग फी",
+    "प्रोसेसिंग फीस"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "balance transfer",
+   "field": null,
+   "words": [
+    "balance transfer",
+    "bt",
+    "loan transfer",
+    "बॅलन्स ट्रान्सफर",
+    "बैलेंस ट्रांसफर",
+    "कर्ज हस्तांतरण"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "top-up",
+   "field": null,
+   "words": [
+    "top up",
+    "topup",
+    "टॉप अप",
+    "टॉप-अप"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "sanction",
+   "field": null,
+   "words": [
+    "manjuri",
+    "manjoori",
+    "sanction",
+    "मंजुरी",
+    "मंजूरी",
+    "स्वीकृति",
+    "सँक्शन"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "disbursement",
+   "field": null,
+   "words": [
+    "vitaran",
+    "disbursement",
+    "वितरण",
+    "डिस्बर्समेंट"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "guarantor",
+   "field": null,
+   "words": [
+    "jamindar",
+    "jamanatdar",
+    "guarantor",
+    "जामीनदार",
+    "जमानतदार",
+    "गारंटर"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "rupees",
+   "field": null,
+   "words": [
+    "rupaye",
+    "rupay",
+    "rupaya",
+    "rupees",
+    "रुपये",
+    "रुपए",
+    "रुपया"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "lakh",
+   "field": null,
+   "words": [
+    "lakh",
+    "lac",
+    "laakh",
+    "लाख",
+    "लक्ष"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "crore",
+   "field": null,
+   "words": [
+    "crore",
+    "karod",
+    "karor",
+    "koti",
+    "करोड़",
+    "करोड",
+    "कोटी"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "thousand",
+   "field": null,
+   "words": [
+    "hazar",
+    "hazaar",
+    "hajar",
+    "हजार",
+    "हज़ार"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "ready possession",
+   "field": null,
+   "value": "Ready Possession",
+   "words": [
+    "tayar",
+    "tayyar",
+    "ready aahe",
+    "ready hai",
+    "possession milala",
+    "तयार",
+    "तैयार",
+    "रेडी पझेशन",
+    "ताबा मिळाला",
+    "कब्जा मिल गया"
+   ],
+   "status": "draft"
+  },
+  {
+   "english": "under construction",
+   "field": null,
+   "value": "Under Construction",
+   "words": [
+    "bandhkam chalu",
+    "kaam chalu",
+    "nirmanadhin",
+    "बांधकाम चालू",
+    "काम चालू",
+    "निर्माणाधीन",
+    "बन रहा है",
+    "अंडर कन्स्ट्रक्शन"
+   ],
+   "status": "draft"
+  }
+ ]
 }

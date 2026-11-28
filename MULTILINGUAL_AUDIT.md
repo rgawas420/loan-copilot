@@ -282,6 +282,36 @@ amounts, yes / no, a full case).
   (₹2,00,000, Monthly Income) through the real chat path.
 - 22 new tests (`tests/test_multilingual_answers.py`).
 
+**Stage 4 (2026-11-28), questionnaire, checklist and intakes:**
+- **The text.** `scripts/draft_language_catalogue.py` reads every partner-facing string from the questionnaire,
+  car intake, business intakes, category flow, checklist flow and the 21-point checklist: questions, options,
+  placeholders, heading parts and messages. F-strings become templates with `{p1}` values. 1,354 strings.
+  - The app's fast model drafted all four forms (about ₹100 in two runs; only the app's own text was sent).
+  - Every line is checked in code: placeholders, no figure invented or lost, Devanagari for hi / mr, plain English
+    letters (diacritics stripped) for the -latn forms, no broken Devanagari.
+  - Result: Devanagari for 1,280 (hi) / 1,269 (mr) strings; English letters for all 1,354. The rest show English.
+  - One message written by hand: the Marathi progress line "अजून 17 प्रश्न बाकी आहेत; …".
+  - **Known draft weaknesses for review:** messages whose values carry meaning read awkwardly ("₹25 दिसतोय low साठी
+    Home Loan"); some option names stay English ("Balance Transfer").
+  - Review sheet: `python scripts/draft_language_catalogue.py --review sheet.csv`; your corrections go back with
+    `--apply sheet.csv` (status column: approved).
+- **Showing it** (`app/rag/localise.py`, `ui` / `ui_payload`):
+  - `/api/questionnaire/next` and `/answer` take `language` (the screens send it in Stage 7); an answer typed in
+    Hindi or Marathi sets it too.
+  - Question text, placeholder, the required note, checkpoint headings, the progress message, summary labels and
+    error / confirm messages are translated.
+  - Option values stay canonical, with `option_labels` / `quick_labels` beside them.
+  - Matching is exact whole string, then whole message, then pieces of 3+ words; never a short label inside other
+    text ("HDFC Bank" stays). Off = English, exactly as before.
+- **Answers in any language** map to the option: the option's translated label, the glossary term ("नोकरी" →
+  Salaried, "dhanda" → Self-Employed Business, "तयार आहे" → Ready Possession), with "aahe" / "hai" endings dropped.
+  This is understood with the switch off too. Unmatched answers are asked again ("HDFC Bank", "Saha" are not options).
+- **Equivalence:** Home Loan, Personal Loan, LAP, Business Loan and Car Loan answered in Hindi / Marathi (both
+  scripts for Home Loan), with number words, Devanagari digits, translated option labels and हो / नाही, give the
+  same stored case as English. The rules engine gives the same programs, statuses and maximum loans.
+- The chat's checklist "still to confirm" reply also uses the questionnaire phrases.
+- 28 new tests (`tests/test_multilingual_questionnaire.py`).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**
