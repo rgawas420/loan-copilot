@@ -73,6 +73,60 @@ def term(word: str) -> Optional[dict]:
     return _terms().get(_key(word))
 
 
+# glossary words that are already English: left alone by english_terms
+_ALREADY_ENGLISH = {"salary", "service", "flat", "plot", "bank", "loan", "finance", "doctor", "emi", "cibil",
+                    "credit score", "civil score", "documents", "bank statement", "average balance", "cheque bounce",
+                    "check bounce", "chek bounce", "balance transfer", "bt", "loan transfer", "top up", "topup",
+                    "sanction", "disbursement", "guarantor", "rupees", "lakh", "lac", "crore", "turnover",
+                    "co applicant", "processing fee", "lender", "7/12", "na plot", "kampani"}
+# Marathi / Hindi endings a word may carry ("pagarachi", "haptyacha", "पगाराचा", "हप्त्याचा")
+_LATIN_ENDING = r"(?:a|ala|at|achi|acha|ache|yacha|yachi|yache|chi|cha|che|la|var|avar|madhe|mein|ka|ki|ke)?"
+_DEVA_ENDING = r"[ऀ-ॿ]{0,5}"
+
+
+@lru_cache(maxsize=1)
+def _english_rx():
+    words = []
+    for w, entry in _terms().items():
+        if not w or w in _ALREADY_ENGLISH or w == entry["english"].lower():
+            continue
+        words.append((w, entry["english"]))
+    words.sort(key=lambda x: len(x[0]), reverse=True)
+    deva = [w for w, _ in words if re.search(r"[ऀ-ॿ]", w)]
+    latin = [w for w, _ in words if not re.search(r"[ऀ-ॿ]", w)]
+    parts = []
+    if deva:
+        parts.append(r"(?<![\wऀ-ॿ])(" + "|".join(map(re.escape, deva)) + ")" + _DEVA_ENDING
+                     + r"(?![\wऀ-ॿ])")
+    if latin:
+        short = [w for w in latin if len(w) <= 3]                 # "vay": no endings (names, English words)
+        longer = [w for w in latin if len(w) > 3]
+        if longer:
+            parts.append(r"(?<![\wऀ-ॿ])(" + "|".join(map(re.escape, longer)) + ")" + _LATIN_ENDING + r"\b")
+        if short:
+            parts.append(r"(?<![\wऀ-ॿ])(" + "|".join(map(re.escape, short)) + r")\b")
+        # Marathi changes a final -a before an ending: hapta -> haptyacha, pagar stays (pagarachi above)
+        stems = [w[:-1] for w in latin if w.endswith("a") and len(w) >= 5 and " " not in w]
+        if stems:
+            parts.append(r"(?<![\wऀ-ॿ])(" + "|".join(map(re.escape, stems)) + r")"
+                         r"(?:ya|yacha|yachi|yache|yala|yat|yavar|e|echa|echi|ela)\b")
+    return re.compile("|".join(parts), re.I) if parts else None, dict(words)
+
+
+def english_terms(text: str) -> str:
+    """The glossary's partner words replaced by the app's English terms ("pagar 85 hazar, hapta 18000" ->
+    "salary 85 hazar, EMI 18000"), for routing and the case reader (case_memory). Not for anything shown to the
+    partner or sent to the model as their words."""
+    rx, english = _english_rx()
+    if not text or rx is None:
+        return text or ""
+
+    def one(m: re.Match) -> str:
+        hit = _key(next(g for g in m.groups() if g))
+        return english.get(hit) or english.get(hit + "a") or m.group(0)
+    return rx.sub(one, text)
+
+
 def find_terms(text: str) -> List[dict]:
     """Glossary entries named in a text (longest phrase first, each entry once)."""
     t = " " + _key(text) + " "

@@ -6,7 +6,7 @@
     {"english": "monthly", "field": null, "words": ["mahina", "mahine", "mahinyala", "mahinyache", "dar mahina", "darmahina", "per mahina", "मासिक", "महिना", "महीना", "महिन्याला", "दरमहा", "हर महीने", "प्रति माह"], "status": "draft"},
     {"english": "yearly", "field": null, "words": ["saal", "salana", "saalana", "varshik", "varshala", "वार्षिक", "सालाना", "वर्षाला", "प्रति वर्ष"], "status": "draft"},
     {"english": "EMI", "field": "existing_emi", "words": ["hapta", "hafta", "haptaa", "kisht", "kist", "kishti", "emi", "हप्ता", "हफ्ता", "किस्त", "किश्त", "ईएमआय", "ईएमआई"], "status": "draft"},
-    {"english": "loan", "field": null, "words": ["karj", "karja", "karz", "karza", "rin", "loan", "कर्ज", "कर्जा", "क़र्ज़", "कर्ज़", "ऋण", "लोन"], "status": "draft"},
+    {"english": "loan", "field": null, "words": ["karj", "karja", "karz", "karza", "loan", "कर्ज", "कर्जा", "क़र्ज़", "कर्ज़", "ऋण", "लोन"], "status": "draft"},
     {"english": "interest rate", "field": "interest_rate", "words": ["vyaj", "vyaaj", "byaj", "byaaj", "vyajdar", "byaj dar", "व्याज", "व्याजदर", "ब्याज", "ब्याज दर"], "status": "draft"},
     {"english": "salaried", "field": "employment", "value": "Salaried", "words": ["naukri", "nokri", "naukari", "nokari", "naukriwala", "pagari", "service", "नोकरी", "नौकरी", "नोकरदार", "पगारदार"], "status": "draft"},
     {"english": "business", "field": "employment", "value": "Self-employed", "words": ["dhanda", "dhandha", "vyavsay", "vyavasay", "vyapar", "vyapaar", "karobar", "dukan", "dukaan", "धंधा", "धंदा", "व्यवसाय", "व्यापार", "कारोबार", "दुकान", "उद्योग"], "status": "draft"},

@@ -1237,6 +1237,8 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         return
     # the chat's loan case: which one this message is about, and the details it gives (app/rag/case_memory.py)
     memory = _case_memory(mode, question, attachments, partial, user_id, case)
+    if memory is not None and turn.translate:        # read from a translation: figures must be in the partner's words
+        memory.original = asked
     if memory is not None and memory.relation == "clarify":
         text, info = _case_direct(mode, question, memory, memory.direct, states.CLARIFICATION_REQUIRED,
                                   [states.action(o, o) for o in memory.options], user_id)

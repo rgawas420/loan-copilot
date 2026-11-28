@@ -51,7 +51,8 @@ def _figure(words: str) -> re.Pattern:
 # field -> pattern; first match wins, in this order (co-applicant income before income, EMI before income ...)
 _FIGURES: List[Tuple[str, re.Pattern]] = [
     ("co_applicant_income", _figure(r"co[- ]?applicant(?:'s)? (?:income|salary)")),
-    ("existing_emi", _figure(r"existing emis?|current emis?|running emis?|emi obligations?|obligations?|emis?(?= *(?:is|of|are|=|:)? *(?:₹|rs|inr)? *\d)")),
+    ("existing_emi", _figure(r"existing emis?|current emis?|running emis?|emi obligations?|obligations?|"
+                             r"(?:monthly )?instal+ments?|emis?(?= *(?:is|of|are|=|:)? *(?:₹|rs|inr)? *\d)")),
     ("annual_turnover", _figure(r"turn ?over|annual sales|gross receipts")),
     ("annual_income", re.compile(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lpa)\b", re.I)),          # "12 lpa"
     ("monthly_income", _figure(r"monthly income|monthly salary|net salary|take[- ]home|in[- ]?hand|income|salary|earns?|earning")),
@@ -469,6 +470,27 @@ class Resolution:
     resume_case: bool = False                       # commit takes the paused case up again
     paused: Optional[LoanCase] = None               # the case set aside (for the chat's indicator)
     doc: bool = False                               # a Document Chat session's case (resolve(single=True))
+    # the partner's own words when this message was read from a translation (MULTILINGUAL Stage 2): a figure the
+    # translation has that these words do not is not stored, and the partner is asked for it again
+    original: str = ""
+    untraced: List[str] = field(default_factory=list)
+
+    def _traced(self, stated: Dict[str, str], amounts: Dict[str, float]) -> Tuple[Dict[str, str], Dict[str, float]]:
+        """stated / amounts without the details whose figure is not in the partner's own words."""
+        if not self.original:
+            return stated, amounts
+        from app.rag.indic_numbers import traceable
+        keep_s, keep_a = {}, {}
+        for k, v in stated.items():
+            figure = amounts.get(k, amount_of(v) if re.search(r"\d", str(v)) else None)
+            if figure is not None and not traceable(figure, self.original):
+                if k not in self.untraced:
+                    self.untraced.append(k)
+                continue
+            keep_s[k] = v
+            if k in amounts:
+                keep_a[k] = amounts[k]
+        return keep_s, keep_a
 
     # -------------------------------------------------------------- what the answer gets
     @property
@@ -597,9 +619,12 @@ class Resolution:
         lines = [head] + [f"- {label(c.field)}: {c.value}" for c in new]
         lines += [f"- {label(c.field)} updated: {c.old} → {c.value} (the earlier value is kept in the case history "
                   "and no longer used)" for c in upd]
-        if not self.changes:
+        if not self.changes and (self.stated or not self.untraced):
             lines.append("- No change: " + "; ".join(f"{label(k)} {v}" for k, v in self.stated.items())
                          + " (already recorded).")
+        if self.untraced:
+            lines.append("- Not noted, please type again with the figure: " + ", ".join(label(k) for k in self.untraced)
+                         + " (the figure could not be matched to your message).")
         missing = case.missing()
         if self.doc:
             nxt = ("\n\nThese are used with the attached documents' own figures in later calculations (a typed figure "
@@ -757,6 +782,7 @@ class Resolution:
                   and str(v).strip().lower() not in ("none", "not provided", "nil", "no")}
         mapped = {k: v for k, v in mapped.items() if not (k in self.case.facts and k in self.stated)}
         amounts = {k: a for k, v in mapped.items() if k in _FIGURE_FIELDS and (a := amount_of(v)) is not None}
+        mapped, amounts = self._traced(mapped, amounts)
         got = loan_cases.record(self.user_id, self.conversation_id, self.case.id, mapped, amounts,
                                 kind="correction" if self.correction else "stated", source=self.question)
         if got:
@@ -796,6 +822,7 @@ class Resolution:
                                   source=f"same customer as case {base.ordinal}" if base else "")
         elif self.relation == "followup" and self.switched and self.case and self.case.id:
             loan_cases.activate(uid, cid, self.case.id)
+        self.stated, self.amounts = self._traced(self.stated, self.amounts)
         if self.relation in ("followup", "new") and self.case is not None:
             if self.case.id:
                 self.changes = loan_cases.record(uid, cid, self.case.id, self.stated, self.amounts,

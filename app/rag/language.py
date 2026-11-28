@@ -164,6 +164,23 @@ def to_english(question: str) -> str:
     return _translate(question.strip())
 
 
+@lru_cache(maxsize=1)
+def _glossary_hint() -> str:
+    """"hapta / हप्ता / किस्त = EMI; pagar / पगार = salary; ..." for the translator (app/assets/language/glossary.json):
+    the app's case reader and routes know these English terms."""
+    from app.rag import indic_words
+    lines = []
+    for t in indic_words.glossary():
+        if not t.get("field") and t["english"] not in ("loan", "documents", "property", "mortgage / collateral",
+                                                       "existing loan", "eligibility"):
+            continue
+        own = [w for w in t.get("words", []) if w.lower() != t["english"].lower()]
+        shown = [w for w in own if not _DEVANAGARI.search(w)][:3] + [w for w in own if _DEVANAGARI.search(w)][:3]
+        if shown:
+            lines.append(f"{' / '.join(shown)} = {t['english']}")
+    return "; ".join(lines)
+
+
 def _mostly_devanagari(text: str) -> bool:
     letters = re.findall(r"[^\W\d_]", text)
     return bool(letters) and len(_DEVANAGARI.findall(text)) > 0.2 * len(letters)
@@ -191,7 +208,8 @@ def _translate(question: str) -> str:
                 "mixed with English) into English. Keep the meaning exactly. Copy every number exactly as written "
                 "(digits 0-9, same commas and decimals) with its unit in English (lakh, crore, thousand, rs). Write "
                 "bank, product, person and place names in English letters (bank names in their usual English form); "
-                "keep codes as written. Do not answer it and do not add anything. Return only the English "
+                "keep codes as written. Use these English loan terms for these words: " + _glossary_hint() + ". "
+                "Do not answer it and do not add anything. Return only the English "
                 f"question.\n\nQUESTION: {plain}").content.strip().strip('"')
     except Exception as e:
         log.warning("Could not translate the question: %s", e)

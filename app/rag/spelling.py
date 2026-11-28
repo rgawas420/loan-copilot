@@ -95,7 +95,9 @@ def _correct(word: str) -> str:
 
 @lru_cache(maxsize=1024)
 def fix(text: str) -> str:
-    """The text with misspelt vocabulary words corrected (for route checks only; see the module docstring)."""
+    """The text with misspelt vocabulary words corrected, and Hindi / Marathi loan words ("pagar", "hapta", "हप्ता")
+    as the app's English terms (app/rag/indic_words.py glossary) (for route checks only; see the module docstring)."""
     if not text:
         return text or ""
-    return _WORD.sub(lambda m: _correct(m.group(0)), text)
+    from app.rag.indic_words import english_terms
+    return _WORD.sub(lambda m: _correct(m.group(0)), english_terms(text))

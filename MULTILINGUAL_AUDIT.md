@@ -227,6 +227,32 @@ number phrases, 27 option answers, voice transcripts and a Devanagari PDF.
 **Voice samples:** waiting for your recordings (about 20 short clips: Hindi, Hinglish, Marathi, Marathi-English;
 amounts, yes / no, a full case).
 
+## 7b. Stage results
+
+**Stage 1 (dee61c9, bb33c65):** see the commit messages.
+- Number phrases 45 / 45; detection 50 / 50; yes / no / don't-know answers all matched.
+- 141 new tests. Full regression: 3,710 passed, and the 2 failures were fixed in bb33c65.
+
+**Stage 2 (2026-11-28), understanding:**
+- **Glossary words read locally.** Routing and the case reader see the glossary's English terms (`spelling.fix` →
+  `indic_words.english_terms`), with Marathi endings and stem changes ("pagarachi", "haptyacha", "पगाराचा").
+  So "hapta 18000" is EMI ₹18,000 and "पगार ८५ हजार" is income ₹85,000, with no model call.
+  - Words of 3 letters or fewer take no endings, so a name like "Rina" is safe.
+  - The bare "rin" (ऋण) was removed from the glossary: it matched names.
+- **The translator gets the glossary terms** ("hapta / हप्ता / किस्त = EMI"), and case memory now reads
+  "installment" as EMI.
+- **Figure check (section 2).** In New Chat and Document Chat, a detail read from a translation is stored only when
+  its figure is in the partner's own words (`Resolution.original`, `indic_numbers.traceable`). Otherwise the reply
+  says "Not noted, please type again with the figure: …".
+- **Retrieval across languages:** 6 KB questions × 5 forms, real model, local knowledge base.
+  - Every translation was a correct English question, and the four non-English forms agree closely with each other.
+  - The top source matched English in 25 of 30 searches.
+  - Whether the search found enough to answer was the same in every language for all 6 questions.
+  - Where passages differ (Nashik LAP: 25-40% overlap), it is the translation's wording against the English
+    wording ("banks provide loans on" vs "lenders give loan against"). That is a general sensitivity to phrasing,
+    not a language fault. Nothing language-specific to fix in search.
+- 15 new tests (`tests/test_multilingual_understanding.py`).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**

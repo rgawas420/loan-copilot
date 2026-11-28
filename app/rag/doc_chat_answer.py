@@ -396,6 +396,8 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
     # with corrections and what-ifs (app/rag/case_memory.py, one customer per Document Chat). The documents' own
     # figures are never stored there: they are read from the files (doc_calc.facts).
     memory = _case_memory(owner, sid, english)
+    if memory is not None and english != question:  # read from a translation: figures must be in the partner's words
+        memory.original = question
     if memory is not None:
         direct = _case_reply(memory)
         if direct is not None:
