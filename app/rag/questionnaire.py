@@ -476,7 +476,9 @@ def match_option(options: List[str], value: str):
 def validate(q: Q, value):
     """Return (normalised value, error message or None)."""
     from app.rag.eligibility import num, num_list
-    v = str(value if value is not None else "").strip()
+    from app.rag.indic_numbers import normalise
+    # Devanagari digits and unit words stored as the app reads them: "२५ लाख" -> "25 lakh", "४११००१" -> "411001"
+    v = normalise(str(value if value is not None else "")).strip()
     kind = kind_of(q)
     if not v:
         return None, "This question is required. Enter an answer."

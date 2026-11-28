@@ -3,6 +3,8 @@ FOIR / ROI / tenure (the rules engine passes the lender's values). Not a sanctio
 import re
 from typing import Optional
 
+from app.rag.indic_numbers import normalise
+
 _UNITS =r"crores?|cr|lakhs?|lacs?|lpa|l|thousands?|haz+a+r|haja+r|k"     # hazar / hazaar / hajar: Hinglish thousand
 _UNIT = rf"\s*({_UNITS})?\b"
 _MORE = re.compile(rf"\s*(?:and\s+|&\s*)?(\d+(?:\.\d+)?)\s*({_UNITS})\b")      # "5 lakh 50 thousand", "1 cr 20 lakh"
@@ -17,7 +19,8 @@ def _scale(v: float, unit: str | None) -> float:
 
 
 def _clean(x) -> str:
-    s = str(x).lower().replace(",", "").replace("₹", " ")
+    # normalise: "25 लाख", "40 lakhacha", "85 हज़ार" (were read as 25 / 40 / 85)
+    s = normalise(str(x)).lower().replace(",", "").replace("₹", " ")
     return re.sub(r"\brs\.?", " ", s).replace("inr", " ")
 
 

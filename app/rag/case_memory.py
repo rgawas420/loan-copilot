@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from app.rag import entities, spelling
+from app.rag import entities, indic_numbers, spelling
 from app.services import loan_cases
 from app.services.loan_cases import LoanCase, label
 
@@ -175,7 +175,7 @@ def rupees(num: str, unit: Optional[str]) -> Optional[float]:
 
 def amount_of(text: str) -> Optional[float]:
     """The first amount in a value as written ("₹1,45,000", "98 lakh"), or None."""
-    m = re.search(_AMT, str(text or ""), re.I)
+    m = re.search(_AMT, indic_numbers.normalise(str(text or "")), re.I)
     return rupees(m.group(1), m.group(2)) if m else None
 
 
@@ -241,7 +241,7 @@ def _employment(text: str) -> str:
 def read(text: str, case_loan_type: str = "") -> Tuple[Dict[str, str], Dict[str, float]]:
     """The loan and customer details a message names: (field -> value as shown, field -> amount). case_loan_type: the
     active case's loan type, for a detail a message states without naming the loan ("it's a refurbished unit")."""
-    t = numwords(spelling.fix(text or ""))
+    t = numwords(spelling.fix(indic_numbers.normalise(text or "")))   # "85 hazar", "40 lakhacha", "२५ लाख"
     facts, amounts = {}, {}
     if lt := _loan_type(t):
         facts["loan_type"] = lt

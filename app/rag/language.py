@@ -112,25 +112,42 @@ def to_english(question: str) -> str:
     return _translate(question.strip())
 
 
+def _mostly_devanagari(text: str) -> bool:
+    letters = re.findall(r"[^\W\d_]", text)
+    return bool(letters) and len(_DEVANAGARI.findall(text)) > 0.2 * len(letters)
+
+
 @lru_cache(maxsize=256)
 def _translate(question: str) -> str:
+    """Digits and units are made plain first (indic_numbers), so the model never rewrites a figure: it once turned
+    "१,००,०००" into "१,०,०००". The translation is used unless it is still mostly Devanagari (not translated) or a
+    figure of the question is missing from it; a word or two left in Devanagari ("अकृषिक") no longer throws away
+    the whole translation, which had left a Marathi case with 2 of its 10 details."""
     import logging
+    from app.rag import indic_numbers
     from app.rag.llm import get_llm
     from app.rag.metering import purpose
+    log = logging.getLogger(__name__)
     llm = get_llm("fast")
     if llm is None:
         return question
+    plain = indic_numbers.normalise(question)
     try:
         with purpose("query_rewrite"):
             out = llm.invoke(
                 "Translate this loan partner's question (Marathi or Hindi, in Devanagari or English letters, often "
-                "mixed with English) into English. Keep the meaning exactly; "
-                "keep bank, product, person and place names, numbers, amounts and codes as written (bank names in "
-                "their usual English form). Do not answer it and do not add anything. Return only the English "
-                f"question.\n\nQUESTION: {question}").content.strip().strip('"')
+                "mixed with English) into English. Keep the meaning exactly. Copy every number exactly as written "
+                "(digits 0-9, same commas and decimals) with its unit in English (lakh, crore, thousand, rs). Write "
+                "bank, product, person and place names in English letters (bank names in their usual English form); "
+                "keep codes as written. Do not answer it and do not add anything. Return only the English "
+                f"question.\n\nQUESTION: {plain}").content.strip().strip('"')
     except Exception as e:
-        logging.getLogger(__name__).warning("Could not translate the question: %s", e)
+        log.warning("Could not translate the question: %s", e)
         return question
-    if not out or len(out) > 4 * len(question) + 200 or _DEVANAGARI.search(out):
+    if not out or len(out) > 4 * len(question) + 200 or _mostly_devanagari(out):
+        return question
+    missing = [f for f in indic_numbers.figures(plain) if f not in indic_numbers.figures(out)]
+    if missing:
+        log.warning("Translation dropped or changed figures %s; the question is read as written", missing)
         return question
     return out
