@@ -320,7 +320,9 @@ _CL_CHOICES = [
      lambda w: "Overdraft (OD)" if w.lower().startswith(("overdraft", "od")) else "Cash credit (CC)"
      if w.lower().startswith(("cash", "cc")) else "Term loan (TL)"),
     ("employer_category", re.compile(r"\b(unlisted|listed|mnc|multinational|government|govt\.?|psu|sarkari)\s+"
-                                     r"(?:company|firm|employer|job|naukri|sector|organisation|organization)\b", re.I),
+                                     # "salaried": "sarkari naukri" after the glossary (spelling.fix)
+                                     r"(?:company|firm|employer|job|naukri|salaried|sector|organisation|organization)\b",
+                                     re.I),
      lambda w: {"unlisted": "Unlisted company", "listed": "Listed company", "mnc": "MNC", "multinational": "MNC"}
      .get(w.lower(), "Government / PSU")),
 ]
