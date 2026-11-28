@@ -266,11 +266,16 @@ def test_do_not_know_only_where_the_question_offers_it():
     assert readback("pata nahi", {"kind": "money", "key": "net_salary"})["problem"] == "unclear"
 
 
-@pytest.mark.parametrize("kind, heard", [("pin", "4006"), ("mobile", "98765"), ("money", "something"), ("age", ""),
-                                         ("money", "pachchees lakh")])
+@pytest.mark.parametrize("kind, heard", [("pin", "4006"), ("mobile", "98765"), ("money", "something"), ("age", "")])
 def test_unclear_answers_ask_again(kind, heard):
     r = readback(heard, {"kind": kind, "key": "x"})
     assert r["value"] is None and r["problem"] == "unclear" and r["confirm"] is False
+
+
+def test_hindi_and_marathi_number_words_are_read_back_before_they_are_sent():
+    """Since multilingual Stage 1: "pachchees lakh" is 25 lakh (was "unclear"); still confirmed by voice first."""
+    r = readback("pachchees lakh", {"kind": "money", "key": "loan_amount"})
+    assert (r["value"], r["confirm"], r["problem"]) == ("25,00,000", True, None) and "25 lakh" in r["say"]
 
 
 def test_words_and_options_go_to_the_server_unchanged():

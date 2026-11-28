@@ -46,6 +46,8 @@ feedback.init_db()
 ads.init_db()
 recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
+from app.services import multilingual  # noqa: E402
+multilingual.init_db()                # the account's language preference and each chat's language
 from app.services import institutions  # noqa: E402
 institutions.init_db()                # the financial institution registry (Admin > Institutions)
 from app.services import site_monitor  # noqa: E402
