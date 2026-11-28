@@ -16,6 +16,12 @@ const SIGNALS = { not_found: ["Not found", "warn"], flagged: ["Unchecked figures
 const REVIEW_TONE = { unreviewed: "", correct: "ok", incorrect: "bad", incomplete: "warn", misleading: "bad", irrelevant: "warn" };
 const SOURCE = { chat: "New Chat", doc: "Document Chat" };
 const KIND = { answer: "Answer", result: "Recommendation", error: "Error" };
+// the answer's language (MULTILINGUAL, app/rag/language.py codes) and why that language was used
+export const LANGUAGE = { en: "English", hi: "Hindi (Devanagari)", "hi-latn": "Hindi (English letters)",
+                          mr: "Marathi (Devanagari)", "mr-latn": "Marathi (English letters)" };
+const LANGUAGE_SOURCE = { message: "the partner wrote in it", conversation: "the chat's language (a short reply)",
+                          asked: "the partner asked for it", preference: "the partner's account setting",
+                          default: "nothing to go on: English" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const pct = (x) => `${(x ?? 0).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
 
@@ -40,7 +46,7 @@ function Breakdown({ title, rows }) {
       <div className="table-wrap"><table className="table">
         <thead><tr><th>{title}</th><th>Answers</th><th>Not found</th><th>Unchecked</th><th>Errors</th><th>👎</th></tr></thead>
         <tbody>{rows.map((r) => (
-          <tr key={r.name || "(none)"}><td>{SOURCE[r.name] || KIND[r.name] || r.name || <span className="muted">not stated</span>}</td>
+          <tr key={r.name || "(none)"}><td>{SOURCE[r.name] || KIND[r.name] || LANGUAGE[r.name] || r.name || <span className="muted">not stated</span>}</td>
             <td>{r.answers}</td><td>{r.not_found ?? 0}</td><td>{r.flagged ?? 0}</td><td>{r.errors ?? 0}</td><td>{r.thumbs_down ?? 0}</td></tr>
         ))}</tbody>
       </table></div>
@@ -86,14 +92,16 @@ function Overview({ active, onSettings }) {
         <Breakdown title="Loan type" rows={data.by.loan_type} />
         <Breakdown title="Lender asked about" rows={data.by.lender} />
         <Breakdown title="AI key" rows={data.by.provider?.map((x) => ({ ...x, name: x.name === "user_key" ? "Partner's own key" : "App (plan)" }))} />
-        <Breakdown title="Language" rows={data.by.language} />
+        <Breakdown title="Question language" rows={data.by.language} />
+        <Breakdown title="Answer language" rows={data.by.answer_language} />
       </div>
     </>
   );
 }
 
 // ------------------------------------------------------------------ answer list and detail
-const EMPTY = { q: "", source: "", kind: "", signal: "", review_status: "", loan_type: "", lender: "", date_from: "", date_to: "" };
+const EMPTY = { q: "", source: "", kind: "", signal: "", review_status: "", answer_language: "", loan_type: "", lender: "",
+                date_from: "", date_to: "" };
 const PAGE = 50;
 
 function Detail({ id, labels, onChanged, onClose }) {
@@ -133,8 +141,21 @@ function Detail({ id, labels, onChanged, onClose }) {
         {d.report_pattern ? ` · report blueprint ${d.report_pattern}` : ""}
         {d.via === "voice" ? " · asked by voice (the answer was read aloud)" : ""}</p>
       <Signals list={d.signals} />
+      {(d.answer_language && d.answer_language !== "en") || (d.language && d.language !== "en") ? (
+        <p className="small aq-lang">Answered in <b>{LANGUAGE[d.answer_language] || d.answer_language || "English"}</b>
+          {LANGUAGE_SOURCE[d.language_source] ? ` (${LANGUAGE_SOURCE[d.language_source]})` : ""}
+          {d.language && d.language !== d.answer_language ? ` · question written in ${LANGUAGE[d.language] || d.language}` : ""}</p>
+      ) : null}
       <h3>Question</h3>
       <p className="aq-q">{d.question}</p>
+      {d.working_text && d.working_text !== d.question && (
+        <>
+          <h3>English the app worked from</h3>
+          <p className="aq-q aq-english" lang="en">{d.working_text}</p>
+          <p className="hint">The app's translation of the question, used for search, routing and the rules. Check it when
+            a non-English answer is wrong: a mistranslated figure or name shows here.</p>
+        </>
+      )}
       <h3>Answer</h3>
       <div className="aq-answer">{d.answer ? <Markdown text={d.answer} /> : <span className="muted">(no answer text)</span>}</div>
       {d.unsupported && <p className="small">Unchecked figures: {d.unsupported}</p>}
@@ -224,6 +245,8 @@ function Answers({ labels, active, onSettings, preset }) {
           {Object.entries(SIGNALS).map(([k, [v]]) => <option key={k} value={k}>{v}</option>)}</select>
         <select value={f.review_status} aria-label="Review" onChange={set("review_status")}><option value="">Any review</option>
           {Object.entries(labels.review).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select value={f.answer_language} aria-label="Answer language" onChange={set("answer_language")}><option value="">Any language</option>
+          {Object.entries(LANGUAGE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input className="search aq-small" placeholder="Lender" aria-label="Lender" value={f.lender} onChange={set("lender")} />
         <label className="small muted">From <input type="date" value={f.date_from} onChange={set("date_from")} /></label>
         <label className="small muted">To <input type="date" value={f.date_to} onChange={set("date_to")} /></label>
@@ -251,7 +274,10 @@ function Answers({ labels, active, onSettings, preset }) {
               <td className="small">{r.user_name || <span className="muted">Deleted user</span>}</td>
               <td className="small nowrap">{SOURCE[r.source]}{r.kind !== "answer" ? ` · ${KIND[r.kind]}` : ""}</td>
               <td><button className="link aq-qlink" title="Open the full question and answer"
-                          onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{r.question || "(no question)"}</button></td>
+                          onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{r.question || "(no question)"}</button>
+                {r.answer_language && r.answer_language !== "en" && (
+                  <span className="tag info" title={`Answered in ${LANGUAGE[r.answer_language] || r.answer_language}`}>
+                    {r.answer_language.startsWith("hi") ? "HI" : "MR"}{r.answer_language.endsWith("-latn") ? " (Latin)" : ""}</span>)}</td>
               <td><Signals list={r.signals} /></td>
               <td><span className={`tag ${REVIEW_TONE[r.review_status]}`}>{labels.review[r.review_status]}</span></td>
             </tr>

@@ -1,0 +1,119 @@
+{
+  "_about": "Multilingual evaluation set (MULTILINGUAL_PROMPT.md Stage 8; scripts/multilingual_eval.py). Each item is one message written five ways: en, hi (Devanagari), hi-latn (Hinglish), mr (Devanagari), mr-latn (Marathi in English letters). Every form must give the same language code as its key, and the same case details, figures and named lenders as the English form. DRAFT wording by the developer: have a Hindi and a Marathi speaker review it, and add real partner messages (redacted) from Admin > Answer quality.",
+  "cases": [
+    {
+      "id": "home-salaried-pune",
+      "en": "Salaried customer in Pune, salary 85 thousand per month, needs a home loan of 45 lakh, CIBIL 780, age 34",
+      "hi": "पुणे में नौकरी वाला ग्राहक है, सैलरी 85 हज़ार महीना, 45 लाख का home loan चाहिए, CIBIL 780, उम्र 34",
+      "hi-latn": "Pune mein salaried customer hai, salary 85 hazar mahina, 45 lakh ka home loan chahiye, CIBIL 780, age 34",
+      "mr": "पुण्यात नोकरी करणारा ग्राहक आहे, पगार 85 हजार महिना, 45 लाखाचे home loan हवे आहे, CIBIL 780, वय 34",
+      "mr-latn": "Pune madhe salaried customer ahe, pagar 85 hazar mahina, 45 lakhache home loan pahije, CIBIL 780, vay 34"
+    },
+    {
+      "id": "lap-self-employed-nashik",
+      "en": "Self-employed customer in Nashik needs LAP of 50 lakh, income 2 lakh per month",
+      "hi": "नासिक में self-employed ग्राहक को 50 लाख का LAP चाहिए, इनकम 2 लाख महीना",
+      "hi-latn": "Nashik mein self-employed customer ko 50 lakh ka LAP chahiye, income 2 lakh mahina",
+      "mr": "नाशिकमध्ये self-employed ग्राहकाला 50 लाखाचे LAP हवे आहे, उत्पन्न 2 लाख महिना",
+      "mr-latn": "Nashik madhe self-employed customer la 50 lakhache LAP pahije, income 2 lakh mahina"
+    },
+    {
+      "id": "personal-loan-mumbai",
+      "en": "Customer in Mumbai, salary 60 thousand, existing EMI 12 thousand, wants a personal loan of 5 lakh",
+      "hi": "मुंबई में ग्राहक, सैलरी 60 हज़ार, existing EMI 12 हज़ार, 5 लाख का personal loan चाहिए",
+      "hi-latn": "Mumbai mein customer, salary 60 hazar, existing EMI 12 hazar, 5 lakh ka personal loan chahiye",
+      "mr": "मुंबईत ग्राहक, पगार 60 हजार, existing EMI 12 हजार, 5 लाखाचे personal loan हवे",
+      "mr-latn": "Mumbai madhe customer, pagar 60 hazar, existing EMI 12 hazar, 5 lakhache personal loan pahije"
+    },
+    {
+      "id": "devanagari-digits",
+      "en": "Home loan of 30 lakh, salary 1 lakh per month, CIBIL 850",
+      "hi": "३० लाख का home loan, सैलरी १ लाख महीना, CIBIL ८५०",
+      "hi-latn": "30 lakh ka home loan, salary 1 lakh mahina, CIBIL 850",
+      "mr": "३० लाखाचे home loan, पगार १ लाख महिना, CIBIL ८५०",
+      "mr-latn": "30 lakhache home loan, pagar 1 lakh mahina, CIBIL 850"
+    },
+    {
+      "id": "number-words",
+      "en": "Customer needs a home loan of 25 lakh, salary 50 thousand",
+      "hi": "ग्राहक को पच्चीस लाख का home loan चाहिए, सैलरी पचास हज़ार",
+      "hi-latn": "customer ko pachchees lakh ka home loan chahiye, salary pachas hazar",
+      "mr": "ग्राहकाला पंचवीस लाखाचे home loan हवे, पगार पन्नास हजार",
+      "mr-latn": "customer la pachvis lakhache home loan pahije, pagar pannas hazar"
+    },
+    {
+      "id": "fractions",
+      "en": "Business loan of 1.5 crore for a self-employed customer, turnover 3.5 crore",
+      "hi": "self-employed ग्राहक के लिए डेढ़ करोड़ का business loan, turnover साढ़े तीन करोड़",
+      "hi-latn": "self-employed customer ke liye dedh crore ka business loan, turnover saade teen crore",
+      "mr": "self-employed ग्राहकासाठी दीड कोटीचे business loan, turnover साडेतीन कोटी",
+      "mr-latn": "self-employed customer sathi didh koticha business loan, turnover sadetin koti"
+    },
+    {
+      "id": "car-loan",
+      "en": "Car loan of 8 lakh for a salaried customer in Nagpur, salary 70 thousand",
+      "hi": "नागपुर में salaried ग्राहक के लिए 8 लाख का car loan, सैलरी 70 हज़ार",
+      "hi-latn": "Nagpur mein salaried customer ke liye 8 lakh ka car loan, salary 70 hazar",
+      "mr": "नागपूरमध्ये salaried ग्राहकासाठी 8 लाखाचे car loan, पगार 70 हजार",
+      "mr-latn": "Nagpur madhe salaried customer sathi 8 lakhache car loan, pagar 70 hazar"
+    },
+    {
+      "id": "balance-transfer",
+      "en": "Home loan balance transfer of 40 lakh, current rate 9.5%, salary 1.2 lakh",
+      "hi": "40 लाख का home loan balance transfer, अभी rate 9.5%, सैलरी 1.2 लाख",
+      "hi-latn": "40 lakh ka home loan balance transfer, abhi rate 9.5%, salary 1.2 lakh",
+      "mr": "40 लाखाचे home loan balance transfer, सध्याचा rate 9.5%, पगार 1.2 लाख",
+      "mr-latn": "40 lakhache home loan balance transfer, sadhyacha rate 9.5%, pagar 1.2 lakh"
+    }
+  ],
+  "questions": [
+    {
+      "id": "hdfc-roi",
+      "en": "What is the HDFC home loan rate of interest?",
+      "hi": "HDFC home loan का ब्याज दर क्या है?",
+      "hi-latn": "HDFC home loan ka interest rate kya hai?",
+      "mr": "HDFC home loan चा व्याजदर किती आहे?",
+      "mr-latn": "HDFC home loan cha ROI kiti aahe?"
+    },
+    {
+      "id": "sbi-processing-fee",
+      "en": "What is the processing fee for an SBI personal loan?",
+      "hi": "SBI personal loan की processing fee कितनी है?",
+      "hi-latn": "SBI personal loan ki processing fee kitni hai?",
+      "mr": "SBI personal loan ची processing fee किती आहे?",
+      "mr-latn": "SBI personal loan chi processing fee kiti aahe?"
+    },
+    {
+      "id": "icici-vs-axis",
+      "en": "Compare ICICI and Axis Bank for a LAP",
+      "hi": "LAP के लिए ICICI और Axis Bank की तुलना करो",
+      "hi-latn": "LAP ke liye ICICI aur Axis Bank compare karo",
+      "mr": "LAP साठी ICICI आणि Axis Bank ची तुलना करा",
+      "mr-latn": "LAP sathi ICICI ani Axis Bank compare kara"
+    },
+    {
+      "id": "kotak-documents",
+      "en": "Which documents does Kotak need for a business loan?",
+      "hi": "Kotak को business loan के लिए कौन से documents चाहिए?",
+      "hi-latn": "Kotak ko business loan ke liye kaunse documents chahiye?",
+      "mr": "Kotak ला business loan साठी कोणती कागदपत्रे लागतात?",
+      "mr-latn": "Kotak la business loan sathi konte documents lagtat?"
+    },
+    {
+      "id": "bajaj-foir",
+      "en": "What FOIR does Bajaj Finance allow for a salary of 85000 with an EMI of 30000?",
+      "hi": "85000 सैलरी और 30000 EMI पर Bajaj Finance कितना FOIR देता है?",
+      "hi-latn": "85000 salary aur 30000 EMI par Bajaj Finance kitna FOIR allow karta hai?",
+      "mr": "85000 पगार आणि 30000 EMI असेल तर Bajaj Finance किती FOIR देते?",
+      "mr-latn": "pagar 85000 ani EMI 30000 asel tar Bajaj Finance FOIR kiti deto?"
+    },
+    {
+      "id": "no-lender",
+      "en": "Which documents are needed for a personal loan?",
+      "hi": "personal loan के लिए कौन से documents चाहिए?",
+      "hi-latn": "personal loan ke liye kaunse documents chahiye?",
+      "mr": "personal loan साठी कोणती कागदपत्रे लागतात?",
+      "mr-latn": "personal loan sathi konte documents lagtat?"
+    }
+  ]
+}

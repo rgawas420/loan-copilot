@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { BarChart, HBars, UsageBar, compact, dateTime, inr, periodText, shortDate, tokens } from "./Usage.jsx";
+import { LANGUAGE } from "./AnswerQuality.jsx";
 
 const SECTIONS = [["overview", "Overview"], ["profit", "Profit"], ["users", "Users"], ["ledger", "Usage ledger"],
                   ["plans", "Plans"], ["prices", "Model prices"], ["payments", "Payments"], ["invoices", "Invoices"],
@@ -86,6 +87,25 @@ function Overview() {
           </table>
         </div>
       </section>
+      {o.languages?.length > 0 && (
+        <section className="panel">
+          <h2>By answer language <span className="muted small">New Chat and Document Chat answers this month, app's keys</span></h2>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Language</th><th className="num">Answers</th><th className="num">Model calls</th><th className="num">Tokens</th>
+                <th className="num">Cost</th><th className="num">Per answer</th></tr></thead>
+              <tbody>{o.languages.map((l) => (
+                <tr key={l.language || "none"}><td>{LANGUAGE[l.language] || l.language || <span className="muted">Not recorded</span>}</td>
+                  <td className="num">{tokens(l.answers)}</td><td className="num">{tokens(l.calls)}</td>
+                  <td className="num">{tokens(l.total_tokens)}</td><td className="num">{inr(l.cost_inr)}</td>
+                  <td className="num">{inr(l.cost_per_answer_inr, 3)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="hint">A Hindi or Marathi answer usually costs more: the question is translated to English first, and
+            Devanagari text takes more tokens. "Not recorded": answers from before this report existed, or replies made
+            without a language step.</p>
+        </section>)}
       <section className="panel">
         <h2>Top users this month</h2>
         <div className="table-wrap">

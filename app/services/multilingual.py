@@ -222,9 +222,27 @@ def logged(user_id: Optional[int], conversation_id: Optional[str], question: str
             "language_source": d.source}
 
 
+def _tag_request(d: Decision) -> Decision:
+    """The answer's language on the request in context (usage and cost per language, admin Billing overview)."""
+    try:
+        from app.rag import metering
+        from app.services import usage
+        res = getattr(metering.current(), "reservation", None)
+        if res is not None:
+            usage.tag_language(res.id, d.language)
+    except Exception:
+        log.exception("Could not tag the request's language")
+    return d
+
+
 def for_answer(text: str, user_id: Optional[int], conversation_id: Optional[str]) -> Decision:
     """The decision the chat uses, per the switch: off -> the message's own language, as before; shadow -> as before,
-    with the new decision logged; on (for an allowed account) -> the new decision."""
+    with the new decision logged; on (for an allowed account) -> the new decision. The answer's language is noted
+    on the request being metered."""
+    return _tag_request(_for_answer(text, user_id, conversation_id))
+
+
+def _for_answer(text: str, user_id: Optional[int], conversation_id: Optional[str]) -> Decision:
     old = language.detect(text)
     before = Decision(old, old, "message", translate=language.needs_translation(old))
     _remember(user_id, conversation_id, text, before)

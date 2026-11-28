@@ -376,6 +376,27 @@ amounts, yes / no, a full case).
     detailed tables, the checklist panel, the case sheet fields and error toasts from the server;
   - the mobile app (decision 5: later).
 
+**Stage 8 (2026-11-28), monitoring, evaluation and release:**
+- **Answer quality:**
+  - answer-language breakdown and filter, plus an HI / MR tag in the list;
+  - the detail shows the answer's language, why that language, and the English the app worked from;
+  - English search also finds Hindi and Marathi questions; the CSV has `answer_language`.
+- **Cost per language:** each answer's AI request is tagged with its language (`ai_requests.language`). Billing &
+  usage > Overview has a By answer language table (answers, calls, tokens, cost, per answer).
+- **Evaluation set:** `app/assets/language/eval_set.json` (8 cases and 6 questions, each in five forms) and
+  `scripts/multilingual_eval.py` (local; `--model` adds real translation, not run: needs your OK).
+- **Found by the evaluation and fixed:**
+  - a loan amount before the loan word was never read, in English too: "8 lakh car loan", "50 lakh LAP",
+    "45 lakh ka home loan", "45 lakhache home loan";
+  - "Home loan balance transfer of 40 lakh" gave no loan amount;
+  - "koti" (Marathi crore in English letters) was not a unit, so "didh koti" and "sadetin koti" were unread;
+  - short messages were detected as the wrong language, for example "३० लाख का home loan, सैलरी १ लाख महीना" as
+    Marathi and "30 lakhache home loan, pagar 1 lakh mahina" as English.
+  - Local result after the fixes: detection 14/14, figures 8/8 and lenders 14/14 in every form. Case details 8/8,
+    except 4/8 in Hindi and Marathi Devanagari, where place names are read after translation.
+- `MULTILINGUAL.md`: the guide and release plan. README pointer added.
+- Tests: `tests/test_multilingual_monitoring.py` (13), `tests/test_multilingual_eval.py` (51).
+
 ## 8. Decisions
 
 **2026-11-28: the user approved every recommendation below.**

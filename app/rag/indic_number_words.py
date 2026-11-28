@@ -71,7 +71,7 @@ _PLUS = {_fold(k): v for k, v in {
     "paune": -0.25, "pone": -0.25, "paavne": -0.25, "pavne": -0.25, "पौने": -0.25, "पावणे": -0.25}.items()}
 _D = r"[ऀ-ॿ]*"
 # what may follow a number word: amount units, hundreds, time
-_UNIT = (r"lakhs?|lacs?|lakh[a-z]*|crores?|crore[a-z]*|cr|hazaa?r[a-z]*|hajaa?r[a-z]*|thousand|sau|"
+_UNIT = (r"lakhs?|lacs?|lakh[a-z]*|crores?|crore[a-z]*|cr|koti[a-z]*|hazaa?r[a-z]*|hajaa?r[a-z]*|thousand|sau|"
          r"saal|sal|varsh[a-z]*|vars|years?|yrs?|mahine|mahina|mahiny[a-z]*|months?|"
          rf"लाख{_D}|लक्ष{_D}|करो{_D}|कोटी{_D}|कोटि|ह{_D}ार{_D}|सौ|शे|साल{_D}|वर्ष{_D}|महिन{_D}|रुपये|रुपए")
 _UNIT_RX = re.compile(rf"^(?:{_UNIT})$", re.I)

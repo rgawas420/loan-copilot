@@ -83,11 +83,11 @@ def overview(days: int = Query(default=30, ge=1, le=365), user=Depends(admin_use
 
 def _filters(date_from: str = "", date_to: str = "", source: str = "", kind: str = "", loan_type: str = "",
              lender: str = Query(default="", max_length=80), review_status: str = "", provider: str = "",
-             language: str = "", signal: str = "", user_id: Optional[int] = None,
-             q: str = Query(default="", max_length=200)) -> dict:
+             language: str = "", answer_language: str = Query(default="", max_length=12), signal: str = "",
+             user_id: Optional[int] = None, q: str = Query(default="", max_length=200)) -> dict:
     return {"date_from": date_from, "date_to": date_to, "source": source, "kind": kind, "loan_type": loan_type,
             "lender": lender, "review_status": review_status, "provider": provider, "language": language,
-            "signal": signal, "user_id": user_id, "q": q}
+            "answer_language": answer_language, "signal": signal, "user_id": user_id, "q": q}
 
 
 @router.get("/admin/quality/answers")

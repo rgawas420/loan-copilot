@@ -16,8 +16,10 @@ from typing import Optional
 
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 _MR_WORDS = re.compile(r"(आहे|आहेत|काय|किती|साठी|मला|नाही|कसे|कसा|कोणत्या|कोणती|पाहिजे|हवे|मध्ये|आणि|सांगा|मिळेल|"
-                       r"करायचे|ची |चा |चे |ला )")
-_HI_WORDS = re.compile(r"(है|हैं|क्या|कितना|कितनी|के लिए|मुझे|नहीं|कैसे|कौन|चाहिए|में |और |बताओ|बताइए|मिलेगा)")
+                       r"करायचे|ची |चा |चे |ला |पगार|महिना|कोटी|सध्या)")
+# "का " with a space after it: Hindi's "of" ("30 लाख का loan"); Marathi's question "का" ends the sentence ("मिळेल का?")
+_HI_WORDS = re.compile(r"(है|हैं|क्या|कितना|कितनी|के लिए|मुझे|नहीं|कैसे|कौन|चाहिए|में |और |बताओ|बताइए|मिलेगा|"
+                       r"का (?![?।])|सैलरी|महीना|महीने|अभी|करो(?:ड़|ड़))")    # करोड़, either nukta form
 # Marathi in English letters: words that do not occur in English questions.
 _MR_LATIN = re.compile(r"\b(aahe|ahe|aahet|ahet|kiti|kay|kasa|kashi|kase|sathi|mala|pahije|havay|havet|milel|miltat|"
                        r"karaycha|karayche|sanga|sang|nahi|kontya|konta|konti|konte|kuthe|madhe|madhye|mhanje|"
@@ -32,6 +34,12 @@ _HI_LATIN = re.compile(r"\b(hai|hain|kya|kitna|kitni|kitne|kaise|kaun|konsa|kons
                        r"karta|karti|karte|ka|ki|ke|ko|se)\b", re.I)
 # words that are Hinglish only when another Hindi word is there too (short, or English elsewhere)
 _HI_WEAK = {"ka", "ki", "ke", "ko", "se", "kar", "mein"}
+# Marathi endings on an amount and Marathi-only amount words ("40 lakhache", "didh koticha", "sadhyacha rate")
+_MR_LATIN_FORMS = re.compile(r"\b(?:lakh|lac|crore|koti|hazar|hajar)(?:ache|acha|achi|achya|anche|ancha|avar|ala)\b|"
+                             r"\bkoti\w*|\bsadhya\w*|\bdidh\b|\bsade ?tin\b", re.I)
+# Hindi "of" after an amount ("30 lakh ka home loan") and Hindi / Marathi month and thousand words: with a weak
+# Hindi word, the message is Hinglish, not English
+_HI_LATIN_AMOUNT = re.compile(r"\b(?:lakh|lac|crore|hazar|hajar)\s+(?:ka|ki|ke)\b|\bmahin[ae]\b", re.I)
 _ASK_MARATHI = re.compile(r"\b(in|into)\s+marathi\b|marathi\s*(madhe|madhye|t|mein|me)\b|मराठीत|मराठीमध्ये|"
                           r"मराठी\s*(में|मध्ये)", re.I)
 _ASK_HINDI = re.compile(r"\b(in|into)\s+hindi\b|hindi\s*(mein|me|madhe|madhye|t)\b|हिंदीत|हिंदीमध्ये|हिंदी\s*में|"
@@ -102,12 +110,15 @@ def detect(question: str) -> Optional[str]:
     if len(_DEVANAGARI.findall(q)) >= 3:
         return "hi" if len(_HI_WORDS.findall(q)) > len(_MR_WORDS.findall(q)) else "mr"
     hi = {w.lower() for w in _HI_LATIN.findall(q)}
-    mr = {w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan", "nahi"}
+    forms = [w.lower() for w in _MR_LATIN_FORMS.findall(q)]
+    mr = ({w.lower() for w in _MR_LATIN.findall(q)} | set(forms)) - {"la", "cha", "chi", "che", "var", "pan", "nahi"}
     if len(hi) >= 2 and hi - _HI_WEAK and len(hi) > len(mr):       # "ka", "ki", "ke" alone are not enough
         return "hi-latn"
-    if len({w.lower() for w in _MR_LATIN.findall(q)} - {"la", "cha", "chi", "che", "var", "pan"}) >= 1 \
-            and len(_MR_LATIN.findall(q)) >= 2:
+    if len(({w.lower() for w in _MR_LATIN.findall(q)} | set(forms)) - {"la", "cha", "chi", "che", "var", "pan"}) >= 1 \
+            and len(_MR_LATIN.findall(q)) + len(forms) >= 2:
         return "mr-latn"
+    if hi & _HI_WEAK and not mr and _HI_LATIN_AMOUNT.search(q):     # "30 lakh ka home loan, salary 1 lakh mahina"
+        return "hi-latn"
     return None
 
 

@@ -24,8 +24,9 @@ _DEVA_UNITS = [
 ]
 _DEVA_UNIT = re.compile(_FIG + r"\s*(" + "|".join(p for p, _ in _DEVA_UNITS) + r")" + _DEVA_LETTERS)
 _DEVA_RUPEES = re.compile(r"[ \t]?(?<![ऀ-ॿ])(?:रुपये|रुपए|रुपया|रुपयांचा|रुपयांची|रुपयांचे|रु\.)(?![ऀ-ॿ])")
-# a Latin unit word with an Indian-language ending, after a figure: "40 lakhacha", "2 croreche", "85 hazarachi"
-_LATIN_UNIT = re.compile(_FIG + r"\s*(lakh|lac|crore|haz+a+r|haja+r)([a-z]*)\b", re.I)
+# a Latin unit word with an Indian-language ending, after a figure: "40 lakhacha", "2 croreche", "85 hazarachi";
+# "koti" is Marathi for crore ("2 koti", "1.5 koticha")
+_LATIN_UNIT = re.compile(_FIG + r"\s*(lakh|lac|crore|koti|haz+a+r|haja+r)([a-z]*)\b", re.I)
 _LATIN_KEEP = {"", "s"}          # "lakhs", "crores": already read; "lacs" is lac + s
 
 
@@ -44,6 +45,8 @@ def _latin_unit(m: re.Match) -> str:
     unit, ending = m.group(2).lower(), m.group(3).lower()
     if unit.startswith(("haz", "haj")):
         return f"{m.group(1)} thousand"
+    if unit == "koti":
+        return f"{m.group(1)} crore"
     if ending in _LATIN_KEEP:
         return m.group(0)
     return f"{m.group(1)} {unit}"
@@ -51,9 +54,9 @@ def _latin_unit(m: re.Match) -> str:
 
 # what needs work: any Devanagari; a Latin unit with an ending ("lakhacha", not "lakh" / "lakhs" / "lacs"); a word
 # before a unit or time word (maybe a number word: "pachchees lakh", "chauntis saal"); hundreds ("5 sau")
-_NEEDS = re.compile(r"[ऀ-ॿ]|\d\s*(?:(?:lakh|lac|crore)[a-z]{2}|ha[zj]|sau\b)|"
+_NEEDS = re.compile(r"[ऀ-ॿ]|\d\s*(?:(?:lakh|lac|crore)[a-z]{2}|ha[zj]|sau\b|koti)|"
                     r"\b(?:saade|sade|saadhe|sadhe|sava|savva|sawa|paune|pone|pavne)\s*\d|"
-                    r"[a-z]\s+(?:lakh|lac|crore|haz|haj|sau|saal|sal\b|varsh|mahin|years?\b)", re.I)
+                    r"[a-z]\s+(?:lakh|lac|crore|koti|haz|haj|sau|saal|sal\b|varsh|mahin|years?\b)", re.I)
 # a fraction word before digits: "saade 3 lakh" = 3.5 lakh, "sava 2 lakh" = 2.25 lakh, "paune 2" = 1.75
 _FRACTION_DIGITS = re.compile(r"(?<![a-zऀ-ॿ])(saade|sade|saadhe|sadhe|साढ़े|साढे|साडे|sava|savva|sawa|सवा|"
                               r"सव्वा|paune|pone|pavne|पौने|पावणे)\s*(\d+(?:\.\d+)?)", re.I)

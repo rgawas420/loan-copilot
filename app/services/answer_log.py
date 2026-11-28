@@ -577,7 +577,7 @@ def overview(days: int = 30) -> dict:
                 f"SELECT {col} AS name, SUM(answers) AS answers, SUM(not_found) AS not_found, SUM(flagged) AS flagged, "
                 f"SUM(errors) AS errors, SUM(thumbs_down) AS thumbs_down FROM answer_daily WHERE day >= ? "
                 f"GROUP BY {col} ORDER BY SUM(answers) DESC LIMIT 15", (since,))]
-        for col in ("provider", "language"):
+        for col in ("provider", "language", "answer_language"):
             by[col] = [dict(r) for r in c.execute(
                 f"SELECT {col} AS name, COUNT(*) AS answers, SUM(not_found) AS not_found, SUM(flagged) AS flagged, "
                 f"SUM(CASE WHEN kind='error' THEN 1 ELSE 0 END) AS errors, "
@@ -611,16 +611,17 @@ def _filters(f: dict):
         where.append("a.ts >= ?"); args.append(_day(f["date_from"]).isoformat())
     if f.get("date_to"):
         where.append("a.ts < ?"); args.append((_day(f["date_to"]) + timedelta(days=1)).isoformat())
-    for col in ("source", "kind", "loan_type", "review_status", "provider", "language"):
+    for col in ("source", "kind", "loan_type", "review_status", "provider", "language", "answer_language"):
         if f.get(col):
             where.append(f"a.{col} = ?"); args.append(f[col])
     if f.get("user_id"):
         where.append("a.user_id = ?"); args.append(int(f["user_id"]))
     if f.get("lender"):
         where.append("a.lenders LIKE ?"); args.append(f"%{f['lender']}%")
-    if f.get("q"):
+    if f.get("q"):            # also the English the app worked from, so an English search finds Hindi / Marathi questions
         like = "%" + f["q"].strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        where.append("(LOWER(a.question) LIKE ? ESCAPE '\\' OR LOWER(a.answer) LIKE ? ESCAPE '\\')"); args += [like, like]
+        where.append("(LOWER(a.question) LIKE ? ESCAPE '\\' OR LOWER(a.answer) LIKE ? ESCAPE '\\' "
+                     "OR LOWER(a.working_text) LIKE ? ESCAPE '\\')"); args += [like, like, like]
     sig = f.get("signal")
     if sig:
         if sig not in _SIGNAL_SQL:
@@ -654,7 +655,7 @@ def answers(f: dict, offset: int = 0, limit: int = 50) -> dict:
     limit, offset = max(1, min(int(limit), 200)), max(0, int(offset))
     sql = (f"SELECT a.id, a.ts, a.user_id, a.source, a.kind, a.mode, a.question, a.loan_type, a.lenders, a.not_found, "
            f"a.flagged, a.confidence, a.state, a.error_state, a.regenerated, a.provider, a.rating, a.review_status, "
-           f"a.judge_verdict, a.report_pattern, a.via, u.name AS user_name, u.email AS user_email, s.id AS support_id, "
+           f"a.judge_verdict, a.report_pattern, a.via, a.language, a.answer_language, u.name AS user_name, u.email AS user_email, s.id AS support_id, "
            f"COUNT(*) OVER () AS total FROM answer_log a LEFT JOIN users u ON u.id = a.user_id {_SUPPORT_JOIN} "
            f"WHERE {where} ORDER BY a.ts DESC, a.id DESC LIMIT ? OFFSET ?")
     with read() as c:
@@ -837,8 +838,8 @@ def mark_fixed(group: str, admin: dict, note: str = "", kb_path: str = "", fixed
 
 
 # ------------------------------------------------------------------ admin: export
-EXPORT_COLUMNS = ("id", "ts", "user_email", "source", "kind", "loan_type", "lenders", "question", "signals",
-                  "rating", "review_status", "judge_verdict")
+EXPORT_COLUMNS = ("id", "ts", "user_email", "source", "kind", "loan_type", "lenders", "answer_language", "question",
+                  "signals", "rating", "review_status", "judge_verdict")
 
 
 def export_csv(f: dict, admin: dict) -> str:

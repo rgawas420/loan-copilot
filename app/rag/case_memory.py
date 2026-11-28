@@ -64,7 +64,14 @@ _FIGURES: List[Tuple[str, re.Pattern]] = [
     ("property_value", _figure(r"property (?:value|valuation|worth|cost|price)|market value|valuation|value of (?:the )?property|"
                                r"property is worth|agreement value")),
     ("loan_amount", _figure(r"loan amount|loan requirement|required loan|loan required|requirement|needs?|wants?|"
-                            r"requires?|looking for|loan of")),
+                            r"requires?|looking for|loan of|balance transfer(?: of)?")),   # "balance transfer of 40 lakh"
+    # the amount before the loan: "45 lakh home loan", "50 lakh LAP", "8 lakh ka car loan", "45 lakh का home loan"
+    # (a unit is required: "2 home loans" is a count)
+    ("loan_amount", re.compile(r"(?:₹|rs\.?|inr)?\s*(?<![\d.])(\d[\d,]*(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|lac|l|k|thousand)"
+                               r"\s+(?:(?:ka|ki|ke|cha|chi|che|का|की|के|चा|ची|चे)\s+)?"
+                               r"(?:(?:home|personal|business|car|vehicle|two[- ]wheeler|education|gold|mortgage|"
+                               r"machinery|project|msme|medical equipment|equipment)\s+)?"
+                               r"(?:loan against property|loan|lap)\b", re.I)),
     ("existing_outstanding", _figure(r"outstanding|pos|principal outstanding")),
 ]
 _ANNUAL = re.compile(r"\b(per annum|p\.?a\.?|annual(?:ly)?|yearly|a year|per year|lpa)\b", re.I)

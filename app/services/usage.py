@@ -147,6 +147,8 @@ def init_db():
         # Calls priced by quantity, not tokens (voice: audio seconds heard, characters spoken): how much, in what unit
         _add_columns(c, "usage_ledger", {"units": "REAL", "unit": "TEXT"})
         _add_columns(c, "ai_requests", {"org_id": "INTEGER"})
+        # the language the request's answer was written in (MULTILINGUAL Stage 8: cost per language); NULL before
+        _add_columns(c, "ai_requests", {"language": "TEXT"})
         c.execute("CREATE INDEX IF NOT EXISTS usage_ledger_org ON usage_ledger(org_id, created)")
         c.execute("""CREATE TABLE IF NOT EXISTS seat_usage(subscription_id INTEGER NOT NULL, period_start TEXT NOT NULL,
                      user_id INTEGER NOT NULL, cost_uinr INTEGER NOT NULL DEFAULT 0, overage_uinr INTEGER NOT NULL DEFAULT 0,
@@ -566,6 +568,39 @@ def _add_seat_usage(c, res: Reservation, uinr: int):
                  calls=seat_usage.calls+1""", (res.subscription_id, res.period_start, res.user_id, uinr, over))
 
 
+def tag_language(request_id: Optional[str], lang: Optional[str]):
+    """Note the language a request's answer is written in ("en", "hi", "hi-latn", "mr", "mr-latn"), for the admin's
+    usage and cost per language. Never raises: an answer is never affected."""
+    if not request_id:
+        return
+    try:
+        with transaction() as c:
+            c.execute("UPDATE ai_requests SET language=? WHERE id=?", ((lang or "en")[:12], request_id))
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Could not note the request's language")
+
+
+ANSWER_LANGUAGE_FEATURES = ("chat", "doc_chat")
+
+
+def by_language(c, since: str, fx: float) -> List[dict]:
+    """Answers (New Chat and Document Chat requests on the app's keys) per answer language since a time: how many,
+    their tokens and cost, and the cost of an average answer. "" = not recorded (before 2026-11-28 or a reply made
+    without a language step)."""
+    rows = c.execute(f"""SELECT COALESCE(a.language, '') lang, COUNT(DISTINCT a.id) answers, SUM(l.total_tokens) t,
+                         SUM(COALESCE(l.cost_inr, l.total_cost * ?)) cost, COUNT(*) calls
+                         FROM usage_ledger l JOIN ai_requests a ON a.id=l.request_id
+                         WHERE l.created>=? AND l.billed_to='plan'
+                         AND a.feature IN ({','.join('?' * len(ANSWER_LANGUAGE_FEATURES))})
+                         GROUP BY COALESCE(a.language, '') ORDER BY SUM(l.total_tokens) DESC""",
+                     (fx, since, *ANSWER_LANGUAGE_FEATURES)).fetchall()
+    return [{"language": r["lang"], "answers": r["answers"], "calls": r["calls"], "total_tokens": r["t"] or 0,
+             "cost_inr": round(r["cost"] or 0, 2),
+             "cost_per_answer_inr": round((r["cost"] or 0) / r["answers"], 3) if r["answers"] else 0}
+            for r in rows]
+
+
 def record_search(model: str = "search-basic") -> Optional[dict]:
     """One web search on the app's search key, priced per call, under the request in context (or as system usage).
     Never raises: a search that was made is recorded, and a recording failure must not break the answer."""
@@ -899,6 +934,7 @@ def admin_overview() -> dict:
                              COALESCE(SUM(CASE WHEN unit='chars' THEN units END), 0) spoken, COALESCE(SUM(total_cost), 0) cost,
                              COUNT(*) calls, COUNT(DISTINCT user_id) users FROM usage_ledger
                              WHERE created>=? AND feature='voice' AND billed_to='plan'""", (month,)).fetchone()
+        languages = by_language(c, month, fx)
     user_count = len(users)
     from app.services.voice import TTS_CHARS_PER_SECOND      # minutes as plans count them: heard + paid voice spoken
     return {
@@ -928,6 +964,7 @@ def admin_overview() -> dict:
         "voice": {"heard_s": round(voice["heard"], 1), "spoken_chars": int(voice["spoken"]),
                   "minutes": round((voice["heard"] + voice["spoken"] / TTS_CHARS_PER_SECOND) / 60, 1),
                   "cost_inr": round(voice["cost"] * fx, 2), "calls": voice["calls"], "users": voice["users"]},
+        "languages": languages,                          # answers per answer language (MULTILINGUAL Stage 8)
     }
 
 

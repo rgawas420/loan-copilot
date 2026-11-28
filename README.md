@@ -676,6 +676,19 @@ partners talk to New Chat, Knowledge Base questions and Document Chat and hear t
 The code is in `app/services/voice.py`, `app/rag/speech_text.py` and `frontend/src/voice/`. See
 [VOICE_ASSISTANT.md](VOICE_ASSISTANT.md) (guide, release plan and open points).
 
+## Hindi and Marathi
+
+`MULTILINGUAL` (`off` by default, `shadow`, `on`; `MULTILINGUAL_ONLY` limits it to admins or named accounts) lets
+partners use the app in Hindi or Marathi, in Devanagari or English letters: questions, the questionnaire, answers,
+Document Chat, voice, screens and PDF reports.
+- **One core:** the knowledge base, rules engine and stored case stay English, so a case gives the same lenders and
+  figures in every language.
+- **Figures:** a figure the translation changed is never stored.
+- **Admin:** Answer quality shows each answer's language and the English the app worked from. Billing & usage shows
+  cost per answer language.
+
+See [MULTILINGUAL.md](MULTILINGUAL.md) (settings, catalogue upkeep, evaluation, known limits and the release plan).
+
 ## Roles
 
 | Role | Can do | Set by |
