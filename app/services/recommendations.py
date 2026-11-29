@@ -33,6 +33,9 @@ def init_db():
             sources TEXT, state TEXT);
         CREATE INDEX IF NOT EXISTS recommendations_conv ON recommendations(user_id, conversation_id, created);
         """)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(recommendations)")}
+        if "scores" not in cols:                 # BANK_COMPARE: the Bank Fit Scores and comparison shown (old rows: none)
+            c.execute("ALTER TABLE recommendations ADD COLUMN scores TEXT")
         c.commit()
     _ready = True
 
@@ -47,12 +50,16 @@ def _row(r) -> dict:
     for k in ("profile", "shown", "seen", "evaluations", "sources"):
         d[k] = json.loads(d[k] or ("{}" if k == "profile" else "[]"))
     d["hypothetical"] = bool(d["hypothetical"])
+    scores = d.pop("scores", None)
+    if scores:                                    # only records made with BANK_COMPARE on carry it
+        d["scores"] = json.loads(scores)
     return d
 
 
 def save(user_id: Optional[int], conversation_id: Optional[str], *, relation: str, question: str, loan_type: str,
          city: str, profile: dict, shown: List[str], seen: List[str], evaluations: List[dict], sources: List[str],
-         state: str, base_id: Optional[str] = None, hypothetical: bool = False) -> Optional[str]:
+         state: str, base_id: Optional[str] = None, hypothetical: bool = False,
+         scores: Optional[dict] = None) -> Optional[str]:
     """Store one recommendation; None when there is no user / conversation to attach it to (or it failed:
     storing never breaks an answer)."""
     if not user_id or not conversation_id:
@@ -62,13 +69,14 @@ def save(user_id: Optional[int], conversation_id: Optional[str], *, relation: st
         _ensure()
         with closing(accounts._conn()) as c:
             c.execute("INSERT INTO recommendations(id, user_id, conversation_id, created, relation, base_id, hypothetical, "
-                      "question, loan_type, city, profile, shown, seen, evaluations, sources, state) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "question, loan_type, city, profile, shown, seen, evaluations, sources, state, scores) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (rid, user_id, conversation_id, datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                        relation, base_id, int(hypothetical), question[:2000], loan_type, city,
                        json.dumps(profile, ensure_ascii=False), json.dumps(shown, ensure_ascii=False),
                        json.dumps(seen, ensure_ascii=False), json.dumps(evaluations, ensure_ascii=False, default=str),
-                       json.dumps(sources, ensure_ascii=False), state))
+                       json.dumps(sources, ensure_ascii=False), state,
+                       json.dumps(scores, ensure_ascii=False, default=str) if scores else None))
             c.commit()
         return rid
     except Exception:

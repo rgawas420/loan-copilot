@@ -438,6 +438,10 @@ def _finish(result: dict, case: dict) -> dict:
         brief = _checklist_brief(case, out)
         if brief:
             out["checklist"] = brief
+        from app.intelligence import bank_recommend   # BANK_COMPARE=on: scored and compared lenders for the card
+        bank = bank_recommend.for_questionnaire(case)
+        if bank is not None:
+            out["bank_comparison"] = bank
         from app.rag import business_figures         # the four business loans (NEW_LOAN_TYPES=on)
         figs = business_figures.figures(case)
         if figs is not None:

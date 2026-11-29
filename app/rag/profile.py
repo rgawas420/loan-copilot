@@ -200,6 +200,7 @@ class Profile:
     eligibility: List[dict] = field(default_factory=list)  # per-lender outcomes (app/rag/lender_eligibility.py)
     order_note: str = ""                                   # why the lenders are in this order, when a rule decided it
     fit: Dict[str, object] = field(default_factory=dict)  # lender -> its passage naming the case's program (find_fit)
+    bank: Optional[object] = None                          # BANK_COMPARE=on: app/intelligence/bank_recommend.Advice
 
     @property
     def loan_type(self) -> str:
@@ -413,7 +414,7 @@ class Profile:
         by = {r["lender"]: r for r in self.eligibility}
         top = [b.lender for b in match.top] if match is not None else []
         for name in self.explain:
-            r = by.get(name) or lender_eligibility.evaluate_lender(self.fields, name)
+            r = by.get(name) or lender_eligibility.evaluate_lender(self.fields, name, self.question)
             line = [lender_eligibility.explain(r, self.fields)]
             k = _lender_key(name)
             before = [i for i, l in enumerate(self.shown_before, 1) if _lender_key(l) == k]
@@ -427,13 +428,15 @@ class Profile:
                             f"top 10 because that list is {self.ranking_basis()}.")
             elif match is not None and not match.error:
                 line.append(f"No {lt} RM at {name} for {city} appears in the current RM lists.")
+            if self.bank is not None and self.bank.why_text(name):       # BANK_COMPARE=on: its score and place
+                line.append(self.bank.why_text(name))
             out.append(" ".join(line))
         return "\n\n".join(out)
 
     def sections(self, match=None) -> List[Tuple[str, str]]:
         if self.equipment and not (self.hypothetical or self.explain or self.exclude):
             from app.rag import equipment
-            return equipment.sections(self, match)
+            return equipment.sections(self, match) + self._bank_sections()
         c, out = self.calc, []
         if self.case_type():               # a special case: its own figures too (a plain case has the profile table)
             out.append(("CASE TYPE (found by the app)", self.case_type()))
@@ -481,6 +484,7 @@ class Profile:
                         "; copy exactly)", bankers_table(match, codes)))
             out.append(("RANKING BASIS (state it in one short line under the bankers table)", self.ranking_basis()))
             out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(also_check(match)) or "(none)"))
+        out += self._bank_sections()
         out.append(("CUSTOMER PROFILE TABLE (built by the app; copy exactly)", self.profile_table()))
         from app.rag import lender_eligibility
         elig = lender_eligibility.table(self.eligibility)
@@ -489,6 +493,13 @@ class Profile:
         if self.explain:
             out.append((f"WHY {', '.join(self.explain).upper()} (established by the app; copy exactly)", self.why(match)))
         return out
+
+    def _bank_sections(self) -> List[Tuple[str, str]]:
+        """BANK_COMPARE=on: the scored comparison's blocks (app/intelligence/bank_recommend.py); [] otherwise."""
+        if self.bank is None:
+            return []
+        from app.intelligence import bank_recommend
+        return bank_recommend.sections(self.bank)
 
     def trace(self) -> dict:
         return {"fields": self.fields, "other": self.other, "location": self.city, "search": self.search,
@@ -946,9 +957,16 @@ given)."""
 def rules_for(prof: Optional[Profile]) -> str:
     """The answer layout for this customer case: a CE credit report, else the standard customer-case layout. A
     follow-up that only changes or explains (what-if, why not, other lenders) keeps the standard layout."""
+    bank = prof is not None and prof.bank is not None          # BANK_COMPARE=on: the scored comparison's rules
     if prof is not None and prof.equipment and not (prof.hypothetical or prof.explain or prof.exclude):
         from app.rag.equipment import EQUIPMENT_RULES
+        if bank:
+            from app.intelligence.bank_recommend import EQUIPMENT_BANK_RULES
+            return EQUIPMENT_RULES + EQUIPMENT_BANK_RULES
         return EQUIPMENT_RULES
+    if bank:
+        from app.intelligence.bank_recommend import BANK_RULES
+        return PROFILE_RULES + BANK_RULES
     return PROFILE_RULES
 
 

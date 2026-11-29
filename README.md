@@ -645,6 +645,26 @@ The code is in `app/rag/business_intake.py` (questions, typed details, routing) 
 (figures, red flags, CGTMSE screen). See [NEW_LOAN_TYPES.md](NEW_LOAN_TYPES.md) (guide, tests, release plan and open
 points).
 
+## Bank recommendation and comparison
+
+`BANK_COMPARE` (`off` by default, `on`; works only with `AI_ENGINE=on`) gives every customer case in New Chat:
+- a Bank Fit Score from 0 to 100 per lender;
+- a ranked comparison table (rate, LTV, FOIR, limits, tenure, fee ...);
+- why each lender suits the case or not;
+- the missing details, ranked by what they unlock;
+- the documents;
+- a first lender to approach, with alternatives.
+
+The questionnaire result card shows the same. Scores, ranks and every table value come from code: the rules engine,
+lender rules and admin-approved policy facts. Anything else reads "Not in policy data". A lender with no rules loaded
+is never scored or called suitable. Payout is never shown or used. No model call is added. With `off`, answers,
+records and results are exactly as before.
+
+The code is in `app/intelligence/`: `bank_case.py` (the case, subcategory and lender list), `fit_score.py` (score
+and rank), `bank_compare.py` (the table, reasons, missing details, documents) and `bank_recommend.py` (New Chat and
+the result card). See [BANK_RECOMMENDATION.md](BANK_RECOMMENDATION.md) (how the score works, data upkeep, tests and
+release plan).
+
 ## Category-wise New Chat questionnaire
 
 `NEW_QUESTIONNAIRE` (`off` by default, `on`) replaces New Chat's case questionnaire with the partner's category-wise

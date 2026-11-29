@@ -341,7 +341,50 @@ def _fields(rows: List[dict], issues: List[str], label: str) -> Dict[str, float]
 
 def _criteria(f: Dict[str, float]) -> int:
     return sum(1 for c in CRITERIA if (c == "amount" and ("amount_max" in f or "amount_min" in f))
-               or (c == "age" and ("age_min" in f or "age_max" in f)) or c in f)
+               or (c == "age" and ("age_min" in f or "age_max" in f)) or (c == "max_ltv" and "ltv_slabs" in f)
+               or c in f)
+
+
+def _is_slab(f: dict) -> bool:
+    return f.get("amount_min") is not None or f.get("amount_max") is not None
+
+
+SLAB_STEP = 1000          # "up to ₹30 lakh" then "₹30,00,001 to ₹75 lakh": slabs that meet within this join up
+
+
+def _ltv_slabs(rows: List[dict], issues: List[str], label: str) -> Optional[list]:
+    """[[upto amount or None, LTV], ...] from LTV facts for loan-amount slabs (BANK_COMPARE=on), or None. Used only
+    when the slabs start at zero and join up without a gap or an overlap, one value each: a slab table with a hole
+    would leave some loan amounts with a wrong limit."""
+    by: Dict[tuple, set] = {}
+    for r in rows:
+        p = _one(_pcts(r["value"]))
+        if p is None or not 0 < p <= 100:
+            issues.append(f"{label}: could not read ltv '{r['value']}' for a loan-amount slab")
+            continue
+        by.setdefault((r.get("amount_min"), r.get("amount_max")), set()).add(round(p / 100, 4))
+    if not by:
+        return None
+    if any(len(v) > 1 for v in by.values()):
+        issues.append(f"{label}: LTV slabs give different values for the same slab; not used")
+        return None
+    order = sorted(by, key=lambda s: (s[1] is None, s[1] or 0, s[0] or 0))
+    prev = 0.0
+    for i, (lo, hi) in enumerate(order):
+        start = prev if lo is None else lo        # "up to ₹75 lakh" after "up to ₹30 lakh": the slab in between
+        if not prev <= start <= prev + SLAB_STEP or (hi is not None and hi <= start) or \
+                (hi is None and i != len(order) - 1):
+            issues.append(f"{label}: LTV slabs do not start at zero or do not join up (a gap or an overlap); "
+                          "not used")
+            return None
+        prev = hi or 0.0
+    return [[hi, by[(lo, hi)].pop()] for lo, hi in order]
+
+
+def _add_slabs(f: Dict[str, object], rows: List[dict], issues: List[str], label: str):
+    slabs = _ltv_slabs(rows, issues, label) if rows else None
+    if slabs:
+        f["ltv_slabs"] = slabs
 
 
 def _qualifies(f: Dict[str, float]) -> bool:
@@ -373,10 +416,12 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
 def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
     """(programs, report lines) from approved facts in force. hand_written: (lender key, loan type) pairs that
     already have a policy file."""
+    from app.intelligence import bank_case
     from app.rag.questionnaire import product_types
     from app.services import policy_facts
     from app.services.banker_directory import key
     LOAN_TYPES = product_types()                 # the new business types too, with NEW_LOAN_TYPES=on
+    bank_on = bank_case.is_on()                  # LTV slabs and approval dates (BANK_RECOMMENDATION_AUDIT.md 5, 6)
     groups: Dict[Tuple[str, str], List[dict]] = {}
     spellings: Dict[Tuple[str, str], Counter] = {}
     report = []
@@ -392,7 +437,7 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
         if f.get("source_type") == policy_facts.PUBLIC:
             report.append(f"{label} comes from a public (non-official) source only; not used as a rule")
             continue
-        if f.get("amount_min") is not None or f.get("amount_max") is not None:
+        if _is_slab(f) and not (bank_on and f["fact"] == "ltv"):
             report.append(f"{label} applies to one loan-amount slab; add it as a hand-written rule")
             continue
         g = (lender_group(f["lender"]), f["product"])
@@ -414,22 +459,29 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
             continue
         issues: List[str] = []
         by_profile: Dict[str, List[dict]] = {"": [], SALARIED: [], SELF: []}
+        slab_by: Dict[str, List[dict]] = {"": [], SALARIED: [], SELF: []}      # LTV slabs (BANK_COMPARE=on only)
         for r in rows:
             prof = profile_of(r.get("customer_category", ""))
             if prof is None:
                 issues.append(f"{label}: {r['fact']} '{r['value']}' applies only to '{r['customer_category']}'; "
                               "add it as a hand-written rule")
                 continue
-            by_profile[prof].append(r)
+            (slab_by if _is_slab(r) else by_profile)[prof].append(r)
         general = _fields(by_profile[""], issues, label)
+        _add_slabs(general, slab_by[""], issues, label)
         verified = max((r.get("effective_from") or "" for r in rows), default="") or None
-        if not by_profile[SALARIED] and not by_profile[SELF]:
+        if bank_on and not verified:              # when the admin approved them, if no fact says from when it applies
+            verified = max((policy_facts.day(r.get("verified_at")) for r in rows), default="") or None
+        if not (by_profile[SALARIED] or by_profile[SELF] or slab_by[SALARIED] or slab_by[SELF]):
             if _qualifies(general):
-                programs.append(_program(lender, product, general, None, len(by_profile[""]), verified))
+                programs.append(_program(lender, product, general, None, len(by_profile[""]) + len(slab_by[""]),
+                                         verified))
             else:
                 issues.append(f"{label}: needs a minimum CIBIL and two more criteria (has: {', '.join(sorted(general)) or 'none'})")
         else:
             per = {p: {**general, **_fields(by_profile[p], issues, f"{label} ({p})")} for p in (SALARIED, SELF)}
+            for p in (SALARIED, SELF):
+                _add_slabs(per[p], slab_by[p], issues, f"{label} ({p})")
             if all(_qualifies(f) for f in per.values()):
                 for p, f in per.items():
                     programs.append(_program(lender, product, f, PROFILE_LISTS[p], len(by_profile[""]) + len(by_profile[p]),

@@ -197,6 +197,29 @@ def checkpoint_issues(answer: str, lenders: List[dict]) -> List[Issue]:
     return out
 
 
+_SCORE = re.compile(r"\b(\d{1,3})\s*/\s*100\b")
+
+
+def score_issues(answer: str, scores: Dict[str, Optional[int]]) -> List[Issue]:
+    """BANK_COMPARE=on: a Bank Fit Score ("82/100") next to one lender must be the score the app gave that lender; a
+    score for a lender the app could not score is an issue too. scores: lender -> score or None."""
+    patterns = {name: _names(name) for name in scores}
+    out: List[Issue] = []
+    for line, text, header in _segments(answer or ""):
+        found = {int(x) for x in _SCORE.findall(text)}
+        if not found:
+            continue
+        named = _named(text, patterns)
+        if len(named) != 1:
+            continue
+        truth = scores[named[0]]
+        wrong = sorted(v for v in found if v != truth)
+        if wrong:
+            out.append(Issue(named[0], "score", line, f"{named[0]} is shown with a Bank Fit Score of {wrong[0]}/100, "
+                                                       f"but the app's score is {truth if truth is not None else 'none'}"))
+    return out
+
+
 def repair(answer: str, issues: List[Issue]) -> str:
     """The answer without the lines that still fail, and a note saying so. The last resort after the one rewrite."""
     if not issues:

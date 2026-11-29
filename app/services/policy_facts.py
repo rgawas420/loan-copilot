@@ -444,6 +444,20 @@ def current(lenders: List[str], facts: List[str], product: str = "", today: Opti
                                             (*args, MAX_ROWS_SHOWN))]
 
 
+def lenders_for(product: str, today: Optional[date] = None) -> List[str]:
+    """Lenders with an approved fact in force filed under this product (payout alone is not a policy). Facts that name
+    no product are left out: they would make every lender a candidate for every loan."""
+    from app.services.banker_directory import fact_product
+    if not product:
+        return []
+    day_ = (today or date.today()).isoformat()
+    with closing(_db()) as db:
+        return [r["lender"] for r in db.execute(
+            "SELECT lender, COUNT(*) AS n FROM policy_facts WHERE status=? AND product=? AND fact!='payout' "
+            "AND (effective_from IS NULL OR effective_from<=?) AND (effective_until IS NULL OR effective_until>=?) "
+            "GROUP BY lender ORDER BY n DESC, lender", (APPROVED, fact_product(product), day_, day_))]
+
+
 def _slab(lo, hi) -> str:
     from app.rag.rules import rupees as inr
     if lo is None and hi is None:

@@ -225,10 +225,13 @@ class Prepared:
                     first.also = [l for l in dict.fromkeys(first.also + self.bankers.lenders + self.bankers.also)
                                   if l not in first.lenders]
                     self.bankers = first
-            profile.eligibility = lender_eligibility.evaluate_all(profile.fields, self.bankers.lenders + profile.explain)
+            profile.eligibility = lender_eligibility.evaluate_all(profile.fields, self.bankers.lenders + profile.explain,
+                                                                  profile.question)
             self.bankers, profile.eligibility, self.lender_plan = preference.for_chat(profile.fields, self.bankers,
                                                                                       profile.eligibility)
             profile.order_note = self.lender_plan.note if self.lender_plan else ""
+            from app.intelligence import bank_recommend           # BANK_COMPARE=on: scored, compared, recommended
+            profile.bank = bank_recommend.for_profile(profile, self.bankers)
             stop = _profile_stop(profile, self.bankers)
             if stop:           # the app answers itself: no further lenders, or the RM lists could not be read
                 self.direct, self.state = stop
@@ -520,9 +523,14 @@ class Prepared:
             plan = self.retrieval.plan
             product = (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), "")
             evidence = [d.page_content for d in self.docs] + self.extra_text.splitlines()
+            if self.profile and self.profile.bank:        # the app's own comparison rows: their values are the app's
+                evidence += self.profile.bank.table().splitlines()
             known = {r["lender"]: r.get("band") for r in rows}
+            scores = ({s.lender: s.score for s in self.profile.bank.scores} |
+                      {r.lender: None for r in self.profile.bank.comparison.rows if not r.score[:1].isdigit()}
+                      if self.profile and self.profile.bank else {})
             return (validator.check(answer, validator.truths(answer, known, product, evidence), typed)
-                    + self._checkpoint_issues(answer))
+                    + self._checkpoint_issues(answer) + validator.score_issues(answer, scores))
         except Exception:
             log.exception("Lender check failed")
             return []
@@ -564,6 +572,7 @@ class Prepared:
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,
                 "lender_outcomes": self.profile.eligibility if self.profile else None,
+                **({"bank_comparison": self.profile.bank.record()} if self.profile and self.profile.bank else {}),
                 "response_rule": ({**self.instructions.trace(), **({"layout": post["layout"]} if post.get("layout") else {})}
                                   if self.instructions else None),
                 **({"response_rule_shadow": post["shadow"]} if post.get("shadow") else {}),
@@ -1162,7 +1171,8 @@ def _remember(prep: "Prepared", user_id: Optional[int]) -> Optional[str]:
         profile={"fields": prof.fields, "other": prof.other, "scenario": prof.scenario},
         shown=shown, seen=list(dict.fromkeys(prof.seen_before + shown)), evaluations=prof.eligibility,
         sources=list(dict.fromkeys(b.path for b in match.top)), state=(prep.state_info or {}).get("state", ""),
-        base_id=prof.base_id, hypothetical=prof.hypothetical)
+        base_id=prof.base_id, hypothetical=prof.hypothetical,
+        **({"scores": prof.bank.record()} if prof.bank is not None else {}))
 
 
 def _start_places(prep: Prepared):

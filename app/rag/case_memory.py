@@ -376,6 +376,15 @@ def _checklist_details(t: str, facts: Dict[str, str], amounts: Dict[str, float])
             facts["max_dpd_6m"] = next(g for g in m.groups() if g)
 
 
+def checklist_details(text: str) -> Dict[str, str]:
+    """The checklist details a message states (salary mode, constitution, enquiries / overdues / DPD in 6 months
+    ...), whatever LOAN_CHECKLIST is: for the bank recommendation's rules case (app/intelligence/bank_case.py)."""
+    t = numwords(spelling.fix(indic_numbers.normalise(text or "")))
+    facts: Dict[str, str] = {}
+    _checklist_details(t, facts, {})
+    return facts
+
+
 def _normalise(key: str, raw: str) -> Optional[Tuple[str, Optional[float]]]:
     """(value as the case shows it, amount) for a detail the router read, or None when it is not a valid one."""
     from app.rag.questionnaire import LOAN_TYPES, case_loan_types

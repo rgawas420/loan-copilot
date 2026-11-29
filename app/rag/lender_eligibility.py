@@ -39,8 +39,18 @@ def _profile_type(employment: str) -> Optional[str]:
     return None
 
 
-def case_from_profile(fields: Dict[str, str]) -> dict:
-    """The chat profile in the rules engine's case keys. Only what the partner gave; nothing is assumed."""
+def case_from_profile(fields: Dict[str, str], text: str = "") -> dict:
+    """The chat profile in the rules engine's case keys. Only what the partner gave; nothing is assumed. With
+    BANK_COMPARE=on, also the details the profile states that the base mapping leaves out (tenure, vintage, turnover,
+    constitution, property / asset value, credit behaviour in the message's words: app/intelligence/bank_case.py)."""
+    from app.intelligence import bank_case
+    if bank_case.is_on():
+        return bank_case.from_profile(fields, text).case
+    return base_case(fields)
+
+
+def base_case(fields: Dict[str, str]) -> dict:
+    """The chat profile's core details in the rules engine's keys (the mapping used with BANK_COMPARE off)."""
     from app.rag.eligibility import num
     kind = _profile_type(fields.get("employment", ""))
     case = {"loan_type": fields.get("loan_type"), "profile": kind, "cibil": fields.get("cibil"),
@@ -59,13 +69,14 @@ def case_from_profile(fields: Dict[str, str]) -> dict:
     return {k: v for k, v in case.items() if v not in (None, "")}
 
 
-def evaluate_lender(fields: Dict[str, str], lender: str) -> dict:
-    """The outcome for one lender (see the module docstring), with the checks behind it."""
+def evaluate_lender(fields: Dict[str, str], lender: str, text: str = "") -> dict:
+    """The outcome for one lender (see the module docstring), with the checks behind it. text: the partner's message,
+    read for details the profile has no field for (BANK_COMPARE=on only)."""
     lt = fields.get("loan_type") or ""
     progs = [p for p in programs_for(lt) if _key(p.lender) == _key(lender)] if lt else []
     if not progs:
         return {"lender": lender, "loan_type": lt, "outcome": NO_POLICY, "label": LABELS[NO_POLICY], "programs": []}
-    case = case_from_profile(fields)
+    case = case_from_profile(fields, text)
     results = [evaluate(p, case) for p in progs]
     best = min(results, key=lambda r: (r["status"] == "Not Suitable",
                                        sum(c["result"] in (DEV, UNKNOWN) for c in r["checks"])))
@@ -88,8 +99,8 @@ def evaluate_lender(fields: Dict[str, str], lender: str) -> dict:
             "programs": [r["program"] for r in results]}
 
 
-def evaluate_all(fields: Dict[str, str], lenders: List[str]) -> List[dict]:
-    return [evaluate_lender(fields, l) for l in dict.fromkeys(lenders)]
+def evaluate_all(fields: Dict[str, str], lenders: List[str], text: str = "") -> List[dict]:
+    return [evaluate_lender(fields, l, text) for l in dict.fromkeys(lenders)]
 
 
 def any_rules(loan_type: str) -> bool:

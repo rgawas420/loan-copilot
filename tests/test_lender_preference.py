@@ -54,7 +54,7 @@ def _loaded(monkeypatch, *programs):
     monkeypatch.setattr(rules, "programs_for", lambda lt: list(programs))
     monkeypatch.setattr(le, "_key", lambda n: n.lower())
     read = le.case_from_profile
-    monkeypatch.setattr(le, "case_from_profile", lambda f: {**read(f), "overdue": "No", "settled": "No"})
+    monkeypatch.setattr(le, "case_from_profile", lambda f, t="": {**read(f), "overdue": "No", "settled": "No"})
 
 
 def _publish(name="PL order", priority=100, types=("Public Bank", "Private Bank", "NBFC"), lenders=(), **conditions):

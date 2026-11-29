@@ -107,6 +107,47 @@ function Table({ head, rows }) {
 
 const pct = (v) => (typeof v === "number" ? `${Math.round(v * 1000) / 10}%` : null);
 
+// "**Approach first: X** (...)": the app's own recommendation lines, bold where the app made them bold.
+function Bold({ text }) {
+  return <>{String(text).split(/(\*\*[^*]+\*\*)/).map((s, i) =>
+    s.startsWith("**") && s.endsWith("**") ? <strong key={i}>{s.slice(2, -2)}</strong> : s)}</>;
+}
+
+// BANK_COMPARE=on (app/intelligence/bank_recommend.py): the Bank Fit Score ranking and comparison, built by the app
+// from lender rules and approved policy facts. Shown as given: nothing here is worked out in the browser.
+function BankComparison({ b }) {
+  const [all, setAll] = useState(false);
+  if (!b?.rows?.length) return null;
+  const shown = all ? b.rows : b.rows.slice(0, b.top || 5);
+  const fit = (r) => (/^\d/.test(r.score) ? `${r.band}, ${r.score.split(" (")[0]}` : r.band);
+  const rows = shown.map((r) => [r.rank, <><strong>{r.lender}</strong>{r.type && <span className="muted"> ({r.type})</span>}</>,
+    <span title={r.score}>{fit(r)}</span>, ...Object.values(r.cells || {}),
+    r.rm === true ? "Yes" : r.rm === false ? "No" : ""]);
+  const withRm = b.rows.some((r) => r.rm !== null && r.rm !== undefined);
+  const whys = shown.filter((r) => r.why || r.conditions);
+  return (
+    <div className="bank-compare">
+      {(b.recommendation || "").split("\n").filter(Boolean).map((l, i) => <p key={i} className={i === 0 ? "res-lead" : ""}><Bold text={l} /></p>)}
+      <p><strong>Lender comparison</strong></p>
+      <Table head={["#", "Lender", "Fit", ...(b.columns || []), ...(withRm ? ["RM in city"] : [])]}
+             rows={withRm ? rows : rows.map((r) => r.slice(0, -1))} />
+      <p className="muted"><em>{b.legend}{b.unstated?.length ? ` Not stated by any lender here: ${b.unstated.join(", ")}.` : ""}
+        {(b.notes || []).map((n) => ` ${n}`)}</em></p>
+      {b.rows.length > (b.top || 5) && (
+        <button type="button" className="linkish" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show the first lenders only" : `Show all ${b.rows.length} lenders`}
+        </button>
+      )}
+      {whys.length > 0 && (
+        <>
+          <p><strong>Why and what to clear:</strong></p>
+          <ul>{whys.map((r) => <li key={r.lender}><strong>{r.lender}:</strong> {r.why && `Meets: ${r.why}. `}{r.conditions && `${r.conditions}.`}</li>)}</ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 // C. Eligibility calculation: the inputs and assumptions the app used, then the result against the request.
 function Eligibility({ r }) {
   const e = r.eligibility_calc || {};
@@ -316,6 +357,8 @@ export default function ResultView({ result: r, isAdmin = false }) {
   for (const ask of r.checklist?.asks || []) if (!missing.includes(ask)) missing.push(ask);
   // the business loans: what a figure still needs (e.g. "the machine's independent valuation")
   for (const m of r.business_figures?.missing || []) { const t = `To work out every figure: ${m}`; if (!missing.includes(t)) missing.push(t); }
+  // BANK_COMPARE=on: the details the lenders' rules could not check, most decisive first
+  for (const m of r.bank_comparison?.missing || []) if (!missing.includes(m)) missing.push(m);
   const lenders = lenderRows(r, concerns);
 
   return (
@@ -358,6 +401,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
       <BusinessFigures b={r.business_figures} />
 
       <h3 className="md-h">Suitable lenders</h3>
+      <BankComparison b={r.bank_comparison} />
       {r.evidence_source === "web_general" ? (
         <>
           <blockquote>

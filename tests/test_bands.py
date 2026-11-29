@@ -27,7 +27,7 @@ def _loaded(monkeypatch, *programs):
     monkeypatch.setattr(le, "programs_for", lambda lt: list(programs))
     monkeypatch.setattr(le, "_key", lambda n: n.lower())
     read = le.case_from_profile                  # chat does not capture these yet (see the test below)
-    monkeypatch.setattr(le, "case_from_profile", lambda f: {**read(f), "overdue": "No", "settled": "No"})
+    monkeypatch.setattr(le, "case_from_profile", lambda f, t="": {**read(f), "overdue": "No", "settled": "No"})
 
 
 def _check(p, case, name):

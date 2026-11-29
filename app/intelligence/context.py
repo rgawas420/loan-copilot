@@ -130,6 +130,19 @@ def chat_intent(data: dict) -> str:
     return POLICY_QUESTION
 
 
+def _with_scores(lenders: List[dict], comparison: Optional[dict]) -> List[dict]:
+    """BANK_COMPARE=on: each lender's Bank Fit Score, band and rank as the answer showed them (no input values)."""
+    if not comparison:
+        return lenders
+    rows = {r["lender"]: r for r in comparison.get("rows") or []}
+    out = [{**l, **({"fit_score": rows[l["lender"]]["score"], "fit_rank": rows[l["lender"]]["rank"]}
+                    if l.get("lender") in rows else {})} for l in lenders]
+    have = {l.get("lender") for l in out}
+    out += [{"lender": n, "band": r["band"], "fit_score": r["score"], "fit_rank": r["rank"]}
+            for n, r in rows.items() if n not in have]
+    return out
+
+
 def _from_chat(data: dict) -> TurnContext:
     case, plan = data.get("case_memory") or {}, ((data.get("retrieval") or {}).get("plan") or {})
     fields = (data.get("profile") or {}).get("fields") or {}
@@ -139,7 +152,8 @@ def _from_chat(data: dict) -> TurnContext:
                        product=fields.get("loan_type") or plan.get("loan_type") or (products[0] if products else ""),
                        case_id=case.get("case"), state=(data.get("state") or {}).get("state") or "",
                        verification=((data.get("state") or {}).get("verification") or {}).get("status") or NOT_ASSESSED,
-                       calculations=_calcs(data.get("calculation")), lenders=_lenders(data.get("lender_outcomes")),
+                       calculations=_calcs(data.get("calculation")),
+                       lenders=_with_scores(_lenders(data.get("lender_outcomes")), data.get("bank_comparison")),
                        rule_versions=_versions(rule, data.get("lender_rule")), resolutions=rule.get("resolutions") or [])
 
 
