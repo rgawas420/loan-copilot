@@ -319,3 +319,15 @@ def test_routes_cost_nothing_and_follow_the_switch(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "voice_assistant", "off")
     assert c.post("/api/voice/speech", json={"text": "x"}).status_code == 404
     assert c.post("/api/voice/readback", json={"text": "x", "question": {}}).status_code == 404
+
+def test_a_spoken_correction_keeps_the_figure_said_last():
+    """"25 lakh nahi, 45 lakh": since Hindi number words are read (MULTILINGUAL), both are figures; the last wins."""
+    q = {"kind": "money", "key": "loan_amount"}
+    for said in ("pachchees lakh nahi, 45 lakh", "not 25 lakh, 45 lakh", "25 lakh sorry 45 lakh", "no, 45 lakh",
+                 "पच्चीस लाख नहीं, 45 lakh"):
+        r = readback(said, q, "Home Loan", "hi")
+        assert r["value"] == "45,00,000" and "45" in r["say"], (said, r)
+    for said, value in (("1 cr 20 lakh", "1,20,00,000"), ("5 lakh 50 thousand", "5,50,000"), ("45 lakh", "45,00,000")):
+        assert readback(said, q, "Home Loan")["value"] == value
+    assert readback("35 nahi 36", {"kind": "age", "key": "age"})["value"] == "36"
+    assert readback("no emi", {"kind": "money", "key": "emi"})["value"] is None

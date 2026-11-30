@@ -279,6 +279,24 @@ _DK = re.compile(r"\b(don'?t know|do not know|not sure|no idea|pata nahi|pata na
 _NOT_CHECKED = re.compile(r"\bnot (been )?checked\b|\bcheck nahi\b", re.I)
 _UNITS = {"age": "years", "years": "years", "months": "months", "months_long": "months", "percent": "percent"}
 UNCLEAR = "I did not catch that. Say it again, or type it."
+# A spoken self-correction: "pachchees lakh nahi, 45 lakh", "not 25, 45 lakh", "25 lakh, sorry, 45 lakh". Since the
+# number parser reads Hindi / Marathi number words (MULTILINGUAL), both figures are numbers and the first one won.
+_CORRECTION = re.compile(r"(?:^|(?<=[\s,.;:!?]))(?:nahi|nahin|nahi\s+nahi|nako|no|not|sorry|i\s+mean|actually|matlab|"
+                         r"नहीं|नही|नाही|नको)(?=$|[\s,.;:!?])", re.I)
+
+
+def _corrected(t: str) -> str:
+    """The figure the partner settled on: the text after the last correction word, when both sides hold a figure;
+    otherwise the text as said ("no EMI", "nahi" alone stay as they were)."""
+    parts = _CORRECTION.split(t)
+    if len(parts) < 2:
+        return t
+    with_figure = [p for p in parts if num(p) is not None]
+    if len(with_figure) == 1 and not parts[0].strip():     # "not 25 lakh, 45 lakh": the figure after the comma
+        with_figure = [p for p in re.split(r"[,;]", with_figure[0]) if num(p) is not None]
+    if len(with_figure) < 2:
+        return t
+    return with_figure[-1].strip(" ,.;:!?")
 
 
 def readback(text: str, question: dict, loan_type: Optional[str] = None, lang: Optional[str] = None) -> dict:
@@ -330,7 +348,7 @@ def _readback(text: str, question: dict, loan_type: Optional[str] = None, lang: 
                 "confirm": True, "problem": None}
     if kind == "date":
         return {"value": t, "say": f"I heard {t}. Correct?", "confirm": True, "problem": None}
-    n = num(t)
+    n = num(_corrected(t))
     if n is None:
         return {"value": None, "say": UNCLEAR, "confirm": False, "problem": "unclear"}
     value = str(int(n)) if float(n).is_integer() else _trim(n)
