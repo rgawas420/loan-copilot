@@ -40,7 +40,7 @@ def _form(case: dict) -> dict:
         k = q["key"]
         kind = qn.kind_of(next(x for x in qn.applicable(case) if x.key == k))
         v = case.get(k)
-        item = {"key": k, "label": q["label"], "kind": kind, "required": q["required"],
+        item = {"key": k, "label": q["label"], "kind": kind, "required": q["required"], "doc": q["type"] == "doc",
                 "needed_for_lenders": k in crit, "options": tflow._labels(q["options"]),
                 "value": orig.get(k, v) if v not in (None, "") else None, "skipped": k in sk,
                 "help": q.get("help"), "placeholder": qn.PLACEHOLDER.get(kind, "")}
@@ -54,7 +54,8 @@ def _form(case: dict) -> dict:
     return {"sections": sections, "ready": ready, "message": msg, "missing_required": missing_req,
             "missing_for_lenders": [{"key": k, "label": qn.label_of(k)} for k in qn.missing_critical(case)],
             "answered": sum(1 for q in qs if case.get(q["key"]) not in (None, "")), "total": len(qs),
-            "template": {"title": t.get("title"), "version": (case.get("_template") or {}).get("version")}}
+            "template": {"title": t.get("title"), "version": (case.get("_template") or {}).get("version")},
+            "case_ref": (case.get("_template") or {}).get("ref")}     # the case's documents (stage 6)
 
 
 def _require_template(case: dict) -> dict:

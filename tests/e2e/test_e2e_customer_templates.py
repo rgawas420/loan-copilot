@@ -87,7 +87,7 @@ def test_admin_edits_publishes_previews_and_compares(qt_env, qt_page):
     expect(page.get_by_text("Label changed")).to_be_visible()
     page.screenshot(path=str(SHOTS / "4-versions.png"), full_page=True)
     # the library: info-only vs calculations
-    page.get_by_role("button", name="← Templates").click()
+    page.get_by_role("button", name="â† Templates").click()
     page.get_by_role("tab", name="Question library").click()
     expect(page.get_by_role("heading", name=re.compile("Question library"))).to_be_visible()
     page.screenshot(path=str(SHOTS / "5-library.png"))
@@ -158,6 +158,51 @@ def test_partner_fills_the_form_saves_a_draft_and_resumes(qt_env, qt_page, schem
     page.get_by_role("button", name="Save and close").click()
     expect(page.get_by_role("button", name="Find suitable banks")).to_be_visible(timeout=30_000)
     page.screenshot(path=str(SHOTS / f"form-{scheme}-ready.png"))
+
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def test_documents_uploaded_by_a_partner_are_verified_by_an_admin(qt_env, qt_page):
+    partner = qt_page(viewport=(390, 844))
+    sign_in(partner, qt_env.account("Doc Partner"))
+    partner.get_by_role("button", name="Personal Loan", exact=True).click()
+    partner.get_by_role("button", name="Fill the form").click()
+    drawer = partner.locator(".cf-drawer")
+    expect(drawer.locator(".cf-section").first).to_be_visible()             # the form has loaded
+    drawer.locator("details").evaluate_all("els => els.forEach(e => { e.open = true; })")
+    pan = drawer.locator(".cf-field", has=partner.get_by_label("PAN", exact=True))
+    pan.get_by_label("Upload PAN").set_input_files(files=[{"name": "pan-card.pdf", "mimeType": "application/pdf",
+                                                           "buffer": PDF}])
+    expect(pan.get_by_text("Waiting for verification")).to_be_visible()
+    expect(pan.get_by_label("PAN", exact=True)).to_have_value("Available")          # uploaded: marked available
+    partner.screenshot(path=str(SHOTS / "7-doc-uploaded.png"))
+    partner.get_by_role("button", name="Save draft").click()
+
+    admin = qt_page()
+    sign_in(admin, ADMIN, PASSWORD)
+    admin.goto("/#/admin/documents")
+    row = admin.locator("tr", has_text="pan-card.pdf")
+    expect(row).to_be_visible(timeout=30_000)
+    row.get_by_role("button", name="Reject").click()
+    row.get_by_label("Reason for rejecting").fill("Photo is blurred")
+    row.get_by_role("button", name="Reject").click()
+    admin.get_by_label("Status").select_option("rejected")
+    expect(admin.locator("tr", has_text="pan-card.pdf").get_by_text("Photo is blurred")).to_be_visible()
+    admin.screenshot(path=str(SHOTS / "8-doc-queue.png"), full_page=True)
+
+    partner.get_by_role("button", name="Close").click()
+    partner.get_by_role("button", name="Fill the form").click()
+    drawer = partner.locator(".cf-drawer")
+    expect(drawer.locator(".cf-section").first).to_be_visible()             # the form has loaded
+    drawer.locator("details").evaluate_all("els => els.forEach(e => { e.open = true; })")
+    pan = drawer.locator(".cf-field", has=partner.get_by_label("PAN", exact=True))
+    expect(pan.get_by_text("Rejected")).to_be_visible()
+    expect(pan.get_by_text("Photo is blurred")).to_be_visible()
+
+    admin.locator("tr", has_text="pan-card.pdf").get_by_role("button", name="Verify").click()
+    admin.get_by_label("Status").select_option("verified")
+    expect(admin.locator("tr", has_text="pan-card.pdf")).to_be_visible()
 
 
 TYPED = {"Customer Name": "Rahul Test", "Mobile Number": "9876500000", "Customer Age": "34", "PIN Code": "411001",

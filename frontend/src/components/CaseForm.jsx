@@ -10,7 +10,31 @@ import { t as tr } from "../i18n.js";
 const SKIP = "Skip";
 const show = (v) => (Array.isArray(v) ? v.join(", ") : v ?? "");
 
-function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highlighted }) {
+const DOC_TONE = { pending: "warn", verified: "ok", rejected: "off" };
+
+// A document row's uploads: status (an upload is never "verified" until an admin says so), open, remove.
+function DocFiles({ q, docs, onUpload, onRemove, busy }) {
+  const input = useRef(null);
+  return (
+    <div className="cf-docs">
+      {docs.map((d) => (
+        <div key={d.id} className="cf-doc">
+          <a href={api.caseDocUrl(d.id)} target="_blank" rel="noopener noreferrer" className="small">{d.name}</a>
+          <span className={`tag ${DOC_TONE[d.status] || ""}`}>{tr(d.status_label)}</span>
+          {d.status === "rejected" && d.rejection_reason && <span className="small err">{d.rejection_reason}</span>}
+          {d.status !== "verified" && <button type="button" className="link small" disabled={busy} onClick={() => onRemove(d)}>{tr("Remove")}</button>}
+        </div>
+      ))}
+      <input ref={input} type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.csv"
+             aria-label={`${tr("Upload")} ${q.label}`}
+             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onUpload(f); }} />
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => input.current?.click()}>
+        {docs.length ? tr("Upload another") : tr("Upload")}</button>
+    </div>
+  );
+}
+
+function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highlighted, docs, onUpload, onRemove, docBusy }) {
   const id = `cf-${q.key}`;
   const empty = value === undefined || value === null || value === "";
   let input;
@@ -18,7 +42,7 @@ function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highl
     const vals = String(value || "").split(",").map((s) => s.trim()).filter(Boolean);
     input = (
       <div className="cf-ticks" role="group" aria-labelledby={`${id}-l`}>
-        {q.options.map((o) => (
+        {q.options.map((o, i) => (
           <label key={o} className="check small"><input type="checkbox" checked={vals.includes(o)}
             onChange={(e) => onChange((e.target.checked ? [...vals, o] : vals.filter((x) => x !== o)).join(", "))} /> {o}</label>
         ))}
@@ -50,6 +74,7 @@ function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highl
           <button type="button" className="link small" onClick={() => onChange(SKIP)}>{q.skipped && empty ? tr("Skipped") : tr("Skip")}</button>
         )}
       </div>
+      {q.doc && docs && <DocFiles q={q} docs={docs} onUpload={onUpload} onRemove={onRemove} busy={docBusy} />}
       {error && <span className="err small" role="alert">{error}</span>}
       {confirm && (
         <label className="check small cf-confirm"><input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
@@ -70,10 +95,27 @@ export default function CaseForm({ caseData, highlight = [], onSaved, onClose })
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [docs, setDocs] = useState([]);              // this case's uploads (stage 6)
+  const [docBusy, setDocBusy] = useState(false);
   const body = useRef(null);
+  const ref = form?.case_ref;
   useEffect(() => {
     api.caseForm(caseData).then((r) => { setForm(r.form); setKase(r.case); }).catch((e) => setErr(e.message));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ref) api.caseDocs(ref).then((r) => setDocs(r.documents)).catch(() => {}); }, [ref]);
+  async function upload(q, file) {
+    setDocBusy(true); setErr("");
+    try {
+      const d = await api.caseDocUpload(ref, q.key, file);
+      setDocs((x) => [...x, d]);
+      if (valueOf(q) !== "Available") setEdits((e) => ({ ...e, [q.key]: "Available" }));   // uploaded: it is available
+    } catch (e) { setErr(e.message); } finally { setDocBusy(false); }
+  }
+  async function removeDoc(d) {
+    setDocBusy(true); setErr("");
+    try { await api.caseDocRemove(d.id); setDocs((x) => x.filter((y) => y.id !== d.id)); }
+    catch (e) { setErr(e.message); } finally { setDocBusy(false); }
+  }
   useEffect(() => {
     const esc = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -142,6 +184,8 @@ export default function CaseForm({ caseData, highlight = [], onSaved, onClose })
               const req = s.questions.filter((q) => q.required), opt = s.questions.filter((q) => !q.required);
               const field = (q) => (
                 <Field key={q.key} q={q} value={valueOf(q)} error={errors[q.key]} confirm={confirms[q.key]} highlighted={hl.has(q.key)}
+                       docs={ref ? docs.filter((d) => d.doc_key === q.key) : null} docBusy={docBusy}
+                       onUpload={(f) => upload(q, f)} onRemove={removeDoc}
                        confirmed={confirmed.includes(q.key)}
                        onConfirm={(on) => setConfirmed((c) => (on ? [...c, q.key] : c.filter((k) => k !== q.key)))}
                        onChange={(v) => setEdits((e) => ({ ...e, [q.key]: v }))} />);

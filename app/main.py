@@ -48,6 +48,9 @@ recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
 from app.services import question_templates  # noqa: E402
 question_templates.init_db()          # customer input templates (9PAISA.pdf); seeds version 1 once
+from app.services import case_documents  # noqa: E402
+case_documents.init_db()              # loan case documents admins verify
+case_documents.sweep()                # past their retention
 from app.services import multilingual  # noqa: E402
 multilingual.init_db()                # the account's language preference and each chat's language
 from app.services import institutions  # noqa: E402
@@ -166,6 +169,8 @@ from app.api.qtemplates_admin import router as qtemplates_admin_router  # noqa: 
 app.include_router(qtemplates_admin_router)        # Admin > Customer input templates
 from app.api.qtemplates_form import router as qtemplates_form_router  # noqa: E402
 app.include_router(qtemplates_form_router)         # New Chat: "Fill the form"
+from app.api.case_documents_api import router as case_documents_router  # noqa: E402
+app.include_router(case_documents_router)          # a case's documents: upload, admin verification
 app.include_router(ads_router)
 app.include_router(byok_router)
 app.include_router(doc_chat_router)

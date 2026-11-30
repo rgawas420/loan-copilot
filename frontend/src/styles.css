@@ -916,6 +916,11 @@ h1,h2,h3,h4{line-height:1.3}
 .cf-row dt{color:var(--muted)}
 .cf-row dd{margin:0;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .cf-review section{margin:12px 0}
+.cf-docs{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.cf-doc{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cf-docs .btn{align-self:flex-start}
+.dv-reject{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dv-reject input{flex:1 1 160px;min-width:0;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:.86rem}
 /* customer input templates (CustomerTemplates.jsx) */
 .qt-section{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:12px 0;background:var(--bg)}
 .qt-section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

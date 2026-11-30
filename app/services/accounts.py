@@ -259,6 +259,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         byok.forget_user(user_id)                                   # own API keys: overwritten, then removed
         from app.services import support
         support.forget_user(user_id)                                # support conversations and their files
+        from app.services import case_documents
+        case_documents.forget_user(user_id)                         # loan case documents (KYC, statements)
         from app.services import answer_log
         answer_log.forget_user(user_id)                             # monitored answers and notice acknowledgements
         from app.services import loan_cases

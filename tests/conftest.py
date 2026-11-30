@@ -31,7 +31,8 @@ os.environ.update({
     "ADMIN_API_KEY": "test-admin-key", "WARMUP": "false", "RATE_LIMIT_PER_MIN": "1000", "AUTH_RATE_LIMIT_PER_MIN": "1000",
     "AUDIT_DB": str(_tmp / "audit.db"), "POLICY_DIR": str(_tmp / "policies"), "KB_DIR": str(_fixtures / "sample_kb"),
     "UPLOAD_DIR": str(_tmp / "uploads"), "ATTACHMENT_DIR": str(_tmp / "attachments"),
-    "SUPPORT_DIR": str(_tmp / "support"),
+    "SUPPORT_DIR": str(_tmp / "support"), "CASE_DOCUMENTS_DIR": str(_tmp / "case_documents"),
+    "QUESTION_TEMPLATES": "off",       # the templates' own tests switch it on; never the developer's .env value
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
     "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
     "BILLING_ENABLED": "true",

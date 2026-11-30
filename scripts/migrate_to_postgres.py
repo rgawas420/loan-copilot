@@ -43,6 +43,8 @@ def create_main_schema(url: str):
                    rule_store, report_blueprints, report_assumptions, multilingual):
         module.init_db()
     question_templates.init_db(seed=False)       # the tables only: the copy brings the stored templates over
+    from app.services import case_documents
+    case_documents.init_db()
 
 
 def create_doc_chat_schema(url: str):

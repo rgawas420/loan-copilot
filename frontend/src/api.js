@@ -46,6 +46,19 @@ export const api = {
   caseForm: (caseData) => request("/api/questionnaire/form", { body: { case: caseData, language: screenLanguage() } }),
   caseFormSave: (caseData, answers, confirm = []) =>
     request("/api/questionnaire/form/save", { body: { case: caseData, answers, confirm, language: screenLanguage() } }),
+  // a case's documents (stage 6): partners upload per row; admins verify
+  caseDocs: (caseRef) => request(`/api/case-documents?case_ref=${encodeURIComponent(caseRef)}`),
+  caseDocUpload: (caseRef, docKey, file, conversationId) => {
+    const fd = new FormData();
+    fd.append("file", file); fd.append("case_ref", caseRef); fd.append("doc_key", docKey);
+    if (conversationId) fd.append("conversation_id", conversationId);
+    return request("/api/case-documents", { body: fd });
+  },
+  caseDocRemove: (id) => request(`/api/case-documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  caseDocUrl: (id) => `/api/case-documents/${encodeURIComponent(id)}/file`,
+  adminCaseDocs: (status = "pending") => request(`/api/admin/case-documents?status=${encodeURIComponent(status)}`),
+  adminCaseDocReview: (id, status, reason = "") =>
+    request(`/api/admin/case-documents/${encodeURIComponent(id)}/review`, { body: { status, reason } }),
   // a chat loan case's details into the case sheet (the questionnaire checks them; existing answers are kept)
   caseToSheet: (conversationId, caseId, caseData) =>
     request(`/api/conversations/${encodeURIComponent(conversationId)}/cases/${encodeURIComponent(caseId)}/to-sheet`,

@@ -81,6 +81,11 @@ def owner(monkeypatch):
     r = c.post("/api/case/save", json={"case": {"loan_type": "LAP", "name": MARK}})
     assert r.status_code == 200, r.text
     ids["case"] = r.json()["case_id"]
+    ids["doc_ref"] = uuid.uuid4().hex                   # a loan case's uploaded document (KYC, statements)
+    r = c.post("/api/case-documents", data={"case_ref": ids["doc_ref"], "doc_key": "doc_pan"},
+               files={"file": ("pan.pdf", io.BytesIO(b"%PDF-1.4\n" + MARK.encode() + b"\n%%EOF\n"), "application/pdf")})
+    assert r.status_code == 200, r.text
+    ids["doc"] = r.json()["id"]
     return c, ids
 
 
@@ -88,7 +93,7 @@ def _fill(path: str, ids: dict) -> str:
     support = path.startswith("/api/support/")
     values = {"cid": ids["scid"] if support else ids["conv"], "aid": ids["satt"] if support else ids["att"],
               "sid": ids["sid"], "fid": ids["fid"], "mid": "1", "case_id": ids["case"], "member_id": ids["user_id"],
-              "invoice_id": "1"}
+              "invoice_id": "1", "did": ids["doc"]}
     for k, v in values.items():
         path = path.replace("{" + k + "}", str(v))
     return path
@@ -99,7 +104,7 @@ ID_ROUTES = [(m, p) for m, p, g in ROUTES if not g and "{" in p and p not in SKI
 
 def test_every_id_route_is_checked():
     """Every id in a user route is one the owner fixture can fill: a new kind of id needs a record here."""
-    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k"}
+    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k", "doc": "d"}
     assert [p for m, p in ID_ROUTES if "{" in _fill(p, o)] == []
     assert len(ID_ROUTES) >= 30
 
@@ -129,6 +134,8 @@ def test_another_users_record_is_refused(owner, method, path):
     sc = oc.get(f"/api/support/conversations/{ids['scid']}")
     assert sc.status_code == 200 and "HACKED" not in sc.text
     assert oc.get(f"/api/support/attachments/{ids['satt']}/download").status_code == 200
+    docs = oc.get(f"/api/case-documents?case_ref={ids['doc_ref']}").json()["documents"]
+    assert [d["id"] for d in docs] == [ids["doc"]] and oc.get(f"/api/case-documents/{ids['doc']}/file").status_code == 200
 
 
 def test_a_saved_case_needs_its_token():

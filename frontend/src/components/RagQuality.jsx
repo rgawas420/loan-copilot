@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { LOAN_TYPES } from "../format.js";
 import Markdown from "./Markdown.jsx";
@@ -601,8 +601,12 @@ function FeedbackQueue({ meta, deskLinks }) {
   const can = !!meta?.can_review;
   const query = { ...filters, limit: PAGE, offset };
   const key = JSON.stringify(query);
-  const load = useCallback(() => api.ragFeedback(JSON.parse(key)).then((d) => { setData(d); setError(""); })
-    .catch((e) => setError(e.message)), [key]);
+  const latest = useRef(0);       // typing in the search sends a request per key: only the newest fills the list
+  const load = useCallback(() => {
+    const n = ++latest.current;
+    return api.ragFeedback(JSON.parse(key)).then((d) => { if (n === latest.current) { setData(d); setError(""); } })
+      .catch((e) => { if (n === latest.current) setError(e.message); });
+  }, [key]);
   useEffect(() => { load(); }, [load]);
   const set = (k) => (e) => { setOffset(0); setSel([]); setFilters((f) => ({ ...f, [k]: e.target.type === "checkbox" ? (e.target.checked ? "true" : "") : e.target.value })); };
   const quick = (patch) => { setOffset(0); setSel([]); setFilters({ ...EMPTY_FILTERS, ...patch }); };

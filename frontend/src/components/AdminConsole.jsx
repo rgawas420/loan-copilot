@@ -5,6 +5,7 @@ import AdminPage from "./AdminPage.jsx";
 import KnowledgeBase from "./KnowledgeBase.jsx";
 import RagQuality from "./RagQuality.jsx";
 import CustomerTemplates from "./CustomerTemplates.jsx";
+import DocumentVerification from "./DocumentVerification.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
@@ -30,6 +31,7 @@ const GROUPS = [
   ] },
   { label: "Loan management", tabs: [
     { id: "templates", label: "Customer input templates", icon: "sheet", desc: "Loan-wise questions partners answer in New Chat (9PAISA templates): wording, order, conditions, versions." },
+    { id: "documents", label: "Document verification", icon: "check", desc: "Case documents partners uploaded: open, verify or reject with a reason." },
   ] },
   { label: "Content", tabs: [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
@@ -483,6 +485,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "rag" && <RagQuality initial={feedbackDue > 0 ? "feedback" : "test"} />}
               {tab === "data" && <DataQuality />}
               {tab === "templates" && <CustomerTemplates />}
+              {tab === "documents" && <DocumentVerification />}
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}

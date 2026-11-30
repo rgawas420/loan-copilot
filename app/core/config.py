@@ -230,6 +230,9 @@ class Settings(BaseSettings):
     # Editable customer input templates from 9PAISA.pdf (app/rag/qtemplates, app/services/question_templates.py,
     # CUSTOMER_TEMPLATES_PROMPT.md): off = New Chat exactly as before; on = the templates drive New Chat.
     question_templates: str = "off"
+    # A case's uploaded documents (app/services/case_documents.py): admins verify them; kept this long after upload
+    case_documents_dir: Path = BASE_DIR / "var" / "case_documents"
+    case_documents_retention_days: int = 180
     feedback_sla_hours: str = "urgent:4,high:24,normal:72,low:168"
     feedback_notify: str = "off"
     # Document Chat (app/services/doc_chat_store.py): temporary by default, retained only by the user's choice
