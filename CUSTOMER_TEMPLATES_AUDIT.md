@@ -737,5 +737,36 @@ Part 3 adds about 13 document rows. Part 1 asks every customer about 14 (A) plus
 | 9 | **Changed options.** Should the employer category, salary mode and employer type use the PDF options on screen, with the engine values stored underneath (as in section 5 item 1)? | yes / change the engine values | **yes** |
 | 10 | **Old flow removal.** When should the old question code be removed: after N weeks of `on` in production? | 2 weeks / 4 weeks / owner says | **owner says** |
 
-Once these are answered, stage 1 builds the tables, the condition evaluator, the seed (this audit as data), the key
-map, and the coverage and engine tests.
+### Answers (2026-11-30)
+
+| # | Decision |
+|---|---|
+| 1 | **Partial draft.** The assessment runs once the engine minimum is answered; the rest shows as Missing (owner) |
+| 2 | **Required first, optional folded** under "More details" (owner) |
+| 3 | Admin-added questions are **information only** until code reads them (recommendation, not objected to) |
+| 4 | **AND / OR with one nesting level** on screen, JSON for deeper conditions (recommendation) |
+| 5 | **Admins only** verify or reject documents (owner) |
+| 6 | **"Other"** asks Part 1 only (recommendation) |
+| 7 | Golden run: **ask again before `on`** (it has a cost) |
+| 8 | **Drop the engine gaps** (owner). Ask exactly the PDF. The lender checks that read `overdue`, `settled`, `enquiries_6m`, `salary_credits`, `card_dues`, `income_method`, Home Loan `legal_cat`, and the PL card / app-loan BT become **"not verified"** in the assessment. They are never assumed to pass. A partner who types such a fact in free text still has it read. The Professional **term loan** path goes too: the PDF has OD and Equipment only. `urgency` is dropped |
+| 9 | **PDF options on screen, engine values stored** (recommendation) |
+| 10 | Old code removal: **the owner says when** |
+
+Consequence of decision 8 for stage 1:
+- The engine test changes from "every engine key is reachable" to "every engine key is either reachable or on the
+  accepted-gap list (section 3)".
+- The rules engine must report an unanswered key as **not verified**, never as pass. The stage-1 tests check this
+  for each gap key.
+
+**Checked in the code (2026-11-30).** `rules.py` already reports each gap key as UNKNOWN ("Not known yet …")
+when it is missing:
+- `_yes_no_check` for `overdue` / `settled`;
+- `_count_check` for `enquiries_6m`;
+- `_min_check` for `salary_credits`;
+- `_list_check` for `income_method`;
+- the FOIR card-dues branch.
+`case_flags.py` raises a red flag only on a "Yes" or on a count, so a missing answer raises no flag. **No engine
+change is needed.** The stage-1 tests pin this behaviour.
+
+Also, `rules.py` (line 547) already reads `gross_salary` for lenders whose FOIR is on gross salary. The PDF's
+"Monthly Gross Salary" uses that key, so this check becomes answerable.
