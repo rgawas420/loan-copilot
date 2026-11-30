@@ -125,13 +125,27 @@ def _ui_rules(lang: str):
     return exact, tuple(templates), tuple((_pattern(en), out) for en, out in fragments)
 
 
+def _template_words(lang: str) -> Dict[str, str]:
+    """Admin Hindi / Marathi wording of the customer input templates (QUESTION_TEMPLATES=on), else nothing."""
+    try:
+        from app.rag.qtemplates import flow
+        if not flow.is_on():
+            return {}
+        return flow.translations().get(lang.split("-")[0], {}) if "-" not in lang else {}
+    except Exception:
+        return {}
+
+
 def ui(text: Optional[str], lang: Optional[str]) -> Optional[str]:
     """One piece of questionnaire text in lang: the whole string, a whole message with values, or (a message built
     from pieces) its longer pieces. English when the catalogue has no form for it."""
     if not text or lang not in LANGS:
         return text
-    exact, templates, fragments = _ui_rules(lang)
     s = text.strip()
+    admin = _template_words(lang)                         # the admins' wording for the 9PAISA templates wins
+    if s in admin:
+        return admin[s]
+    exact, templates, fragments = _ui_rules(lang)
     if s in exact:
         return exact[s]
     for rx, out, en in templates:
@@ -191,7 +205,11 @@ def option_english(value: str, options: Optional[List[str]] = None) -> Optional[
     """The English option a typed label means ("स्वयंरोजगार व्यवसाय" -> "Self-Employed Business"): among the offered
     options when given; None when none fits, or when two offered options share the label."""
     from app.rag.indic_words import _key
-    found = _option_words().get(_key(value or ""), [])
+    found = list(_option_words().get(_key(value or ""), []))
+    for lang in LANGS:                                      # an admin's template option wording, typed back
+        for en, t in _template_words(lang).items():
+            if _key(t) == _key(value or "") and en not in found:
+                found.append(en)
     if options is not None:
         flat = {o.lower().replace("-", " ") for o in options}
         found = [f for f in found if f.lower().replace("-", " ") in flat]

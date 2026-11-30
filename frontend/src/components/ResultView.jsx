@@ -338,7 +338,7 @@ export function resultSpeechText(r) {
                ...others.map((a) => `| ${a.lender} | ${statusLabel(a.status)} |`), "");
   }
   if (r.red_flags?.length) lines.push("### Red flags", ...r.red_flags.map((x) => `- ${x}`));
-  const missing = (r.missing_fields || []).map(label);
+  const missing = [...(r.missing_fields || []).map(label), ...(r.case_gaps?.unanswered || [])];
   if (missing.length) lines.push("### Missing information", ...missing.slice(0, 5).map((x) => `- ${x}`));
   lines.push("", "Indicative only. Not a sanction. The lender makes the final decision.");
   return lines.join("\n");
@@ -359,6 +359,8 @@ export default function ResultView({ result: r, isAdmin = false }) {
   for (const m of r.business_figures?.missing || []) { const t = `To work out every figure: ${m}`; if (!missing.includes(t)) missing.push(t); }
   // BANK_COMPARE=on: the details the lenders' rules could not check, most decisive first
   for (const m of r.bank_comparison?.missing || []) if (!missing.includes(m)) missing.push(m);
+  // QUESTION_TEMPLATES=on: required questions a partial case left unanswered (9PAISA Part 4 section 6)
+  for (const m of r.case_gaps?.unanswered || []) { const t = `Not answered yet: ${m}`; if (!missing.includes(t)) missing.push(t); }
   const lenders = lenderRows(r, concerns);
 
   return (

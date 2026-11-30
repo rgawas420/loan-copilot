@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 OUT = ROOT / "app" / "assets" / "language" / "questions.json"
 MODULES = ["app/rag/questionnaire.py", "app/rag/car_intake.py", "app/rag/business_intake.py",
            "app/rag/category_flow.py", "app/rag/checklist_flow.py", "app/rag/question_spec.py",
-           "app/rag/checklist.py"]
+           "app/rag/checklist.py",
+           "app/rag/qtemplates/seed.py", "app/api/qtemplates_form.py"]   # the 9PAISA templates (CUSTOMER_TEMPLATES)
 LANGS = ("hi", "hi-latn", "mr", "mr-latn")
 DEVA = re.compile(r"[ऀ-ॿ]")
 # not partner-facing: log lines, keys, regexes, file names

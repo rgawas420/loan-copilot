@@ -58,6 +58,35 @@ def _form(case: dict) -> dict:
             "case_ref": (case.get("_template") or {}).get("ref")}     # the case's documents (stage 6)
 
 
+def _localised(form: dict, lang: Optional[str]) -> dict:
+    """The form in the partner's language (MULTILINGUAL): labels, help, section titles and the shown option words.
+    Keys, option values and answers never change; option_labels sit beside the options, as in the chat."""
+    if not lang:
+        return form
+    from app.rag import localise
+    out = dict(form)
+    out["sections"] = []
+    for s in form["sections"]:
+        qs = []
+        for q in s["questions"]:
+            q = {**q, "label": localise.ui(q["label"], lang), "help": localise.ui(q.get("help"), lang),
+                 "placeholder": localise.ui(q.get("placeholder"), lang)}
+            if q.get("options"):
+                q["option_labels"] = [localise.ui(o, lang) for o in q["options"]]
+            qs.append(q)
+        out["sections"].append({**s, "title": localise.ui(s["title"], lang), "questions": qs})
+    for k in ("missing_required", "missing_for_lenders"):
+        out[k] = [{**m, "label": localise.ui(m["label"], lang)} for m in form[k]]
+    out["message"] = localise.ui(form.get("message"), lang)
+    out["language"] = lang
+    return out
+
+
+def _lang(user, requested: Optional[str]) -> Optional[str]:
+    from app.api.routes import _ui_language
+    return _ui_language(user, requested)
+
+
 def _require_template(case: dict) -> dict:
     from app.rag import questionnaire as qn
     from app.rag.qtemplates import flow as tflow
@@ -71,7 +100,7 @@ def _require_template(case: dict) -> dict:
 @router.post("")
 def form(body: FormIn, user=Depends(optional_user)):
     case = _require_template(body.case)
-    return {"case": case, "form": _form(case)}
+    return {"case": case, "form": _localised(_form(case), _lang(user, body.language))}
 
 
 @router.post("/save")
@@ -111,6 +140,10 @@ def form_save(body: FormSaveIn, user=Depends(optional_user)):
             done.append(key)
     for key in pending:                                     # no longer asked for this case (a branch changed)
         errors.setdefault(key, "This question does not apply to this case any more.")
-    payload = qn.next_payload(case)
-    return {"case": case, "form": _form(case), "saved": done, "errors": errors, "confirm": confirm,
+    from app.rag import localise
+    lang = _lang(user, body.language)
+    payload = localise.ui_payload(qn.next_payload(case), lang)
+    return {"case": case, "form": _localised(_form(case), lang), "saved": done,
+            "errors": {k: localise.ui(v, lang) for k, v in errors.items()},
+            "confirm": {k: localise.ui(v, lang) for k, v in confirm.items()},
             **{k: payload[k] for k in ("question", "answered", "total", "ready", "message", "summary")}}

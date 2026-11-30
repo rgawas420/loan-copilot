@@ -148,6 +148,30 @@ def for_loan_type(loan_type: str) -> Optional[dict]:
     return version(r["category"]) if r else None
 
 
+def translations_index() -> Dict[str, Dict[str, str]]:
+    """{lang: {English text: translated text}} from the admins' Hindi / Marathi wording (Question library): each
+    question's label and help, and its options in order. Read by app/rag/localise.py before the app's own catalogue,
+    so an admin's wording wins. Template overrides of a label are translated through the library's own label only."""
+    out: Dict[str, Dict[str, str]] = {"hi": {}, "mr": {}}
+    lib = library()
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM qt_translations").fetchall()
+    for r in rows:
+        q = lib.get(r["key"])
+        if not q or r["lang"] not in out:
+            continue
+        m = out[r["lang"]]
+        if r["label"]:
+            m[q["label"].strip()] = r["label"]
+        if r["help"] and q.get("help"):
+            m[q["help"].strip()] = r["help"]
+        labels = json.loads(r["option_labels"]) if r["option_labels"] else []
+        for o, t in zip(q.get("options") or [], labels):
+            if t:
+                m.setdefault(o["label"].strip(), t)
+    return out
+
+
 def record_answer(case_ref: str, user_id: Optional[int], key: str, old, new, original=None, source: str = "form"):
     """One line of a case's answer history. Personal keys are stored masked (the case itself keeps the value)."""
     lib = library()

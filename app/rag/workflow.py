@@ -442,6 +442,13 @@ def _finish(result: dict, case: dict) -> dict:
         bank = bank_recommend.for_questionnaire(case)
         if bank is not None:
             out["bank_comparison"] = bank
+        from app.rag.qtemplates import flow as tflow  # QUESTION_TEMPLATES=on: 9PAISA Part 4 sections 6 and 12
+        g = tflow.gaps(case)
+        if g is not None:
+            out["case_gaps"] = g
+            steps = tflow.next_steps(g)
+            if steps:
+                out["next_steps"] = list(out.get("next_steps") or []) + steps
         from app.rag import business_figures         # the four business loans (NEW_LOAN_TYPES=on)
         figs = business_figures.figures(case)
         if figs is not None:

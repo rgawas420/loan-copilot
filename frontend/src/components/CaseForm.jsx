@@ -44,7 +44,7 @@ function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highl
       <div className="cf-ticks" role="group" aria-labelledby={`${id}-l`}>
         {q.options.map((o, i) => (
           <label key={o} className="check small"><input type="checkbox" checked={vals.includes(o)}
-            onChange={(e) => onChange((e.target.checked ? [...vals, o] : vals.filter((x) => x !== o)).join(", "))} /> {o}</label>
+            onChange={(e) => onChange((e.target.checked ? [...vals, o] : vals.filter((x) => x !== o)).join(", "))} /> {q.option_labels?.[i] || o}</label>
         ))}
       </div>
     );
@@ -53,7 +53,7 @@ function Field({ q, value, onChange, error, confirm, onConfirm, confirmed, highl
       <select id={id} aria-label={q.label} aria-required={q.required || undefined} value={empty ? "" : value}
               onChange={(e) => onChange(e.target.value)}>
         <option value="">{tr("Choose…")}</option>
-        {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        {q.options.map((o, i) => <option key={o} value={o}>{q.option_labels?.[i] || o}</option>)}
       </select>
     );
   } else {

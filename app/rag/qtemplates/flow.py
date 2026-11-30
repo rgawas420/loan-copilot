@@ -43,6 +43,15 @@ def clear_cache():
     _cache.clear()
 
 
+def translations() -> Dict[str, Dict[str, str]]:
+    """The admins' Hindi / Marathi wording for the templates (cached like the library; cleared on every save)."""
+    from app.services import question_templates
+    try:
+        return _cached(("translations",), question_templates.translations_index)
+    except Exception:
+        return {}
+
+
 def library() -> Dict[str, dict]:
     from app.services import question_templates
     return _cached(("library",), question_templates.library)
@@ -195,6 +204,38 @@ def shown_value(case: dict, key: str) -> str:
     orig = (case.get("_original") or {}).get(key)
     v = orig if orig not in (None, "") else case.get(key)
     return ", ".join(map(str, v)) if isinstance(v, list) else str(v)
+
+
+def gaps(case: dict) -> Optional[dict]:
+    """9PAISA.pdf Part 4 sections 6 and 12 for a template case (code only): the required questions still unanswered
+    (decision 1 lets a partial case be assessed) and the document rows: not available, not answered yet, available.
+    None when the case is not on a template."""
+    if not applies(case):
+        return None
+    qs = _applicable(case)
+    sk = skipped(case)
+    unanswered = [q["label"] for q in qs if q["required"] and _blank(case.get(q["key"]))]
+    docs = [q for q in qs if q["type"] == "doc"]
+    return {"unanswered": unanswered,
+            "documents_not_available": [q["label"] for q in docs if case.get(q["key"]) == "Not available"],
+            "documents_not_answered": [q["label"] for q in docs if _blank(case.get(q["key"])) and q["key"] not in sk],
+            "documents_available": [q["label"] for q in docs if case.get(q["key"]) == "Available"],
+            "optional_skipped": len([k for k in sk if find(case, k)])}
+
+
+def next_steps(g: dict) -> List[str]:
+    """Plain next steps from gaps() (Part 4 section 12), added after the engine's own."""
+    out = []
+    if g["unanswered"]:
+        out.append("Answer before approaching lenders: " + ", ".join(g["unanswered"][:8]) +
+                   (f" and {len(g['unanswered']) - 8} more" if len(g["unanswered"]) > 8 else "") + ".")
+    if g["documents_not_available"]:
+        out.append("Arrange these documents (marked not available): " + ", ".join(g["documents_not_available"]) + ".")
+    if g["documents_not_answered"]:
+        out.append("Confirm whether these documents are available: " + ", ".join(g["documents_not_answered"][:8]) +
+                   (f" and {len(g['documents_not_answered']) - 8} more" if len(g["documents_not_answered"]) > 8 else "")
+                   + ".")
+    return out
 
 
 def record(case: dict, key: str, old, new, original=None, source: str = "answer"):
