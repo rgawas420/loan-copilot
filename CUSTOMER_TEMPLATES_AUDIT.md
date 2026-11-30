@@ -698,6 +698,34 @@ Part 3 adds about 13 document rows. Part 1 asks every customer about 14 (A) plus
 
 ---
 
+### Measured in stage 1 (2026-11-30)
+
+The stage-1 walker answers every path through each template: every option of every branch question. The counts
+include Part 1 and the Part 3 documents.
+
+| Template | Paths | Questions on a path | Of which required |
+|---|---|---|---|
+| Personal Loan | 10 | 42–48 | 18–20 |
+| Business Loan | 72 | 44–58 | 21–25 |
+| Home Loan | 90 | 56–71 | 23–30 |
+| LAP | 480 | 66–96 | 27–34 |
+| Working Capital | 4 | 59–64 | 28–31 |
+| Professional Loan | 20 | 53–60 | 21–27 |
+| Machinery | 8 | 59–66 | 22–25 |
+| Car Loan | 36 | 52–57 | 13–18 |
+| Commercial Vehicle | 56 | 55–65 | 17–20 |
+| Construction Equipment | 56 | 56–62 | 16–18 |
+| Education Loan | 16 | 58–73 | 15–18 |
+| LRD | 12 | 63–73 | 18–21 |
+| Construction Finance | 4 | 78–81 | 15–17 |
+| Project Funding | 4 | 71–75 | 13–15 |
+| Medical Equipment | 6 | 65–72 | 17–20 |
+| MSME | 24 | 63–75 | 22–30 |
+| Other | 10 | 39–46 | 19–22 |
+
+With decision 2 (required first, the rest folded), a partner sees 13–34 questions open on a path. Every path
+reaches the engine minimum, and no path asks a key twice.
+
 ## 5. Things the scan found that stage 1 must handle
 
 1. **Stored values.** Option labels follow the PDF wording, but the stored value stays the engine's. The original

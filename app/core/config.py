@@ -227,6 +227,9 @@ class Settings(BaseSettings):
     # Answer feedback review (app/services/feedback.py, FEEDBACK_REVIEW.md): hours an open disliked answer may wait,
     # per priority, before it counts as overdue; FEEDBACK_NOTIFY=on lets reviewers ask the partner / tell them it is
     # fixed through Help & Support.
+    # Editable customer input templates from 9PAISA.pdf (app/rag/qtemplates, app/services/question_templates.py,
+    # CUSTOMER_TEMPLATES_PROMPT.md): off = New Chat exactly as before; on = the templates drive New Chat.
+    question_templates: str = "off"
     feedback_sla_hours: str = "urgent:4,high:24,normal:72,low:168"
     feedback_notify: str = "off"
     # Document Chat (app/services/doc_chat_store.py): temporary by default, retained only by the user's choice
