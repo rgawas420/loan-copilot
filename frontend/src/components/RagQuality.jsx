@@ -303,104 +303,520 @@ function QuestionLog() {
   );
 }
 
-const FEEDBACK_STATUS = { new: ["To review", "warn"], confirmed: ["Mistake confirmed", "off"], dismissed: ["Answer was right", ""],
-                          golden: ["Golden test added", "ok"] };
+// ------------------------------------------------------------------ answer feedback review (FEEDBACK_REVIEW.md)
+// The queue of rated answers (New Chat and Document Chat), a review drawer per item (what the partner saw, how it was
+// produced, re-run, triage, lifecycle actions, partner messages, timeline) and insights. Support Managers see it
+// read-only plus notes and partner messages (meta.can_review false); the server enforces the same.
+const STATUS_TONE = { new: "warn", in_review: "info", needs_info: "info", confirmed: "off", fix_in_progress: "warn",
+                      resolved: "ok", verified: "ok", dismissed: "", duplicate: "" };
+const PRIORITY_TONE = { urgent: "off", high: "warn", normal: "", low: "" };
+const ACTION_LABEL = { in_review: "Start review", needs_info: "Waiting on partner", confirmed: "Confirm mistake",
+                       fix_in_progress: "Fix in progress", resolved: "Mark resolved", verified: "Verify", dismissed: "Dismiss",
+                       duplicate: "Mark duplicate", new: "Reopen" };
+const EVENT_LABEL = { rated: "Partner rated the answer", re_rated: "Partner changed the rating", imported: "Imported (before the workflow)",
+                      status: "Status changed", reopened: "Reopened", note: "Note", assigned: "Assigned", priority: "Priority",
+                      root_cause: "Root cause", fix_type: "Fix", lender: "Lender", rerun: "Re-ran the question",
+                      golden: "Golden test added", asked_partner: "Asked the partner", partner_reply: "Partner replied",
+                      notify: "Told the partner it is fixed" };
 // a disliked answer's reason -> the golden-test category it most likely belongs to
 const REASON_CATEGORY = { wrong_contact: "banker", outdated: "outdated", not_found_but_exists: "missing", wrong_lender: "policy" };
+const EMPTY_FILTERS = { status: "", rating: "down", reason: "", root_cause: "", assignee: "", priority: "", lender: "",
+                        source: "", since: "", until: "", q: "", overdue: "" };
+const PAGE = 50;
 
-function FeedbackItem({ f, onChanged }) {
-  const [note, setNote] = useState(f.review_note || "");
+function age(iso) {
+  if (!iso) return "";
+  const h = (Date.now() - new Date(iso).getTime()) / 3.6e6;
+  return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)}d`;
+}
+
+function StatusTag({ meta, s }) {
+  return <span className={`tag ${STATUS_TONE[s] ?? ""}`}>{meta?.statuses?.[s] || s}</span>;
+}
+
+function Choice({ label, value, options, onChange, empty = "—", disabled }) {
+  return (
+    <label>{label}
+      <select value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{empty}</option>
+        {Object.entries(options || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function eventText(e, meta) {
+  const d = e.data || {};
+  const lab = (map, v) => (v == null || v === "" ? "none" : meta?.[map]?.[v] || v);
+  switch (e.kind) {
+    case "status": case "reopened":
+      return `${meta?.statuses?.[e.from_status] || e.from_status || ""} → ${meta?.statuses?.[e.to_status] || e.to_status}`
+        + (d.dismiss_reason ? ` (${lab("dismiss_reasons", d.dismiss_reason)})` : "") + (d.duplicate_of ? ` of #${d.duplicate_of}` : "");
+    case "assigned": return `→ ${meta?.admins?.find((a) => a.id === d.to)?.label || (d.to ? `#${d.to}` : "nobody")}`;
+    case "priority": return `${d.from || ""} → ${d.to}`;
+    case "root_cause": return lab("root_causes", d.to);
+    case "fix_type": return lab("fix_types", d.to);
+    case "lender": return d.to || "none";
+    case "rated": case "re_rated": return `${d.rating === "up" ? "liked" : "disliked"}${d.reason ? ` · ${meta?.reasons?.[d.reason] || d.reason}` : ""}`;
+    case "golden": return `test #${d.golden_id}`;
+    default: return "";
+  }
+}
+
+function Timeline({ events, meta }) {
+  return (
+    <ol className="fb-timeline">
+      {events.map((e) => (
+        <li key={e.id}>
+          <div className="small"><b>{EVENT_LABEL[e.kind] || e.kind}</b> {eventText(e, meta)}
+            <span className="muted"> · {e.actor || "partner"} · {when(e.at)}</span></div>
+          {e.note && <div className="fb-note">{e.note}</div>}
+          {e.kind === "rerun" && e.data?.answer && (
+            <details><summary className="small">Answer then</summary><div className="md"><Markdown text={e.data.answer} /></div></details>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function FeedbackDrawer({ id, meta, onClose, onChanged, deskLinks }) {
+  const [f, setF] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");              // saved with a status change
+  const [inote, setInote] = useState("");            // an internal note on its own
+  const [act, setAct] = useState(null);              // the action whose extra fields are open
+  const [dismiss, setDismiss] = useState("");
+  const [dup, setDup] = useState("");
   const [trace, setTrace] = useState(null);
   const [golden, setGolden] = useState(false);
-  const [err, setErr] = useState("");
-  async function setStatus(status) {
-    setErr("");
-    try { await api.ragFeedbackReview(f.id, status, note); onChanged(); } catch (e) { setErr(e.message); }
+  const [msg, setMsg] = useState("");
+  const [msgKind, setMsgKind] = useState(null);      // "ask" | "notify"
+  const [lender, setLender] = useState("");
+  const can = !!meta?.can_review;
+  const load = useCallback(() => api.ragFeedbackDetail(id).then((d) => { setF(d); setLender(d.lender || ""); })
+    .catch((e) => setErr(e.message)), [id]);
+  useEffect(() => { setF(null); setTrace(null); setAct(null); setGolden(false); setMsgKind(null); setErr(""); load(); }, [load]);
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  async function run(label, fn) {
+    setErr(""); setBusy(label);
+    try { await fn(); await load(); onChanged(); } catch (e) { setErr(e.message); } finally { setBusy(""); }
+  }
+  const move = (status, extra = {}) => run(status, async () => {
+    await api.ragFeedbackStatus(id, { status, note, ...extra }); setNote(""); setAct(null);
+  });
+  const triage = (fields) => run("triage", () => api.ragFeedbackTriage(id, fields));
+  function clickAction(to) {
+    if (to === "dismissed" || to === "duplicate" || to === "resolved") { setAct(act === to ? null : to); return; }
+    move(to);
+  }
+  async function openMsg(kind) {
+    setMsgKind(kind); setMsg("");
+    if (kind === "notify") api.ragFeedbackNotifyText(id).then((r) => setMsg(r.text)).catch((e) => setErr(e.message));
   }
   function showTrace() {
     if (trace) { setTrace(null); return; }
     api.ragTrace(f.trace_id).then((t) => setTrace(t.data)).catch((e) => setErr(e.message));
   }
+
+  const next = f ? (meta?.transitions?.[f.status] || []) : [];
+  const reruns = f ? f.events.filter((e) => e.kind === "rerun") : [];
+  const lastRerun = reruns[reruns.length - 1];
+  const supportHref = f?.support ? (deskLinks ? `#/support-desk/${f.support.id}` : `#/admin/support/${f.support.id}`) : null;
   return (
-    <div className="feedback-item">
-      {f.history && <p className="small muted">Earlier in the chat: {f.history.split("\n").join(" · ")}</p>}
-      <div className="md trace-answer"><Markdown text={f.answer || "(answer not saved)"} /></div>
-      {f.comment && <p className="small"><b>Partner's note:</b> {f.comment}</p>}
-      <div className="form-grid">
-        <label className="span-2">Review note<input type="text" value={note} onChange={(e) => setNote(e.target.value)}
-          placeholder="What was wrong, and the cause (document, retrieval, model…)" /></label>
-      </div>
-      <div className="row-gap">
-        {f.status !== "confirmed" && f.status !== "golden" && <button className="btn btn-ghost btn-sm" onClick={() => setStatus("confirmed")}>Confirm mistake</button>}
-        {f.status !== "dismissed" && f.status !== "golden" && <button className="btn btn-ghost btn-sm" onClick={() => setStatus("dismissed")}>Answer was right</button>}
-        {f.status !== "new" && f.status !== "golden" && <button className="btn btn-ghost btn-sm" onClick={() => setStatus("new")}>Reopen</button>}
-        {f.status !== "golden" && <button className="btn btn-primary btn-sm" onClick={() => setGolden(true)}>Add as golden test</button>}
-        {f.trace_id && <button className="link small" onClick={showTrace}>{trace ? "Hide how it was answered" : "Show how it was answered"}</button>}
-      </div>
-      {err && <p className="err" role="alert">{err}</p>}
-      {golden && (
-        <GoldenForm title="Add as golden test" initial={{ question: f.question, history: f.history, category: REASON_CATEGORY[f.reason] || "" }}
-                    save={(item) => api.ragFeedbackGolden(f.id, item)} onSaved={() => { setGolden(false); onChanged(); }}
+    <>
+      <div className="scrim fb-scrim" onClick={onClose} />
+      <aside className="fb-drawer" role="dialog" aria-modal="true" aria-label={`Feedback #${id}`}>
+        <div className="fb-drawer-head">
+          <h3>Feedback #{id}</h3>
+          {f && <><StatusTag meta={meta} s={f.status} />
+            <span className={`tag ${PRIORITY_TONE[f.priority] || ""}`}>{f.priority}</span>
+            <span className="tag">{meta?.sources?.[f.source] || f.source}</span>
+            {f.overdue && <span className="tag off">overdue</span>}</>}
+          <button className="icon-btn fb-close" aria-label="Close" onClick={onClose}>✕</button>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        {!f ? <p className="empty">Loading…</p> : (
+          <div className="fb-drawer-body">
+            <section>
+              <h4>What the partner saw</h4>
+              <p className="small muted">{f.email || "partner"} · {when(f.created)}{f.language ? ` · ${f.language}` : ""}
+                {f.lender ? ` · ${f.lender}` : ""}</p>
+              <p className="small"><span className={`tag ${f.rating === "up" ? "ok" : "off"}`}>{f.rating === "up" ? "liked" : "disliked"}</span>
+                {f.reason_label && <> {f.reason_label}</>}</p>
+              {f.comment && <p className="fb-note"><b>Partner's note:</b> {f.comment}</p>}
+              {f.purged ? <p className="hint">The Document Chat was deleted, so its question and answer were removed from here too.</p> : <>
+                {f.history && <p className="small muted">Earlier in the chat: {f.history.split("\n").join(" · ")}</p>}
+                <p className="fb-question">{f.question || "(question not saved)"}</p>
+                {!lastRerun && <div className="md trace-answer fb-answer"><Markdown text={f.answer || "(answer not saved)"} /></div>}
+                {f.files?.length > 0 && <p className="small muted">Files used: {f.files.join(", ")}</p>}
+              </>}
+              {lastRerun && (
+                <div className="fb-compare">
+                  <div><h5>What the partner saw</h5><div className="md fb-answer"><Markdown text={f.answer || "(answer not saved)"} /></div></div>
+                  <div><h5>Re-run {when(lastRerun.at)}</h5>
+                    <div className="md fb-answer"><Markdown text={lastRerun.data?.answer || (lastRerun.data?.llm_skipped ? "(no AI model: retrieval only)" : "(empty)")} /></div>
+                    {lastRerun.data?.sources?.length > 0 && <p className="small muted">Sources: {lastRerun.data.sources.join(", ")}</p>}</div>
+                </div>
+              )}
+              <div className="row-gap">
+                {f.trace_id && <button className="link small" onClick={showTrace}>{trace ? "Hide how it was answered" : "Show how it was answered"}</button>}
+                {can && f.can_rerun && <button className="btn btn-ghost btn-sm" disabled={!!busy}
+                  onClick={() => run("rerun", () => api.ragFeedbackRerun(id))}>{busy === "rerun" ? "Running…" : "Re-run now"}</button>}
+              </div>
+              {trace && <TraceView data={trace} />}
+            </section>
+
+            {can && (
+              <section>
+                <h4>Triage</h4>
+                <div className="form-grid">
+                  <label>Assignee
+                    <select value={f.assignee ?? ""} onChange={(e) => triage({ assignee: e.target.value ? Number(e.target.value) : null })}>
+                      <option value="">Unassigned</option>
+                      {meta.admins.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select></label>
+                  <label>Priority
+                    <select value={f.priority} onChange={(e) => triage({ priority: e.target.value })}>
+                      {meta.priorities.map((p) => <option key={p}>{p}</option>)}
+                    </select></label>
+                  <Choice label="Root cause" value={f.root_cause} options={meta.root_causes} onChange={(v) => triage({ root_cause: v })} />
+                  <Choice label="Fix" value={f.fix_type} options={meta.fix_types} onChange={(v) => triage({ fix_type: v })} />
+                  <label>Lender<input type="text" value={lender} list="fb-lenders" onChange={(e) => setLender(e.target.value)}
+                    onBlur={() => lender !== (f.lender || "") && triage({ lender })} /></label>
+                </div>
+                <datalist id="fb-lenders">{(meta.lenders || []).map((l) => <option key={l} value={l} />)}</datalist>
+                <p className="small muted">Fix it at the source: <a href="#/admin/kb">Knowledge base</a> · <a href="#/admin/ai_lender">Lender preferences</a> · <a href="#/admin/ai_response">Instructions</a>
+                  {f.golden_id && <> · golden test #{f.golden_id}</>}</p>
+              </section>
+            )}
+
+            {can && (
+              <section>
+                <h4>Decide</h4>
+                <label className="fb-label">Note (saved with the change)
+                  <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)}
+                    placeholder="What was wrong and what you changed (document, rule, prompt…)" /></label>
+                <div className="row-gap">
+                  {next.map((to) => (
+                    <button key={to} disabled={!!busy} className={`btn btn-sm ${to === "verified" || to === "resolved" ? "btn-primary" : "btn-ghost"}`}
+                      onClick={() => clickAction(to)}>{ACTION_LABEL[to] || meta.statuses[to]}</button>
+                  ))}
+                  {!f.golden_id && <button className="btn btn-ghost btn-sm" onClick={() => setGolden(true)}>Create golden test</button>}
+                </div>
+                {f.status === "resolved" && !reruns.some((e) => e.at >= (f.resolved_at || "")) &&
+                  <p className="small muted">To verify: re-run the question and check the new answer.</p>}
+                {act === "dismissed" && (
+                  <div className="row-gap fb-act">
+                    <select value={dismiss} onChange={(e) => setDismiss(e.target.value)} aria-label="Why dismiss">
+                      <option value="">Why?</option>
+                      {Object.entries(meta.dismiss_reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </select>
+                    <button className="btn btn-primary btn-sm" disabled={!dismiss} onClick={() => move("dismissed", { dismiss_reason: dismiss })}>Dismiss</button>
+                  </div>
+                )}
+                {act === "duplicate" && (
+                  <div className="row-gap fb-act">
+                    <input type="number" min="1" placeholder="Original feedback #" value={dup} onChange={(e) => setDup(e.target.value)} />
+                    <button className="btn btn-primary btn-sm" disabled={!dup} onClick={() => move("duplicate", { duplicate_of: Number(dup) })}>Mark duplicate</button>
+                  </div>
+                )}
+                {act === "resolved" && (
+                  <div className="fb-act">
+                    <p className="small muted">Resolving needs the root cause and the fix (set above), and a note unless the fix is a golden test.</p>
+                    <button className="btn btn-primary btn-sm" onClick={() => move("resolved")}>Resolve</button>
+                  </div>
+                )}
+                {golden && (
+                  <GoldenForm title="Create golden test" initial={{ question: f.question, history: f.history, category: REASON_CATEGORY[f.reason] || "" }}
+                    save={(item) => api.ragFeedbackGolden(id, item)} onSaved={() => { setGolden(false); load(); onChanged(); }}
                     onCancel={() => setGolden(false)} />
-      )}
-      {trace && <TraceView data={trace} />}
-    </div>
+                )}
+              </section>
+            )}
+
+            <section>
+              <h4>Partner</h4>
+              {f.support && <p className="small">Help &amp; Support: <a href={supportHref}>{f.support.number}</a>
+                {f.partner_notified_at && <span className="muted"> · told it is fixed {when(f.partner_notified_at)}</span>}</p>}
+              {meta?.notify ? (
+                <>
+                  <div className="row-gap">
+                    <button className="btn btn-ghost btn-sm" onClick={() => openMsg("ask")}>Ask the partner</button>
+                    {["resolved", "verified"].includes(f.status) &&
+                      <button className="btn btn-ghost btn-sm" onClick={() => openMsg("notify")}>Tell them it is fixed</button>}
+                  </div>
+                  {msgKind && (
+                    <div className="fb-act">
+                      <textarea rows={3} value={msg} onChange={(e) => setMsg(e.target.value)} aria-label="Message to the partner"
+                        placeholder={msgKind === "ask" ? "Your question (goes to their Help & Support inbox)" : ""} />
+                      <div className="row-gap">
+                        <button className="btn btn-primary btn-sm" disabled={!msg.trim() || !!busy}
+                          onClick={() => run("msg", async () => {
+                            await (msgKind === "ask" ? api.ragFeedbackAsk(id, msg) : api.ragFeedbackNotify(id, msg));
+                            setMsgKind(null);
+                          })}>Send</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setMsgKind(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : <p className="small muted">Messages to partners are off (FEEDBACK_NOTIFY).</p>}
+            </section>
+
+            <section>
+              <h4>Timeline</h4>
+              <div className="row-gap fb-act">
+                <input type="text" value={inote} placeholder="Add an internal note" aria-label="Internal note"
+                  onChange={(e) => setInote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && inote.trim() &&
+                    run("note", async () => { await api.ragFeedbackNote(id, inote); setInote(""); })} />
+                <button className="btn btn-ghost btn-sm" disabled={!inote.trim() || !!busy}
+                  onClick={() => run("note", async () => { await api.ragFeedbackNote(id, inote); setInote(""); })}>Add note</button>
+              </div>
+              <Timeline events={[...f.events].reverse()} meta={meta} />
+              {f.duplicates?.length > 0 && <p className="small muted">Duplicates of this: {f.duplicates.map((d) => `#${d.id}`).join(", ")}</p>}
+            </section>
+          </div>
+        )}
+      </aside>
+    </>
   );
 }
 
-function Feedback() {
+function FeedbackQueue({ meta, deskLinks }) {
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [offset, setOffset] = useState(0);
   const [data, setData] = useState(null);
-  const [status, setStatus] = useState("new");
-  const [rating, setRating] = useState("down");
   const [open, setOpen] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [bulk, setBulk] = useState({ action: "", value: "" });
   const [error, setError] = useState("");
-  const load = useCallback(() => api.ragFeedback(status, rating).then(setData).catch((e) => setError(e.message)), [status, rating]);
+  const [info, setInfo] = useState("");
+  const can = !!meta?.can_review;
+  const query = { ...filters, limit: PAGE, offset };
+  const key = JSON.stringify(query);
+  const load = useCallback(() => api.ragFeedback(JSON.parse(key)).then((d) => { setData(d); setError(""); })
+    .catch((e) => setError(e.message)), [key]);
   useEffect(() => { load(); }, [load]);
-  const toReview = data?.counts?.new?.down ?? 0;
+  const set = (k) => (e) => { setOffset(0); setSel([]); setFilters((f) => ({ ...f, [k]: e.target.type === "checkbox" ? (e.target.checked ? "true" : "") : e.target.value })); };
+  const quick = (patch) => { setOffset(0); setSel([]); setFilters({ ...EMPTY_FILTERS, ...patch }); };
+  const sm = data?.summary;
+  async function applyBulk() {
+    setInfo(""); setError("");
+    try {
+      const r = await api.ragFeedbackBulk(sel, bulk.action, bulk.value);
+      const bad = Object.entries(r.errors);
+      setInfo(`${r.done.length} updated${bad.length ? `; not changed: ${bad.map(([i, m]) => `#${i} (${m})`).join(", ")}` : ""}`);
+      setSel([]); load();
+    } catch (e) { setError(e.message); }
+  }
+  const items = data?.items || [];
+  const allSel = items.length > 0 && items.every((f) => sel.includes(f.id));
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Partner feedback {toReview > 0 && <span className="count">{toReview} to review</span>}</h2>
-        <select value={status} aria-label="Status" onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Any status</option>
-          {Object.entries(FEEDBACK_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-        <select value={rating} aria-label="Rating" onChange={(e) => setRating(e.target.value)}>
-          <option value="down">Disliked</option><option value="up">Liked</option><option value="">Both</option>
-        </select>
+        <h2>Partner feedback {sm?.to_review > 0 && <span className="count">{sm.to_review} to review</span>}</h2>
+        <a className="btn btn-ghost btn-sm" href={api.ragFeedbackCsvUrl(filters)}>Export CSV</a>
         <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
       </div>
-      <p className="hint">Answers partners rated, with what they saw and how it was produced. Check each disliked answer against its
-        sources; turn a real mistake into a golden test with the correct answer, so it is caught before it ships again.</p>
+      <p className="hint">Every disliked answer is reviewed, its cause found and fixed at the source, then re-run and verified.
+        Click a question to review it.</p>
+      {sm && (
+        <div className="fb-counts" role="group" aria-label="Quick filters">
+          {[["new", "To review"], ["in_review", "In review"], ["needs_info", "Asked the partner"], ["confirmed", "Confirmed"],
+            ["fix_in_progress", "Fix in progress"], ["resolved", "Awaiting verify"]].map(([s, l]) => (
+            <button key={s} className={filters.status === s ? "on" : ""} onClick={() => quick({ status: s })}>
+              <b>{sm.by_status?.[s] ?? 0}</b><span>{l}</span></button>
+          ))}
+          <button className={`${filters.overdue ? "on " : ""}warn`} onClick={() => quick({ overdue: "true" })}><b>{sm.overdue}</b><span>Overdue</span></button>
+          <button className={filters.assignee === "none" ? "on" : ""} onClick={() => quick({ status: "open", assignee: "none" })}><b>{sm.unassigned}</b><span>Unassigned</span></button>
+        </div>
+      )}
+      <div className="fb-filters">
+        <input type="search" placeholder="Search question, answer, notes" value={filters.q} onChange={set("q")} aria-label="Search" />
+        <select value={filters.status} onChange={set("status")} aria-label="Status">
+          <option value="">Any status</option><option value="open">All open</option>
+          {Object.entries(meta?.statuses || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select value={filters.rating} onChange={set("rating")} aria-label="Rating">
+          <option value="down">Disliked</option><option value="up">Liked</option><option value="">Both</option>
+        </select>
+        <select value={filters.source} onChange={set("source")} aria-label="Source">
+          <option value="">Both chats</option>
+          {Object.entries(meta?.sources || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select value={filters.reason} onChange={set("reason")} aria-label="Reason">
+          <option value="">Any reason</option>
+          {Object.entries(meta?.reasons || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select value={filters.root_cause} onChange={set("root_cause")} aria-label="Root cause">
+          <option value="">Any root cause</option>
+          {Object.entries(meta?.root_causes || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <select value={filters.priority} onChange={set("priority")} aria-label="Priority">
+          <option value="">Any priority</option>
+          {(meta?.priorities || []).map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <select value={filters.assignee} onChange={set("assignee")} aria-label="Assignee">
+          <option value="">Anyone</option><option value="me">Mine</option><option value="none">Unassigned</option>
+          {(meta?.admins || []).map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+        </select>
+        <input type="text" placeholder="Lender" value={filters.lender} onChange={set("lender")} list="fb-lender-filter" aria-label="Lender" />
+        <datalist id="fb-lender-filter">{(meta?.lenders || []).map((l) => <option key={l} value={l} />)}</datalist>
+        <label className="small">From <input type="date" value={filters.since} onChange={set("since")} /></label>
+        <label className="small">To <input type="date" value={filters.until} onChange={set("until")} /></label>
+        <label className="check small"><input type="checkbox" checked={!!filters.overdue} onChange={set("overdue")} /> Overdue</label>
+        <button className="link small" onClick={() => quick({})}>Clear</button>
+      </div>
+      {can && sel.length > 0 && (
+        <div className="fb-bulk row-gap">
+          <b className="small">{sel.length} selected</b>
+          <select value={bulk.action} onChange={(e) => setBulk({ action: e.target.value, value: "" })} aria-label="Bulk action">
+            <option value="">Action…</option><option value="assign">Assign</option><option value="priority">Set priority</option>
+            <option value="dismiss">Dismiss</option><option value="duplicate">Mark duplicate of</option>
+          </select>
+          {bulk.action === "assign" && <select value={bulk.value} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label="Assignee">
+            <option value="">Unassigned</option>{meta.admins.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>}
+          {bulk.action === "priority" && <select value={bulk.value} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label="Priority">
+            <option value="">Choose…</option>{meta.priorities.map((p) => <option key={p}>{p}</option>)}</select>}
+          {bulk.action === "dismiss" && <select value={bulk.value} onChange={(e) => setBulk({ ...bulk, value: e.target.value })} aria-label="Why dismiss">
+            <option value="">Why?</option>{Object.entries(meta.dismiss_reasons).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+          {bulk.action === "duplicate" && <input type="number" min="1" placeholder="Original #" value={bulk.value}
+            onChange={(e) => setBulk({ ...bulk, value: e.target.value })} />}
+          <button className="btn btn-primary btn-sm" onClick={applyBulk}
+            disabled={!bulk.action || (bulk.action !== "assign" && !bulk.value)}>Apply</button>
+          <button className="link small" onClick={() => setSel([])}>Clear selection</button>
+        </div>
+      )}
+      {info && <p className="small">{info}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {data && (data.items.length === 0 ? <p className="empty">Nothing here.</p> : (
+      {data && (items.length === 0 ? <p className="empty">Nothing here.</p> : (
         <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th>Time</th><th>Question</th><th>Who</th><th>Feedback</th><th>Status</th></tr></thead>
+          <table className="table fb-table">
+            <thead><tr>
+              {can && <th><input type="checkbox" aria-label="Select all on this page" checked={allSel}
+                onChange={() => setSel(allSel ? [] : items.map((f) => f.id))} /></th>}
+              <th>Age</th><th>Question</th><th>Who</th><th>Feedback</th><th>Priority</th><th>Assignee</th><th>Status</th></tr></thead>
             <tbody>
-              {data.items.map((f) => (
-                <Fragment key={f.id}>
-                  <tr className={open === f.id ? "selected" : ""}>
-                    <td className="nowrap small">{when(f.updated)}</td>
-                    <td><button className="link doc-link" onClick={() => setOpen(open === f.id ? null : f.id)}>{f.question || "(question not saved)"}</button></td>
-                    <td className="small">{f.email || "user"}</td>
-                    <td className="small">
-                      <span className={`tag ${f.rating === "up" ? "ok" : "off"}`}>{f.rating === "up" ? "liked" : "disliked"}</span>
-                      {f.reason_label && <div>{f.reason_label}</div>}
-                    </td>
-                    <td className="small"><span className={`tag ${FEEDBACK_STATUS[f.status]?.[1] ?? ""}`}>{FEEDBACK_STATUS[f.status]?.[0] ?? f.status}</span>
-                      {f.reviewer && <div className="muted">{f.reviewer}</div>}</td>
-                  </tr>
-                  {open === f.id && <tr><td colSpan={5}><FeedbackItem f={f} onChanged={load} /></td></tr>}
-                </Fragment>
+              {items.map((f) => (
+                <tr key={f.id} className={`${open === f.id ? "selected" : ""}${f.overdue ? " fb-overdue" : ""}`}>
+                  {can && <td><input type="checkbox" aria-label={`Select #${f.id}`} checked={sel.includes(f.id)}
+                    onChange={() => setSel((s) => (s.includes(f.id) ? s.filter((x) => x !== f.id) : [...s, f.id]))} /></td>}
+                  <td className="nowrap small" title={when(f.created)}>{age(f.created)}{f.overdue && <div className="tag off">overdue</div>}</td>
+                  <td><button className="link doc-link" onClick={() => setOpen(f.id)}>{f.question || (f.purged ? "(removed with the Document Chat)" : "(question not saved)")}</button>
+                    <div className="small muted">#{f.id} · {meta?.sources?.[f.source] || f.source}{f.lender ? ` · ${f.lender}` : ""}</div></td>
+                  <td className="small">{f.email || "user"}</td>
+                  <td className="small">
+                    <span className={`tag ${f.rating === "up" ? "ok" : "off"}`}>{f.rating === "up" ? "liked" : "disliked"}</span>
+                    {f.reason_label && <div>{f.reason_label}</div>}
+                  </td>
+                  <td className="small"><span className={`tag ${PRIORITY_TONE[f.priority] || ""}`}>{f.priority}</span></td>
+                  <td className="small">{f.assignee_label || <span className="muted">—</span>}</td>
+                  <td className="small"><StatusTag meta={meta} s={f.status} />
+                    {f.root_cause && <div className="muted">{meta?.root_causes?.[f.root_cause]}</div>}</td>
+                </tr>
               ))}
             </tbody>
           </table>
         </div>
       ))}
+      {data && data.total > PAGE && (
+        <div className="row-gap fb-pager">
+          <button className="btn btn-ghost btn-sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
+          <span className="small muted">{offset + 1}–{Math.min(offset + PAGE, data.total)} of {data.total}</span>
+          <button className="btn btn-ghost btn-sm" disabled={offset + PAGE >= data.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
+        </div>
+      )}
+      {open && <FeedbackDrawer id={open} meta={meta} deskLinks={deskLinks} onClose={() => setOpen(null)} onChanged={load} />}
     </section>
   );
 }
+
+function Bars({ rows }) {
+  if (!rows?.length) return <p className="empty">None yet.</p>;
+  const max = Math.max(...rows.map((r) => r.count));
+  return (
+    <ul className="fb-bars">
+      {rows.map((r) => (
+        <li key={r.key}><span className="small">{r.label}</span>
+          <span className="fb-bar"><i style={{ width: `${(100 * r.count) / max}%` }} /></span><b className="small">{r.count}</b></li>
+      ))}
+    </ul>
+  );
+}
+
+function FeedbackInsights() {
+  const [d, setD] = useState(null);
+  const [weeks, setWeeks] = useState(12);
+  const [error, setError] = useState("");
+  useEffect(() => { api.ragFeedbackInsights(weeks).then(setD).catch((e) => setError(e.message)); }, [weeks]);
+  const rate = (s) => (s?.rate_all != null ? `${s.rate_all}% of ${s.answers}` : s?.rate_rated != null ? `${s.rate_rated}% of rated` : "–");
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Feedback insights</h2>
+        <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} aria-label="Period">
+          <option value={4}>4 weeks</option><option value={12}>12 weeks</option><option value={26}>26 weeks</option><option value={52}>52 weeks</option>
+        </select>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {d && <>
+        <div className="stats">
+          <div className="stat"><span>Disliked answers</span><b>{d.disliked}</b></div>
+          <div className="stat"><span>Resolved</span><b>{d.resolved}</b></div>
+          <div className="stat"><span>Verified (of resolved)</span><b>{d.verified_pct == null ? "–" : `${d.verified_pct}%`}</b></div>
+          <div className="stat"><span>Average time to resolve</span><b>{d.avg_hours_to_resolve == null ? "–" : d.avg_hours_to_resolve < 48 ? `${d.avg_hours_to_resolve} h` : `${Math.round(d.avg_hours_to_resolve / 24)} days`}</b></div>
+          <div className="stat"><span>Reopened</span><b>{d.reopened}</b></div>
+        </div>
+        <h3>Dislikes per week</h3>
+        {d.weeks.length === 0 ? <p className="empty">No ratings in this period.</p> : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Week of</th><th className="num">New Chat 👎</th><th>New Chat rate</th><th className="num">Document Chat 👎</th><th>Document Chat rate</th></tr></thead>
+              <tbody>{d.weeks.map((w) => (
+                <tr key={w.week}><td className="nowrap">{w.week}</td>
+                  <td className="num">{w.new_chat.down}</td><td className="small">{rate(w.new_chat)}</td>
+                  <td className="num">{w.doc_chat.down}</td><td className="small">{rate(w.doc_chat)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        <div className="fb-insight-grid">
+          <div><h3>Root causes</h3><Bars rows={d.root_causes} /></div>
+          <div><h3>Partner reasons</h3><Bars rows={d.reasons} /></div>
+          <div><h3>Lenders with confirmed mistakes</h3><Bars rows={d.lenders} /></div>
+        </div>
+      </>}
+    </section>
+  );
+}
+
+/** The whole Feedback section: queue and insights. deskLinks: Support desk (Support Managers) links. */
+export function FeedbackReview({ deskLinks = false }) {
+  const [meta, setMeta] = useState(null);
+  const [view, setView] = useState("queue");
+  const [error, setError] = useState("");
+  useEffect(() => { api.ragFeedbackMeta().then(setMeta).catch((e) => setError(e.message)); }, []);
+  if (error) return <p className="err" role="alert">{error}</p>;
+  if (!meta) return <p className="empty">Loading…</p>;
+  return (
+    <>
+      <div className="fb-views" role="tablist">
+        <button role="tab" aria-selected={view === "queue"} className={view === "queue" ? "on" : ""} onClick={() => setView("queue")}>Queue</button>
+        <button role="tab" aria-selected={view === "insights"} className={view === "insights" ? "on" : ""} onClick={() => setView("insights")}>Insights</button>
+      </div>
+      {view === "queue" ? <FeedbackQueue meta={meta} deskLinks={deskLinks} /> : <FeedbackInsights />}
+    </>
+  );
+}
+
+const Feedback = FeedbackReview;
 
 const EMPTY_GOLDEN = { question: "", expected_answer: "", expected_document: "", expected_page: "", loan_type: "", notes: "", active: true,
                        category: "", reference_answer: "", history: "", approved_by: "" };
@@ -690,8 +1106,8 @@ function Config() {
   );
 }
 
-export default function RagQuality() {
-  const [sec, setSec] = useState("test");
+export default function RagQuality({ initial = "test" }) {
+  const [sec, setSec] = useState(initial);
   return (
     <div className="admin-section">
       <nav className="seg seg-sub" aria-label="RAG quality sections">

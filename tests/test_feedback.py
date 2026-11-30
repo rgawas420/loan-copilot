@@ -63,8 +63,9 @@ def test_review_and_turn_a_mistake_into_a_golden_test(monkeypatch):
         "expected_answer": "6159MUM2", "category": "code"}).json()
     assert g["reference_answer"] == "Axis Bank home loan code: 6159MUM2" and g["history"] == "Hi"
     assert g["approved_by"] == "S" and f"from feedback #{fid}" in g["notes"]
-    f = next(x for x in admin.get("/api/admin/rag/feedback?status=golden").json()["items"] if x["id"] == fid)
-    assert f["golden_id"] == g["id"] and f["review_note"] == "Code changed in Sept list"
-    assert admin.get("/api/admin/rag/feedback").json()["counts"]["golden"]["down"] >= 1
+    # a golden test records the mistake (and is the fix type) but does not close the item
+    f = next(x for x in admin.get("/api/admin/rag/feedback?status=confirmed").json()["items"] if x["id"] == fid)
+    assert f["golden_id"] == g["id"] and f["review_note"] == "Code changed in Sept list" and f["fix_type"] == "golden_added"
+    assert admin.get("/api/admin/rag/feedback").json()["counts"]["confirmed"]["down"] >= 1
     assert admin.put("/api/admin/rag/feedback/999999", json={"status": "dismissed"}).status_code == 404
     rag_debug.golden_delete(g["id"])

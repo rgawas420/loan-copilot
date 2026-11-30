@@ -169,6 +169,8 @@ def rate(sid: str, mid: int, body: RateIn, user=Depends(current_user)):
     out = _call(store.rate_message, user["id"], sid, mid, body.rating)
     from app.services import answer_log
     answer_log.rate(user["id"], body.rating, doc_session_id=sid, doc_message_id=mid)
+    from app.services import feedback                    # the admins' review queue (never raises)
+    feedback.save_doc(user["id"], sid, mid, body.rating)
     return out
 
 

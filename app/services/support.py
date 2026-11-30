@@ -428,6 +428,37 @@ def create(user: dict, category: str, text: str, subject: str = "", ai_conversat
     return {**get_for_user(user["id"], cid), "existing": existing is not None, "file_errors": errors}
 
 
+def start_for_partner(admin: dict, user_id: int, subject: str, text: str, category: str = "ai_answer",
+                      ai_conversation_id: str = "", ai_message_id: str = "") -> int:
+    """A conversation the support team starts in a partner's inbox (answer feedback: a question about, or news of the
+    fix for, an answer they flagged). It waits for the partner. Returns its id."""
+    body = _clean(text, MAX_TEXT)
+    if not body:
+        raise SupportError("Write the message for the partner.")
+    if category not in CATEGORIES:
+        category = "other"
+    context: dict = {}
+    if ai_conversation_id and ai_message_id:
+        try:                                             # the answer the message is about, built from the partner's chat
+            context.update(_ai_context(user_id, ai_conversation_id, ai_message_id))
+        except SupportError:
+            ai_conversation_id = ai_message_id = ""
+    subject = _clean(subject, MAX_SUBJECT).replace("\n", " ") or body.replace("\n", " ")[:80]
+    t = _now()
+    with transaction() as c:
+        if c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+            raise SupportError("That partner was not found.", 404)
+        cid = c.execute("INSERT INTO support_conversations(user_id, subject, category, status, assigned_admin_id, "
+                        "ai_conversation_id, ai_message_id, ai_context, source, last_sender, last_preview, "
+                        "first_response_at, created, updated, last_message_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        "RETURNING id",
+                        (user_id, subject, category, "waiting_user", admin.get("id"), ai_conversation_id or None,
+                         ai_message_id or None, json.dumps(context) if context else None, context.get("source"),
+                         "admin", body.replace("\n", " ")[:140], t, t, t, t)).fetchone()[0]
+        _insert_message(c, cid, admin.get("id"), "admin", "text", body, True, t)
+    return cid
+
+
 def _copy_doc_files(cid: int, user: dict, doc_session_id: str, file_ids: List[str]) -> List[str]:
     """Copy the chosen files of the partner's Document Chat into the conversation as one message. Each goes through
     upload() (types, content, size), so a file support cannot take is reported and skipped."""
@@ -516,6 +547,8 @@ def send(cid: int, sender: dict, text: str = "", attachment_ids: Iterable[str] =
             c.execute("UPDATE support_conversations SET updated=? WHERE id=?", (t, cid))
     if not as_admin:
         _alert_admins(cid, sender, body, False)
+        from app.services import feedback               # a reply to a question about flagged answer feedback
+        feedback.on_partner_reply(cid, body)
     return message_view(cid, mid, as_admin)
 
 

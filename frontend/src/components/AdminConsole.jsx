@@ -401,7 +401,7 @@ function Activity({ user, onClear }) {
   );
 }
 
-export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0, supportId = null }) {
+export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTab = "overview", supportUnread = 0, feedbackDue = 0, supportId = null }) {
   const known = (id) => (TABS.some((t) => t.id === id) ? id : "overview");   // an old or mistyped address: Overview
   const [tab, setTab] = useState(known(initialTab));
   useEffect(() => { setTab(known(initialTab)); }, [initialTab]);
@@ -430,7 +430,8 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
         {g.tabs.map((t) => (
           <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
                   onClick={() => open(t.id)}><Icon name={t.icon} size={16} /><span className="nav-text">{t.label}</span>
-            {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}</button>
+            {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}
+            {t.id === "rag" && feedbackDue > 0 && <span className="sup-count" aria-label={`${feedbackDue} answer feedback to review or overdue`}>{feedbackDue}</span>}</button>
         ))}
       </div>
     ))
@@ -475,7 +476,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "ai_playground" && <AIPlayground />}
               {tab === "ai_reports" && <ReportPatterns />}
               {tab === "quality" && <AnswerQuality />}
-              {tab === "rag" && <RagQuality />}
+              {tab === "rag" && <RagQuality initial={feedbackDue > 0 ? "feedback" : "test"} />}
               {tab === "data" && <DataQuality />}
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "ads" && <AdsAdmin />}

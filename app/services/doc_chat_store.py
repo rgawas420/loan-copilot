@@ -951,6 +951,8 @@ def _finish_session(sid: str) -> dict:
             c.execute("UPDATE doc_sessions SET status='deleted' WHERE id=?", (sid,))
             _event(c, "session_deleted", srow["owner"], sid, nbytes=done["bytes"])
             c.commit()
+        from app.services import feedback                # rated answers in the review queue quote them too
+        feedback.purge_doc_session(sid)
         try:                                             # the chat's case memory (the main database)
             from app.services import loan_cases
             loan_cases.forget(srow["owner"], loan_cases.doc_scope(sid))

@@ -224,6 +224,11 @@ class Settings(BaseSettings):
     support_file_types: str = "pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv"   # comma-separated, from these only
     support_retention_days: int = 180                    # a resolved / closed conversation's files are deleted after this
     support_messages_per_min: int = 20                   # per user: messages and uploads
+    # Answer feedback review (app/services/feedback.py, FEEDBACK_REVIEW.md): hours an open disliked answer may wait,
+    # per priority, before it counts as overdue; FEEDBACK_NOTIFY=on lets reviewers ask the partner / tell them it is
+    # fixed through Help & Support.
+    feedback_sla_hours: str = "urgent:4,high:24,normal:72,low:168"
+    feedback_notify: str = "off"
     # Document Chat (app/services/doc_chat_store.py): temporary by default, retained only by the user's choice
     doc_chat_enabled: bool = True
     doc_chat_dir: Path = BASE_DIR / "var" / "doc_chat"   # tmp/ (deleted with the session) and retained/

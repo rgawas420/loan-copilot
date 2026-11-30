@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user
+from app.api.deps import admin_user, support_staff
 from app.services import accounts, rag_debug
 
 router = APIRouter(prefix="/api/admin/rag")
@@ -112,26 +112,182 @@ def golden_run(admin=Depends(admin_user)):
     return {"started": True}
 
 
+# ------------------------------------------------------------------ answer feedback review (FEEDBACK_REVIEW.md)
+# Admins do everything; Support Managers (support_staff) can read the queue, write notes, ask the partner and tell
+# them it is fixed, but not change a status, triage, re-run or add golden tests.
 class FeedbackReview(BaseModel):
     status: str = Field(pattern="^(new|confirmed|dismissed)$")
     note: str = Field(default="", max_length=2000)
 
 
-@router.get("/feedback")
-def feedback_list(status: str = "", rating: str = "", _=Depends(admin_user)):
+class FeedbackStatusIn(BaseModel):
+    status: str = Field(max_length=30)
+    note: str = Field(default="", max_length=2000)
+    dismiss_reason: str = Field(default="", max_length=40)
+    duplicate_of: Optional[int] = None
+    root_cause: str = Field(default="", max_length=40)
+    fix_type: str = Field(default="", max_length=40)
+
+
+class FeedbackTriageIn(BaseModel):
+    assignee: Optional[int] = None
+    priority: Optional[str] = Field(default=None, max_length=10)
+    root_cause: Optional[str] = Field(default=None, max_length=40)
+    fix_type: Optional[str] = Field(default=None, max_length=40)
+    lender: Optional[str] = Field(default=None, max_length=120)
+
+
+class FeedbackTextIn(BaseModel):
+    text: str = Field(default="", max_length=5000)
+
+
+class FeedbackBulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    action: str = Field(pattern="^(assign|priority|dismiss|duplicate)$")
+    value: Optional[str] = Field(default=None, max_length=40)
+    note: str = Field(default="", max_length=2000)
+
+
+def _fb_call(fn, *args, **kwargs):
     from app.services import feedback as fb
-    return {"items": fb.items(status, rating), "counts": fb.counts(), "reasons": fb.REASONS}
+    try:
+        return fn(*args, **kwargs)
+    except fb.FeedbackError as e:
+        raise HTTPException(e.code, str(e))
+
+
+def _fb_filters(status, rating, reason, root_cause, assignee, priority, lender, source, since, until, q, overdue) -> dict:
+    return {"status": status, "rating": rating, "reason": reason, "root_cause": root_cause, "assignee": assignee,
+            "priority": priority, "lender": lender.strip(), "source": source, "since": since, "until": until,
+            "q": q.strip()[:200], "overdue": overdue}
+
+
+@router.get("/feedback")
+def feedback_list(status: str = "", rating: str = "", reason: str = "", root_cause: str = "", assignee: str = "",
+                  priority: str = "", lender: str = "", source: str = "", since: str = "", until: str = "", q: str = "",
+                  overdue: bool = False, limit: int = 200, offset: int = 0, user=Depends(support_staff)):
+    from app.services import feedback as fb
+    p = fb.page(limit=limit, offset=offset, viewer_id=user["id"],
+                **_fb_filters(status, rating, reason, root_cause, assignee, priority, lender, source, since, until, q, overdue))
+    return {**p, "counts": fb.counts(), "summary": fb.summary(), "reasons": fb.REASONS}
+
+
+@router.get("/feedback/meta")
+def feedback_meta(user=Depends(support_staff)):
+    from app.services import feedback as fb
+    from app.services.db import read
+    with read() as c:
+        admins = [{"id": r["id"], "label": r["name"] or r["email"]}
+                  for r in c.execute("SELECT id, name, email FROM users WHERE role='admin' ORDER BY name, email")]
+    return {**fb.meta(), "admins": admins, "lenders": fb.lenders(), "me": user["id"],
+            "can_review": user["role"] == "admin"}
+
+
+@router.get("/feedback/summary")
+def feedback_summary(_=Depends(support_staff)):
+    from app.services import feedback as fb
+    return {**fb.summary(), "badge": fb.badge()}
+
+
+@router.get("/feedback/export.csv")
+def feedback_export(status: str = "", rating: str = "", reason: str = "", root_cause: str = "", assignee: str = "",
+                    priority: str = "", lender: str = "", source: str = "", since: str = "", until: str = "", q: str = "",
+                    overdue: bool = False, user=Depends(support_staff)):
+    from fastapi.responses import Response
+    from app.services import feedback as fb
+    text = fb.export_csv(viewer_id=user["id"], **_fb_filters(status, rating, reason, root_cause, assignee, priority,
+                                                              lender, source, since, until, q, overdue))
+    accounts.log(user["id"], "feedback_exported", "csv")
+    return Response("﻿" + text, media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="answer-feedback.csv"'})
+
+
+@router.get("/feedback/insights")
+def feedback_insights(weeks: int = 12, _=Depends(support_staff)):
+    from app.services import feedback as fb
+    return fb.insights(min(max(weeks, 1), 52))
+
+
+@router.post("/feedback/bulk")
+def feedback_bulk(body: FeedbackBulkIn, admin=Depends(admin_user)):
+    from app.services import feedback as fb
+    value = body.value
+    if body.action == "assign":
+        value = int(value) if value and value.isdigit() else None
+    out = fb.bulk(body.ids, admin, body.action, value, body.note)
+    accounts.log(admin["id"], "feedback_bulk", f"{body.action} {len(out['done'])} done, {len(out['errors'])} refused")
+    return out
+
+
+@router.get("/feedback/{fid}")
+def feedback_detail(fid: int, user=Depends(support_staff)):
+    from app.services import feedback as fb
+    return _fb_call(fb.detail, fid)
 
 
 @router.put("/feedback/{fid}")
 def feedback_review(fid: int, body: FeedbackReview, admin=Depends(admin_user)):
+    """The first review endpoint (new / confirmed / dismissed); the review screen uses /status."""
     from app.services import feedback as fb
     try:
-        item = fb.review(fid, body.status, admin.get("name") or admin["email"], body.note)
+        item = fb.review(fid, body.status, admin, body.note)
     except LookupError as e:
         raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
     accounts.log(admin["id"], "feedback_reviewed", f"{fid} {body.status}")
     return item
+
+
+@router.post("/feedback/{fid}/status")
+def feedback_status(fid: int, body: FeedbackStatusIn, admin=Depends(admin_user)):
+    from app.services import feedback as fb
+    item = _fb_call(fb.transition, fid, body.status, admin, body.note, dismiss_reason=body.dismiss_reason,
+                    duplicate_of=body.duplicate_of, root_cause=body.root_cause, fix_type=body.fix_type)
+    accounts.log(admin["id"], "feedback_reviewed", f"{fid} {body.status}")
+    return item
+
+
+@router.post("/feedback/{fid}/triage")
+def feedback_triage(fid: int, body: FeedbackTriageIn, admin=Depends(admin_user)):
+    from app.services import feedback as fb
+    return _fb_call(fb.triage, fid, admin, body.model_dump(exclude_unset=True))
+
+
+@router.post("/feedback/{fid}/note")
+def feedback_note(fid: int, body: FeedbackTextIn, user=Depends(support_staff)):
+    from app.services import feedback as fb
+    return _fb_call(fb.add_note, fid, user, body.text)
+
+
+@router.post("/feedback/{fid}/rerun")
+def feedback_rerun(fid: int, admin=Depends(admin_user)):
+    from app.services import feedback as fb
+    out = _fb_call(fb.rerun, fid, admin)
+    accounts.log(admin["id"], "feedback_rerun", str(fid))
+    return out
+
+
+@router.get("/feedback/{fid}/notify-text")
+def feedback_notify_text(fid: int, _=Depends(support_staff)):
+    from app.services import feedback as fb
+    return {"text": _fb_call(fb.fixed_message, fid), "enabled": fb.notify_enabled()}
+
+
+@router.post("/feedback/{fid}/ask")
+def feedback_ask(fid: int, body: FeedbackTextIn, user=Depends(support_staff)):
+    from app.services import feedback as fb
+    out = _fb_call(fb.ask_partner, fid, user, body.text)
+    accounts.log(user["id"], "feedback_asked_partner", str(fid))
+    return out
+
+
+@router.post("/feedback/{fid}/notify")
+def feedback_notify(fid: int, body: FeedbackTextIn, user=Depends(support_staff)):
+    from app.services import feedback as fb
+    out = _fb_call(fb.notify_partner, fid, user, body.text)
+    accounts.log(user["id"], "feedback_notified_partner", str(fid))
+    return out
 
 
 @router.post("/feedback/{fid}/golden")
@@ -139,7 +295,7 @@ def feedback_golden(fid: int, body: GoldenIn, admin=Depends(admin_user)):
     """Turn a confirmed mistake into a golden test (with the correct reference answer)."""
     from app.services import feedback as fb
     try:
-        g = fb.to_golden(fid, {**body.model_dump(), "active": int(body.active)}, admin.get("name") or admin["email"])
+        g = fb.to_golden(fid, {**body.model_dump(), "active": int(body.active)}, admin)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:

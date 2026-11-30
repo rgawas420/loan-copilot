@@ -85,12 +85,21 @@ def test_response_times_are_tracked():
     assert {"waiting_admin", "waiting_user", "unassigned", "mine"} <= set(s["counts"])
 
 
+# Answer feedback (FEEDBACK_REVIEW.md): Support Managers read the queue, write notes and message the partner; every
+# other feedback route (status, triage, re-run, bulk, golden) stays admin-only.
+FEEDBACK_STAFF = {("GET", "/api/admin/rag/feedback"), ("GET", "/api/admin/rag/feedback/meta"),
+                  ("GET", "/api/admin/rag/feedback/summary"), ("GET", "/api/admin/rag/feedback/export.csv"),
+                  ("GET", "/api/admin/rag/feedback/insights"), ("GET", "/api/admin/rag/feedback/{fid}"),
+                  ("POST", "/api/admin/rag/feedback/{fid}/note"), ("GET", "/api/admin/rag/feedback/{fid}/notify-text"),
+                  ("POST", "/api/admin/rag/feedback/{fid}/ask"), ("POST", "/api/admin/rag/feedback/{fid}/notify")}
+
+
 def test_the_support_guard_is_on_the_support_routes_and_nowhere_else():
     routes = _api_routes()
     assert sum(path.startswith("/api/admin/support") for path, _ in routes) >= 10
     for path, r in routes:
         guards = _guards(r)
-        inbox = path.startswith("/api/admin/support")
+        inbox = path.startswith("/api/admin/support") or any((m, path) in FEEDBACK_STAFF for m in r.methods)
         assert ("support_staff" in guards) == inbox, path
         if inbox:
             assert not {"admin_user", "require_admin"} & guards, path

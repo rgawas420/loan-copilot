@@ -188,7 +188,8 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
-                                  onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk }) {
+                                  onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
+                                  feedbackDue = 0, onFeedback }) {
   const docsPage = page === "docs";
   const groups = [];
   for (const c of conversations) {
@@ -229,10 +230,12 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
         </button>
       )}
       {user.role === "admin" && (
-        <button className={`side-link${page === "admin" ? " active" : ""}`} onClick={inboxUnread ? onInbox : onAdmin}
-                aria-label={inboxUnread ? `Admin console, ${inboxUnread} support conversations unread` : undefined}>
+        <button className={`side-link${page === "admin" ? " active" : ""}`}
+                onClick={inboxUnread ? onInbox : feedbackDue && onFeedback ? onFeedback : onAdmin}
+                aria-label={inboxUnread || feedbackDue ? `Admin console, ${inboxUnread} support conversations unread, ${feedbackDue} answer feedback to review or overdue` : undefined}>
           <Icon name="shield" /><span>Admin console</span>
-          {inboxUnread > 0 && <span className="sup-count" aria-hidden="true" title={tr("Unread support conversations")}>{inboxUnread}</span>}
+          {inboxUnread + feedbackDue > 0 && <span className="sup-count" aria-hidden="true"
+            title={`${inboxUnread} unread support conversations · ${feedbackDue} answer feedback to review or overdue`}>{inboxUnread + feedbackDue}</span>}
         </button>
       )}
 

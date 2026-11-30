@@ -434,8 +434,23 @@ export const api = {
   ragRun: (id) => request(`/api/admin/rag/golden/runs/${id}`),
   ragRunResume: (id) => request(`/api/admin/rag/golden/runs/${id}/resume`, { method: "POST" }),
   ragRunBaseline: (id) => request(`/api/admin/rag/golden/runs/${id}/baseline`, { method: "POST" }),
-  ragFeedback: (status = "", rating = "") =>
-    request(`/api/admin/rag/feedback?status=${encodeURIComponent(status)}&rating=${encodeURIComponent(rating)}`),
+  // answer feedback review (FEEDBACK_REVIEW.md): filters = {status, rating, reason, root_cause, assignee, priority,
+  // lender, source, since, until, q, overdue, limit, offset}
+  ragFeedback: (filters = {}) => request(`/api/admin/rag/feedback?${qs(filters)}`),
+  ragFeedbackCsvUrl: (filters = {}) => `/api/admin/rag/feedback/export.csv?${qs(filters)}`,
+  ragFeedbackMeta: () => request("/api/admin/rag/feedback/meta"),
+  ragFeedbackSummary: () => request("/api/admin/rag/feedback/summary"),
+  ragFeedbackInsights: (weeks = 12) => request(`/api/admin/rag/feedback/insights?weeks=${weeks}`),
+  ragFeedbackDetail: (id) => request(`/api/admin/rag/feedback/${id}`),
+  ragFeedbackStatus: (id, body) => request(`/api/admin/rag/feedback/${id}/status`, { body }),
+  ragFeedbackTriage: (id, fields) => request(`/api/admin/rag/feedback/${id}/triage`, { body: fields }),
+  ragFeedbackNote: (id, text) => request(`/api/admin/rag/feedback/${id}/note`, { body: { text } }),
+  ragFeedbackRerun: (id) => request(`/api/admin/rag/feedback/${id}/rerun`, { body: {} }),
+  ragFeedbackAsk: (id, text) => request(`/api/admin/rag/feedback/${id}/ask`, { body: { text } }),
+  ragFeedbackNotifyText: (id) => request(`/api/admin/rag/feedback/${id}/notify-text`),
+  ragFeedbackNotify: (id, text) => request(`/api/admin/rag/feedback/${id}/notify`, { body: { text } }),
+  ragFeedbackBulk: (ids, action, value, note = "") =>
+    request("/api/admin/rag/feedback/bulk", { body: { ids, action, value: value == null ? null : String(value), note } }),
   ragFeedbackReview: (id, status, note = "") =>
     request(`/api/admin/rag/feedback/${id}`, { method: "PUT", body: { status, note } }),
   ragFeedbackGolden: (id, item) => request(`/api/admin/rag/feedback/${id}/golden`, { body: item }),

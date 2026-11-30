@@ -129,10 +129,12 @@ function Workspace({ user, onLogout }) {
   useEffect(() => { refreshDocs(); }, [refreshDocs]);
   const [supportUnread, setSupportUnread] = useState(0);   // replies from support the user has not read
   const [inboxUnread, setInboxUnread] = useState(0);       // admins: support conversations with unread messages
+  const [feedbackDue, setFeedbackDue] = useState(0);       // admins: disliked answers to review or overdue
   const refreshSupport = useCallback(() => {
     if (document.visibilityState !== "visible") return;
     api.supportUnread().then((r) => setSupportUnread(r.unread)).catch(() => {});
     if (SUPPORT_STAFF.includes(user.role)) api.adminSupportSummary().then((r) => setInboxUnread(r.counts.unread)).catch(() => {});
+    if (user.role === "admin") api.ragFeedbackSummary().then((r) => setFeedbackDue(r.badge)).catch(() => {});
   }, [user.role]);
   useEffect(() => {
     refreshSupport();
@@ -292,6 +294,7 @@ function Workspace({ user, onLogout }) {
                    onKeys={ownKeys ? () => go("#/keys") : null}
                    onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
+                   feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
                    onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
                    activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
                    onPassword={() => setPwOpen(true)}
@@ -303,7 +306,8 @@ function Workspace({ user, onLogout }) {
       <Suspense fallback={<PageLoading />}>
       {route.page === "admin" && user.role === "admin"
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
-                        initialTab={route.tab || "overview"} supportUnread={inboxUnread} supportId={route.supportId} />
+                        initialTab={route.tab || "overview"} supportUnread={inboxUnread} feedbackDue={feedbackDue}
+                        supportId={route.supportId} />
         : route.page === "desk" && SUPPORT_STAFF.includes(user.role)
         ? <SupportDesk me={user} ticket={route.supportId} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
         : route.page === "support"
