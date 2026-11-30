@@ -730,15 +730,31 @@ function TopMenu({ conv, onRename, onPin, onArchive, onDelete, onSheet, onCheckl
 
 /** The loan case the chat is on ("Case 1 of 2 · LAP · Self-employed · Pune"): what follow-ups are answered for.
  *  Subject only; the customer's figures stay on the server. */
+const CASE_CHIP_KEY = "um.caseChipHidden";               // per viewer: the chip folded to its tag, to read answers
+const readHidden = () => { try { return localStorage.getItem(CASE_CHIP_KEY) === "1"; } catch { return false; } };
+
 function LoanCaseChip({ lc, onCopy }) {
+  const [hidden, setHidden] = useState(readHidden);
+  const toggle = () => setHidden((h) => {
+    try { localStorage.setItem(CASE_CHIP_KEY, h ? "0" : "1"); } catch { /* private window: just this view */ }
+    return !h;
+  });
   const items = lc.items?.length ? lc.items.map((i) => i.value).join(" · ") : "Details not given yet";
   const updated = lc.updated?.length ? `Updated: ${lc.updated.join(", ")}` : "";
   const name = lc.total > 1 ? `Case ${lc.ordinal} of ${lc.total}` : "Active case";
+  const tag = (
+    <button type="button" className="loan-case-tag" onClick={toggle} aria-expanded={!hidden}
+            title={hidden ? tr("Show the case details") : tr("Hide the case details")}>
+      {lc.paused ? `${name} paused` : name}
+      <Icon name="chevron" size={13} className={`loan-case-chev${hidden ? "" : " open"}`} />
+    </button>
+  );
+  if (hidden) return <div className="loan-case is-hidden">{tag}</div>;
   return (
     <div className={`loan-case${lc.paused ? " is-paused" : ""}`} role="status" aria-live="polite"
          title={lc.paused ? "General questions now. Mention the customer or give a detail to continue this case."
                           : "Follow-up questions are answered for this case. Name another customer to switch."}>
-      <span className="loan-case-tag">{lc.paused ? `${name} paused` : name}</span>
+      {tag}
       <span className="loan-case-items">{items}</span>
       {lc.paused ? <span className="loan-case-note">{tr("General questions")}</span>
                  : updated && <span className="loan-case-note">{updated}</span>}
