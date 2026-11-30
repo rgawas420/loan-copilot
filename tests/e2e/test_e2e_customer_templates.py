@@ -87,7 +87,7 @@ def test_admin_edits_publishes_previews_and_compares(qt_env, qt_page):
     expect(page.get_by_text("Label changed")).to_be_visible()
     page.screenshot(path=str(SHOTS / "4-versions.png"), full_page=True)
     # the library: info-only vs calculations
-    page.get_by_role("button", name="â† Templates").click()
+    page.get_by_role("button", name="← Templates").click()
     page.get_by_role("tab", name="Question library").click()
     expect(page.get_by_role("heading", name=re.compile("Question library"))).to_be_visible()
     page.screenshot(path=str(SHOTS / "5-library.png"))
