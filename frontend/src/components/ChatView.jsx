@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from "../api.js";
 import { withoutCites } from "../sources.js";
 import CaseSheet from "./CaseSheet.jsx";
+import CaseForm from "./CaseForm.jsx";
 import ChecklistPanel, { PanelTabs } from "./ChecklistPanel.jsx";
 import Composer from "./Composer.jsx";
 import Icon from "./Icon.jsx";
@@ -754,6 +755,7 @@ function LoanCaseChip({ lc, onCopy }) {
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
                                    onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport }) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);      // "Fill the form" (QUESTION_TEMPLATES=on)
   const [panel, setPanel] = useState("sheet");          // the side panel's tab: "sheet" or "checklist"
   const [clCounts, setClCounts] = useState(null);       // the top lender's checklist counts, for the header button
   const checklistOn = !!health?.checklist;
@@ -959,6 +961,14 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
               <button className="btn btn-primary btn-sm" onClick={c.find}>{tr("Find suitable banks")}</button>
             </div>
           )}
+          {c.formOn && !busy && c.status === "ready" && (
+            <div className="form-bar">
+              <button className="btn btn-ghost btn-sm" onClick={() => setFormOpen(true)}>
+                <Icon name="sheet" size={15} /><span>{data.filled?.length ? tr("Review the details in the form") : tr("Fill the form")}</span>
+              </button>
+              <span className="small muted">{tr("All the questions at once; or keep answering here, or describe the case.")}</span>
+            </div>
+          )}
           <UsageWarning usage={usage} onView={onViewUsage} />
           {data.loanCase && c.status === "ready" &&
             <LoanCaseChip lc={data.loanCase} onCopy={!busy && c.id ? c.copyCaseToSheet : null} />}
@@ -967,6 +977,10 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
         </div>
       )}
 
+      {formOpen && (
+        <CaseForm key={c.key} caseData={data.case} highlight={data.filled || []}
+                  onSaved={(r, saved) => c.applyForm(r, saved)} onClose={() => setFormOpen(false)} />
+      )}
       {sheetOpen && (
         <>
           <div className="scrim sheet-scrim" onClick={() => setSheetOpen(false)} />

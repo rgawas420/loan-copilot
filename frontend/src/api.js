@@ -42,6 +42,10 @@ export const api = {
                                                    language: screenLanguage() } }),
   intake: (caseData, text, conversationId, usePlan = false) =>
     request("/api/intake", { body: { case: caseData, text, conversation_id: conversationId || null, use_plan: usePlan } }),
+  // "Fill the form" (QUESTION_TEMPLATES=on): the template as a form; answers saved through the chat's validation
+  caseForm: (caseData) => request("/api/questionnaire/form", { body: { case: caseData, language: screenLanguage() } }),
+  caseFormSave: (caseData, answers, confirm = []) =>
+    request("/api/questionnaire/form/save", { body: { case: caseData, answers, confirm, language: screenLanguage() } }),
   // a chat loan case's details into the case sheet (the questionnaire checks them; existing answers are kept)
   caseToSheet: (conversationId, caseId, caseData) =>
     request(`/api/conversations/${encodeURIComponent(conversationId)}/cases/${encodeURIComponent(caseId)}/to-sheet`,
@@ -462,10 +466,6 @@ export const api = {
   qtStatus: (cat, status) => request(`/api/admin/templates/${encodeURIComponent(cat)}/status`, { method: "PUT", body: { status } }),
   qtDuplicate: (cat, body) => request(`/api/admin/templates/${encodeURIComponent(cat)}/duplicate`, { body }),
   qtDelete: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}`, { method: "DELETE" }),
-  qtLibrary: (q = "") => request(`/api/admin/templates/library?q=${encodeURIComponent(q)}`),
-  qtSaveQuestion: (q, create) => request(create ? "/api/admin/templates/library" :
-    `/api/admin/templates/library/${encodeURIComponent(q.key)}`, { method: create ? "POST" : "PUT", body: q }),
-  qtDeleteQuestion: (key) => request(`/api/admin/templates/library/${encodeURIComponent(key)}`, { method: "DELETE" }),
   qtChoices: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenario-choices`),
   qtPreview: (cat, answers, version = null) =>
     request(`/api/admin/templates/${encodeURIComponent(cat)}/preview`, { body: { answers, version, draft: version == null } }),
@@ -474,6 +474,10 @@ export const api = {
   qtDeleteScenario: (cat, id) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenarios/${id}`, { method: "DELETE" }),
   qtDiff: (cat, a, b = null) => request(`/api/admin/templates/${encodeURIComponent(cat)}/diff?a=${a}${b ? `&b=${b}` : ""}`),
   qtRollback: (cat, version) => request(`/api/admin/templates/${encodeURIComponent(cat)}/rollback`, { body: { version } }),
+  qtLibrary: (q = "") => request(`/api/admin/templates/library?q=${encodeURIComponent(q)}`),
+  qtSaveQuestion: (q, create) => request(create ? "/api/admin/templates/library" :
+    `/api/admin/templates/library/${encodeURIComponent(q.key)}`, { method: create ? "POST" : "PUT", body: q }),
+  qtDeleteQuestion: (key) => request(`/api/admin/templates/library/${encodeURIComponent(key)}`, { method: "DELETE" }),
   qtTranslate: (key, body) => request(`/api/admin/templates/library/${encodeURIComponent(key)}/translation`, { method: "PUT", body }),
   ragFeedbackReview: (id, status, note = "") =>
     request(`/api/admin/rag/feedback/${id}`, { method: "PUT", body: { status, note } }),

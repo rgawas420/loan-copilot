@@ -164,6 +164,8 @@ app.include_router(kb_admin_router)
 app.include_router(rag_admin_router)
 from app.api.qtemplates_admin import router as qtemplates_admin_router  # noqa: E402
 app.include_router(qtemplates_admin_router)        # Admin > Customer input templates
+from app.api.qtemplates_form import router as qtemplates_form_router  # noqa: E402
+app.include_router(qtemplates_form_router)         # New Chat: "Fill the form"
 app.include_router(ads_router)
 app.include_router(byok_router)
 app.include_router(doc_chat_router)

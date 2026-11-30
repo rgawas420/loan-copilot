@@ -1011,6 +1011,7 @@ def next_payload(case):
         "missing": [] if ready else (unanswered(case) or missing_critical(case)),
         "summary": answered_summary(case),
         "check": car_intake.check(case) if car_intake.is_car(case) and not _own_flow(case) else None,
+        "form": tflow.applies(case),                 # "Fill the form" is offered (QUESTION_TEMPLATES=on)
     }
 
 

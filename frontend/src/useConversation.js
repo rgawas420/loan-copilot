@@ -19,7 +19,7 @@ import { label } from "./format.js";
 // limit: the server refused the request for the plan's limits ({code, message, plan, limit, used, ...}).
 // moreBankers: {rows, next, remaining}: the bankers loaded with "Show more bankers" (state.more_bankers is the search).
 
-const EMPTY_VIEW = { question: null, answered: 0, total: 1, ready: false, message: "", summary: [], check: null };
+const EMPTY_VIEW = { question: null, answered: 0, total: 1, ready: false, message: "", summary: [], check: null, form: false };
 const SAVE_DELAY_MS = 400;
 const FLUSH_MS = 33;                     // batch streamed tokens into ~30 renders a second
 
@@ -27,7 +27,8 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const emptyData = () => ({ case: {}, stack: [], messages: [], result: null, resultFor: null, autoTitle: true });
 const entryFor = (data) => ({ data, view: EMPTY_VIEW, busy: null, steps: [], status: "ready", error: "", abort: null });
 const viewOf = (r) => ({ question: r.question, answered: r.answered, total: r.total, ready: r.ready,
-                         message: r.message, summary: r.summary || [], check: r.check || null });
+                         message: r.message, summary: r.summary || [], check: r.check || null,
+                         form: !!r.form });   // QUESTION_TEMPLATES=on: "Fill the form" is offered
 const caseKey = (c) => JSON.stringify(c || {});
 const answeredCount = (c) => Object.keys(c || {}).filter((k) => !k.startsWith("_")).length;
 
@@ -330,10 +331,11 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
         const rejected = r.rejected.map((x) => `${label(x.key)} (${x.reason})`);
         const note = (r.filled.length
           ? `I filled ${r.filled.length} answer${r.filled.length === 1 ? "" : "s"} from your description: ` +
-            `${r.filled.map(label).join(", ")}. You can check or change them in the case sheet.`
+            `${r.filled.map(label).join(", ")}. You can check or change them in the case sheet` +
+            (v.form ? ", or review them all in the form." : ".")
           : "I couldn't pick out any answers from that, so let's go question by question.") +
           (rejected.length ? `\n\nNot used: ${rejected.join("; ")}.` : "");
-        patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case },
+        patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, filled: r.filled },
           { role: "assistant", kind: "note", text: note }, readyMsg(x.view, v), incompleteMsg(x.view, v), questionMsg(v)) }));
       } else {
         const q = e.view.question;
@@ -343,6 +345,20 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     } catch (err) { fail(key, err); }
     finally { end(key); }
   }, [patch, ensureId, streamInto, updateMsg, onUsage]);
+
+  /** "Fill the form" saved: the server returned the case and the next step (QUESTION_TEMPLATES=on). The case is the
+   *  conversation's own, so the draft is kept and resumes with the chat. */
+  const applyForm = useCallback(async (r, savedKeys) => {
+    const key = currentKey.current;
+    try {
+      await ensureId(key, `${r.case.loan_type || "New"} case`);
+      const v = viewOf({ ...r, form: true });
+      const n = savedKeys.length;
+      const note = n ? `Saved ${n} answer${n === 1 ? "" : "s"} from the form.` : null;
+      patch(key, (x) => ({ view: v, data: withMessages({ ...x.data, case: r.case, filled: [] },
+        note && { role: "assistant", kind: "note", text: note }, readyMsg(x.view, v), questionMsg(v)) }));
+    } catch (err) { fail(key, err); }
+  }, [patch, ensureId]);
 
   /** Copy the chat's loan case (the context chip) into the case sheet, through the questionnaire's checks. */
   const copyCaseToSheet = useCallback(async () => {
@@ -547,5 +563,6 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, confirm: (v) => choose(v, true), back, change, find, rename,
     regenerate, editQuestion, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
+    applyForm, formOn: !!view.form,
   };
 }
