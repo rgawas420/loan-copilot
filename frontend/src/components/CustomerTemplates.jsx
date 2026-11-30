@@ -169,6 +169,7 @@ function TemplateEditor({ category, library, onBack }) {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(null);       // section index we add a question to
   const [find, setFind] = useState("");
+  const [mode, setMode] = useState("edit");         // edit | preview | versions
   const load = useCallback(() => api.qtGet(category).then((d) => {
     setT(d); setSections(clone((d.draft || d.current).sections)); setDirty(false); setCheck(null);
   }).catch((e) => setErr(e.message)), [category]);
@@ -201,6 +202,16 @@ function TemplateEditor({ category, library, onBack }) {
       </div>
       <p className="hint">Edits go to a draft. Partners keep seeing version {t.current_version || "–"} until you publish, and a case in
         progress always keeps the version it started on.</p>
+      <div className="fb-views" role="tablist">
+        {[["edit", "Edit"], ["preview", "Preview & scenarios"], ["versions", "Versions"]].map(([m, l]) => (
+          <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? "on" : ""} onClick={async () => {
+            if (m !== "edit" && dirty) { try { await api.qtSaveDraft(category, sections, note); await load(); } catch (e) { setErr(e.message); return; } }
+            setMode(m);
+          }}>{l}</button>))}
+      </div>
+      {mode === "preview" && <TemplatePreview category={category} library={library} />}
+      {mode === "versions" && <TemplateVersions category={category} t={t} library={library} onChanged={load} />}
+      {mode === "edit" && <>
       <details className="qt-ro"><summary className="small">Set in code (read-only)</summary>
         <p className="small"><b>Needed to match lenders:</b> {(ro.min_keys || []).map((m) => m.key + (m.when ? "*" : "")).join(", ")} <span className="muted">(* only on some paths)</span></p>
         <p className="small"><b>Worked out from the answers:</b> {(ro.derived_keys || []).join(", ")}</p>
@@ -256,9 +267,172 @@ function TemplateEditor({ category, library, onBack }) {
           <p className="small"><b>{check.paths}</b> paths walked · {check.lengths[0]}–{check.lengths[1]} questions per path · {check.required[0]}–{check.required[1]} required</p>
           {check.problems.length ? <ul className="err small">{check.problems.map((p) => <li key={p}>{p}</li>)}</ul>
                                  : <p className="small ok-text">No problems: every path reaches what lenders need.</p>}
+          {(check.scenarios || []).length > 0 && <p className="small">Saved scenarios: {check.scenarios.filter((s) => s.ok).length} of {check.scenarios.length} pass
+            {check.scenarios.some((s) => !s.ok) && <> · failing: {check.scenarios.filter((s) => !s.ok).map((s) => s.name).join(", ")}</>}</p>}
         </div>
       )}
+      </>}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ preview and saved scenarios
+function TemplatePreview({ category, library }) {
+  const [choices, setChoices] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [res, setRes] = useState(null);
+  const [narrow, setNarrow] = useState(false);
+  const [saved, setSaved] = useState([]);
+  const [check, setCheck] = useState(null);
+  const [name, setName] = useState("");
+  const [mustAsk, setMustAsk] = useState([]);
+  const [mustHide, setMustHide] = useState([]);
+  const [err, setErr] = useState("");
+  const loadSaved = useCallback(() => Promise.all([api.qtScenarios(category), api.qtCheck(category)])
+    .then(([s, c]) => { setSaved(s.scenarios); setCheck(c); }).catch((e) => setErr(e.message)), [category]);
+  useEffect(() => { api.qtChoices(category).then((r) => setChoices(r.choices)).catch((e) => setErr(e.message)); loadSaved(); }, [category, loadSaved]);
+  const show = (a = answers) => api.qtPreview(category, a).then((r) => { setRes(r); setErr(""); }).catch((e) => setErr(e.message));
+  const toggle = (list, set, k) => set(list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+  const results = Object.fromEntries((check?.scenarios || []).map((s) => [s.id, s]));
+  if (!choices) return err ? <p className="err">{err}</p> : <p className="empty">Loading…</p>;
+  return (
+    <div>
+      <p className="hint">Pick a case. The preview shows the draft (or the live version) exactly as a partner meets it: required questions,
+        the optional ones folded under "More details", and every hidden question with the reason.</p>
+      <div className="form-grid">
+        {choices.map((c) => (
+          <label key={c.key}>{c.label}
+            <select value={answers[c.key] ?? ""} onChange={(e) => {
+              const a = { ...answers }; if (e.target.value) a[c.key] = e.target.value; else delete a[c.key]; setAnswers(a); show(a);
+            }}>
+              <option value="">Not answered</option>
+              {[...new Map(c.options.map((o) => [o.value, o])).values()].map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select></label>
+        ))}
+      </div>
+      <div className="row-gap">
+        <button className="btn btn-ghost btn-sm" onClick={() => show()}>Show</button>
+        <label className="check small"><input type="checkbox" checked={narrow} onChange={(e) => setNarrow(e.target.checked)} /> Phone width (390 px)</label>
+      </div>
+      {err && <p className="err" role="alert">{err}</p>}
+      {res && (
+        <div className="qt-preview-wrap">
+          <p className="small"><b>{res.asked}</b> questions, <b>{res.required}</b> required · {res.lenders_can_be_matched
+            ? <span className="ok-text">lenders can be matched once the required ones are answered</span>
+            : <span className="err">lenders cannot be matched: {res.missing_for_lenders.join(", ")}</span>}</p>
+          <div className={`qt-phone${narrow ? " narrow" : ""}`}>
+            {res.sections.map((s) => {
+              const req = s.questions.filter((q) => q.required), opt = s.questions.filter((q) => !q.required);
+              const row = (q) => (
+                <li key={q.key}><label className="check small" title="Must be asked in this case (checked before every publish)">
+                  <input type="checkbox" checked={mustAsk.includes(q.key)} onChange={() => toggle(mustAsk, setMustAsk, q.key)} /></label>
+                  <span>{q.label}{q.required && <span className="req-dot" aria-label="required">*</span>}</span>
+                  {q.options.length > 0 && <span className="small muted"> · {q.options.slice(0, 4).join(" / ")}{q.options.length > 4 ? " …" : ""}</span>}
+                </li>);
+              return (
+                <div key={s.title} className="qt-psec">
+                  <h4>{s.title}</h4>
+                  <ul>{req.map(row)}</ul>
+                  {opt.length > 0 && <details><summary className="small">More details ({opt.length})</summary><ul>{opt.map(row)}</ul></details>}
+                </div>
+              );
+            })}
+          </div>
+          <details className="qt-hidden"><summary className="small">Hidden for this case ({res.hidden.length})</summary>
+            <ul>{res.hidden.map((h) => (
+              <li key={h.key + h.section} className="small">
+                <label className="check" title="Must stay hidden in this case"><input type="checkbox" checked={mustHide.includes(h.key)}
+                  onChange={() => toggle(mustHide, setMustHide, h.key)} /></label>
+                {h.label} <span className="muted">({h.section}) – {h.why}</span></li>))}</ul>
+          </details>
+          <div className="row-gap qt-save">
+            <input type="text" placeholder="Save as scenario (e.g. Salaried · BT + top-up)" value={name} onChange={(e) => setName(e.target.value)} />
+            <button className="btn btn-ghost btn-sm" disabled={!name.trim()} onClick={async () => {
+              try { await api.qtSaveScenario(category, { name, answers, must_ask: mustAsk, must_hide: mustHide }); setName(""); setMustAsk([]); setMustHide([]); loadSaved(); }
+              catch (e) { setErr(e.message); }
+            }}>Save scenario</button>
+            <span className="small muted">Ticked questions are checked before every publish.</span>
+          </div>
+        </div>
+      )}
+      <h3>Saved scenarios</h3>
+      {saved.length === 0 ? <p className="empty">None yet. Saved scenarios are re-run on every draft before it can be published.</p> : (
+        <ul className="qt-scen">
+          {saved.map((s) => {
+            const r = results[s.id];
+            return (
+              <li key={s.id}>
+                <span className={`tag ${r ? (r.ok ? "ok" : "off") : ""}`}>{r ? (r.ok ? "passes" : "fails") : "–"}</span>
+                <button className="link" onClick={() => { setAnswers(s.answers); show(s.answers); setMustAsk(s.must_ask); setMustHide(s.must_hide); }}>{s.name}</button>
+                <span className="small muted"> {Object.entries(s.answers).map(([k, v]) => `${k}=${v}`).join(", ")}</span>
+                {r && !r.ok && <ul className="err small">{r.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+                <button className="link small" onClick={async () => { await api.qtDeleteScenario(category, s.id); loadSaved(); }}>Delete</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ versions, compare, roll back
+const CHANGE_LABEL = { added: "Added", removed: "Removed", renamed: "Renamed", condition: "Condition changed",
+                       reordered: "Moved within its section", moved: "Moved to another section", required: "Now required",
+                       optional: "Now optional", label: "Label changed", options: "Options changed" };
+
+function TemplateVersions({ category, t, library, onChanged }) {
+  const [a, setA] = useState(null);
+  const [b, setB] = useState("");
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const name = (k) => library[k]?.label || k;
+  async function compare(from, to) {
+    setErr(""); setA(from);
+    try { setD(await api.qtDiff(category, from, to || null)); } catch (e) { setErr(e.message); }
+  }
+  return (
+    <div>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Version</th><th>Status</th><th>Note</th><th>By</th><th>When</th><th /></tr></thead>
+          <tbody>{t.versions.map((v) => (
+            <tr key={v.version} className={v.version === t.current_version ? "selected" : ""}>
+              <td>v{v.version}{v.version === t.current_version && <span className="tag ok">live</span>}</td>
+              <td className="small">{v.status}</td><td className="small">{v.change_note}</td>
+              <td className="small">{v.published_by || v.created_by}</td><td className="small nowrap">{when(v.published || v.created)}</td>
+              <td className="nowrap small">
+                <button className="link small" onClick={() => compare(v.version, b)}>Compare with {b ? `v${b}` : t.draft_version ? "draft" : "live"}</button>
+                {v.status === "published" && v.version !== t.current_version && <> <button className="link small" onClick={async () => {
+                  setErr(""); setMsg("");
+                  try { const r = await api.qtRollback(category, v.version); setMsg(`Version ${v.version} is live again, as version ${r.version}.`); onChanged(); }
+                  catch (e) { setErr(e.message); }
+                }}>Roll back to this</button></>}
+              </td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      <label className="small">Compare against <select value={b} onChange={(e) => setB(e.target.value)}>
+        <option value="">{t.draft_version ? "the draft" : "the live version"}</option>
+        {t.versions.map((v) => <option key={v.version} value={v.version}>v{v.version}</option>)}
+      </select></label>
+      {msg && <p className="small ok-text">{msg}</p>}
+      {err && <p className="err" role="alert">{err}</p>}
+      {d && (
+        <div className="qt-check">
+          <p className="small"><b>v{a} → v{d.to}</b>{d.title && <> · title "{d.title.from}" → "{d.title.to}"</>}</p>
+          {d.sections.length + d.items.length === 0 ? <p className="small">No differences.</p> : (
+            <ul className="small qt-diff">
+              {d.sections.map((x, i) => <li key={`s${i}`}><b>{CHANGE_LABEL[x.change] || x.change}</b> section {x.section}{x.from && typeof x.from === "string" ? ` (was "${x.from}")` : ""}</li>)}
+              {d.items.map((x, i) => <li key={`i${i}`}><b>{CHANGE_LABEL[x.change] || x.change}</b>: {name(x.key)} <code className="muted">{x.key}</code>
+                {x.section ? ` · ${x.section}` : ""}{x.change === "moved" ? ` · ${x.from} → ${x.to}` : ""}
+                {x.change === "label" ? ` · "${x.from || "library label"}" → "${x.to || "library label"}"` : ""}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

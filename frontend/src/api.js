@@ -466,6 +466,14 @@ export const api = {
   qtSaveQuestion: (q, create) => request(create ? "/api/admin/templates/library" :
     `/api/admin/templates/library/${encodeURIComponent(q.key)}`, { method: create ? "POST" : "PUT", body: q }),
   qtDeleteQuestion: (key) => request(`/api/admin/templates/library/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  qtChoices: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenario-choices`),
+  qtPreview: (cat, answers, version = null) =>
+    request(`/api/admin/templates/${encodeURIComponent(cat)}/preview`, { body: { answers, version, draft: version == null } }),
+  qtScenarios: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenarios`),
+  qtSaveScenario: (cat, body) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenarios`, { body }),
+  qtDeleteScenario: (cat, id) => request(`/api/admin/templates/${encodeURIComponent(cat)}/scenarios/${id}`, { method: "DELETE" }),
+  qtDiff: (cat, a, b = null) => request(`/api/admin/templates/${encodeURIComponent(cat)}/diff?a=${a}${b ? `&b=${b}` : ""}`),
+  qtRollback: (cat, version) => request(`/api/admin/templates/${encodeURIComponent(cat)}/rollback`, { body: { version } }),
   qtTranslate: (key, body) => request(`/api/admin/templates/library/${encodeURIComponent(key)}/translation`, { method: "PUT", body }),
   ragFeedbackReview: (id, status, note = "") =>
     request(`/api/admin/rag/feedback/${id}`, { method: "PUT", body: { status, note } }),

@@ -181,4 +181,79 @@ def template_check(category: str, version: Optional[int] = None, _=Depends(admin
                           (category, version)).fetchone()
     if r is None:
         raise HTTPException(404, "Template version not found.")
-    return qt_checks.report(json.loads(r["snapshot"]), qt.library())
+    from app.services import qt_preview
+    snap, lib = json.loads(r["snapshot"]), qt.library()
+    return {**qt_checks.report(snap, lib), "scenarios": qt_preview.run_scenarios(snap, lib)}
+
+
+# ------------------------------------------------------------------ stage 4: preview, scenarios, compare, rollback
+class PreviewIn(BaseModel):
+    answers: Dict[str, Any] = Field(default_factory=dict)
+    version: Optional[int] = None
+    draft: bool = True
+
+
+class ScenarioIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    answers: Dict[str, Any] = Field(default_factory=dict)
+    must_ask: List[str] = Field(default_factory=list, max_length=200)
+    must_hide: List[str] = Field(default_factory=list, max_length=200)
+
+
+class RollbackIn(BaseModel):
+    version: int = Field(ge=1)
+
+
+@router.get("/{category}/scenario-choices")
+def template_scenario_choices(category: str, draft: bool = True, _=Depends(admin_user)):
+    """The branch questions a preview scenario picks (profile, requirement, subcategory, asset type ...)."""
+    from app.services import qt_preview, question_templates as qt
+    snap = _call(qt_preview.snapshot, category, None, draft)
+    return {"choices": qt_preview.branch_choices(snap, qt.library()), "version": snap["version"]}
+
+
+@router.post("/{category}/preview")
+def template_preview(category: str, body: PreviewIn, _=Depends(admin_user)):
+    from app.services import qt_preview, question_templates as qt
+    snap = _call(qt_preview.snapshot, category, body.version, body.draft and body.version is None)
+    return {"version": snap["version"], **qt_preview.preview(snap, qt.library(), body.answers)}
+
+
+@router.get("/{category}/scenarios")
+def template_scenarios(category: str, _=Depends(admin_user)):
+    from app.services import qt_preview
+    return {"scenarios": qt_preview.scenarios(category)}
+
+
+@router.post("/{category}/scenarios")
+def template_scenario_save(category: str, body: ScenarioIn, admin=Depends(admin_user)):
+    from app.services import qt_preview
+    out = _call(qt_preview.save_scenario, category, body.name, body.answers, body.must_ask, body.must_hide, _who(admin))
+    accounts.log(admin["id"], "template_scenario_saved", f"{category}: {body.name}")
+    return out
+
+
+@router.delete("/{category}/scenarios/{sid}")
+def template_scenario_delete(category: str, sid: int, admin=Depends(admin_user)):
+    from app.services import qt_preview
+    if not qt_preview.delete_scenario(category, sid):
+        raise HTTPException(404, "Scenario not found.")
+    accounts.log(admin["id"], "template_scenario_deleted", f"{category} #{sid}")
+    return {"deleted": sid}
+
+
+@router.get("/{category}/diff")
+def template_diff(category: str, a: int, b: Optional[int] = None, _=Depends(admin_user)):
+    """What changed from version a to version b (b omitted: to the draft, or the current version)."""
+    from app.services import qt_preview
+    old = _call(qt_preview.snapshot, category, a)
+    new = _call(qt_preview.snapshot, category, b, b is None)
+    return qt_preview.diff(old, new)
+
+
+@router.post("/{category}/rollback")
+def template_rollback(category: str, body: RollbackIn, admin=Depends(admin_user)):
+    from app.services import qt_preview
+    out = _call(qt_preview.rollback, category, body.version, _who(admin))
+    accounts.log(admin["id"], "template_rolled_back", f"{category} v{body.version} -> v{out['version']}")
+    return out

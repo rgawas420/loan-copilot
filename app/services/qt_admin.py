@@ -205,14 +205,15 @@ def discard_draft(category: str) -> bool:
 
 def publish(category: str, actor: str, note: str = "") -> dict:
     """The draft becomes the current version. The publish checks (stage 4) run first and block a broken draft."""
-    from app.services import qt_checks
+    from app.services import qt_checks, qt_preview
     with closing(qt._conn()) as c:
         d = _draft_row(c, category)
         if d is None:
             raise TemplateError("There is no draft to publish.", 409)
         snap = json.loads(d["snapshot"])
     validate_sections(snap["sections"])
-    problems = qt_checks.blocking(snap)
+    lib = qt.library()
+    problems = qt_checks.blocking(snap, lib) + qt_preview.blocking(snap, lib)     # paths, then saved scenarios
     if problems:
         raise TemplateError("Fix these before publishing: " + "; ".join(problems[:8]), 409)
     with closing(qt._conn()) as c:

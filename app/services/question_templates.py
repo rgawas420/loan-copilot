@@ -6,6 +6,7 @@ Tables (main database: SQLite file or Postgres, additive only):
   qt_templates          one row per loan category: status, current published version
   qt_template_versions  an immutable JSON snapshot per version (sections, items, conditions, min keys, derive steps)
   qt_answer_history     who changed which answer of a case, when (personal keys masked)
+  qt_scenarios          saved preview scenarios: re-run before every publish (must ask / must stay hidden)
 
 The seed (app/rag/qtemplates/seed.py, from 9PAISA.pdf) is loaded once as version 1 of every template; running it
 again changes nothing (a published version is never rewritten). QUESTION_TEMPLATES (off / on) decides whether New
@@ -36,6 +37,9 @@ CREATE TABLE IF NOT EXISTS qt_template_versions(id INTEGER PRIMARY KEY AUTOINCRE
 CREATE TABLE IF NOT EXISTS qt_answer_history(id INTEGER PRIMARY KEY AUTOINCREMENT, case_ref TEXT NOT NULL,
     user_id INTEGER, key TEXT NOT NULL, old_value TEXT, new_value TEXT, original TEXT, source TEXT, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS qt_answer_history_case ON qt_answer_history(case_ref, id);
+CREATE TABLE IF NOT EXISTS qt_scenarios(id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, name TEXT NOT NULL,
+    answers TEXT NOT NULL, must_ask TEXT, must_hide TEXT, created TEXT NOT NULL, created_by TEXT);
+CREATE INDEX IF NOT EXISTS qt_scenarios_category ON qt_scenarios(category, id);
 """
 STATUSES = ("draft", "published", "inactive")
 
