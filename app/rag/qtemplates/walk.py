@@ -25,10 +25,10 @@ def applicable(template: dict, library: Dict[str, dict], answers: dict) -> List[
             continue
         for it in s["items"]:
             key = it["key"]
-            if key in seen or not conditions.evaluate(it.get("when"), view):
-                continue
-            seen.add(key)
             q = library.get(key, {})
+            if key in seen or q.get("active") is False or not conditions.evaluate(it.get("when"), view):
+                continue                         # an admin deactivated the question: no longer asked
+            seen.add(key)
             out.append({"section": s["key"], "section_title": s["title"], "key": key,
                         "required": bool(it.get("required")), "label": it.get("label") or q.get("label") or key,
                         "type": q.get("type", "text"), "options": it.get("options") or q.get("options"),

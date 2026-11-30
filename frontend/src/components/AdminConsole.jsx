@@ -4,6 +4,7 @@ import AdminBilling from "./AdminBilling.jsx";
 import AdminPage from "./AdminPage.jsx";
 import KnowledgeBase from "./KnowledgeBase.jsx";
 import RagQuality from "./RagQuality.jsx";
+import CustomerTemplates from "./CustomerTemplates.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
@@ -26,6 +27,9 @@ const GROUPS = [
     { id: "users", label: "Users", icon: "users", desc: "Accounts, roles and access." },
     { id: "support", label: "Support", icon: "chat", desc: "Conversations with partners from Help & Support." },
     { id: "billing", label: "Billing & usage", icon: "card", desc: "Plans, AI spend, seats and invoices." },
+  ] },
+  { label: "Loan management", tabs: [
+    { id: "templates", label: "Customer input templates", icon: "sheet", desc: "Loan-wise questions partners answer in New Chat (9PAISA templates): wording, order, conditions, versions." },
   ] },
   { label: "Content", tabs: [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
@@ -478,6 +482,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "quality" && <AnswerQuality />}
               {tab === "rag" && <RagQuality initial={feedbackDue > 0 ? "feedback" : "test"} />}
               {tab === "data" && <DataQuality />}
+              {tab === "templates" && <CustomerTemplates />}
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}

@@ -451,6 +451,22 @@ export const api = {
   ragFeedbackNotify: (id, text) => request(`/api/admin/rag/feedback/${id}/notify`, { body: { text } }),
   ragFeedbackBulk: (ids, action, value, note = "") =>
     request("/api/admin/rag/feedback/bulk", { body: { ids, action, value: value == null ? null : String(value), note } }),
+  // customer input templates (Admin > Loan management; CUSTOMER_TEMPLATES_PROMPT.md)
+  qtList: () => request("/api/admin/templates"),
+  qtGet: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}`),
+  qtSaveDraft: (cat, sections, note = "", title = null) =>
+    request(`/api/admin/templates/${encodeURIComponent(cat)}/draft`, { method: "PUT", body: { sections, note, title } }),
+  qtDiscardDraft: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}/draft`, { method: "DELETE" }),
+  qtCheck: (cat, version) => request(`/api/admin/templates/${encodeURIComponent(cat)}/check${version ? `?version=${version}` : ""}`),
+  qtPublish: (cat, note = "") => request(`/api/admin/templates/${encodeURIComponent(cat)}/publish`, { body: { note } }),
+  qtStatus: (cat, status) => request(`/api/admin/templates/${encodeURIComponent(cat)}/status`, { method: "PUT", body: { status } }),
+  qtDuplicate: (cat, body) => request(`/api/admin/templates/${encodeURIComponent(cat)}/duplicate`, { body }),
+  qtDelete: (cat) => request(`/api/admin/templates/${encodeURIComponent(cat)}`, { method: "DELETE" }),
+  qtLibrary: (q = "") => request(`/api/admin/templates/library?q=${encodeURIComponent(q)}`),
+  qtSaveQuestion: (q, create) => request(create ? "/api/admin/templates/library" :
+    `/api/admin/templates/library/${encodeURIComponent(q.key)}`, { method: create ? "POST" : "PUT", body: q }),
+  qtDeleteQuestion: (key) => request(`/api/admin/templates/library/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  qtTranslate: (key, body) => request(`/api/admin/templates/library/${encodeURIComponent(key)}/translation`, { method: "PUT", body }),
   ragFeedbackReview: (id, status, note = "") =>
     request(`/api/admin/rag/feedback/${id}`, { method: "PUT", body: { status, note } }),
   ragFeedbackGolden: (id, item) => request(`/api/admin/rag/feedback/${id}/golden`, { body: item }),
