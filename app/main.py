@@ -47,6 +47,8 @@ feedback.init_db()
 ads.init_db()
 recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
+from app.services import chat_settings  # noqa: E402
+chat_settings.init_db()               # Admin > New Chat settings (the table only: values apply on the first answer)
 from app.services import question_templates  # noqa: E402
 question_templates.init_db()          # customer input templates (9PAISA.pdf); seeds version 1 once
 from app.services import case_documents  # noqa: E402

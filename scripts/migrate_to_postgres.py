@@ -45,6 +45,8 @@ def create_main_schema(url: str):
     question_templates.init_db(seed=False)       # the tables only: the copy brings the stored templates over
     from app.services import case_documents
     case_documents.init_db()
+    from app.services import chat_settings
+    chat_settings.init_db()                      # Admin > New Chat settings
 
 
 def create_doc_chat_schema(url: str):
