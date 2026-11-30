@@ -37,6 +37,7 @@ def _blank(v) -> bool:
 
 
 def _num(v) -> Optional[float]:
+    """A figure as partners type it ("12 lakh", "₹45,000"), read by the app's number reader."""
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
@@ -44,7 +45,8 @@ def _num(v) -> Optional[float]:
     try:
         return float(str(v).replace(",", "").replace("₹", "").strip())
     except (TypeError, ValueError):
-        return None
+        from app.rag.eligibility import num
+        return num(v)
 
 
 def _values(v) -> list:

@@ -22,14 +22,13 @@ def register(name: str, provides: set):
 
 
 def _num(v) -> Optional[float]:
-    if v is None or isinstance(v, bool):
+    """An amount as partners type it ("12 lakh", "1.2 cr", "₹45,000"): the app's one number reader."""
+    if v is None or isinstance(v, bool) or (isinstance(v, str) and not v.strip()):
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    try:
-        return float(str(v).replace(",", "").replace("₹", "").strip())
-    except (TypeError, ValueError):
-        return None
+    from app.rag.eligibility import num
+    return num(v)
 
 
 def _latest(v) -> Optional[float]:

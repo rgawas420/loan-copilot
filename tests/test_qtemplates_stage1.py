@@ -97,15 +97,16 @@ def _branch_keys(t: dict) -> set:
     return keys
 
 
-def _paths(t: dict, limit=5000):
-    """Every way through the template's branch questions (single-choice ones get every option)."""
+def _paths(t: dict, limit=5000, required_only=False):
+    """Every way through the template's branch questions (single-choice ones get every option). required_only: the
+    partner answers only the required questions and skips every optional one (decision 1)."""
     branch = _branch_keys(t)
     done, todo = [], [{}]
     while todo and len(done) < limit:
         fixed = todo.pop()
         answers = dict(fixed)
         while True:
-            q = walk.next_question(t, LIB, answers)
+            q = walk.next_question(t, LIB, answers, required_only=required_only)
             if q is None:
                 done.append(answers)
                 break
@@ -137,6 +138,15 @@ def test_every_path_reaches_the_engine_minimum_without_asking_twice(category):
             assert not set(asked) & {"net_salary", "salary_mode", "employer_category", "receipts_annual"}
         if prof == seed.PROFESSIONAL:
             assert not set(asked) & {"net_salary", "salary_mode", "itr_turnover", "monthly_net_profit"}
+
+
+@pytest.mark.parametrize("category", sorted(TPL))
+def test_required_questions_alone_reach_the_engine_minimum(category):
+    """Optional questions can be skipped: the engine minimum must never depend on one."""
+    t = TPL[category]
+    for answers in _paths(t, required_only=True):
+        status = walk.min_status(t, answers)
+        assert not status["missing"], (category, status["missing"])
 
 
 def _asked(t, answers):

@@ -361,7 +361,8 @@ def _project_appraisal(case: dict) -> bool:
     """A loan type eligibility has no income formula for (eligibility.NOT_COMPUTED), with the new questionnaire on."""
     from app.rag import category_flow
     from app.rag.eligibility import NOT_COMPUTED
-    return category_flow.is_on() and case.get("loan_type") in NOT_COMPUTED
+    from app.services import question_templates
+    return (category_flow.is_on() or question_templates.is_on()) and case.get("loan_type") in NOT_COMPUTED
 
 
 def _self_construction_base(case: dict):
@@ -369,7 +370,8 @@ def _self_construction_base(case: dict):
     construction estimate, the usual base for a construction home loan. None when either is missing (never
     assumed) or for any other case."""
     from app.rag import category_flow
-    if not (category_flow.is_on() and case.get("loan_type") == "Home Loan"
+    from app.services import question_templates
+    if not ((category_flow.is_on() or question_templates.is_on()) and case.get("loan_type") == "Home Loan"
             and case.get("hl_purpose") == "Self Construction"):
         return None
     plot, build = num(case.get("plot_value")), num(case.get("constr_cost"))

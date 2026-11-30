@@ -6,6 +6,7 @@ from typing import List
 from app.rag import business_intake as bi
 from app.rag import car_intake
 from app.rag import category_flow as cflow
+from app.rag.qtemplates import flow as tflow          # QUESTION_TEMPLATES=on: the stored 9PAISA templates
 from app.rag.question_spec import Q, Qs, YND
 
 LOAN_TYPES = ["Home Loan", "LAP", "Working Capital", "Business Loan", "Personal Loan",
@@ -710,9 +711,16 @@ MIN_BY_LOAN = {
 }
 
 
+def _own_flow(case) -> bool:
+    """A template or a built category drives this case (not the car flowchart, business intake or old sets)."""
+    return tflow.applies(case) or cflow.applies(case)
+
+
 def critical_keys(case):
     """What the rules engine needs to match lenders (asked first, tagged "Needed to match lenders"). Every other
     applicable question is mandatory too: see unanswered()."""
+    if tflow.applies(case):                  # the template's engine minimum (decision 1)
+        return ["loan_type"] + [k for k in tflow.critical(case) if k != "loan_type"]
     if cflow.applies(case):
         return list(MIN_COMMON) + [k for k in cflow.critical(case) if k not in MIN_COMMON]
     if car_intake.is_car(case):
@@ -726,7 +734,7 @@ def critical_keys(case):
 
 
 def missing_critical(case):
-    if car_intake.is_car(case) and not cflow.applies(case):
+    if car_intake.is_car(case) and not _own_flow(case):
         return car_intake.open_keys(case)
     from app.intelligence import context
     from app.rag.eligibility import num
@@ -737,7 +745,7 @@ def missing_critical(case):
 def enough_info(case):
     """The recommendation engine's gate (app/rag/workflow.py): the details lenders are matched on. The case
     questionnaire offers matching only when every question is answered (intake_complete)."""
-    if car_intake.is_car(case) and not cflow.applies(case):
+    if car_intake.is_car(case) and not _own_flow(case):
         return car_intake.ready(case), car_intake.status_message(case)
     m = missing_critical(case)
     if not m:
@@ -746,12 +754,17 @@ def enough_info(case):
 
 
 def unanswered(case):
-    """Every applicable question not answered yet: all of them are mandatory."""
+    """Every applicable question not answered yet: all of them are mandatory (templates: the required ones)."""
+    if tflow.applies(case):
+        return tflow.unanswered_required(case)
     return [q.key for q in applicable(case) if not _answered(case, q.key)]
 
 
 def intake_complete(case):
-    """(complete, message): every applicable question answered, and the engine's gate passed."""
+    """(complete, message): every applicable question answered, and the engine's gate passed. With the templates,
+    the engine minimum is enough (decision 1: a partial case can be assessed; the rest shows as missing)."""
+    if tflow.applies(case):
+        return enough_info(case)
     left = unanswered(case)
     if left:
         return False, (f"{len(left)} more question{'' if len(left) == 1 else 's'} to answer before lenders can be "
@@ -765,6 +778,8 @@ def intake_complete(case):
 def applicable(case):
     """The questions for this case. LOAN_CHECKLIST=on: the 21-checkpoint flow (app/rag/checklist_flow.py), built from
     the same questions and keys."""
+    if tflow.applies(case):                  # QUESTION_TEMPLATES=on: the template's sections, in order
+        return [_loan_type_question()] + tflow.questions(case)
     base = _applicable_today(case)
     if cflow.applies(case):                  # the category's own PDF order: the checkpoints do not reorder it
         return base
@@ -774,6 +789,10 @@ def applicable(case):
 
 def _loan_type_question():
     q = COMMON[0]
+    if tflow.is_on():                        # every published template (one Car Loan)
+        types = tflow.loan_types()
+        if types:
+            return Q(q.key, q.text, types, q.when)
     return q if not bi.is_on() else Q(q.key, q.text, case_loan_types(), q.when)
 
 
@@ -805,6 +824,9 @@ def skipped(case):
 
 def next_question(case):
     """The questions lenders are matched on first, then the rest; every question is asked (none can be skipped)."""
+    if tflow.applies(case):                  # required first, then the optional ones not skipped
+        key = tflow.next_key(case)
+        return find_question(case, key) if key else None
     qs = [q for q in applicable(case) if not _answered(case, q.key)]
     from app.rag import checklist_flow
     if cflow.applies(case) or car_intake.is_car(case) or checklist_flow.is_on() or bi.applies(case):
@@ -828,7 +850,8 @@ _LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
 
 def label_of(key):
     from app.rag.checklist_flow import LABELS
-    return ((cflow.label(key) if cflow.is_on() else None) or _LABELS.get(key) or LABELS.get(key) or
+    return ((tflow.label(key) if tflow.is_on() else None) or (cflow.label(key) if cflow.is_on() else None) or
+            _LABELS.get(key) or LABELS.get(key) or
             bi.LABELS.get(key) or key.replace("_", " ").capitalize())
 
 
@@ -836,6 +859,10 @@ def prune_case(case):
     """Drop stale answers that no longer apply (e.g. user changed loan type) and unknown keys. Skips recorded by
     older versions are dropped too, so those questions are asked again."""
     from app.rag import checklist_flow
+    if tflow.applies(case):                  # the template's pin, worked-out values, originals and skips are kept
+        case = tflow.sync(case)
+        keys = {q.key for q in applicable(case)} | tflow.kept_keys(case)
+        return {k: v for k, v in case.items() if k in keys and v not in (None, "")}
     case = {k: v for k, v in case.items() if k != "_skipped"}
     if cflow.applies(case):                  # the category's own derived answers; no other intake's
         case = cflow.sync(case)
@@ -862,6 +889,8 @@ def apply_answer(case, key, value=None, skip=False, confirm=False):
     q = find_question(case, key)
     if q is None:
         return case, "That question does not apply to this case."
+    if tflow.applies(case) and key != "loan_type":
+        return _apply_template_answer(case, q, value, skip, confirm)
     if skip:
         return case, NO_SKIP
     norm, err = validate(q, value)
@@ -876,9 +905,51 @@ def apply_answer(case, key, value=None, skip=False, confirm=False):
     return prune_case(case), None
 
 
+def _apply_template_answer(case, q, value, skip, confirm):
+    """QUESTION_TEMPLATES=on. An optional question can be skipped (decision 1); a required one cannot. An option is
+    stored as the engine's value with the partner's wording kept (Part 5 rules 10-11)."""
+    key = q.key
+    required = tflow.is_required(case, key)
+    if skip or (isinstance(value, str) and value.strip().lower() == tflow.SKIP.lower()):
+        if required:
+            return case, "This question is needed to match lenders, so it cannot be skipped."
+        case["_skipped"] = sorted(set(case.get("_skipped") or []) | {key})
+        case = prune_case(case)
+        tflow.record(case, key, None, "(skipped)", source="skip")
+        return case, None
+    norm, err = validate(q, value)
+    if err:
+        return case, err
+    hard, warn = _check(q, norm, case)
+    if hard:
+        return case, hard
+    if warn and not confirm:
+        return case, NeedsConfirm(warn)
+    stored, original = tflow.stored_value(case, key, norm)
+    old = case.get(key)
+    case[key] = stored
+    orig = dict(case.get("_original") or {})
+    if original is not None:
+        orig[key] = original
+    else:
+        orig.pop(key, None)
+    case["_original"] = orig
+    if case.get("_skipped"):
+        case["_skipped"] = [k for k in case["_skipped"] if k != key]
+    case = prune_case(case)
+    tflow.record(case, key, old, stored, original or (value if str(value) != str(stored) else None))
+    return case, None
+
+
 def answered_summary(case):
     """The case sheet's rows. With the new questionnaire, rows are grouped under their category section ("A. Builder
     purchase"), as the car flowchart's were."""
+    if tflow.applies(case):                  # the template's sections; what the partner chose, not the engine code
+        sk = tflow.skipped(case)
+        return [{"key": q.key, "label": label_of(q.key), "value": tflow.shown_value(case, q.key), "skipped": False,
+                 "section": tflow.section_title(case, q.key)} for q in applicable(case) if _answered(case, q.key)] + \
+               [{"key": k, "label": label_of(k), "value": "Skipped", "skipped": True,
+                 "section": tflow.section_title(case, k)} for k in sorted(sk) if tflow.find(case, k)]
     section = (lambda q: cflow.section_title(case, q.key)) if cflow.applies(case) else (lambda q: q.section)
     return [{"key": q.key, "label": label_of(q.key), "value": str(case[q.key]), "skipped": False,
              "section": section(q)} for q in applicable(case) if _answered(case, q.key)]
@@ -894,8 +965,23 @@ def question_payload(q, case):
     out = {"key": q.key, "text": q.text, "options": q.options, "kind": kind, "detail": car_intake.detail(q.key, case),
            "placeholder": PLACEHOLDER_BY_KEY.get(q.key) or bi.placeholder(q) or PLACEHOLDER.get(kind, ""),
            "required": True, "required_note": note}
-    if cflow.is_on() and q.key == "loan_type":     # the category's own headings follow; no checkpoint heading
+    if (cflow.is_on() or tflow.is_on()) and q.key == "loan_type":     # the category's own headings follow
         out["checkpoint"], out["quick"] = None, []
+        return out
+    if tflow.applies(case):           # "A. Builder purchase · 2 of 5 · Possession"; optional ones can be skipped
+        req = tflow.is_required(case, q.key)
+        out["required"] = req
+        out["required_note"] = ("Needed to match lenders" if q.key in critical_keys(case) else
+                                "Required for the case" if req else "Optional: answer or skip")
+        out["checkpoint"] = {"id": tflow.step_id(case, q.key), "heading": tflow.heading(case, q.key)}
+        if not req:
+            if q.options:
+                out["options"] = list(q.options) + [tflow.SKIP]
+                out["quick"] = []
+            else:
+                out["quick"] = [tflow.SKIP]
+        else:
+            out["quick"] = []
         return out
     if cflow.applies(case):           # "A. Builder purchase · 4 of 7 · Agreement value" (shown like a checkpoint heading)
         sid = cflow.step_id(case, q.key)
@@ -924,7 +1010,7 @@ def next_payload(case):
         "ready": ready, "message": msg,
         "missing": [] if ready else (unanswered(case) or missing_critical(case)),
         "summary": answered_summary(case),
-        "check": car_intake.check(case) if car_intake.is_car(case) and not cflow.applies(case) else None,
+        "check": car_intake.check(case) if car_intake.is_car(case) and not _own_flow(case) else None,
     }
 
 
@@ -933,6 +1019,9 @@ def field_catalogue(loan_type: str = ""):
     questionnaire and a loan type whose category is built: only that category's questions (finding F3: the model
     reads a short list, never every category's). Otherwise the list as before, without the categories' questions."""
     from app.rag import checklist_flow
+    if loan_type and tflow.applies({"loan_type": loan_type}):
+        q = _loan_type_question()
+        return f"{q.key}: {q.text} Options: {', '.join(q.options)}\n" + tflow.catalogue(loan_type)
     if loan_type and cflow.applies({"loan_type": loan_type}):
         seen, out = set(), []
         for q in [_loan_type_question()] + cflow.questions({"loan_type": loan_type}) + _all_category_questions(loan_type):
@@ -965,6 +1054,8 @@ _categories.register_business()                  # the business intakes, which n
 PERSONAL_KEYS |= cflow.personal_keys()
 NAME_KEYS |= cflow.name_keys()
 KNOWN_KEYS |= cflow.known_keys()
+PERSONAL_KEYS |= tflow.personal_keys()        # the 9PAISA templates' names, address, contacts (never to a model)
+KNOWN_KEYS |= tflow.known_keys()
 
 
 def _all_category_questions(loan_type: str):

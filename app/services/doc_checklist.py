@@ -175,7 +175,8 @@ def remove(line_id: int) -> bool:
 
 def _purpose_keys():
     from app.rag import category_flow
-    return _PURPOSE_KEYS + (_NEW_PURPOSE_KEYS if category_flow.is_on() else ())
+    from app.services import question_templates
+    return _PURPOSE_KEYS + (_NEW_PURPOSE_KEYS if category_flow.is_on() or question_templates.is_on() else ())
 
 
 def _applies(line: dict, case: dict) -> bool:

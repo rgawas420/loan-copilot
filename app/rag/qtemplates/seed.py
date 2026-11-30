@@ -91,6 +91,7 @@ REQUIRED = {
     "course", "country", "tuition", "coapp_income", "edu_security", "lrd_kind", "net_rent_credited", "tenant_cat",
     "project_cost", "pct_complete", "project_pin", "promoter_land", "promoter_cash", "install_pin", "biz_pin",
     "end_use", "existing_limits", "existing_outstanding", "monthly_rent", "prop_owner", "lap_ccod",
+    "income_monthly", "down_payment", "cash_for_repayment", "procedures_month", "fee_per_procedure",
 }
 
 # ------------------------------------------------------------------ Part 1: common customer information
