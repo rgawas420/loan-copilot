@@ -857,7 +857,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
                            loanType: data.case?.loan_type, mode, modes: VOICE_MODES });
   const composer = c.status === "ready" && (
     <>
-      <VoiceBar voice={voice} />
+      <VoiceBar voice={voice} title={title} />
       <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}
                 busy={!!busy && !c.streaming} streaming={c.streaming} onSend={c.send} onStop={c.stop} onMode={setMode}
                 placeholder={empty ? "Ask anything" : undefined} prefill={prefill}

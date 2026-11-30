@@ -116,7 +116,12 @@ def status(user: dict) -> dict:
             "minutes": minutes, "used_seconds": round(used, 1),
             "left_seconds": None if minutes is None else max(0, round(minutes * 60 - used, 1)),
             "in_plan": minutes is None or minutes > 0, "max_seconds": s.voice_max_seconds,
-            "tts_max_chars": s.voice_tts_max_chars}
+            "tts_max_chars": s.voice_tts_max_chars, "v2": v2_on()}
+
+
+def v2_on() -> bool:
+    """Voice v2's screen and controls (VOICE_V2_PLAN.md); off = v1 exactly."""
+    return get_settings().voice_v2.strip().lower() == "on"
 
 
 def admit(user: dict, estimate_inr: float) -> usage.Reservation:

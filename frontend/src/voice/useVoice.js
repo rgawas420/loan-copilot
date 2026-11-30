@@ -20,6 +20,12 @@ import { resultSpeechText } from "../components/ResultView.jsx";
 import { VoiceInput, voiceSupported } from "./input.js";
 import { VoiceOutput } from "./output.js";
 import { MORE, NO, STOP, YES, phrase } from "./phrases.js";
+import { canGo } from "./states.js";
+// VOICE_V2 (VOICE_V2_PLAN.md stage 1): the full voice screen opens on start; the moves between states are checked
+// against states.js (a move it does not allow is refused); pause / resume, microphone and speaker mute, replay of the
+// last answer, a transcript of the session, an "interrupted" state when the partner talks over an answer, and an
+// "error" state with Retry. With VOICE_V2 off, all of this is inert and voice behaves exactly as v1.
+const TRANSCRIPT_KEEP = 60;
 
 let configCache = null;                    // one /api/voice/config per page load (null: not asked yet)
 
@@ -65,7 +71,30 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   // what the partner asked is held, and the question goes as soon as it can
   const [config, setConfig] = useState(configCache);
   const [on, setOn] = useState(false);
-  const [state, setState] = useState("off");
+  const [state, setRawState] = useState("off");
+  const v2Ref = useRef(false);
+  const v2 = !!config?.v2;
+  v2Ref.current = v2;
+  /** Every state change goes through here: checked against states.js (refused with VOICE_V2 on, logged with it off). */
+  const setState = useCallback((next) => setRawState((prev) => {
+    const to = typeof next === "function" ? next(prev) : next;
+    if (to === prev || canGo(prev, to)) return to;
+    if (debug()) console.warn("[voice] move not allowed:", prev, "->", to);
+    return v2Ref.current ? prev : to;
+  }), []);
+  const [micOff, setMicOff] = useState(false);         // v2: the partner muted the microphone
+  const micOffRef = useRef(false);
+  const [speakerOff, setSpeakerOff] = useState(false); // v2: nothing is played; answers are on screen and in the transcript
+  const pausedRef = useRef(false);
+  const [transcript, setTranscript] = useState([]);    // v2: this session's turns, { who: "you" | "9paisa", text }
+  const lastSaid = useRef("");                         // the last answer said, for Replay
+  const [canReplay, setCanReplay] = useState(false);
+  const [langCode, setLangCode] = useState(null);      // the chat's language now (null: English)
+  const [ended, setEnded] = useState(null);            // v2: { turns, seconds } of the session just ended
+  const startedAt = useRef(0);
+  const note = useCallback((who, text) => {
+    if (text) setTranscript((t) => [...t, { who, text, at: Date.now() }].slice(-TRANSCRIPT_KEEP));
+  }, []);
   const [caption, setCaption] = useState("");          // what the partner said last
   const [saying, setSaying] = useState("");            // what is being said now (captions)
   const [error, setError] = useState("");
@@ -95,6 +124,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       const conv = r?.available ? r.conversation?.language : null;
       const pref = r?.available && ["hi", "mr"].includes(r.preference) ? r.preference : null;
       lang.current = conv && conv !== "en" ? conv : (conv === "en" ? null : pref);
+      setLangCode(lang.current);
       output.current?.setLang(lang.current);
     }).catch(() => {});
   }, [on, busy, langKey, messages.length]);
@@ -112,14 +142,17 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     input.current?.stop(); input.current = null;
     output.current?.stop(); output.current = null;
     pending.current = null; awaiting.current = null; more.current = null; turn.current += 1;
-    setOn(false); setState("off"); setSaying("");
-  }, []);
+    pausedRef.current = false; micOffRef.current = false;
+    setOn(false); setState("off"); setSaying(""); setMicOff(false); setSpeakerOff(false);
+  }, [setState]);
 
-  /** Say it; then listen (or wait for a yes / no when then === "confirming"). */
-  const sayText = useCallback(async (text, then = "listening") => {
+  /** Say it; then listen (or wait for a yes / no when then === "confirming"). record: an answer (kept in the
+   *  transcript and for Replay), not a replay of one. */
+  const sayText = useCallback(async (text, then = "listening", record = true) => {
     const out = output.current;
-    if (!out || !text) return;
+    if (!out || !text || pausedRef.current) return;
     const t = ++turn.current;
+    if (record) { note("9paisa", text); lastSaid.current = text; setCanReplay(true); }
     input.current?.setStrict(true);                    // leftover echo of our own voice is not an interruption
     setState("speaking"); setSaying(text);
     const tm = timing.current;
@@ -154,7 +187,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   /** The chat is free: do what the partner asked for, or speak what the chat has added since the last time. */
   const settle = useCallback(() => {
     const { messages: msgs, busy: b, on: isOn, question: q } = live.current;
-    if (!isOn || b) return;
+    if (!isOn || b || pausedRef.current) return;      // paused: what arrives is said on Resume
     if (pending.current) {
       const act = pending.current;
       pending.current = null;
@@ -214,13 +247,15 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   useEffect(() => { if (on && !allowed) end(); }, [on, allowed, end]);
 
   const onSpeechStart = useCallback(() => {
+    const was = live.current.state;
     output.current?.stop();                            // the partner talks: silence at once
     turn.current += 1;
     input.current?.setStrict(false);
     setSaying("");
     if (live.current.busy) live.current.stop?.();      // an answer still being written is stopped
-    setState("hearing");
-  }, []);
+    // v2: talking over an answer (being said or still being written) shows as an interruption
+    setState(v2Ref.current && (was === "speaking" || was === "thinking") ? "interrupted" : "hearing");
+  }, [setState]);
 
   /** Yes to a read-back: do it. */
   const accept = useCallback(() => {
@@ -275,6 +310,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       }
       if (!text) { setState(awaiting.current ? "confirming" : "listening"); return; }
       setCaption(text);
+      note("you", text);
       if (STOP.test(text)) { output.current?.stop(); setState(awaiting.current ? "confirming" : "listening"); return; }
       if (MORE.test(text) && more.current) { const m = more.current; more.current = null; await speakFrom(m.md, m.next); return; }
       if (awaiting.current) {                          // the answer to "Correct?"
@@ -298,11 +334,11 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     } catch (err) {
       if (REFUSED[err.code] || err.status === 404) { setError(err.message); end(); return; }
       setError(err.message || "Voice is not available right now. Type your message instead.");
-      setState("listening");
+      setState(v2Ref.current ? "error" : "listening");  // v2: shown with Retry; the microphone keeps listening
     } finally {
-      if (input.current === inp) inp?.resume();
+      if (input.current === inp && !micOffRef.current && !pausedRef.current) inp?.resume();
     }
-  }, [end, sayText, speakFrom, accept, queue, handle]);
+  }, [end, sayText, speakFrom, accept, queue, handle, note, setState]);
 
   const start = useCallback(async () => {
     if (!allowed || on) return;
@@ -326,6 +362,10 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     }
     input.current = inp;
     setOn(true);
+    if (v2Ref.current) {                               // v2: the voice screen, a fresh transcript
+      setFull(true); setTranscript([]); setEnded(null); setCanReplay(false); lastSaid.current = "";
+      startedAt.current = Date.now();
+    }
     const L = live.current;                            // an open question is read out first
     const last = L.messages.at(-1);
     if (L.mode === "answer" && L.question && last?.kind === "question") {
@@ -344,13 +384,73 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   }, []);
 
   const hold = useCallback((down) => {
-    if (!input.current) return;
+    if (!input.current || pausedRef.current || micOffRef.current) return;
     if (down) input.current.begin(); else input.current.end();      // begin() reports the start (interrupts)
   }, []);
 
   const setMode = useCallback((free) => { setHandsFree(free); input.current?.setAuto(free); }, []);
 
+  // ---------------------------------------------------------------- v2 controls (each does exactly what it says)
+  /** Pause: stop talking, stop listening; an answer still being written finishes and is said on Resume. */
+  const pause = useCallback(() => {
+    if (!live.current.on || pausedRef.current) return;
+    output.current?.stop(); turn.current += 1;
+    input.current?.pause();
+    pausedRef.current = true;
+    setSaying("");
+    setState("paused");
+  }, [setState]);
+
+  const resume = useCallback(() => {
+    if (!pausedRef.current) return;
+    pausedRef.current = false;
+    if (!micOffRef.current) input.current?.resume();
+    setState(live.current.busy ? "thinking" : awaiting.current ? "confirming" : "listening");
+    settle();
+  }, [setState, settle]);
+
+  /** Microphone off: nothing is heard (answers are still said); on again: listening as before. */
+  const toggleMic = useCallback(() => {
+    const off = !micOffRef.current;
+    micOffRef.current = off;
+    setMicOff(off);
+    if (off) input.current?.pause(); else if (!pausedRef.current) input.current?.resume();
+  }, []);
+
+  /** Speaker off: answers are not played (they are on screen and in the transcript); on again: played as before. */
+  const toggleSpeaker = useCallback(() => {
+    setSpeakerOff((was) => {
+      output.current?.setMuted(!was);
+      return !was;
+    });
+  }, []);
+
+  /** Say the last answer again. */
+  const replay = useCallback(() => {
+    if (!lastSaid.current || pausedRef.current || !live.current.on) return;
+    output.current?.stop();
+    sayText(lastSaid.current, awaiting.current ? "confirming" : "listening", false);
+  }, [sayText]);
+
+  /** After an error: clear it and listen again. */
+  const retry = useCallback(() => {
+    setError("");
+    setState(awaiting.current ? "confirming" : "listening");
+  }, [setState]);
+
+  /** End, pressed by the partner: v2 keeps a short summary of the session for the screen. */
+  const finish = useCallback(() => {
+    if (v2Ref.current && live.current.on) {
+      setEnded({ turns: transcriptTurns.current, seconds: Math.round((Date.now() - startedAt.current) / 1000) });
+    }
+    end();
+  }, [end]);
+  const transcriptTurns = useRef(0);
+  transcriptTurns.current = transcript.filter((x) => x.who === "you").length;
+
   return { available: allowed, config, on, state, caption, saying, error, level, handsFree, left, full, setFull,
+           v2, micOff, speakerOff, transcript, canReplay, lang: langCode, ended, clearEnded: () => setEnded(null),
+           pause, resume, toggleMic, toggleSpeaker, replay, retry, finish,
            start, end, silence, hold, setHandsFree: setMode, clearError: () => setError(""),
            yes: () => { output.current?.stop(); turn.current += 1; accept(); },
            no: () => { output.current?.stop(); turn.current += 1; reject(); } };

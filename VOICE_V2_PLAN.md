@@ -1,0 +1,129 @@
+# Voice v2: ChatGPT-style voice on the existing voice module
+
+Status: plan only, nothing built. Written 2026-11-30 against the "Master implementation prompt: 9PAISA ChatGPT-style
+advanced real-time voice assistant".
+
+Voice v1 (VOICE_ASSISTANT.md, commits f7bf4e8..b5865bf on `byok`) is built and tested but **not deployed** and not
+checked on a real phone. v2 is the difference between that module and the master prompt. Nothing in v1 is replaced.
+The answer engine, rules engine, formula masters, figure checks, RAG, case memory and permissions stay exactly as they
+are. Voice remains an input and output for them.
+
+---
+
+## 1. What v1 already covers (no work needed)
+
+| Prompt section | In v1 | Where |
+|---|---|---|
+| §3 pipeline | Speech to text, then the existing chat / Document Chat stream, then speech | `app/services/voice.py`, `app/api/voice.py`, `frontend/src/voice/` |
+| §5 barge-in | Speaking stops playback at once and closes the answer stream (`close_on_disconnect`). Stricter threshold while speaking, so echo does not interrupt | `useVoice.js`, `input.js`, `app/core/streaming.py` |
+| §6 VAD | Adaptive noise floor, start debounce, 850 ms end-of-speech, hands-free and hold-to-talk | `input.js` |
+| §7 languages | Hindi / Marathi / Hinglish Whisper prompts, Sarvam fallback, read-back of every amount and city before it is used | `voice.py`, `app/rag/speech_text.py` |
+| §9 numbers | Rupees, lakh and percent made speakable on the server | `speech_text.py` |
+| §10 playback | Sentence-sized pieces, next one fetched while the current one plays, `stop()` silences everything | `output.js` |
+| §11 to §13 | Voice in every New Chat mode, questionnaire, Find banks and Document Chat. One conversation for voice and text. Voice equals typed (test) | `test_voice_newchat.py` and others |
+| §20 billing | Plan `voice_minutes`, ledger units and cost, minutes left | `voice.py`, `usage.py` |
+| §15 (part) | Stop speaking, end, hold-to-talk / hands-free, full view, Ctrl+Shift+Space | `VoiceControls.jsx` |
+
+## 2. What the prompt asks that is not feasible as written
+
+These are not built. Each has the alternative v2 builds instead.
+
+| Prompt asks | Why not | v2 does instead |
+|---|---|---|
+| §3 native real-time audio (OpenAI Realtime) | A real-time model writes its own answer. That bypasses the rules engine, formulas and figure checks, which §11 itself forbids. Groq has no real-time API | Keep speech to text, existing engine, speech. Make each step faster (stage 3) |
+| §10 audio before the whole answer exists | Answers are spoken only after the figure checks, because the stream can `replace` the text. Speaking early would speak unchecked figures | A spoken acknowledgement at once ("Checking lenders for this case"), then the checked answer. Decision D2 |
+| ChatGPT-level latency | Measured first word is 5 to 11 s, mostly answer generation plus checks, not audio | Target first sound under 1.5 s (acknowledgement) and answer audio within 1 s of the checked text |
+| §16 speaker selection everywhere | `setSinkId` works only in Chromium. Not Safari, not most mobile browsers | Offer it only where the browser supports it. Hide otherwise |
+| §22 background-tab tests | Mobile browsers suspend the microphone in a background tab | Detect it, pause cleanly, resume on return |
+| §14 replay of stored audio by default | Conflicts with §18 "no raw audio stored by default" | Replay re-speaks the stored transcript. Audio storage only with D3 |
+| §7 Marathi speech quality without Sarvam | Browser Marathi voices are poor or missing, Whisper Marathi is weak | Marathi voice output needs the Sarvam key (D1). Until then, Marathi text plus Hindi or English speech |
+
+## 3. Decisions needed before stage 1
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Sarvam API key for Marathi / Hindi speech (paid, about Rs 15-30 per hour of speech) | Get the key. Without it Marathi is not good enough to promise |
+| D2 | Keep figure-checked answers before speaking, or speak while generating | Keep the checks. Add the instant acknowledgement |
+| D3 | Store raw audio for replay | No. Replay from the transcript |
+| D4 | Order: new full-screen UI first or admin Voice Management first | Deploy v1 and test it on real phones first (stage 0), then UI |
+| D5 | Neural VAD (Silero, about 2 MB model in the browser) | Yes, behind a switch, after the real-phone check shows it is needed |
+| D6 | Real partner recordings (noise, Marathi, Hinglish numbers) for tests | 20 to 30 short clips from partners, with their consent |
+
+**Decided 2026-11-30: all six recommendations accepted.** D1 get the Sarvam key; D2 keep the checks and add the
+acknowledgement; D3 no raw audio; D4 stage 0 first; D5 Silero later, only if real phones show the need; D6 collect
+20 to 30 consented partner clips. Stage 0's production deploy still needs its own go-ahead (it ships every commit not
+yet live, not only voice).
+
+## 4. Stages
+
+Each stage is behind `VOICE_V2` (off / on). Off means v1 exactly as today. Each stage has its own tests and a commit,
+and no stage is deployed without approval. Golden tests only with explicit permission.
+
+### Stage 0: deploy v1 and check it on real devices (no new code)
+- Deploy v1 with `VOICE_ASSISTANT_ONLY` set to admins, then test it on Android Chrome, iPhone Safari and desktop.
+- Record what actually fails: echo, noise, numbers, Marathi, latency per step (`voiceDebug` timings).
+- **Exit:** a short findings list that reorders stages 1 to 6 by real pain.
+
+### Stage 1: voice screen and state machine — BUILT 2026-11-30 (local only, not deployed)
+Built: `frontend/src/voice/states.js` (table, labels), `useVoice.js` (checked moves, pause / resume, mic and speaker
+mute, replay, transcript, interrupted and error states, end summary), `VoiceControls.jsx` (`VoiceScreen`), `voice.css`,
+`VOICE_V2` in config and `/api/voice/config` (`v2`). Not in stage 1: the Settings button and language choice (stage 2,
+no button shown until it works) and RECONNECTING (stage 3). Tests: `tests/test_voice_v2.py` (switch, every v1 move
+allowed, nonsense moves refused, via Node on the real `states.js`), `tests/e2e/test_e2e_voice_v2.py` (every control,
+the interruption state).
+- Full-screen voice view (back, title, mode, language, settings) with an animated orb driven by the mic level and
+  playback level.
+- One state machine with explicit allowed transitions. The 8 v1 states map onto the prompt's 15:
+  `off`→IDLE, `starting`→INITIALIZING / REQUESTING_MIC_PERMISSION, `listening`→LISTENING, `hearing`→USER_SPEAKING,
+  `transcribing`→PROCESSING_AUDIO / TRANSCRIBING, `thinking`→AI_THINKING, `speaking`→AI_SPEAKING,
+  `confirming` stays (read-back). New: INTERRUPTED, WAITING_FOR_USER, RECONNECTING, PAUSED, COMPLETED, ERROR.
+- Transcript panel (partial and final lines, show / hide), and the structured answer kept on screen.
+- Controls, every one working: mic mute, speaker mute, pause / resume, replay last answer, stop speaking, end, type
+  instead, language.
+- **Tests:** a transition table test (every invalid transition refused), e2e for each control with the fake mic.
+
+### Stage 2: voice settings
+- Per-user settings stored on the account: voice (only those the provider offers), speed, volume, auto-play,
+  transcript visibility, language and auto-detect, hands-free / push-to-talk, interruptions on / off, auto-listen
+  after answer, stop after N seconds idle.
+- Voice preview. Microphone choice (`enumerateDevices`). Speaker choice only where `setSinkId` exists.
+- Permission denied: browser-specific instructions, asked once.
+- **Tests:** settings saved and applied, unsupported options hidden.
+
+### Stage 3: faster turns and reliability
+- Instant spoken acknowledgement from the route already known (bankers, policy, case, document) (D2).
+- Response ids on every answer and audio piece. A late piece from a cancelled answer is dropped, never played.
+- Streaming speech to text where the provider supports it (Sarvam streaming), else v1 upload per utterance.
+- Reconnect on network loss, tab-hidden pause, device unplugged, session timeout, all resources released at end.
+- Optional neural VAD (D5).
+- **Tests:** stale-chunk test, cancel during stream, reconnect, device change, no mic left open after end.
+
+### Stage 4: spoken summaries for long answers
+- Bank comparison, profile and report answers: a short spoken summary ("I found three lenders. The first is the
+  strongest policy match. The comparison is on screen. Shall I explain the differences?"), with the full answer
+  on screen. Figures in the summary come only from the checked answer.
+- First use of FOIR, LTV and ABB is spoken in full. Marathi and Hindi number wording.
+- **Tests:** summary figures equal answer figures for every loan type, never a private row spoken.
+
+### Stage 5: voice history
+- Voice chats are ordinary chats: add `via voice` marking, duration, language and loan type. Filter, search the
+  transcript, rename, delete (existing retention), resume in voice or text.
+- **Tests:** owner-only access, cross-team refusal.
+
+### Stage 6: Admin › AI Intelligence › Voice Management
+- General: on / off, default provider, voice and language, longest session, push-to-talk default, hands-free allowed.
+- Providers: which are configured for speech to text and speech, languages, health (last error, latency).
+- Usage: sessions, active users, average length, input / output seconds, error rate, cost from the ledger (real
+  provider usage and configured prices, nothing invented). Per plan availability uses the existing plan fields.
+- Audit: session starts / ends, permission failures, limit refusals, provider errors.
+- **Tests:** admin-only, values applied, audit rows written.
+
+## 5. Acceptance (from the prompt §24, as v2 will meet it)
+
+Criteria 1, 2, 3, 4, 6, 7, 8, 10 to 20 are met by v1 plus stages 1 to 6. Criterion 5 (audio while generating) is met
+by the acknowledgement plus fast checked-answer audio (D2), not by speaking unchecked text. Criterion 9 (languages)
+is met to the level the chosen providers deliver, and Marathi voice output depends on D1.
+
+## 6. Out of scope
+A second AI engine; any change to eligibility, Bank Fit Score, formulas or figure checks; storing raw audio by default;
+training on partner audio.

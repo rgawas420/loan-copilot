@@ -1,0 +1,62 @@
+// The voice states and the moves allowed between them (VOICE_V2_PLAN.md stage 1). useVoice enforces this table only
+// with VOICE_V2=on; with it off every move v1 makes is kept exactly as before (the table is only logged against).
+//
+// v1 state        prompt state(s) (master prompt section 4)
+// off             IDLE, COMPLETED (after End: the screen shows the ended summary)
+// starting        INITIALIZING, REQUESTING_MIC_PERMISSION
+// listening       LISTENING; WAITING_FOR_USER in hold-to-talk (the label differs, the state does not)
+// hearing         USER_SPEAKING
+// transcribing    PROCESSING_AUDIO, TRANSCRIBING
+// thinking        AI_THINKING
+// speaking        AI_SPEAKING
+// confirming      (9paisa's own: a read-back waiting for yes / no)
+// interrupted     INTERRUPTED: the partner talked over the answer; it stopped, their words are being recorded
+// paused          PAUSED: nothing heard, nothing said, until Resume
+// error           ERROR: a turn failed; voice keeps listening and Retry is offered
+// RECONNECTING is stage 3 (network recovery).
+
+export const STATES = ["off", "starting", "listening", "hearing", "transcribing", "thinking", "speaking", "confirming",
+  "interrupted", "paused", "error"];
+
+const TALK = ["hearing", "interrupted"];                     // the partner has started talking
+// from: the states reachable from it. "off" (End) and "error" are reachable from everywhere but off.
+export const MOVES = {
+  off: ["starting"],
+  starting: ["listening", "thinking", "speaking", "off"],
+  listening: ["hearing", "transcribing", "thinking", "speaking", "confirming", "paused"],
+  hearing: ["transcribing", "listening", "confirming", "speaking", "thinking", "paused"],
+  interrupted: ["transcribing", "listening", "confirming", "thinking", "paused"],
+  transcribing: ["listening", "confirming", "thinking", "speaking", ...TALK, "paused"],
+  thinking: ["speaking", "listening", "confirming", ...TALK, "transcribing", "paused"],
+  speaking: ["listening", "confirming", "thinking", "speaking", ...TALK, "transcribing", "paused"],
+  confirming: ["thinking", "speaking", "listening", ...TALK, "transcribing", "paused"],
+  paused: ["listening", "thinking", "speaking"],
+  error: ["listening", "confirming", ...TALK, "transcribing", "speaking", "thinking", "paused"],
+};
+
+/** Whether the voice may move from one state to another. */
+export function canGo(from, to) {
+  if (from === to) return true;
+  if (!MOVES[from] || !MOVES[to]) return false;
+  if (to === "off") return true;                              // End, from anywhere
+  if (to === "error") return from !== "off";
+  return MOVES[from].includes(to);
+}
+
+/** The words shown for a state (v2 screen). handsFree: listening in hold-to-talk is "waiting for you". */
+export function label(state, { handsFree = true, micOff = false } = {}) {
+  if (micOff && (state === "listening" || state === "confirming")) return "Microphone off";
+  switch (state) {
+    case "starting": return "Starting the microphone…";
+    case "listening": return handsFree ? "Listening…" : "Hold the button to talk";
+    case "hearing": return "Listening…";
+    case "interrupted": return "Go ahead, I'm listening";
+    case "transcribing": return "Got it…";
+    case "thinking": return "Thinking…";
+    case "speaking": return "Speaking";
+    case "confirming": return "Is that correct? Say yes or no";
+    case "paused": return "Paused";
+    case "error": return "Something went wrong";
+    default: return "";
+  }
+}

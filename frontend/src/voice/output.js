@@ -64,12 +64,15 @@ export class VoiceOutput {
   /** The chat's language changed (MULTILINGUAL): the voice to use from now on. */
   setLang(lang) { this.lang = lang || null; }
 
+  /** Speaker off (VOICE_V2): nothing is played, nothing is fetched; say() and cue() return at once. */
+  setMuted(on) { this.muted = !!on; if (on) this.stop(); }
+
   /** Say the text; resolves when it has been said or stop() was called. */
   async say(text) {
     this.stop();
     const run = ++this.run;
     const parts = pieces((text || "").trim());
-    if (!parts.length) return;
+    if (!parts.length || this.muted) return;
     this.onSpeaking?.(true);
     try {
       let next = this.premium ? this.fetch(parts[0]) : null;
@@ -94,6 +97,7 @@ export class VoiceOutput {
   async cue(text) {
     this.stop();
     const run = ++this.run;
+    if (this.muted) return;
     this.cues = this.cues || new Map();
     if (this.premium) {
       try {

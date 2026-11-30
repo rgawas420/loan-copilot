@@ -177,6 +177,9 @@ class Settings(BaseSettings):
     # no voice route answers and no microphone is shown; on = voice for the accounts VOICE_ASSISTANT_ONLY allows.
     voice_assistant: str = "off"
     voice_assistant_only: str = ""                       # empty = everyone; "admins"; or comma-separated emails
+    # Voice v2 (VOICE_V2_PLAN.md): the full voice screen, checked state moves, pause / mute / replay / transcript.
+    # off = voice exactly as v1; on = v2 for everyone who has voice. Needs VOICE_ASSISTANT=on.
+    voice_v2: str = "off"
     voice_stt_provider: str = "groq"                     # groq or sarvam: who turns speech into text
     voice_stt_fallback: str = "sarvam"                   # tried when the first fails (needs its key); empty = none
     # Groq: full large-v3, never turbo (turbo turned "pachchees lakh" into 25,000,000: VOICE_ASSISTANT_AUDIT.md 3a)

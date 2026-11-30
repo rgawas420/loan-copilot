@@ -612,7 +612,7 @@ export default function DocumentChat({ sid, isAdmin = false, onSid, onChanged, o
   });
   const composer = (
     <>
-    <VoiceBar voice={voice} />
+    <VoiceBar voice={voice} title="Document Chat" />
     <form className={`composer doc-composer${chips.length ? " has-files" : ""}`} onSubmit={(e) => { e.preventDefault(); send(); }}
           onClick={(e) => { if (e.target === e.currentTarget) inputRef.current?.focus(); }}>
       {undo && (

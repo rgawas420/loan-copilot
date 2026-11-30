@@ -2,8 +2,9 @@
 // on: what is happening now, the partner's last words and what is being said (captions), a level meter, the minutes
 // left when few remain, and Stop / Yes / Say it again / hold-to-talk / Full screen / End. The full view shows the
 // same over the chat with a large orb and large captions.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./voice.css";
+import { label } from "./states.js";
 
 import { t as tr } from "../i18n.js";
 const STATUS = {
@@ -33,7 +34,7 @@ export function MicButton({ voice, disabled }) {
       const v = live.current;
       if (!v?.available || !(e.ctrlKey || e.metaKey) || !e.shiftKey || e.code !== "Space") return;
       e.preventDefault();
-      if (v.on) v.end(); else if (!disabled) v.start();
+      if (v.on) (v.finish || v.end)(); else if (!disabled) v.start();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -43,7 +44,7 @@ export function MicButton({ voice, disabled }) {
     <button type="button" className={`mic-btn${voice.on ? " on" : ""}`} disabled={disabled && !voice.on}
             aria-label={voice.on ? "End voice" : "Talk to 9paisa"} aria-keyshortcuts="Control+Shift+Space"
             title={`${voice.on ? "End voice" : "Talk (voice)"} · ${SHORTCUT}`}
-            aria-pressed={voice.on} onClick={() => (voice.on ? voice.end() : voice.start())}>
+            aria-pressed={voice.on} onClick={() => (voice.on ? (voice.finish || voice.end)() : voice.start())}>
       <MicIcon />
     </button>
   );
@@ -86,6 +87,8 @@ function Controls({ voice, full, onFull }) {
       {state === "speaking" && (
         <button type="button" className="voice-chip" onClick={voice.silence}>{tr("Stop speaking")}</button>
       )}
+      {state === "paused" && <button type="button" className="voice-chip yes" onClick={voice.resume}>{tr("Resume")}</button>}
+      {state === "error" && <button type="button" className="voice-chip" onClick={voice.retry}>{tr("Retry")}</button>}
       {state === "confirming" && (
         <>
           <button type="button" className="voice-chip yes" onClick={voice.yes}>{tr("Yes, correct")}</button>
@@ -108,7 +111,7 @@ function Controls({ voice, full, onFull }) {
         </>
       )}
       <button type="button" className="voice-link" onClick={onFull}>{full ? "Keyboard" : "Full screen"}</button>
-      <button type="button" className="voice-link" onClick={voice.end}>{tr("End voice")}</button>
+      <button type="button" className="voice-link" onClick={voice.finish || voice.end}>{tr("End voice")}</button>
     </>
   );
 }
@@ -126,11 +129,115 @@ function Captions({ voice, big }) {
   );
 }
 
+// ------------------------------------------------------------------ VOICE_V2 screen (VOICE_V2_PLAN.md stage 1)
+const LANGS = { hi: "हिंदी", mr: "मराठी" };
+const TRANSCRIPT_KEY = "voiceTranscript";             // show / hide, remembered on this device
+const readPref = () => { try { return localStorage.getItem(TRANSCRIPT_KEY) !== "0"; } catch { return true; } };
+const savePref = (v) => { try { localStorage.setItem(TRANSCRIPT_KEY, v ? "1" : "0"); } catch { /* private window */ } };
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function Transcript({ voice }) {
+  const end = useRef(null);
+  const { transcript, state } = voice;
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [transcript.length, state]);
+  const partial = state === "hearing" || state === "interrupted" ? "…" : state === "transcribing" ? "…" : "";
+  return (
+    <ol className="voice-transcript" aria-label={tr("Transcript")}>
+      {transcript.map((x, i) => (
+        <li key={i} className={`vt-${x.who === "you" ? "you" : "ai"}`}>
+          <b>{x.who === "you" ? tr("You") : "9paisa"}</b> <span>{x.text}</span>
+        </li>
+      ))}
+      {partial && <li className="vt-you partial"><b>{tr("You")}</b> <span>{partial}</span></li>}
+      <li ref={end} aria-hidden="true" className="vt-end" />
+    </ol>
+  );
+}
+
+/** The full voice screen (VOICE_V2 on): top bar, orb and status, transcript, and controls that each do one thing. */
+function VoiceScreen({ voice, title }) {
+  const [showText, setShowText] = useState(readPref);
+  const { state, handsFree } = voice;
+  const paused = state === "paused";
+  const toggleText = () => setShowText((v) => { savePref(!v); return !v; });
+  const typeInstead = () => {
+    voice.setFull(false);
+    setTimeout(() => document.querySelector(".composer textarea, .composer input[type=text]")?.focus(), 0);
+  };
+  const note = minutesLeft(voice.left);
+  return (
+    <div className="voice-full v2" role="dialog" aria-modal="true" aria-label={tr("Voice")} data-voice-state={state}>
+      <header className="voice-top">
+        <button type="button" className="voice-link" onClick={() => voice.setFull(false)} aria-label={tr("Back to chat")}>
+          ← {tr("Back")}
+        </button>
+        <span className="voice-title" title={title || ""}>{title || tr("Voice conversation")}</span>
+        <span className="voice-tag" aria-label={tr("Talking mode")}>{handsFree ? tr("Hands-free") : tr("Hold to talk")}</span>
+        <span className="voice-tag" aria-label={tr("Language")}>{LANGS[voice.lang] || "English"}</span>
+      </header>
+      <div className="voice-centre">
+        <Orb level={voice.micOff ? ZERO : voice.level} state={state} />
+        <p className="voice-status big" role="status" aria-live="polite">
+          {label(state, { handsFree, micOff: voice.micOff })}
+        </p>
+        {note && <p className="voice-left">{note}</p>}
+        {state === "error" && (
+          <p className="voice-caption error" role="alert">
+            {voice.error || tr("That did not work.")}{" "}
+            <button type="button" className="voice-chip" onClick={voice.retry}>{tr("Retry")}</button>
+          </p>
+        )}
+        {!showText && <div className="voice-full-captions"><Captions voice={voice} big /></div>}
+      </div>
+      {showText && <Transcript voice={voice} />}
+      <div className="voice-row center voice-actions">
+        {state === "speaking" && <button type="button" className="voice-chip" onClick={voice.silence}>{tr("Stop speaking")}</button>}
+        {state === "confirming" && (
+          <>
+            <button type="button" className="voice-chip yes" onClick={voice.yes}>{tr("Yes, correct")}</button>
+            <button type="button" className="voice-chip" onClick={voice.no}>{tr("Say it again")}</button>
+          </>
+        )}
+        {!handsFree && !paused && !voice.micOff && (
+          <button type="button" className="voice-chip hold big" aria-label={tr("Hold to talk")}
+                  onPointerDown={(e) => { e.preventDefault(); voice.hold(true); }}
+                  onPointerUp={() => voice.hold(false)} onPointerLeave={(e) => { if (e.buttons) voice.hold(false); }}
+                  onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) voice.hold(true); }}
+                  onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") voice.hold(false); }}>
+            <MicIcon size={18} /> {tr("Hold to talk")}
+          </button>
+        )}
+      </div>
+      <div className="voice-row center voice-controls">
+        <button type="button" className={`voice-ctl${voice.micOff ? " off" : ""}`} aria-pressed={voice.micOff}
+                onClick={voice.toggleMic}>{voice.micOff ? tr("Microphone on") : tr("Mute microphone")}</button>
+        <button type="button" className={`voice-ctl${voice.speakerOff ? " off" : ""}`} aria-pressed={voice.speakerOff}
+                onClick={voice.toggleSpeaker}>{voice.speakerOff ? tr("Sound on") : tr("Mute sound")}</button>
+        <button type="button" className="voice-ctl" onClick={paused ? voice.resume : voice.pause}>
+          {paused ? tr("Resume") : tr("Pause")}
+        </button>
+        <button type="button" className="voice-ctl" onClick={voice.replay} disabled={!voice.canReplay || paused}>
+          {tr("Replay")}
+        </button>
+        <button type="button" className="voice-ctl" onClick={() => voice.setHandsFree(!handsFree)}>
+          {handsFree ? tr("Switch to hold-to-talk") : tr("Switch to hands-free")}
+        </button>
+        <button type="button" className="voice-ctl" aria-pressed={showText} onClick={toggleText}>
+          {showText ? tr("Hide transcript") : tr("Show transcript")}
+        </button>
+        <button type="button" className="voice-ctl" onClick={typeInstead}>{tr("Type instead")}</button>
+        <button type="button" className="voice-ctl end" onClick={voice.finish}>{tr("End voice")}</button>
+      </div>
+    </div>
+  );
+}
+const ZERO = { current: 0 };
+
 const minutesLeft = (s) => (s != null && s < 600 ? `${Math.floor(s / 60)} voice minute${Math.floor(s / 60) === 1 ? "" : "s"} left` : "");
 
 /** Above the composer while voice is on (or why it could not start); "Full screen" opens the voice view over the
  *  chat, with the orb, large captions and the same buttons ("Keyboard" or Esc goes back to the bar). */
-export function VoiceBar({ voice }) {
+export function VoiceBar({ voice, title }) {
   const full = !!voice?.full;
   const setFull = voice?.setFull;
   useEffect(() => {
@@ -141,6 +248,16 @@ export function VoiceBar({ voice }) {
   }, [full, setFull]);
   if (!voice) return null;
   if (!voice.on) {
+    if (voice.v2 && voice.ended && !voice.error) {        // COMPLETED: what the session was, until dismissed
+      const { turns, seconds } = voice.ended;
+      return (
+        <div className="voice-bar ended" role="status" data-voice-state="completed">
+          <span>{tr("Voice conversation ended")} · {turns} {turns === 1 ? tr("question") : tr("questions")} · {clock(seconds)}</span>
+          <span className="voice-spacer" />
+          <button type="button" className="voice-link" onClick={voice.clearEnded}>{tr("Dismiss")}</button>
+        </div>
+      );
+    }
     return voice.error ? (
       <div className="voice-bar error" role="alert">
         <span>{voice.error}</span>
@@ -151,6 +268,7 @@ export function VoiceBar({ voice }) {
   const { state } = voice;
   const listening = state === "listening" || state === "hearing" || state === "confirming";
   const note = minutesLeft(voice.left);
+  if (full && voice.v2) return <VoiceScreen voice={voice} title={title} />;
   if (full) {
     return (
       <div className="voice-full" role="dialog" aria-modal="true" aria-label={tr("Voice")} data-voice-state={state}>
@@ -166,7 +284,9 @@ export function VoiceBar({ voice }) {
     <div className={`voice-bar state-${state}`} data-voice-state={state}>
       <div className="voice-row">
         <Meter level={voice.level} active={listening} />
-        <span className="voice-status" role="status" aria-live="polite">{STATUS[state] || ""}</span>
+        <span className="voice-status" role="status" aria-live="polite">
+          {voice.v2 ? label(state, { handsFree: voice.handsFree, micOff: voice.micOff }) : STATUS[state] || ""}
+        </span>
         {note && <span className="voice-left">{note}</span>}
         <span className="voice-spacer" />
         <Controls voice={voice} onFull={() => setFull(true)} />
