@@ -30,7 +30,8 @@ from langchain_core.documents import Document
 
 from app import intelligence
 from app.intelligence import instructions, layout_check, preference, validator
-from app.services import multilingual
+from app.services import chat_settings, multilingual
+from app.core.config import get_settings
 from app.rag.llm import answer_params, get_llm, model_name, provider
 from app.rag.metering import purpose
 from app.rag.policies import programs_for
@@ -39,7 +40,11 @@ from app.rag.state import status_label
 
 log = logging.getLogger(__name__)
 CONTACT_FIELDS = {"banker_rm", "mobile", "urban_money_code"}
-ATTACHMENT_CHARS = attachment_search.BUDGET_CHARS
+ATTACHMENT_CHARS = attachment_search.BUDGET_CHARS   # the default; CHAT_ATTACHMENT_CHARS / Admin > New Chat in force
+
+
+def attachment_chars() -> int:
+    return get_settings().chat_attachment_chars or ATTACHMENT_CHARS
 NOTHING_FOUND = grounding.NOT_FOUND
 PLACES_WAIT_S = 20                    # how long a finished answer waits for its branch map
 PROFILE_POLICY_PASSAGES = 3           # policy passages sent with a profile's banker match
@@ -93,7 +98,7 @@ def _attachment_section(attachments, question: str = "") -> List[Tuple[str, str]
     for i, a in enumerate(attachments, 1):
         name, text, _, kind = _att(a)
         whole = a[4] if len(a) > 4 and a[4] else text     # a long statement's full text (text is cut at 60,000)
-        body, searched = attachment_search.context(question, whole, a[5] if len(a) > 5 else "", ATTACHMENT_CHARS)
+        body, searched = attachment_search.context(question, whole, a[5] if len(a) > 5 else "", attachment_chars())
         what = ("image, transcribed" if kind == "image" else "expired, no longer available" if kind == "expired"
                 else "file")
         if searched:
@@ -1208,6 +1213,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     starts, ('token', text) as the model writes, then ('sources', [...]) and, when a figure in the answer could
     not be matched to the sources, ('verification', {'unsupported': [...]}).
     Small talk ("hi", "thanks") is answered directly, without searching the knowledge base."""
+    chat_settings.refresh()                          # Admin > New Chat values over .env (at most once per 5 s)
     pending = None if partial else _checklist_pending(question, case)
     if pending:                                      # "what is still pending?": the case's checklist, no model call
         _record_direct(mode, question, "checklist", pending, 0.0, user_id, "chat")
@@ -1443,6 +1449,7 @@ def run(mode: str, question: str, case: Optional[dict] = None, result: Optional[
         user_id: Optional[int] = None, origin: str = "api", require_llm: bool = True) -> dict:
     """Non-streaming answer (API, admin test bench, golden tests). Without an LLM (require_llm=False) the
     retrieval still runs and is evaluated; the answer is then empty and marked llm_skipped."""
+    chat_settings.refresh()
     what = smalltalk.kind(question, attachments)
     if what:
         t0 = time.perf_counter()

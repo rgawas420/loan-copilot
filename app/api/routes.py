@@ -418,12 +418,13 @@ def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str 
     text as the model writes it, 'replace' with the whole answer if it was rewritten after failing the source
     check, 'sources' (the passages the answer cites) when it is complete, 'verification' if a figure in the
     answer could not be found in those sources, then 'done' (or 'error')."""
-    from app.rag.chat import ATTACHMENT_CHARS, stream
-    from app.services import attachments
+    from app.rag.chat import attachment_chars, stream
+    from app.services import attachments, chat_settings
+    chat_settings.refresh()                          # the reservation below uses the attachment size in force
     files = attachments.load(user["id"], body.attachment_ids)
     case = prune_case(body.case)
     chars = _size(body.question, body.history, body.partial, case, body.result if body.mode == "ask" else None) + \
-        sum(min(len(f[1]), ATTACHMENT_CHARS) for f in files)
+        sum(min(len(f[1]), attachment_chars()) for f in files)
     res = _reserve(user, "chat", chars, body.conversation_id, body.message_id, needs_rag=True, session=um_session,
                    use_plan=body.use_plan)
 

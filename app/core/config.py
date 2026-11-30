@@ -119,6 +119,10 @@ class Settings(BaseSettings):
                                                          # policy's other sections reach the reranker; no slower)
     rag_top_k: int = 6                                   # passages sent to the LLM (5-8)
     rag_min_relevance: float = 0.2                       # 0..1 reranker score a passage needs to count as evidence
+    # New Chat input size (Admin > New Chat can change these and the RAG_* values above; app/services/chat_settings.py)
+    chat_history_turns: int = 6                          # earlier messages sent with a question
+    chat_history_chars: int = 800                        # characters of each earlier message sent
+    chat_attachment_chars: int = 12000                   # characters of one attached file sent with a question
     vector_timeout_s: float = 5.0                        # a vector search slower than this is skipped (0 = no limit)
     rag_query_rewrite: bool = True                       # LLM rewrite of conversational / follow-up questions
     rag_debug_log: bool = True                           # record every question's retrieval trace for admins

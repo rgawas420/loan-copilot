@@ -384,8 +384,16 @@ def verify_contacts(answer: str, context: str) -> List[str]:
 
 
 # ------------------------------------------------------------------ prompts
-def history_text(history: Optional[list], n: int = 6) -> str:
-    return "\n".join(f"{m.get('role', 'user').upper()}: {str(m.get('text', ''))[:800]}" for m in (history or [])[-n:])
+def history_text(history: Optional[list], n: Optional[int] = None) -> str:
+    """The conversation so far for the prompt: the last CHAT_HISTORY_TURNS messages (Admin > New Chat), each cut at
+    CHAT_HISTORY_CHARS characters."""
+    from app.core.config import get_settings
+    s = get_settings()
+    n = s.chat_history_turns if n is None else n
+    if n <= 0 or not history:
+        return ""
+    chars = max(100, s.chat_history_chars)
+    return "\n".join(f"{m.get('role', 'user').upper()}: {str(m.get('text', ''))[:chars]}" for m in history[-n:])
 
 
 def messages(question: str, context: str, history: Optional[list] = None, standalone: str = "",
