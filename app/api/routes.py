@@ -25,6 +25,7 @@ from app.services.ingestion import ALLOWED_EXTENSIONS, POLICY_EXTENSIONS, file_h
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
+MAX_CHAT_INPUT_CHARS = 20_000
 
 
 class CaseIn(BaseModel):
@@ -49,7 +50,7 @@ class AnswerIn(BaseModel):
 
 class IntakeIn(BaseModel):
     case: Dict[str, Any] = Field(default_factory=dict)
-    text: str = Field(min_length=3, max_length=2000)
+    text: str = Field(min_length=3, max_length=MAX_CHAT_INPUT_CHARS)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     use_plan: bool = False
 
@@ -351,7 +352,7 @@ def chat(body: ChatIn, user=Depends(optional_user), um_session: str | None = Coo
 
 class ChatStreamIn(BaseModel):
     mode: Literal["ask", "kb"]
-    question: str = Field(min_length=2, max_length=2000)
+    question: str = Field(min_length=2, max_length=MAX_CHAT_INPUT_CHARS)
     history: List[Dict[str, str]] = Field(default_factory=list)
     case: Dict[str, Any] = Field(default_factory=dict)
     result: Dict[str, Any] = Field(default_factory=dict)
@@ -389,7 +390,7 @@ def _sponsored(user, body, answer: str, state: str = ""):
 
 class QuestionEditIn(BaseModel):
     message_id: str = Field(max_length=64)                      # the question (a user message of this chat)
-    text: str = Field(min_length=2, max_length=2000)
+    text: str = Field(min_length=2, max_length=MAX_CHAT_INPUT_CHARS)
     title: str = Field(default="", max_length=200)              # the title the new text gives, and the one the old
     auto_title: str = Field(default="", max_length=200)         # text gave: a chat's title changes only if it is that
 

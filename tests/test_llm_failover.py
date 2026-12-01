@@ -352,7 +352,7 @@ def test_plan_model_limits_still_apply_on_groq_but_not_on_the_openai_fallback(bo
         metering._meter.reset(token)
     groq_model, openai_model = rag.models[0][1], rag.models[1][1]
     assert (groq_model.model_name, groq_model.max_tokens) == ("openai/gpt-oss-20b", 600)
-    assert (openai_model.model_name, openai_model.max_tokens) == ("gpt-5", 8000)
+    assert (openai_model.model_name, openai_model.max_tokens) == ("gpt-5", 16000)   # OPENAI_MAX_OUTPUT_TOKENS default
 
 
 # ------------------------------------------------------------------ the chat pipeline on the fallback

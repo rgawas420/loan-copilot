@@ -21,11 +21,11 @@ def openai(monkeypatch):
 def test_answers_and_fast_calls_use_openai_reasoning_models(openai):
     rag = llm.get_llm("rag")
     assert type(rag).__name__ == "ChatOpenAI" and rag.model_name == "gpt-5-mini"
-    assert rag.reasoning_effort == "low" and rag.temperature is None and rag.max_tokens == 8000
+    assert rag.reasoning_effort == "low" and rag.temperature is None and rag.max_tokens == 16000
     assert rag.stream_usage and metering.openai_callback in rag.callbacks
     fast = llm.get_llm("fast")
     assert type(fast).__name__ == "ChatOpenAI" and fast.model_name == "gpt-5-mini"
-    assert llm.get_llm("rag", max_tokens=12000).max_tokens == 12000
+    assert llm.get_llm("rag", max_tokens=24000).max_tokens == 24000      # a larger request raises the default cap
     openai.rag_model, openai.rag_reasoning_effort = "gpt-5", "medium"
     rag = llm.get_llm("rag")
     assert rag.model_name == "gpt-5" and rag.reasoning_effort == "medium"
@@ -47,7 +47,7 @@ def test_the_plans_groq_models_and_output_cap_do_not_apply_on_openai(openai):
         rag = llm.get_llm("rag")
     finally:
         metering._meter.reset(token)
-    assert rag.model_name == "gpt-5-mini" and rag.max_tokens == 8000
+    assert rag.model_name == "gpt-5-mini" and rag.max_tokens == 16000
 
 
 def test_the_configuration_names_the_provider_and_changes_its_hash(openai, monkeypatch):

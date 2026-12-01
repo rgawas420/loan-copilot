@@ -92,7 +92,7 @@ export default function Composer({ convKey, modes, defaultMode, question, busy, 
           }}>
       {pinHint && <p className="composer-hint">{pinHint}</p>}
       <label htmlFor="composer-input" className="sr-only">{tr(MODES[mode].label)}</label>
-      <textarea id="composer-input" ref={ref} rows={1} value={text} maxLength={2000}
+      <textarea id="composer-input" ref={ref} rows={1} value={text} maxLength={20000}
                 placeholder={placeholder} inputMode={mode === "answer" ? inputModeFor(question?.kind) : "text"}
                 enterKeyHint="send"
                 onChange={(e) => setText(e.target.value)}

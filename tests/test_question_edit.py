@@ -186,7 +186,7 @@ def test_only_typed_questions_with_only_chat_after_them_can_be_edited():
     assert _edit(c, cid, "q3", "Changed").status_code == 200
     other, _ = _user("Other")
     assert _edit(other, cid, "q3", "Mine now").status_code == 404
-    assert c.post(f"/api/conversations/{cid}/edit", json={"message_id": "q3", "text": "x" * 2001}).status_code == 422
+    assert c.post(f"/api/conversations/{cid}/edit", json={"message_id": "q3", "text": "x" * 20_001}).status_code == 422   # MAX_CHAT_INPUT_CHARS
 
 
 def test_attachments_and_mode_stay_on_the_edited_question():

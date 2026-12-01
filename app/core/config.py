@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5-mini"                   # LLM_PROVIDER=openai: fast tasks
     openai_model_smart: str = "gpt-5-mini"             # LLM_PROVIDER=openai: answers (RAG_MODEL overrides)
     openai_reasoning_effort: str = "low"               # minimal / low / medium / high; RAG_REASONING_EFFORT overrides answers
-    openai_max_output_tokens: int = 8000               # answer plus the model's hidden reasoning (both count as output)
+    openai_max_output_tokens: int = 16000               # answer plus the model's hidden reasoning (both count as output)
     llm_timeout_s: int = 30
     # Automatic fallback (app/rag/failover.py): when LLM_PROVIDER reports a rate / daily / token limit, no credit, a
     # timeout or a server error, partners' requests are answered on this provider instead ("openai" / "groq"; empty
