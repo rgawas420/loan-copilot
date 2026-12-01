@@ -168,6 +168,7 @@ class Match:
     rest: List[Banker] = field(default_factory=list)          # the ranked bankers after the top ("Show more bankers")
     products: List[str] = field(default_factory=list)         # the loan types searched (several when combined)
     listed_as: str = ""                                       # the RM lists' product used for a business loan type
+    order: str = ""                                           # how the rows are ordered, when not the usual ranking
 
     @property
     def lenders(self) -> List[str]:
@@ -447,7 +448,10 @@ def answer(match: Match, pending: bool = False) -> str:
         lines += [f"The RM lists have no separate {match.loan_type} column: "
                   + (f"these are the bankers listed for **{match.listed_as}**, the closest loan type in the lists."
                      if strong else "these bankers are listed without a loan type."), ""]
-    if total > n:
+    if match.order:
+        lines.append(f"{n} matched banker{'' if n == 1 else 's'}: {match.order}"
+                     + (" Select **Show more bankers** below for the rest." if match.rest else ""))
+    elif total > n:
         lines.append(f"The best {n} of {total} matched bankers: newest RM lists first, one banker per lender before a "
                      "second. Select **Show more bankers** below for the rest.")
     else:

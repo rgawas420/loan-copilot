@@ -29,7 +29,7 @@ def directory(monkeypatch):
                                                                        if k in (t or "").lower()), ""))
     monkeypatch.setattr(places, "district", lambda t: {"mohol": "Solapur", "baramati": "Pune"}.get((t or "").lower()))
     found = []
-    monkeypatch.setattr(bankers_mod, "find", lambda lt, city, lenders=None: found.append((lt, city)) or _match(lt, city))
+    monkeypatch.setattr(bankers_mod, "find", lambda lt, city, lenders=None, **k: found.append((lt, city)) or _match(lt, city))
     return found
 
 
@@ -79,6 +79,37 @@ def test_without_a_place_the_app_asks_for_the_city(directory):
     r = chat._case_bankers("provide rm list", _plan("provide rm list", lt=None), _memory())
     assert "loan type" in r.ask
     assert chat._case_bankers("provide rm list", _plan("provide rm list"), None) is None   # no case: usual routes
+
+
+# ------------------------------------------------------------------ 2026-12-01: the case sheet and "About the result"
+def test_the_case_sheets_pin_gives_the_city_when_nothing_was_typed(directory, monkeypatch):
+    monkeypatch.setattr(places, "pin_place", lambda pin: {"413213": {"city": "Mohol", "district": "Solapur"}}.get(pin))
+    sheet = {"loan_type": "Business Loan", "pin": "413213", "name": "Ravi"}
+    r = chat._case_bankers("provide rm list", _plan("provide rm list"), None, sheet)
+    assert r.match and r.match.top and directory == [("Business Loan", "Solapur")]
+    assert "413213" in r.note and "Solapur" in r.note
+
+
+def test_the_case_sheets_town_is_searched_as_its_district(directory):
+    r = chat._case_bankers("rm list", _plan("rm list"), None, {"loan_type": "Business Loan", "location": "Mohol"})
+    assert r.match and directory == [("Business Loan", "Solapur")] and "Mohol" in r.note
+
+
+def test_about_the_result_the_rms_are_for_its_suggested_lenders(directory, monkeypatch):
+    asked = []
+    monkeypatch.setattr(bankers_mod, "find", lambda lt, city, lenders=None, **k: asked.append(lenders) or _match(lt, city))
+    monkeypatch.setattr(banker_directory, "canonical_lender", lambda n: (n, True))
+    result = {"top_lender": "Bajaj Finserv", "alternative_lenders": [
+        {"lender": "Axis Bank", "status": "Not Suitable"}, {"lender": "HDFC Bank", "status": "Strong Match"}]}
+    r = chat._case_bankers("give rm contact numbers", _plan("give rm contact numbers"), None,
+                           {"loan_type": "Business Loan", "location": "Solapur"}, result)
+    assert r.match and asked == [["Bajaj Finserv"], ["HDFC Bank"]]            # in order; never the "Not Suitable" one
+    asked.clear()
+    r = chat._case_bankers("Axis bank rm list", _plan("Axis bank rm list"), None,
+                           {"loan_type": "Business Loan", "location": "Solapur"}, result)
+    assert asked and asked[0] == ["Axis Bank"]                                  # a bank the partner names wins
+    assert chat._case_bankers("why not HDFC?", _plan("why not HDFC?"), None,
+                              {"loan_type": "Business Loan", "location": "Solapur"}, result) is None   # not an RM request
 
 
 def test_a_place_with_no_district_or_no_rm_asks_for_a_nearby_city(directory):

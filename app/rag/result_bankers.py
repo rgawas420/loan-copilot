@@ -16,6 +16,22 @@ PLACE_KEYS = ("property_location", "prop_city", "location", "city", "job_locatio
 PIN_KEYS = ("prop_pin", "pin")
 
 
+def case_city(case: dict):
+    """(city in the RM lists, the place as given, note) or ("", place, "") when none is found. Also used by the chat
+    for "provide RM list" when the typed case has no place (app/rag/chat.py _case_bankers)."""
+    return _city(case or {})
+
+
+def suggested_lenders(result: dict) -> List[str]:
+    """The suggested lender and the next suitable ones, in the result's order (never a "Not Suitable" one)."""
+    top = (result or {}).get("top_lender")
+    if not top:
+        return []
+    names = [top] + [a["lender"] for a in result.get("alternative_lenders") or []
+                     if a.get("lender") and a.get("status") != "Not Suitable"]
+    return list(dict.fromkeys(names))[:MAX_LENDERS]
+
+
 def _city(case: dict):
     """(city in the RM lists, the place as given, note) or ("", place, "") when none is found."""
     from app.services import banker_directory, places
@@ -67,9 +83,7 @@ def _for_result(result: dict, case: dict) -> Optional[dict]:
     top = result.get("top_lender")
     if not top or not _directory_ready():
         return None                        # no directory: no city names to match, so no place or PIN is looked up
-    names: List[str] = [top] + [a["lender"] for a in result.get("alternative_lenders") or []
-                                if a.get("lender") and a.get("status") != "Not Suitable"]
-    names = list(dict.fromkeys(names))[:MAX_LENDERS]
+    names = suggested_lenders(result)
     lt = case.get("loan_type") or ""
     city, place, note = _city(case)
     out = {"city": city, "place": place, "note": note, "loan_type": lt, "lenders": [], "ask": ""}
