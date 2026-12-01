@@ -54,7 +54,13 @@ def test_a_stopped_answer_is_billed_only_for_what_was_received(system):
             break
         time.sleep(0.5)
     assert status == [("stopped",)], (seen[::4], seen[-1], system.server.tail(30))
-    assert system.fake.streams_cut == 1 and system.fake.streams_finished == 0      # the provider stream was cut
+    # the provider stream was cut. The fake only sees the cut on its next write (one word_delay later), and the
+    # server can settle the request as stopped before that, so wait for it to notice.
+    f, waited = system.fake, 0
+    while f.streams_cut + f.streams_finished == 0 and waited < 40:
+        time.sleep(0.25)
+        waited += 1
+    assert f.streams_cut == 1 and f.streams_finished == 0, (f.streams_cut, f.streams_finished, seen[-3:])
     rows = _sql(system.server, "SELECT l.request_status, l.usage_source, l.output_tokens FROM usage_ledger l JOIN "
                                f"ai_requests a ON a.id=l.request_id WHERE a.message_id='m-stop' AND a.user_id={user['id']} "
                                "AND l.purpose='answer'")

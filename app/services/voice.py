@@ -116,7 +116,13 @@ def status(user: dict) -> dict:
             "minutes": minutes, "used_seconds": round(used, 1),
             "left_seconds": None if minutes is None else max(0, round(minutes * 60 - used, 1)),
             "in_plan": minutes is None or minutes > 0, "max_seconds": s.voice_max_seconds,
-            "tts_max_chars": s.voice_tts_max_chars, "v2": v2_on()}
+            "tts_max_chars": s.voice_tts_max_chars, "v2": v2_on(),
+            "prefs": _prefs(user["id"]) if v2_on() else None}
+
+
+def _prefs(user_id: int) -> dict:
+    from app.services import voice_prefs
+    return voice_prefs.get(user_id)
 
 
 def v2_on() -> bool:

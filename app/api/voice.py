@@ -3,7 +3,7 @@ every route answers 404, as if it did not exist. These routes only listen and sp
 to the existing chat, questionnaire and Document Chat endpoints exactly as typed text."""
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -42,6 +42,33 @@ def _http(e) -> HTTPException:
 def config(user=Depends(voice_user)):
     """Whether voice can be used, the paid voice and its speakers, and the minutes left this period."""
     return voice.status(user)
+
+
+def _prefs_payload(user) -> dict:
+    from app.services import voice_prefs
+    premium = voice.premium_voice()
+    return {"settings": voice_prefs.get(user["id"]), "defaults": voice_prefs.DEFAULTS, "limits": voice_prefs.limits(),
+            "speakers": voice.speakers() if premium else [], "premium_voice": premium,
+            "default_speaker": (voice.speakers() or [None])[0] if premium else None}
+
+
+@router.get("/settings")
+def get_voice_settings(user=Depends(voice_user)):
+    """The account's voice settings (VOICE_V2_PLAN.md stage 2) and the voices this server can offer."""
+    return _prefs_payload(user)
+
+
+@router.put("/settings", dependencies=[Depends(rate_limited)])
+def put_voice_settings(body: Dict[str, Any] = Body(...), user=Depends(voice_user)):
+    """The changed settings only. Values are checked as sent (no "yes" for true, no true for a number): app/services/
+    voice_prefs.py; unknown keys are ignored."""
+    from app.services import voice_prefs
+    values = {k: v for k, v in body.items() if k in voice_prefs.DEFAULTS}
+    try:
+        voice_prefs.update(user["id"], values, voice.speakers() if voice.premium_voice() else [])
+    except voice_prefs.PrefsError as e:
+        raise HTTPException(422, {"code": "bad_voice_setting", "message": str(e)})
+    return _prefs_payload(user)
 
 
 @router.post("/transcribe", dependencies=[Depends(rate_limited)])

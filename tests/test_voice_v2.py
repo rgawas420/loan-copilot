@@ -28,6 +28,57 @@ def test_the_switch_reaches_the_app(monkeypatch, flag, expected):
     assert c.get("/api/voice/config").json()["v2"] is expected
 
 
+# ------------------------------------------------------------------ stage 2: the account's voice settings
+def test_settings_start_at_the_defaults_and_ride_with_the_config(monkeypatch):
+    monkeypatch.setattr(get_settings(), "voice_v2", "on")
+    c, _ = _user(minutes=60)
+    got = c.get("/api/voice/settings").json()
+    assert got["settings"] == got["defaults"]
+    assert got["settings"]["rate"] == 1.0 and got["settings"]["auto_listen"] is True and got["settings"]["idle_stop_s"] == 0
+    assert c.get("/api/voice/config").json()["prefs"] == got["settings"]
+    monkeypatch.setattr(get_settings(), "voice_v2", "off")
+    assert c.get("/api/voice/config").json()["prefs"] is None              # v1: nothing new reaches the app
+
+
+def test_settings_are_saved_per_account_and_validated_whole(monkeypatch):
+    c, _ = _user(minutes=60)
+    r = c.put("/api/voice/settings", json={"rate": 1.25, "volume": 0.5, "auto_listen": False, "idle_stop_s": 120})
+    assert r.status_code == 200, r.text
+    s = c.get("/api/voice/settings").json()["settings"]
+    assert (s["rate"], s["volume"], s["auto_listen"], s["idle_stop_s"]) == (1.25, 0.5, False, 120)
+    other, _ = _user(minutes=60)
+    assert other.get("/api/voice/settings").json()["settings"]["rate"] == 1.0   # another account: its own
+    for bad in ({"rate": 3}, {"volume": -1}, {"idle_stop_s": 10}, {"idle_stop_s": 5000}, {"autoplay": "yes"},
+                {"rate": 1.1, "speaker": "nobody"}, {"rate": True}):
+        assert c.put("/api/voice/settings", json=bad).status_code == 422, bad
+    assert c.get("/api/voice/settings").json()["settings"]["rate"] == 1.25     # a refused change stores nothing
+
+
+def test_only_offered_paid_voices_can_be_chosen(monkeypatch):
+    s = get_settings()
+    c, _ = _user(minutes=60)
+    monkeypatch.setattr(s, "sarvam_api_key", "")                            # no paid voice: none to offer
+    got = c.get("/api/voice/settings").json()
+    assert got["speakers"] == [] and got["premium_voice"] is False
+    assert c.put("/api/voice/settings", json={"speaker": "priya"}).status_code == 422
+    monkeypatch.setattr(s, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(s, "voice_tts_provider", "sarvam")
+    monkeypatch.setattr(s, "voice_tts_speakers", "priya,rahul")
+    assert c.get("/api/voice/settings").json()["speakers"] == ["priya", "rahul"]
+    assert c.put("/api/voice/settings", json={"speaker": "rahul"}).json()["settings"]["speaker"] == "rahul"
+    assert c.put("/api/voice/settings", json={"speaker": None}).json()["settings"]["speaker"] is None   # back to default
+
+
+def test_settings_need_voice_and_a_login(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    assert TestClient(app).get("/api/voice/settings").status_code == 401
+    c, _ = _user(minutes=60)
+    monkeypatch.setattr(get_settings(), "voice_assistant", "off")
+    assert c.get("/api/voice/settings").status_code == 404
+    assert c.put("/api/voice/settings", json={"rate": 1.2}).status_code == 404
+
+
 def _moves(pairs):
     """canGo(from, to) for each pair, evaluated by Node on the real states.js."""
     node = shutil.which("node")

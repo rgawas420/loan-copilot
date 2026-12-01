@@ -21,6 +21,7 @@ import { VoiceInput, voiceSupported } from "./input.js";
 import { VoiceOutput } from "./output.js";
 import { MORE, NO, STOP, YES, phrase } from "./phrases.js";
 import { canGo } from "./states.js";
+import { micHelp, micPermission, readDevice, saveDevice as storeDevice } from "./devices.js";
 // VOICE_V2 (VOICE_V2_PLAN.md stage 1): the full voice screen opens on start; the moves between states are checked
 // against states.js (a move it does not allow is refused); pause / resume, microphone and speaker mute, replay of the
 // last answer, a transcript of the session, an "interrupted" state when the partner talks over an answer, and an
@@ -92,6 +93,13 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const [langCode, setLangCode] = useState(null);      // the chat's language now (null: English)
   const [ended, setEnded] = useState(null);            // v2: { turns, seconds } of the session just ended
   const startedAt = useRef(0);
+  // stage 2: the account's settings (null with VOICE_V2 off: v1 as before) and this device's choices
+  const [prefs, setPrefs] = useState(configCache?.prefs || null);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const [device, setDevice] = useState(readDevice);
+  const deviceRef = useRef(device);
+  deviceRef.current = device;
   const note = useCallback((who, text) => {
     if (text) setTranscript((t) => [...t, { who, text, at: Date.now() }].slice(-TRANSCRIPT_KEEP));
   }, []);
@@ -105,6 +113,11 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const [full, setFull] = useState(false);
   useEffect(() => { if (!on) setFull(false); }, [on]);
   useEffect(() => { if (config?.left_seconds != null) setLeft(config.left_seconds); }, [config]);
+  useEffect(() => {                                    // the account's settings arrive with the config (VOICE_V2)
+    if (!config?.prefs) return;
+    setPrefs((p) => p || config.prefs);
+    setHandsFree(config.prefs.hands_free !== false);
+  }, [config]);
   const level = useRef(0);
 
   const input = useRef(null), output = useRef(null);
@@ -112,10 +125,11 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const pending = useRef(null), awaiting = useRef(null), spokenUpTo = useRef(0), more = useRef(null), turn = useRef(0);
   const live = useRef({});
   live.current = { messages, busy, send, stop, choose, confirmAnswer, find, canFind, question, loanType, mode, on, state,
-                   waiting };
+                   waiting, handsFree };
   const waitSaid = useRef(false);
   useEffect(() => { if (!waiting) waitSaid.current = false; }, [waiting]);
   const timing = useRef(null);                         // this turn: end of speech, text, sent (performance.now())
+  const pauseRef = useRef(null), finishRef = useRef(null);   // for callbacks defined before them
   // the chat's language (MULTILINGUAL): asked again after each answer, since a message can change it
   const lang = useRef(null);
   useEffect(() => {
@@ -162,10 +176,18 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
                                          first_word_after_speech: Math.round(now - tm.end) });
     }
     timing.current = null;
+    const noBargeIn = prefsRef.current?.interrupt === false;   // stage 2: "talking over an answer" switched off
+    if (noBargeIn) input.current?.pause();
     await out.say(text);
+    if (noBargeIn && !micOffRef.current && !pausedRef.current) input.current?.resume();
     if (t !== turn.current) return;                    // interrupted, or a newer turn took over
     input.current?.setStrict(false);
     setSaying("");
+    // stage 2: "listen again after an answer" switched off: pause until the partner taps Resume
+    if (record && then === "listening" && live.current.on && prefsRef.current?.auto_listen === false) {
+      pauseRef.current?.();
+      return;
+    }
     setState(!live.current.on ? "off" : then);
   }, []);
 
@@ -347,16 +369,31 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     const out = new VoiceOutput({ premium: !!config?.premium_voice, speaker: config?.default_speaker, lang: lang.current });
     out.unlock();                                      // inside the tap: sound may play later
     output.current = out;
+    const p = v2Ref.current ? prefsRef.current : null;  // stage 2 settings (v1: none)
+    const dev = v2Ref.current ? deviceRef.current : {};
+    if (p) {
+      out.configure({ rate: p.rate, volume: p.volume, deviceVoiceName: dev.deviceVoice, sinkId: dev.sink,
+                      speaker: p.speaker && (config?.speakers || []).includes(p.speaker) ? p.speaker : undefined });
+      if (p.autoplay === false) { out.setMuted(true); setSpeakerOff(true); }
+    }
     const inp = new VoiceInput({ onSpeechStart, onUtterance, maxSeconds: config?.max_seconds || 60, auto: handsFree,
+                                 deviceId: dev.mic || null,
                                  onLevel: (l) => { level.current = l; },
                                  onError: () => { setError("The microphone stopped."); end(); } });
     setState("starting");
+    // v2: a microphone the browser already blocks is not asked for again (that only fails); say how to allow it
+    if (v2Ref.current && await micPermission() === "denied") {
+      output.current = null;
+      setState("off");
+      setError(micHelp());
+      return;
+    }
     try {
       await inp.start();
     } catch (err) {
       output.current = null;
       setState("off");
-      setError(err?.name === "NotAllowedError" ? "Allow the microphone to talk to 9paisa." :
+      setError(err?.name === "NotAllowedError" ? (v2Ref.current ? micHelp() : "Allow the microphone to talk to 9paisa.") :
                "No microphone was found. You can keep typing.");
       return;
     }
@@ -447,10 +484,77 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   }, [end]);
   const transcriptTurns = useRef(0);
   transcriptTurns.current = transcript.filter((x) => x.who === "you").length;
+  pauseRef.current = pause;
+  finishRef.current = finish;
+
+  // ---------------------------------------------------------------- stage 2: settings, applied at once
+  /** Save account settings (all or nothing on the server); applied to this conversation straight away. Resolves
+   *  with an error message, or "" when saved. */
+  const savePrefs = useCallback(async (values) => {
+    const before = prefsRef.current;
+    if (before) setPrefs({ ...before, ...values });    // shown at once; put back if the server refuses
+    try {
+      const r = await api.voiceSaveSettings(values);
+      const p = r.settings;
+      setPrefs(p);
+      if (configCache) configCache = { ...configCache, prefs: p };
+      const out = output.current;
+      if (out) {
+        out.configure({ rate: p.rate, volume: p.volume,
+                        speaker: p.speaker && (r.speakers || []).includes(p.speaker) ? p.speaker : r.default_speaker || undefined });
+      }
+      if ("hands_free" in values) setMode(p.hands_free);
+      if ("autoplay" in values && out) { out.setMuted(!p.autoplay); setSpeakerOff(!p.autoplay); }
+      return "";
+    } catch (err) {
+      if (before) setPrefs(before);
+      return err.message || "Could not save.";
+    }
+  }, [setMode]);
+
+  /** Choose this device's microphone, speaker or device voice. A new microphone is opened at once. */
+  const chooseDevice = useCallback(async (change) => {
+    const d = { ...deviceRef.current, ...change };
+    setDevice(d); deviceRef.current = d; storeDevice(d);
+    output.current?.configure({ deviceVoiceName: d.deviceVoice, sinkId: d.sink });
+    if ("mic" in change && input.current) {
+      const old = input.current;
+      const inp = new VoiceInput({ onSpeechStart, onUtterance, maxSeconds: config?.max_seconds || 60,
+                                   auto: live.current.handsFree, deviceId: d.mic || null,
+                                   onLevel: (l) => { level.current = l; },
+                                   onError: () => { setError("The microphone stopped."); end(); } });
+      old.stop();
+      try {
+        await inp.start();
+        input.current = inp;
+        if (micOffRef.current || pausedRef.current) inp.pause();
+      } catch {
+        setError("That microphone could not be opened.");
+        end();
+      }
+    }
+  }, [config, onSpeechStart, onUtterance, end]);
+
+  /** Say a sample in the chosen voice, speed and volume (not added to the transcript). */
+  const preview = useCallback(() => {
+    if (!output.current || pausedRef.current) return;
+    output.current.setMuted(false); setSpeakerOff(false);
+    sayText(phrase("preview", lang.current) || "Hello, this is how 9paisa will sound.",
+            awaiting.current ? "confirming" : "listening", false);
+  }, [sayText]);
+
+  // stage 2: end voice after the chosen time with nothing said (the microphone is not left open)
+  useEffect(() => {
+    const secs = prefs?.idle_stop_s || 0;
+    if (!on || !secs || state !== "listening" || micOff) return undefined;
+    const t = setTimeout(() => finishRef.current?.(), secs * 1000);
+    return () => clearTimeout(t);
+  }, [on, state, micOff, prefs?.idle_stop_s]);
 
   return { available: allowed, config, on, state, caption, saying, error, level, handsFree, left, full, setFull,
            v2, micOff, speakerOff, transcript, canReplay, lang: langCode, ended, clearEnded: () => setEnded(null),
            pause, resume, toggleMic, toggleSpeaker, replay, retry, finish,
+           prefs, savePrefs, device, chooseDevice, preview,
            start, end, silence, hold, setHandsFree: setMode, clearError: () => setError(""),
            yes: () => { output.current?.stop(); turn.current += 1; accept(); },
            no: () => { output.current?.stop(); turn.current += 1; reject(); } };

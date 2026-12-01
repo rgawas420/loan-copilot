@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./voice.css";
 import { label } from "./states.js";
+import VoiceSettings from "./VoiceSettings.jsx";
 
 import { t as tr } from "../i18n.js";
 const STATUS = {
@@ -156,10 +157,16 @@ function Transcript({ voice }) {
 
 /** The full voice screen (VOICE_V2 on): top bar, orb and status, transcript, and controls that each do one thing. */
 function VoiceScreen({ voice, title }) {
-  const [showText, setShowText] = useState(readPref);
+  const [localText, setLocalText] = useState(readPref);
+  const [settings, setSettings] = useState(false);
   const { state, handsFree } = voice;
   const paused = state === "paused";
-  const toggleText = () => setShowText((v) => { savePref(!v); return !v; });
+  // stage 2: the account's setting when there is one (it follows the partner), else this device's
+  const showText = voice.prefs ? voice.prefs.transcript !== false : localText;
+  const toggleText = () => {
+    if (voice.prefs) voice.savePrefs({ transcript: !showText });
+    else setLocalText((v) => { savePref(!v); return !v; });
+  };
   const typeInstead = () => {
     voice.setFull(false);
     setTimeout(() => document.querySelector(".composer textarea, .composer input[type=text]")?.focus(), 0);
@@ -174,7 +181,13 @@ function VoiceScreen({ voice, title }) {
         <span className="voice-title" title={title || ""}>{title || tr("Voice conversation")}</span>
         <span className="voice-tag" aria-label={tr("Talking mode")}>{handsFree ? tr("Hands-free") : tr("Hold to talk")}</span>
         <span className="voice-tag" aria-label={tr("Language")}>{LANGS[voice.lang] || "English"}</span>
+        {voice.prefs && (
+          <button type="button" className="voice-ctl" onClick={() => setSettings(true)} aria-haspopup="dialog">
+            {tr("Settings")}
+          </button>
+        )}
       </header>
+      {settings && <VoiceSettings voice={voice} onClose={() => setSettings(false)} />}
       <div className="voice-centre">
         <Orb level={voice.micOff ? ZERO : voice.level} state={state} />
         <p className="voice-status big" role="status" aria-live="polite">

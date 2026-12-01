@@ -47,6 +47,8 @@ def create_main_schema(url: str):
     case_documents.init_db()
     from app.services import chat_settings
     chat_settings.init_db()                      # Admin > New Chat settings
+    from app.services import voice_prefs
+    voice_prefs.init_db()                        # each account's voice settings
 
 
 def create_doc_chat_schema(url: str):

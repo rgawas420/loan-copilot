@@ -516,6 +516,9 @@ export const api = {
   // voice (app/api/voice.py): 404 when VOICE_ASSISTANT is off for this account. A transcript is then sent through
   // the chat's own endpoints, exactly like typed text.
   voiceConfig: () => request("/api/voice/config"),
+  // the account's voice settings (VOICE_V2 stage 2)
+  voiceSettings: () => request("/api/voice/settings"),
+  voiceSaveSettings: (values) => request("/api/voice/settings", { method: "PUT", body: values }),
   // language (MULTILINGUAL): the chat's language ("hi", "hi-latn", "mr", "mr-latn"; null = English)
   voiceTranscribe: (blob, seconds, language = null) => {
     const fd = new FormData();

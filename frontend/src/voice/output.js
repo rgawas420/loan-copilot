@@ -67,6 +67,25 @@ export class VoiceOutput {
   /** Speaker off (VOICE_V2): nothing is played, nothing is fetched; say() and cue() return at once. */
   setMuted(on) { this.muted = !!on; if (on) this.stop(); }
 
+  /** VOICE_V2 settings: rate 0.7-1.5, volume 0-1, the paid voice (speaker), the device voice by name, and the
+   *  output device (sinkId; only where the browser supports choosing one). Applied from the next piece said. */
+  configure({ rate, volume, speaker, deviceVoiceName, sinkId } = {}) {
+    if (rate != null) this.rate = rate;
+    if (volume != null) this.volume = volume;
+    if (speaker !== undefined && speaker) this.speaker = speaker;
+    if (deviceVoiceName !== undefined) this.deviceVoiceName = deviceVoiceName || null;
+    if (sinkId !== undefined && this.el?.setSinkId) this.el.setSinkId(sinkId || "").catch(() => {});
+  }
+
+  /** The device voice: the one chosen by name when the device still has it, else the language's. */
+  pickDeviceVoice() {
+    if (this.deviceVoiceName) {
+      const v = (window.speechSynthesis?.getVoices?.() || []).find((x) => x.name === this.deviceVoiceName);
+      if (v) return v;
+    }
+    return deviceVoice(this.lang);
+  }
+
   /** Say the text; resolves when it has been said or stop() was called. */
   async say(text) {
     this.stop();
@@ -128,6 +147,8 @@ export class VoiceOutput {
       };
       a.onended = done; a.onerror = done; a.onpause = done;
       a.src = url;
+      if (this.volume != null) a.volume = this.volume;
+      if (this.rate != null) { a.playbackRate = this.rate; a.preservesPitch = true; }
       a.play().catch(done);
     });
   }
@@ -136,14 +157,15 @@ export class VoiceOutput {
     return new Promise((resolve) => {
       const synth = window.speechSynthesis;
       if (!synth || run !== this.run) { resolve(); return; }
-      const v = deviceVoice(this.lang);
+      const v = this.pickDeviceVoice();
       if (!v && /[\u0900-\u097F]/.test(text)) {      // Devanagari and no voice for it: the captions carry it
         setTimeout(resolve, 1200 + text.length * 60);
         return;
       }
       const u = new SpeechSynthesisUtterance(text);
       if (v) { u.voice = v; u.lang = v.lang; } else u.lang = this.lang === "hi" ? "hi-IN" : "en-IN";
-      u.rate = 1.0;
+      u.rate = this.rate ?? 1.0;
+      if (this.volume != null) u.volume = this.volume;
       // some browsers never report the end (or a headless one never speaks): resolve after the time it should take
       const safety = setTimeout(() => { done(); }, 2500 + text.length * 90);
       const done = () => { clearTimeout(safety); resolve(); };

@@ -35,8 +35,9 @@ export function voiceSupported() {
 export class VoiceInput {
   /** onSpeechStart(): the partner started talking (used to interrupt the assistant). onUtterance(blob, seconds): one
    *  finished recording. onLevel(0..1): for the on-screen meter. onError(err): no microphone, or it stopped. */
-  constructor({ onSpeechStart, onUtterance, onLevel, onError, maxSeconds = 60, auto = true } = {}) {
-    Object.assign(this, { onSpeechStart, onUtterance, onLevel, onError, maxSeconds, auto });
+  /** deviceId (VOICE_V2): the microphone chosen on this device; one that is gone falls back to the default. */
+  constructor({ onSpeechStart, onUtterance, onLevel, onError, maxSeconds = 60, auto = true, deviceId = null } = {}) {
+    Object.assign(this, { onSpeechStart, onUtterance, onLevel, onError, maxSeconds, auto, deviceId });
     this.stream = null; this.ctx = null; this.timer = 0; this.recorder = null;
     this.noise = MIN_LEVEL / NOISE_RATIO; this.above = 0; this.quiet = 0; this.talking = false;
     this.paused = false; this.strict = false; this.started = 0; this.manual = false;
@@ -44,7 +45,8 @@ export class VoiceInput {
 
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
+               ...(this.deviceId ? { deviceId: { ideal: this.deviceId } } : {}) },
     });
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();

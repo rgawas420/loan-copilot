@@ -37,6 +37,13 @@ const PHRASES = {
     mr: "बरोबर असेल तर हो म्हणा, किंवा योग्य उत्तर सांगा.",
     "mr-latn": "Barobar asel tar ho mhana, kinva yogya uttar sanga.",
   },
+  preview: {                                          // VOICE_V2 stage 2: Voice settings › Preview
+    en: "Hello. This is how 9paisa will sound. A loan of 25 lakh rupees at 8.5 percent.",
+    hi: "नमस्ते। 9paisa की आवाज़ ऐसी सुनाई देगी। 25 लाख रुपये का लोन, 8.5 प्रतिशत पर।",
+    "hi-latn": "Namaste. 9paisa ki awaaz aisi sunai degi. 25 lakh rupaye ka loan, 8.5 percent par.",
+    mr: "नमस्कार. 9paisa चा आवाज असा ऐकू येईल. 25 लाख रुपयांचे कर्ज, 8.5 टक्क्यांनी.",
+    "mr-latn": "Namaskar. 9paisa cha awaaj asa aiku yeil. 25 lakh rupayanche karj, 8.5 takkyanni.",
+  },
   oneMoment: { en: "One moment.", hi: "एक पल।", "hi-latn": "Ek pal.", mr: "एक क्षण.", "mr-latn": "Ek kshan." },
   checking: {
     en: "Still checking the figures.", hi: "आंकड़े अभी जाँचे जा रहे हैं।", "hi-latn": "Figures abhi check ho rahe hain.",

@@ -50,7 +50,8 @@ def test_the_screen_opens_and_every_control_works(v2_env, v2_page):
     page = v2_page([(3.0, 4.6)], total=120)
     page.get_by_role("button", name="Talk to 9paisa").click()
     screen = _screen(page)
-    expect(screen).to_be_visible()                                          # opens straight away
+    # opens as soon as the microphone is open (a newly launched browser's first one can take ~10 s on a busy machine)
+    expect(screen).to_be_visible(timeout=40_000)
     expect(screen.locator(".voice-orb")).to_be_visible()
     expect(screen.locator(".voice-tag").first).to_have_text("Hands-free")
     expect(screen.locator(".voice-tag").nth(1)).to_have_text("English")
@@ -114,6 +115,71 @@ def test_the_screen_opens_and_every_control_works(v2_env, v2_page):
     expect(done).to_contain_text("Voice conversation ended · 1 question")
     done.get_by_role("button", name="Dismiss").click()
     expect(done).to_have_count(0)
+
+
+def test_voice_settings_apply_at_once_and_are_saved_on_the_account(v2_env, v2_page):
+    """Stage 2: the settings panel; "Listen again after each answer" off pauses after the answer; hands-free off
+    switches to hold-to-talk; the choices are on the account (the server has them), the microphone list is this
+    device's."""
+    v2_env.fake.transcripts = [Q1]
+    page = v2_page([(9.0, 10.6)], total=120)                                 # time to change settings first
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    expect(screen).to_have_attribute("data-voice-state", "listening", timeout=15_000)
+    screen.get_by_role("button", name="Settings").click()
+    panel = page.get_by_role("dialog", name="Voice settings")
+    expect(panel).to_be_visible()
+    expect(panel.get_by_label("Microphone")).to_be_visible()                 # this device's microphones
+    assert panel.get_by_label("Microphone").locator("option").count() >= 1
+    expect(panel.get_by_role("button", name="Preview")).to_be_enabled()
+    panel.get_by_label("Listen again after each answer").uncheck()
+    page.wait_for_timeout(500)                                                # the save is a request
+    settings = page.request.get("/api/voice/settings").json()["settings"]
+    assert settings["auto_listen"] is False                                  # saved on the account
+    panel.get_by_role("button", name="Done").click()
+    expect(panel).to_have_count(0)
+
+    expect(screen.locator(".voice-transcript .vt-ai").first).to_contain_text("80 percent", timeout=60_000)
+    expect(screen).to_have_attribute("data-voice-state", "paused", timeout=30_000)   # not listening again
+    screen.get_by_role("button", name="Resume").click()
+    expect(screen).to_have_attribute("data-voice-state", "listening")
+
+    screen.get_by_role("button", name="Settings").click()
+    panel.get_by_label("Hands-free").uncheck()
+    expect(screen.locator(".voice-tag").first).to_have_text("Hold to talk")
+    panel.get_by_label("Listen again after each answer").check()
+    page.wait_for_timeout(500)
+    s = page.request.get("/api/voice/settings").json()["settings"]
+    assert s["hands_free"] is False and s["auto_listen"] is True
+
+
+def test_a_blocked_microphone_says_how_to_allow_it(v2_env, playwright_driver):
+    """Stage 2: the browser blocks the microphone: voice does not start, and the partner is told how to allow it.
+    Headless Chromium has no permission prompt to refuse, so a blocked site is simulated: first one the browser
+    reports as "denied" (not asked again: getUserMedia is never called), then a refusal at the request itself."""
+    browser = playwright_driver.chromium.launch(args=["--use-fake-device-for-media-stream"])
+    try:
+        for script, asked in (
+            ("const q = navigator.permissions.query.bind(navigator.permissions);"
+             "navigator.permissions.query = (d) => d && d.name === 'microphone' ? Promise.resolve({state: 'denied'}) : q(d);"
+             "window.__gum = 0; navigator.mediaDevices.getUserMedia = () => { window.__gum += 1;"
+             " return Promise.reject(new DOMException('blocked', 'NotAllowedError')); };", 0),
+            ("window.__gum = 0; navigator.mediaDevices.getUserMedia = () => { window.__gum += 1;"
+             " return Promise.reject(new DOMException('blocked', 'NotAllowedError')); };", 1),
+        ):
+            ctx = browser.new_context(base_url=v2_env.base)
+            ctx.set_default_timeout(20_000)
+            ctx.add_init_script(script)
+            page = ctx.new_page()
+            sign_in(page, v2_env.account("Blocked Mic Partner"))
+            page.get_by_role("button", name="Talk to 9paisa").click()
+            expect(page.locator(".voice-bar.error")).to_contain_text("microphone is blocked", timeout=15_000)
+            expect(page.locator(".voice-bar.error")).to_contain_text("Allow")
+            expect(_screen(page)).to_have_count(0)
+            assert page.evaluate("window.__gum") == asked              # a known block is not asked for again
+            ctx.close()
+    finally:
+        browser.close()
 
 
 def test_talking_over_an_answer_shows_the_interruption(v2_env, v2_page):

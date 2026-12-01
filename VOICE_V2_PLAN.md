@@ -82,7 +82,18 @@ the interruption state).
   instead, language.
 - **Tests:** a transition table test (every invalid transition refused), e2e for each control with the fake mic.
 
-### Stage 2: voice settings
+### Stage 2: voice settings — BUILT 2026-12-01 (local only, not deployed)
+Built: `app/services/voice_prefs.py` (table `voice_prefs`, validated whole: speed 0.7-1.5, volume, the paid voice
+only when offered, idle stop 0 or 30-900 s), `GET/PUT /api/voice/settings`, the settings ride on `/api/voice/config`
+with VOICE_V2 on; `frontend/src/voice/VoiceSettings.jsx` (Settings on the voice screen), `devices.js` (this device's
+microphone, speaker where `setSinkId` exists, device voice; how to allow a blocked microphone per browser, and a
+known block is not asked again), `useVoice.js` (settings applied at once: speed / volume / voice, auto-play, hands-free,
+interruptions off = microphone paused while 9paisa talks, listen-again off = pause after each answer, idle stop),
+Preview in the chat's language. Language uses the account preference (`/api/language`), shown only when MULTILINGUAL
+gives the account languages. Tests: `tests/test_voice_v2.py` (defaults, validation, per-account isolation, offered
+voices only, login and switch), `tests/e2e/test_e2e_voice_v2.py` (panel applies and saves, blocked microphone).
+
+Plan as written:
 - Per-user settings stored on the account: voice (only those the provider offers), speed, volume, auto-play,
   transcript visibility, language and auto-detect, hands-free / push-to-talk, interruptions on / off, auto-listen
   after answer, stop after N seconds idle.
