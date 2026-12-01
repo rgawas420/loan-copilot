@@ -47,6 +47,19 @@ export function canGo(from, to) {
   return MOVES[from].includes(to);
 }
 
+export const LANGUAGE_NAMES = { "": "English", en: "English", hi: "हिंदी", "hi-latn": "Hinglish", mr: "मराठी",
+  "mr-latn": "Marathi (English letters)" };
+
+/** A chat's voice history in a few words (stage 5): "Voice · 3 questions · 4:12 · हिंदी · Home Loan". */
+export function historyText(v) {
+  if (!v) return "";
+  const s = Math.round(v.seconds || 0);
+  const parts = ["Voice", `${v.turns} question${v.turns === 1 ? "" : "s"}`, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`];
+  if (v.language && LANGUAGE_NAMES[v.language] && v.language !== "en") parts.push(LANGUAGE_NAMES[v.language]);
+  if (v.loan_type) parts.push(v.loan_type);
+  return parts.join(" · ");
+}
+
 /** The words shown for a state (v2 screen). handsFree: listening in hold-to-talk is "waiting for you". */
 export function label(state, { handsFree = true, micOff = false } = {}) {
   if (micOff && (state === "listening" || state === "confirming")) return "Microphone off";

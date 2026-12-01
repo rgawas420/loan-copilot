@@ -38,6 +38,32 @@ def _http(e) -> HTTPException:
     return HTTPException(e.status, e.detail())
 
 
+def voice_v2_user(user=Depends(voice_user)):
+    if not voice.v2_on():
+        raise HTTPException(404, "Not Found")
+    return user
+
+
+class VoiceSessionIn(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=64)
+    seconds: float = Field(ge=0, le=86_400)
+    turns: int = Field(ge=0, le=10_000)
+    language: Optional[str] = Field(default=None, max_length=10)
+    loan_type: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/sessions", dependencies=[Depends(rate_limited)])
+def record_session(body: VoiceSessionIn, user=Depends(voice_v2_user)):
+    """A voice session in one of the caller's chats ended (VOICE_V2_PLAN.md stage 5): its length, spoken questions,
+    language and loan type. Another user's chat is "not found". Returns the chat's voice summary (null: nothing said)."""
+    from app.services import voice_history
+    try:
+        return {"voice": voice_history.record(user["id"], body.conversation_id, body.seconds, body.turns,
+                                              body.language, body.loan_type)}
+    except voice_history.HistoryError as e:
+        raise HTTPException(e.status, str(e))
+
+
 @router.get("/config")
 def config(user=Depends(voice_user)):
     """Whether voice can be used, the paid voice and its speakers, and the minutes left this period."""

@@ -4,7 +4,7 @@
 // same over the chat with a large orb and large captions.
 import { useEffect, useRef, useState } from "react";
 import "./voice.css";
-import { label } from "./states.js";
+import { historyText, label } from "./states.js";
 import VoiceSettings from "./VoiceSettings.jsx";
 
 import { t as tr } from "../i18n.js";
@@ -255,7 +255,10 @@ const minutesLeft = (s) => (s != null && s < 600 ? `${Math.floor(s / 60)} voice 
 
 /** Above the composer while voice is on (or why it could not start); "Full screen" opens the voice view over the
  *  chat, with the orb, large captions and the same buttons ("Keyboard" or Esc goes back to the bar). */
-export function VoiceBar({ voice, title }) {
+export function VoiceBar({ voice, title, history }) {
+  // history (VOICE_V2 stage 5): this chat's voice summary; a voice chat offers "Continue in voice" (typing continues it
+  // in text as always). Hidden for this visit once dismissed.
+  const [hideHistory, setHideHistory] = useState(false);
   const full = !!voice?.full;
   const setFull = voice?.setFull;
   useEffect(() => {
@@ -276,12 +279,26 @@ export function VoiceBar({ voice, title }) {
         </div>
       );
     }
-    return voice.error ? (
-      <div className="voice-bar error" role="alert">
-        <span>{voice.error}</span>
-        <button type="button" className="voice-link" onClick={voice.clearError}>{tr("Dismiss")}</button>
-      </div>
-    ) : null;
+    if (voice.error) {
+      return (
+        <div className="voice-bar error" role="alert">
+          <span>{voice.error}</span>
+          <button type="button" className="voice-link" onClick={voice.clearError}>{tr("Dismiss")}</button>
+        </div>
+      );
+    }
+    if (voice.v2 && voice.available && history && !hideHistory) {
+      return (
+        <div className="voice-bar resume" data-voice-state="history">
+          <MicIcon size={15} />
+          <span className="voice-history">{historyText(history)}</span>
+          <span className="voice-spacer" />
+          <button type="button" className="voice-chip yes" onClick={voice.start}>{tr("Continue in voice")}</button>
+          <button type="button" className="voice-link" onClick={() => setHideHistory(true)}>{tr("Dismiss")}</button>
+        </div>
+      );
+    }
+    return null;
   }
   const { state } = voice;
   const listening = state === "listening" || state === "hearing" || state === "confirming";

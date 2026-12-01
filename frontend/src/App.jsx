@@ -101,6 +101,7 @@ function Workspace({ user, onLogout }) {
   const [listLoading, setListLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [archivedView, setArchivedView] = useState(false);
+  const [voiceOnly, setVoiceOnly] = useState(false);      // VOICE_V2 stage 5: only the chats held by voice
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrow());
   const [narrow, setNarrow] = useState(isNarrow);
   const drawer = narrow && sidebarOpen;           // the sidebar is a modal drawer over the page
@@ -146,6 +147,8 @@ function Workspace({ user, onLogout }) {
   queryRef.current = query;
   const archivedRef = useRef(archivedView);
   archivedRef.current = archivedView;
+  const voiceOnlyRef = useRef(voiceOnly);
+  voiceOnlyRef.current = voiceOnly;
 
   const upsert = useCallback((summary) => {
     if (!summary?.id) return;
@@ -154,7 +157,7 @@ function Workspace({ user, onLogout }) {
       const prev = list.find((c) => c.id === summary.id);
       // A chat archived (or unarchived) leaves this list, even if a late autosave reports it afterwards.
       if (summary.archived !== undefined && summary.archived !== archivedRef.current) return others;
-      if (!prev && (queryRef.current || archivedRef.current)) return list;   // not into a filtered list
+      if (!prev && (queryRef.current || archivedRef.current || voiceOnlyRef.current)) return list;   // not into a filtered list
       return [{ ...prev, ...summary }, ...others].sort(byUpdated);
     });
   }, []);
@@ -243,13 +246,13 @@ function Workspace({ user, onLogout }) {
     let live = true;
     const t = setTimeout(() => {
       setListLoading(true);
-      api.conversations(query.trim(), archivedView)
+      api.conversations(query.trim(), archivedView, voiceOnly)
         .then((r) => live && setConversations(r.conversations))
         .catch(() => {})
         .finally(() => live && setListLoading(false));
     }, query ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [query, archivedView]);
+  }, [query, archivedView, voiceOnly]);
 
   function go(hash) {
     if (isNarrow()) setSidebarOpen(false);
@@ -290,6 +293,7 @@ function Workspace({ user, onLogout }) {
                    query={query} onQuery={setQuery} onNew={() => go("#/")} onOpen={(id) => go(`#/c/${id}`)}
                    onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
                    archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
+                   voiceOnly={voiceOnly} onVoiceOnly={setVoiceOnly}
                    onAdmin={() => go("#/admin")} onBilling={billingOn ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys ? () => go("#/keys") : null}
                    onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
@@ -328,7 +332,9 @@ function Workspace({ user, onLogout }) {
                     usage={usage} onViewUsage={() => go("#/billing")}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}
                     onRename={(t) => rename(conv.id, t)} onPin={(p) => pin(conv.id, p)}
-                    onArchive={(a) => archive(conv.id, a)} onDelete={() => remove(conv.id)} />}
+                    onArchive={(a) => archive(conv.id, a)} onDelete={() => remove(conv.id)}
+                    onVoiceHistory={(id, v) => v && setConversations((list) =>
+                      list.map((x) => (x.id === id ? { ...x, voice: v } : x)))} />}
       </Suspense>
       </div>
       {pwOpen && <PasswordDialog onClose={() => setPwOpen(false)} />}

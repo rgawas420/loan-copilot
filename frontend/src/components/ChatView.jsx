@@ -769,7 +769,8 @@ function LoanCaseChip({ lc, onCopy }) {
 }
 
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
-                                   onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport }) {
+                                   onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport,
+                                   onVoiceHistory }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);      // "Fill the form" (QUESTION_TEMPLATES=on)
   const [panel, setPanel] = useState("sheet");          // the side panel's tab: "sheet" or "checklist"
@@ -854,10 +855,10 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
 
   const voice = useVoice({ convKey: c.key, langKey: c.key, messages, busy: !!busy, send: c.send, stop: c.stop, choose: c.choose,
                            confirmAnswer: c.confirm, find: c.find, canFind: c.canFind, question: view.question,
-                           loanType: data.case?.loan_type, mode, modes: VOICE_MODES });
+                           loanType: data.case?.loan_type, mode, modes: VOICE_MODES, onHistory: onVoiceHistory });
   const composer = c.status === "ready" && (
     <>
-      <VoiceBar voice={voice} title={title} />
+      <VoiceBar key={c.key} voice={voice} title={title} history={conv?.voice} />
       <Composer convKey={c.key} modes={c.modes} defaultMode={c.defaultMode} question={view.question}
                 busy={!!busy && !c.streaming} streaming={c.streaming} onSend={c.send} onStop={c.stop} onMode={setMode}
                 placeholder={empty ? "Ask anything" : undefined} prefill={prefill}

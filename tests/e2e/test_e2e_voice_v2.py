@@ -327,6 +327,44 @@ def test_a_long_comparison_is_summarised_and_yes_goes_through_it(v2_env, v2_page
     expect(page.locator(".msg.user")).to_have_count(1)                         # "yes" was not sent as a question
 
 
+def test_a_voice_chat_is_marked_filtered_and_continued_in_voice(v2_env, v2_page):
+    """Stage 5: after a voice session the chat is marked in the history, the Voice filter lists only voice chats,
+    and opening it again offers "Continue in voice"."""
+    v2_env.fake.transcripts = [Q1]
+    page = v2_page([(4.0, 5.6)], total=120)
+    page.get_by_role("textbox", name="Ask anything").fill(Q2)                # a typed chat first
+    page.keyboard.press("Enter")
+    expect(page.locator(".msg.assistant").first.get_by_role("button", name="Copy")).to_be_visible(timeout=60_000)
+    page.get_by_role("button", name="New chat").first.click()
+
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    expect(screen.locator(".voice-transcript .vt-ai").first).to_contain_text("80 percent", timeout=60_000)
+    screen.get_by_role("button", name="End voice").click()
+    page.locator(".voice-bar.ended").get_by_role("button", name="Dismiss").click()
+
+    side = page.get_by_role("navigation", name="Chats")
+    if not side.is_visible():
+        page.get_by_role("button", name="Open sidebar").click()
+    items = side.locator(".chat-item")
+    expect(items).to_have_count(2, timeout=15_000)
+    voice_item = items.filter(has=page.get_by_role("img", name="Voice chat"))
+    expect(voice_item).to_have_count(1, timeout=15_000)                     # marked once the session is recorded
+    assert "Voice · 1 question" in voice_item.locator("a").get_attribute("title")
+
+    side.get_by_role("button", name="Voice chats only").click()             # the filter: only the voice chat
+    expect(items).to_have_count(1)
+    expect(side.get_by_role("button", name="Voice chats only")).to_have_attribute("aria-pressed", "true")
+
+    page.get_by_role("button", name="New chat").first.click()               # leave it, then open it again
+    voice_item.locator("a").click()
+    bar = page.locator(".voice-bar.resume")
+    expect(bar).to_contain_text("Voice · 1 question")
+    bar.get_by_role("button", name="Continue in voice").click()
+    expect(_screen(page)).to_be_visible(timeout=40_000)                      # voice again, in the same chat
+    expect(page.locator(".msg.user").first).to_have_text(Q1)
+
+
 def test_talking_over_an_answer_shows_the_interruption(v2_env, v2_page):
     v2_env.fake.transcripts = [Q1, Q2]
     v2_env.fake.word_delay = 0.5                                            # the second burst lands mid-answer

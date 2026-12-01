@@ -461,6 +461,10 @@ h1,h2,h3,h4{line-height:1.3}
 .title-edit{flex:1;min-width:0}
 .title-edit input{width:100%;max-width:420px;padding:5px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--surface-2);font-weight:600}
 .pin-mark{display:inline-block;color:var(--muted);margin-right:6px;vertical-align:-1px}
+.voice-mark{display:inline-block;color:var(--accent);margin-right:5px;vertical-align:-1px}
+.voice-mark .icon{display:block}
+.side-search .voice-filter{width:28px;height:28px;margin-right:-6px;color:var(--muted)}
+.side-search .voice-filter.on{color:var(--accent);background:var(--surface-2)}
 .side-archived,.side-back{display:flex;align-items:center;gap:8px;width:100%;margin-top:14px;padding:7px 10px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:.88rem;text-align:left}
 .side-back{margin:4px 0 0;color:var(--text);font-weight:600}
 .side-archived:hover,.side-back:hover{background:var(--hover);color:var(--text)}

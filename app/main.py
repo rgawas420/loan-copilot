@@ -51,6 +51,8 @@ from app.services import chat_settings  # noqa: E402
 chat_settings.init_db()               # Admin > New Chat settings (the table only: values apply on the first answer)
 from app.services import voice_prefs  # noqa: E402
 voice_prefs.init_db()                 # each account's voice settings (VOICE_V2_PLAN.md stage 2)
+from app.services import voice_history  # noqa: E402
+voice_history.init_db()               # which chats were held by voice (stage 5)
 from app.services import question_templates  # noqa: E402
 question_templates.init_db()          # customer input templates (9PAISA.pdf); seeds version 1 once
 from app.services import case_documents  # noqa: E402

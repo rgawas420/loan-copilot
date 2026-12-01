@@ -45,6 +45,7 @@ const PATHS = {
   chat: "M4 5h16v11H9l-5 4ZM8 9h8M8 12h5",
   checks: "m2 12.5 4.5 4.5L16 7.5m-5 9.5L21 7.5",
   clip: "m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7.4",
+  mic: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3",
 };
 
 export default function Icon({ name, size = 18, className = "" }) {

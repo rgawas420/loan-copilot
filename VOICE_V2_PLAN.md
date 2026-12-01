@@ -154,7 +154,21 @@ Plan as written:
 - First use of FOIR, LTV and ABB is spoken in full. Marathi and Hindi number wording.
 - **Tests:** summary figures equal answer figures for every loan type, never a private row spoken.
 
-### Stage 5: voice history
+### Stage 5: voice history — BUILT 2026-12-01 (local only, not deployed)
+Built: `app/services/voice_history.py` (table `voice_sessions`: one row per voice session in a New Chat
+conversation: started, seconds, spoken questions, language, loan type; no audio, no words), `POST /api/voice/sessions`
+(VOICE_V2 only; the caller's own chat or 404), `GET /api/conversations` gives each chat `voice` (null or its summary)
+and `voice=true` lists only voice chats; `useVoice.js` records the session when voice ends (nothing when nothing
+was said; a new chat's saved id); sidebar mic mark with "Voice · 3 questions · 4:12 · हिंदी · Home Loan", a "Voice
+chats only" filter by the search box; a voice chat reopened shows "Continue in voice" (typing continues it in text).
+- Search, rename, pin, archive and delete are the chat's own (spoken questions are the chat's text, marked
+  `via: "voice"`). Deleting the chat deletes its voice rows; deleting the account deletes them and the stage 2 voice
+  settings (those were left behind before).
+- Not recorded: Document Chat sessions (temporary, deleted within hours when unused, not in the chat history).
+- Tests: `tests/test_voice_v2_history.py` (mark and totals, filter and search, nothing kept when nothing said, value
+  checks, owner only, a teammate and another team refused, deletion, VOICE_V2 off), e2e mark / filter / continue.
+
+Plan as written:
 - Voice chats are ordinary chats: add `via voice` marking, duration, language and loan type. Filter, search the
   transcript, rename, delete (existing retention), resume in voice or text.
 - **Tests:** owner-only access, cross-team refusal.

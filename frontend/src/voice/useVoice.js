@@ -73,7 +73,9 @@ function spokenOf(m, question, lang) {
  *  confirmAnswer(value) for "please check this answer", find() and canFind for "Find suitable banks". question: the
  *  open question; loanType: the case's; mode: the composer's mode now; modes: those voice may be used in. */
 export function useVoice({ convKey, langKey, messages, busy, send, stop, choose, confirmAnswer, find, canFind, question,
-                           loanType, mode, modes, waiting }) {
+                           loanType, mode, modes, waiting, onHistory }) {
+  // onHistory(conversationId, voice) (New Chat only; VOICE_V2 stage 5): a voice session in this chat ended and was
+  // recorded; voice = the chat's voice summary for the history list
   // langKey: the chat as /api/language knows it (New Chat: its id; Document Chat: "doc:<session id>")
   // waiting: why the chat cannot take a question yet (Document Chat: "still reading your document"); said once while
   // what the partner asked is held, and the question goes as soon as it can
@@ -153,6 +155,10 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     return () => clearTimeout(t);
   }, [notice]);
   const reconnectRef = useRef(null), utterRef = useRef(null), micLostRef = useRef(null), resumeRef = useRef(null);
+  // stage 5: the chat this session is in (its saved id once a new chat gets one) and the questions spoken in it
+  const sessionConv = useRef(null), spoken = useRef(0);
+  const onHistoryRef = useRef(onHistory);
+  onHistoryRef.current = onHistory;
   // the chat's language (MULTILINGUAL): asked again after each answer, since a message can change it
   const lang = useRef(null);
   useEffect(() => {
@@ -176,6 +182,14 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const allowed = !!config?.enabled && (modes || []).includes(mode);
 
   const end = useCallback(() => {
+    // stage 5: a session in which something was said is kept in the chat's voice history (once: cleared here)
+    const cid = sessionConv.current, turns = spoken.current;
+    sessionConv.current = null; spoken.current = 0;
+    if (v2Ref.current && onHistoryRef.current && cid && !String(cid).startsWith("draft:") && turns > 0) {
+      api.voiceRecordSession({ conversation_id: cid, seconds: Math.round((Date.now() - startedAt.current) / 100) / 10,
+                               turns, language: lang.current || null, loan_type: live.current.loanType || null })
+        .then((r) => onHistoryRef.current?.(cid, r.voice)).catch(() => {});
+    }
     ids.current.newSession();                          // whatever is still on its way back is dropped
     input.current?.stop(); input.current = null;
     output.current?.close(); output.current = null;
@@ -307,6 +321,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     lastKey.current = convKey;
     const unsaved = !prev || String(prev).startsWith("draft:");
     if (prev !== convKey && !(unsaved && convKey && !String(convKey).startsWith("draft:"))) end();
+    else if (prev !== convKey && sessionConv.current) sessionConv.current = convKey;   // the new chat got its id
   }, [convKey, end]);
   useEffect(() => end, [end]);                         // leaving the chat screen
   useEffect(() => { if (on && !allowed) end(); }, [on, allowed, end]);
@@ -382,6 +397,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       if (!text) { setState(awaiting.current ? "confirming" : "listening"); return; }
       setCaption(text);
       note("you", text);
+      spoken.current += 1;
       if (STOP.test(text)) { output.current?.stop(); setState(awaiting.current ? "confirming" : "listening"); return; }
       if (MORE.test(text) && more.current) { const m = more.current; more.current = null; await speakFrom(m.md, m.next); return; }
       if (awaiting.current) {                          // the answer to "Correct?"
@@ -485,6 +501,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     if (stale()) { inp.stop(); out.close(); return; }  // never a microphone left open after End
     input.current = inp;
     setOn(true);
+    sessionConv.current = convKey; spoken.current = 0; startedAt.current = Date.now();
     if (v2Ref.current) {                               // v2: the voice screen, a fresh transcript
       setFull(true); setTranscript([]); setEnded(null); setCanReplay(false); lastSaid.current = "";
       startedAt.current = Date.now();

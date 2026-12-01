@@ -142,9 +142,22 @@ def change_password(body: PasswordIn, user=Depends(current_user)):
 
 
 # ------------------------------------------------------------------ conversations (owner only)
+def _voice_history_on(user) -> bool:
+    """VOICE_V2 stage 5: chats are marked with their voice sessions only when voice v2 is on for this account."""
+    from app.services import voice
+    return voice.allowed(user) and voice.v2_on()
+
+
 @router.get("/conversations")
-def conversation_list(q: str = "", archived: bool = False, user=Depends(current_user)):
-    return {"conversations": accounts.list_conversations(user["id"], q[:200], archived)}
+def conversation_list(q: str = "", archived: bool = False, voice: bool = False, user=Depends(current_user)):
+    """The caller's chats. With voice history on, each voice chat carries "voice" (sessions, seconds, turns,
+    language, loan type, last); voice=true lists only those."""
+    convs = accounts.list_conversations(user["id"], q[:200], archived)
+    if _voice_history_on(user):
+        from app.services import voice_history
+        marks = voice_history.summary(user["id"], [c["id"] for c in convs])
+        convs = [{**c, "voice": marks.get(c["id"])} for c in convs if not voice or c["id"] in marks]
+    return {"conversations": convs}
 
 
 @router.post("/conversations")

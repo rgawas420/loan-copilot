@@ -216,8 +216,9 @@ export const api = {
     request(`/api/doc-chat/admin/lender-params/${encodeURIComponent(pid)}/approve?version=${version}`, { method: "DELETE" }),
 
   // conversations (the server only ever returns the logged-in user's own)
-  conversations: (q = "", archived = false) =>
-    request(`/api/conversations?q=${encodeURIComponent(q)}${archived ? "&archived=true" : ""}`),
+  // voice (VOICE_V2 stage 5): only the chats held by voice
+  conversations: (q = "", archived = false, voice = false) =>
+    request(`/api/conversations?q=${encodeURIComponent(q)}${archived ? "&archived=true" : ""}${voice ? "&voice=true" : ""}`),
   conversation: (id) => request(`/api/conversations/${encodeURIComponent(id)}`),
   createConversation: (title, data) => request("/api/conversations", { body: { title, data } }),
   editQuestion: (id, body) => request(`/api/conversations/${encodeURIComponent(id)}/edit`, { body }),
@@ -519,6 +520,8 @@ export const api = {
   // the account's voice settings (VOICE_V2 stage 2)
   voiceSettings: () => request("/api/voice/settings"),
   voiceSaveSettings: (values) => request("/api/voice/settings", { method: "PUT", body: values }),
+  // a voice session in a New Chat conversation ended (VOICE_V2 stage 5): {voice} = the chat's voice summary
+  voiceRecordSession: (body) => request("/api/voice/sessions", { body }),
   // language (MULTILINGUAL): the chat's language ("hi", "hi-latn", "mr", "mr-latn"; null = English)
   voiceTranscribe: (blob, seconds, language = null) => {
     const fd = new FormData();

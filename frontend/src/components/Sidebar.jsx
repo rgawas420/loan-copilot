@@ -4,6 +4,7 @@ import Icon from "./Icon.jsx";
 import { UsageMeter } from "./Usage.jsx";
 import { useInstallPrompt } from "../pwa.js";
 import { THEMES, getTheme, setTheme } from "../theme.js";
+import { historyText } from "../voice/states.js";
 
 import { LANGUAGES, setPreference, t as tr, useLanguage } from "../i18n.js";
 function groupOf(iso) {
@@ -72,8 +73,10 @@ function ChatItem({ conv, active, archivedView, onOpen, onRename, onDelete, onPi
   return (
     <li className={`chat-item${active ? " active" : ""}${menu ? " menu-open" : ""}`} ref={ref}>
       <a href={`#/c/${conv.id}`} onClick={(e) => { e.preventDefault(); onOpen(conv.id); }}
-         aria-current={active ? "page" : undefined} title={conv.title}>
-        {conv.pinned && <Icon name="pin" size={13} className="pin-mark" />}{conv.title}
+         aria-current={active ? "page" : undefined} title={conv.voice ? `${conv.title} · ${historyText(conv.voice)}` : conv.title}>
+        {conv.pinned && <Icon name="pin" size={13} className="pin-mark" />}
+        {conv.voice && <span className="voice-mark" role="img" aria-label={tr("Voice chat")}><Icon name="mic" size={13} /></span>}
+        {conv.title}
       </a>
       <button className="icon-btn item-more" aria-label={`Options for ${conv.title}`} aria-haspopup="menu"
               aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="more" /></button>
@@ -185,12 +188,15 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
 }
 
 export default function Sidebar({ user, page, conversations, loading, activeId, query, onQuery, onNew, onOpen, onRename,
-                                  onDelete, onPin, onArchive, archivedView, onArchivedView, onAdmin, onPassword,
+                                  onDelete, onPin, onArchive, archivedView, onArchivedView, voiceOnly = false,
+                                  onVoiceOnly, onAdmin, onPassword,
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
                                   onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
                                   feedbackDue = 0, onFeedback }) {
   const docsPage = page === "docs";
+  // VOICE_V2 stage 5: the server marks every chat ("voice": null or its summary) only when voice history is on
+  const voiceHistory = voiceOnly || conversations.some((c) => "voice" in c);
   const groups = [];
   for (const c of conversations) {
     const g = c.pinned && !archivedView ? "Pinned" : groupOf(c.updated);
@@ -262,6 +268,12 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
         <Icon name="search" />
         <label htmlFor="chat-search" className="sr-only">{tr("Search chats")}</label>
         <input id="chat-search" type="search" placeholder={tr("Search chats")} value={query} onChange={(e) => onQuery(e.target.value)} />
+        {voiceHistory && onVoiceOnly && (
+          <button type="button" className={`icon-btn voice-filter${voiceOnly ? " on" : ""}`} aria-pressed={voiceOnly}
+                  aria-label={tr("Voice chats only")} title={tr("Voice chats only")} onClick={() => onVoiceOnly(!voiceOnly)}>
+            <Icon name="mic" size={16} />
+          </button>
+        )}
       </div>
 
       <div className="side-list">
@@ -270,7 +282,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
           <button className="side-back" onClick={() => onArchivedView(false)}><Icon name="back" size={16} />{tr("Archived chats")}</button>
         )}
         {!loading && !conversations.length && (
-          <p className="side-empty">{query ? "No chats match your search." : archivedView ? "No archived chats." : "Your chats will appear here."}</p>
+          <p className="side-empty">{voiceOnly ? tr("No voice chats yet.") : query ? "No chats match your search." : archivedView ? "No archived chats." : "Your chats will appear here."}</p>
         )}
         {groups.map((g) => (
           <section key={g.name}>
