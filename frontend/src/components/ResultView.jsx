@@ -247,9 +247,31 @@ function Documents({ d }) {
   );
 }
 
+// The suggested lender and the next suitable ones, with the RMs the RM lists name for the case's loan type and city
+// (app/rag/result_bankers.py). Copied from the RM lists only, never guessed.
+function SuggestedRms({ c }) {
+  if (!c?.lenders?.length) return null;
+  const any = c.lenders.some((l) => l.bankers.length);
+  const rows = c.lenders.flatMap((l) => (l.bankers.length ? l.bankers : [null]).map((b, i) => [
+    i === 0 ? <><strong>{l.lender}</strong>{l.suggested && <><br /><span className="muted">Suggested</span></>}</> : "",
+    b ? b.name : <span className="muted">No RM listed{c.city ? ` in ${c.city}` : ""}</span>,
+    b ? (telHref(b.phone) ? <a href={telHref(b.phone)}>{b.phone}</a> : b.phone) : "",
+    b ? [b.designation, b.branch].filter(Boolean).join(", ") || (b.listed ? `RM list ${b.listed}` : "") : "",
+  ]));
+  return (
+    <div className="res-rms" aria-label="Suggested bank and RM">
+      <p><strong>Suggested bank and RM to call</strong>{c.city && <> · {c.loan_type ? `${c.loan_type} RMs in ` : "RMs in "}{c.city}</>}</p>
+      {c.note && <p className="muted">{c.note}</p>}
+      {any || c.city ? <Table head={["Bank / Lender", "RM name", "Contact number", "Designation / branch"]} rows={rows} /> : null}
+      {c.ask && <p className="muted">{c.ask}</p>}
+    </div>
+  );
+}
+
 // F. Banker contacts and UM codes: copied from the knowledge base only, never guessed.
 function Bankers({ r }) {
   const has = known(r.banker_rm) || known(r.mobile) || known(r.urban_money_code);
+  if (!has && r.rm_contacts?.lenders?.some((l) => l.bankers.length)) return null;   // the RMs are shown above
   const phone = known(r.mobile) ? (telHref(r.mobile) ? <a href={telHref(r.mobile)}>{r.mobile}</a> : r.mobile) : "Not in KB";
   return (
     <>
@@ -374,6 +396,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
           {r.status === "Strong Match" ? "." : ", subject to the conditions below."}
         </p>
       ) : r.message && <p className="res-lead">{r.message}</p>}
+      {r.top_lender && <SuggestedRms c={r.rm_contacts} />}
       {r.summary && <p>{r.summary}</p>}
       {textOnly && (
         <blockquote>

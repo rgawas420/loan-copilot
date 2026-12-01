@@ -1163,6 +1163,9 @@ h1,h2,h3,h4{line-height:1.3}
 .res-dot.b-strong{background:var(--accent)} .res-dot.b-possible{background:var(--warn)}
 .res-dot.b-not{background:var(--danger)} .res-dot.b-more{background:var(--info)}
 .res-lead{font-size:1.05rem}
+.res-rms{margin:6px 0 12px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.res-rms>p{margin:0 0 6px}
+.res-rms .table-wrap,.res-rms table{margin:0}
 .result .md-h:first-of-type{margin-top:1.1em}
 .res-folds{margin-top:1.2em;border-top:1px solid var(--line)}
 .res-fold{border-bottom:1px solid var(--line)}

@@ -275,8 +275,16 @@ def recommend(body: CaseIn, user=Depends(optional_user), um_session: str | None 
     except Exception as e:
         log.exception("Recommendation failed")
         raise HTTPException(500, f"Recommendation failed: {type(e).__name__}. Check server logs.")
+    _with_rms(result, case)
     _audit(body.case_id, case, result, user)
     return source_policy.result_for(user, result)
+
+
+def _with_rms(result, case) -> None:
+    """The suggested lender's (and the next suitable lenders') RMs for the case's city: app/rag/result_bankers.py."""
+    if isinstance(result, dict) and result.get("top_lender"):
+        from app.rag import result_bankers
+        result["rm_contacts"] = result_bankers.for_result(result, case)
 
 
 @router.post("/recommend/stream", dependencies=[Depends(rate_limited)])
@@ -292,6 +300,7 @@ def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str 
         try:
             for kind, payload in gen:
                 if kind == "result":
+                    _with_rms(payload, case)
                     _audit(body.case_id, case, payload, user)
                     status, result = "completed", payload
                     yield _sse("usage", _usage_event(res, usage.settle(res, status)))

@@ -139,6 +139,35 @@ def district(name: str) -> Optional[str]:
     return found or None
 
 
+def pin_place(pin: str) -> Optional[dict]:
+    """{city, district, state} for a 6-digit Indian PIN, from India Post (the source the case form's PIN auto-fill
+    uses), or None. Kept for a year; a failure is not cached."""
+    pin = re.sub(r"\D", "", str(pin or ""))
+    if not get_settings().places_enabled or len(pin) != 6:
+        return None
+    key = f"pin:{pin}"
+    hit = _cached(key, CITY_TTL)
+    if hit is not None:
+        return hit or None
+    import httpx
+    try:
+        r = httpx.get(f"https://api.postalpincode.in/pincode/{pin}", timeout=4,
+                      headers={"User-Agent": get_settings().places_user_agent})
+        r.raise_for_status()
+        offices = (r.json() or [{}])[0].get("PostOffice") or []
+    except Exception as e:
+        log.warning("PIN lookup failed for %s: %s", pin, type(e).__name__)
+        return None
+    if not offices:
+        _store(key, {})
+        return None
+    po = offices[0]
+    out = {"city": po.get("Block") if po.get("Block") not in (None, "NA") else po.get("Name"),
+           "district": po.get("District") or "", "state": po.get("State") or ""}
+    _store(key, out)
+    return out
+
+
 def _address(a: dict) -> str:
     parts = [a.get("road"), a.get("neighbourhood") or a.get("suburb") or a.get("city_district")]
     return ", ".join(dict.fromkeys(p for p in parts if p))
