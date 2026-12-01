@@ -22,6 +22,13 @@ import { VoiceOutput } from "./output.js";
 import { MORE, NO, STOP, YES, phrase } from "./phrases.js";
 import { canGo } from "./states.js";
 import { micHelp, micPermission, readDevice, saveDevice as storeDevice } from "./devices.js";
+import { Ids, RETRY_MS, ackKey, networkFailed } from "./session.js";
+// VOICE_V2 stage 3 (VOICE_V2_PLAN.md): response ids (session.js) drop whatever comes back for a turn that was talked
+// over or ended; this guard applies with VOICE_V2 off too, since without it a question transcribed after End was sent
+// on the next start. With VOICE_V2 on: an acknowledgement the moment a question goes to the answer engine; the
+// network dropping ("reconnecting": the lost recording is sent again once back); a hidden tab pauses and its return
+// resumes; an unplugged microphone falls back to the default one; a sign-in that ran out ends voice; End lets go of
+// the microphone, the player and every listener.
 // VOICE_V2 (VOICE_V2_PLAN.md stage 1): the full voice screen opens on start; the moves between states are checked
 // against states.js (a move it does not allow is refused); pause / resume, microphone and speaker mute, replay of the
 // last answer, a transcript of the session, an "interrupted" state when the partner talks over an answer, and an
@@ -130,6 +137,22 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   useEffect(() => { if (!waiting) waitSaid.current = false; }, [waiting]);
   const timing = useRef(null);                         // this turn: end of speech, text, sent (performance.now())
   const pauseRef = useRef(null), finishRef = useRef(null);   // for callbacks defined before them
+  // stage 3
+  const ids = useRef(null);
+  if (!ids.current) ids.current = new Ids();
+  const starting = useRef(false);                      // start() is opening the microphone (a second tap waits)
+  const ackAt = useRef(0);                             // when the last acknowledgement was said (no "One moment" after it)
+  const offline = useRef(false);                       // reconnecting: nothing heard or said until the network is back
+  const lost = useRef(null);                           // { blob, seconds, tries }: a recording the network lost
+  const retryTimer = useRef(0);
+  const hiddenPaused = useRef(false);                  // paused because the tab was hidden (resumed on return)
+  const [notice, setNotice] = useState("");            // a passing note (the microphone changed)
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(""), 8000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const reconnectRef = useRef(null), utterRef = useRef(null), micLostRef = useRef(null), resumeRef = useRef(null);
   // the chat's language (MULTILINGUAL): asked again after each answer, since a message can change it
   const lang = useRef(null);
   useEffect(() => {
@@ -153,18 +176,20 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const allowed = !!config?.enabled && (modes || []).includes(mode);
 
   const end = useCallback(() => {
+    ids.current.newSession();                          // whatever is still on its way back is dropped
     input.current?.stop(); input.current = null;
-    output.current?.stop(); output.current = null;
+    output.current?.close(); output.current = null;
     pending.current = null; awaiting.current = null; more.current = null; turn.current += 1;
     pausedRef.current = false; micOffRef.current = false;
-    setOn(false); setState("off"); setSaying(""); setMicOff(false); setSpeakerOff(false);
+    clearTimeout(retryTimer.current); offline.current = false; lost.current = null; hiddenPaused.current = false;
+    setOn(false); setState("off"); setSaying(""); setMicOff(false); setSpeakerOff(false); setNotice("");
   }, [setState]);
 
   /** Say it; then listen (or wait for a yes / no when then === "confirming"). record: an answer (kept in the
    *  transcript and for Replay), not a replay of one. */
   const sayText = useCallback(async (text, then = "listening", record = true) => {
     const out = output.current;
-    if (!out || !text || pausedRef.current) return;
+    if (!out || !text || pausedRef.current || offline.current) return;
     const t = ++turn.current;
     if (record) { note("9paisa", text); lastSaid.current = text; setCanReplay(true); }
     input.current?.setStrict(true);                    // leftover echo of our own voice is not an interruption
@@ -193,6 +218,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
 
   const speakFrom = useCallback(async (md, start) => {
     const t = turn.current;
+    const id = ids.current.now();
     let part = null;
     for (let tries = 0; !part && tries < 2; tries += 1) {
       try { part = await api.voiceSpeech(md, start, 20, lang.current); } catch (err) {
@@ -200,16 +226,30 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
         await new Promise((r) => { setTimeout(r, 2000); });
       }
     }
-    if (t !== turn.current) return;                    // the partner started talking meanwhile
+    // the partner started talking meanwhile, or voice ended (and maybe started again): this answer is not said
+    if (t !== turn.current || !ids.current.sameSession(id)) return;
     if (!part) { await sayText(phrase("onScreen", lang.current)); return; }   // never silent: the answer itself is on screen
     more.current = part.more ? { md, next: part.next } : null;
     await sayText(part.text);
   }, [sayText]);
 
+  /** v2: say what is being done while the checked answer is prepared (a cue: not in the transcript, not replayed). */
+  const acknowledge = useCallback(async (key) => {
+    const out = output.current;
+    const text = key && phrase(key, lang.current);
+    if (!out || !text || pausedRef.current || offline.current) return;
+    ackAt.current = performance.now();
+    const t = turn.current;                            // the answer (a newer turn) stops it and keeps its own caption
+    input.current?.setStrict(true);
+    setSaying(text);
+    await out.cue(text);
+    if (t === turn.current) { input.current?.setStrict(false); setSaying(""); }
+  }, []);
+
   /** The chat is free: do what the partner asked for, or speak what the chat has added since the last time. */
   const settle = useCallback(() => {
     const { messages: msgs, busy: b, on: isOn, question: q } = live.current;
-    if (!isOn || b || pausedRef.current) return;      // paused: what arrives is said on Resume
+    if (!isOn || b || pausedRef.current || offline.current) return;   // paused / offline: said on return
     if (pending.current) {
       const act = pending.current;
       pending.current = null;
@@ -218,6 +258,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       if (timing.current) timing.current.sent = performance.now();
       setState("thinking");
       act(live.current);
+      if (v2Ref.current && act.ack) acknowledge(act.ack);
       return;
     }
     if (msgs.length <= spokenUpTo.current) return;
@@ -226,7 +267,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     const md = fresh.map((m) => spokenOf(m, q, lang.current)).filter(Boolean).join("\n\n");
     if (md) speakFrom(md, 0);
     else setState((st) => (st === "thinking" ? "listening" : st));   // e.g. a stopped answer while the partner talks
-  }, [speakFrom]);
+  }, [speakFrom, acknowledge]);
 
   /** Do it when the chat is free (now, or once a stopped answer has closed). */
   const queue = useCallback((act) => {
@@ -246,7 +287,8 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   useEffect(() => {
     if (!on || state !== "thinking") return undefined;
     const timers = CUES.map(([ms, key]) => setTimeout(async () => {
-      if (live.current.state !== "thinking" || !output.current || live.current.waiting) return;
+      if (live.current.state !== "thinking" || !output.current || live.current.waiting || offline.current) return;
+      if (key === "oneMoment" && performance.now() - ackAt.current < 6000) return;   // v2: the acknowledgement said it
       const text = phrase(key, lang.current);
       const t = turn.current;                          // anything said after this (the answer) is a newer turn
       input.current?.setStrict(true);
@@ -272,6 +314,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     const was = live.current.state;
     output.current?.stop();                            // the partner talks: silence at once
     turn.current += 1;
+    ids.current.newTurn();                             // what is still coming back for the last turn is stale
     input.current?.setStrict(false);
     setSaying("");
     if (live.current.busy) live.current.stop?.();      // an answer still being written is stopped
@@ -293,12 +336,13 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   }, [sayText]);
 
   /** What the partner said, after the commands: read back what needs it, then act. */
-  const handle = useCallback(async (text) => {
+  const handle = useCallback(async (text, id) => {
     const L = live.current;
     const q = L.mode === "answer" ? L.question : null;
     if (q) {
       if (q.kind === "multi") { await sayText(phrase("multi", lang.current)); return; }
       const r = await api.voiceReadback(text, q, L.loanType, lang.current);
+      if (!ids.current.fresh(id)) return;              // talked over or ended meanwhile: not used
       if (r.problem || r.value == null) { await sayText(r.say || phrase("script", lang.current)); return; }
       const act = ({ choose: ch }) => ch(r.value);     // the same as typing it or tapping its chip
       if (!r.confirm) { queue(act); return; }
@@ -309,20 +353,24 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     }
     const m = L.mode;
     const r = await api.voiceReadback(text, { kind: "sentence" }, null, lang.current);
+    if (!ids.current.fresh(id)) return;
     const act = ({ send: s }) => s(r.value, m, [], { via: "voice" });
+    act.ack = ackKey({ mode: m, text: r.value });        // v2: said as soon as it is sent
     if (!r.confirm) { queue(act); return; }
     awaiting.current = { act };
     await sayText(r.say, "confirming");
   }, [queue, sayText]);
 
-  const onUtterance = useCallback(async (blob, seconds) => {
+  const onUtterance = useCallback(async (blob, seconds, tries = 0) => {
     const inp = input.current;
+    const id = ids.current.now();                      // this turn's ids: a result for an older one is dropped
     inp?.pause();
     setState("transcribing");
-    timing.current = { end: performance.now() - SILENCE_S * 1000 };
+    if (!tries) timing.current = { end: performance.now() - SILENCE_S * 1000 };
     try {
       const r = await api.voiceTranscribe(blob, seconds, lang.current);
-      timing.current.text = performance.now();
+      if (!ids.current.fresh(id)) return;              // talked over, ended or started again meanwhile
+      if (timing.current) timing.current.text = performance.now();
       setLeft((l) => (l == null ? l : Math.max(0, l - (r.seconds || 0))));
       let text = (r.text || "").trim();
       if (r.warning === "script") {
@@ -351,19 +399,52 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
           return;
         }
       }
-      if (FIND.test(text) && live.current.canFind) { queue(({ find: f }) => f()); return; }
-      await handle(text);
+      if (FIND.test(text) && live.current.canFind) {
+        const act = ({ find: f }) => f();
+        act.ack = "ackBanks";
+        queue(act);
+        return;
+      }
+      await handle(text, id);
     } catch (err) {
+      if (!ids.current.sameSession(id)) return;        // voice ended meanwhile: nothing to report
       if (REFUSED[err.code] || err.status === 404) { setError(err.message); end(); return; }
+      if (v2Ref.current && err.status === 401) {       // the sign-in ran out: nothing more can be sent
+        setError("Your sign-in has ended. Sign in again to keep talking."); end(); return;
+      }
+      if (v2Ref.current && networkFailed(err) && ids.current.fresh(id)) {
+        lost.current = { blob, seconds, tries: tries + 1 };   // sent again once the network is back
+        reconnectRef.current?.();
+        return;
+      }
       setError(err.message || "Voice is not available right now. Type your message instead.");
       setState(v2Ref.current ? "error" : "listening");  // v2: shown with Retry; the microphone keeps listening
     } finally {
-      if (input.current === inp && !micOffRef.current && !pausedRef.current) inp?.resume();
+      if (input.current === inp && !micOffRef.current && !pausedRef.current && !offline.current) inp?.resume();
     }
   }, [end, sayText, speakFrom, accept, queue, handle, note, setState]);
+  utterRef.current = onUtterance;
 
-  const start = useCallback(async () => {
-    if (!allowed || on) return;
+  /** A microphone for this session (deviceId: this device's choice; null: the default one). */
+  const makeInput = useCallback((deviceId) => new VoiceInput({
+    onSpeechStart, onUtterance: (b, s) => utterRef.current?.(b, s), maxSeconds: config?.max_seconds || 60,
+    auto: live.current.handsFree, deviceId: deviceId || null,
+    onLevel: (l) => { level.current = l; },
+    onError: () => {
+      if (v2Ref.current) { micLostRef.current?.(); return; }   // v2: try the default microphone first
+      setError("The microphone stopped."); end();
+    },
+  }), [config, onSpeechStart, end]);
+
+  const start = async () => {
+    if (!allowed || on || starting.current) return;    // a second tap while the microphone opens does nothing
+    starting.current = true;
+    try { await openSession(); } finally { starting.current = false; }
+  };
+
+  async function openSession() {
+    const sid = ids.current.newSession();
+    const stale = () => ids.current.session !== sid;   // End (or leaving the chat) while the microphone opened
     setError("");
     if (config && config.in_plan === false) { setError("Voice is not included in your plan."); return; }
     const out = new VoiceOutput({ premium: !!config?.premium_voice, speaker: config?.default_speaker, lang: lang.current });
@@ -376,27 +457,28 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
                       speaker: p.speaker && (config?.speakers || []).includes(p.speaker) ? p.speaker : undefined });
       if (p.autoplay === false) { out.setMuted(true); setSpeakerOff(true); }
     }
-    const inp = new VoiceInput({ onSpeechStart, onUtterance, maxSeconds: config?.max_seconds || 60, auto: handsFree,
-                                 deviceId: dev.mic || null,
-                                 onLevel: (l) => { level.current = l; },
-                                 onError: () => { setError("The microphone stopped."); end(); } });
+    const inp = makeInput(dev.mic);
     setState("starting");
     // v2: a microphone the browser already blocks is not asked for again (that only fails); say how to allow it
     if (v2Ref.current && await micPermission() === "denied") {
-      output.current = null;
+      if (output.current === out) output.current = null;
       setState("off");
       setError(micHelp());
       return;
     }
+    if (stale()) { out.close(); return; }
     try {
       await inp.start();
     } catch (err) {
+      inp.stop();                                      // whatever part of it did open
+      if (stale()) return;
       output.current = null;
       setState("off");
       setError(err?.name === "NotAllowedError" ? (v2Ref.current ? micHelp() : "Allow the microphone to talk to 9paisa.") :
                "No microphone was found. You can keep typing.");
       return;
     }
+    if (stale()) { inp.stop(); out.close(); return; }  // never a microphone left open after End
     input.current = inp;
     setOn(true);
     if (v2Ref.current) {                               // v2: the voice screen, a fresh transcript
@@ -412,7 +494,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       spokenUpTo.current = L.messages.length;          // only what comes next is spoken
       setState("listening");
     }
-  }, [allowed, on, config, handsFree, onSpeechStart, onUtterance, end]);
+  }
 
   /** Stop speaking now (the Stop button, or a tap while it talks); voice keeps listening. */
   const silence = useCallback(() => {
@@ -421,7 +503,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   }, []);
 
   const hold = useCallback((down) => {
-    if (!input.current || pausedRef.current || micOffRef.current) return;
+    if (!input.current || pausedRef.current || micOffRef.current || offline.current) return;
     if (down) input.current.begin(); else input.current.end();      // begin() reports the start (interrupts)
   }, []);
 
@@ -441,17 +523,21 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const resume = useCallback(() => {
     if (!pausedRef.current) return;
     pausedRef.current = false;
+    hiddenPaused.current = false;
+    if (offline.current) { setState("reconnecting"); return; }      // still offline: wait for the network
+    if (lost.current) { const l = lost.current; lost.current = null; utterRef.current?.(l.blob, l.seconds, l.tries); return; }
     if (!micOffRef.current) input.current?.resume();
     setState(live.current.busy ? "thinking" : awaiting.current ? "confirming" : "listening");
     settle();
   }, [setState, settle]);
+  resumeRef.current = resume;
 
   /** Microphone off: nothing is heard (answers are still said); on again: listening as before. */
   const toggleMic = useCallback(() => {
     const off = !micOffRef.current;
     micOffRef.current = off;
     setMicOff(off);
-    if (off) input.current?.pause(); else if (!pausedRef.current) input.current?.resume();
+    if (off) input.current?.pause(); else if (!pausedRef.current && !offline.current) input.current?.resume();
   }, []);
 
   /** Speaker off: answers are not played (they are on screen and in the transcript); on again: played as before. */
@@ -518,22 +604,109 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     setDevice(d); deviceRef.current = d; storeDevice(d);
     output.current?.configure({ deviceVoiceName: d.deviceVoice, sinkId: d.sink });
     if ("mic" in change && input.current) {
+      const sid = ids.current.session;
       const old = input.current;
-      const inp = new VoiceInput({ onSpeechStart, onUtterance, maxSeconds: config?.max_seconds || 60,
-                                   auto: live.current.handsFree, deviceId: d.mic || null,
-                                   onLevel: (l) => { level.current = l; },
-                                   onError: () => { setError("The microphone stopped."); end(); } });
+      const inp = makeInput(d.mic);
       old.stop();
       try {
         await inp.start();
+        if (ids.current.session !== sid) { inp.stop(); return; }    // ended meanwhile: never left open
         input.current = inp;
-        if (micOffRef.current || pausedRef.current) inp.pause();
+        if (micOffRef.current || pausedRef.current || offline.current) inp.pause();
       } catch {
+        inp.stop();
+        if (ids.current.session !== sid) return;
         setError("That microphone could not be opened.");
         end();
       }
     }
-  }, [config, onSpeechStart, onUtterance, end]);
+  }, [makeInput, end]);
+
+  // ---------------------------------------------------------------- stage 3: reliability (VOICE_V2 only)
+  /** The microphone stopped (unplugged, or taken by another app): the default one instead; none: voice ends. */
+  const micLost = useCallback(async () => {
+    const sid = ids.current.session;
+    const old = input.current;
+    if (!old || !live.current.on) return;
+    old.stop();
+    const inp = makeInput(null);
+    try {
+      await inp.start();
+      if (ids.current.session !== sid) { inp.stop(); return; }
+      input.current = inp;
+      if (micOffRef.current || pausedRef.current || offline.current) inp.pause();
+      setNotice("The microphone changed. Now using the default microphone.");
+      setState(awaiting.current ? "confirming" : live.current.busy ? "thinking" : "listening");
+    } catch {
+      inp.stop();
+      if (ids.current.session !== sid) return;
+      setError("The microphone stopped and no other one was found. You can keep typing.");
+      end();
+    }
+  }, [makeInput, end, setState]);
+  micLostRef.current = micLost;
+
+  /** The network is back: send the lost recording again, or carry on where voice was. */
+  const backOnline = useCallback(() => {
+    clearTimeout(retryTimer.current);
+    if (!offline.current) return;
+    offline.current = false;
+    if (pausedRef.current) return;                     // Resume sends it
+    const l = lost.current;
+    lost.current = null;
+    if (l) { utterRef.current?.(l.blob, l.seconds, l.tries); return; }
+    if (!micOffRef.current) input.current?.resume();
+    setState(live.current.busy ? "thinking" : awaiting.current ? "confirming" : "listening");
+    settle();
+  }, [setState, settle]);
+
+  /** The network dropped (the browser says so, or a recording could not be sent): stop talking and listening, and
+   *  try again when it is back. While the browser says it is online, a lost recording is tried a few more times. */
+  const reconnect = useCallback(() => {
+    if (!live.current.on) return;
+    const tries = lost.current?.tries || 0;
+    if (tries > RETRY_MS.length) {                     // given up: the turn is lost, voice goes on
+      lost.current = null; offline.current = false;
+      setError("Could not reach 9paisa. Check your connection, then say it again.");
+      if (!micOffRef.current && !pausedRef.current) input.current?.resume();
+      setState("error");
+      return;
+    }
+    offline.current = true;
+    output.current?.stop(); turn.current += 1; setSaying("");
+    input.current?.pause();
+    if (!pausedRef.current) setState("reconnecting");
+    clearTimeout(retryTimer.current);
+    if (lost.current && navigator.onLine !== false) {
+      retryTimer.current = setTimeout(backOnline, RETRY_MS[Math.max(0, tries - 1)]);
+    }
+  }, [backOnline, setState]);
+  reconnectRef.current = reconnect;
+
+  useEffect(() => {
+    if (!on || !v2) return undefined;
+    const goneOff = () => reconnectRef.current?.();
+    const cameBack = () => backOnline();
+    // a hidden tab: pause (mobile browsers take the microphone away anyway); back: resume, with a working microphone
+    const seen = () => {
+      if (document.visibilityState === "hidden") {
+        if (!pausedRef.current) { pauseRef.current?.(); hiddenPaused.current = true; }
+      } else if (hiddenPaused.current) {
+        hiddenPaused.current = false;
+        if (input.current && !input.current.live) micLostRef.current?.();
+        resumeRef.current?.();
+      }
+    };
+    window.addEventListener("offline", goneOff);
+    window.addEventListener("online", cameBack);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      window.removeEventListener("offline", goneOff);
+      window.removeEventListener("online", cameBack);
+      document.removeEventListener("visibilitychange", seen);
+      clearTimeout(retryTimer.current);
+    };
+  }, [on, v2, backOnline]);
 
   /** Say a sample in the chosen voice, speed and volume (not added to the transcript). */
   const preview = useCallback(() => {
@@ -554,7 +727,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   return { available: allowed, config, on, state, caption, saying, error, level, handsFree, left, full, setFull,
            v2, micOff, speakerOff, transcript, canReplay, lang: langCode, ended, clearEnded: () => setEnded(null),
            pause, resume, toggleMic, toggleSpeaker, replay, retry, finish,
-           prefs, savePrefs, device, chooseDevice, preview,
+           prefs, savePrefs, device, chooseDevice, preview, notice,
            start, end, silence, hold, setHandsFree: setMode, clearError: () => setError(""),
            yes: () => { output.current?.stop(); turn.current += 1; accept(); },
            no: () => { output.current?.stop(); turn.current += 1; reject(); } };

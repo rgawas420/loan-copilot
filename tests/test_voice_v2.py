@@ -88,7 +88,8 @@ def _moves(pairs):
               f"const pairs = {json.dumps(pairs)};"
               "console.log(JSON.stringify({ok: pairs.map(([a, b]) => canGo(a, b)), states: STATES,"
               " labels: Object.fromEntries(STATES.map((s) => [s, label(s)]))}));")
-    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60,
+                         encoding="utf-8")
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -108,11 +109,19 @@ V2_MOVES = [
     ("listening", "paused"), ("speaking", "paused"), ("thinking", "paused"), ("paused", "listening"),
     ("paused", "thinking"), ("paused", "off"), ("transcribing", "error"), ("error", "listening"),
     ("error", "hearing"), ("error", "speaking"), ("error", "off"),
+    # Resume while a read-back waits for yes / no (refused in stage 1: the screen stayed on "Paused")
+    ("paused", "confirming"),
+    # stage 3: the network drops from any live state, and comes back to the lost recording or where voice was
+    ("listening", "reconnecting"), ("transcribing", "reconnecting"), ("thinking", "reconnecting"),
+    ("speaking", "reconnecting"), ("paused", "reconnecting"), ("reconnecting", "transcribing"),
+    ("reconnecting", "listening"), ("reconnecting", "thinking"), ("reconnecting", "confirming"),
+    ("reconnecting", "paused"), ("reconnecting", "off"), ("transcribing", "error"),
 ]
 REFUSED = [
     ("off", "speaking"), ("off", "listening"), ("off", "error"), ("off", "paused"), ("paused", "hearing"),
-    ("paused", "transcribing"), ("paused", "confirming"), ("listening", "starting"), ("speaking", "starting"),
+    ("paused", "transcribing"), ("listening", "starting"), ("speaking", "starting"),
     ("listening", "interrupted"), ("hearing", "interrupted"), ("nonsense", "listening"), ("listening", "nonsense"),
+    ("off", "reconnecting"), ("starting", "reconnecting"), ("reconnecting", "speaking"), ("reconnecting", "hearing"),
 ]
 
 
@@ -134,3 +143,74 @@ def test_end_and_error_reach_every_state_and_every_state_has_a_label():
     pairs = [(s, "off") for s in states] + [(s, "error") for s in states if s != "off"]
     assert all(_moves(pairs)["ok"])
     assert all(r["labels"][s] for s in states if s != "off")
+
+
+# ------------------------------------------------------------------ stage 3: response ids, acknowledgement, network
+SESSION_JS = STATES_JS.with_name("session.js")
+PHRASES_JS = STATES_JS.with_name("phrases.js")
+
+
+def _node(script):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is not installed")
+    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60,
+                         encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_result_for_a_talked_over_or_ended_turn_is_stale():
+    """The stale-chunk rule: a transcript / read-back / speech result is used only while its session and turn are
+    still the current ones."""
+    r = _node(f"import {{ Ids }} from {json.dumps(SESSION_JS.as_uri())};"
+              "const ids = new Ids(); const out = {};"
+              "ids.newSession(); const a = ids.now(); out.fresh = ids.fresh(a);"
+              "ids.newTurn(); out.afterTalk = ids.fresh(a); out.sameSessionAfterTalk = ids.sameSession(a);"
+              "const b = ids.now(); ids.newSession(); out.afterEnd = ids.fresh(b); out.sameSessionAfterEnd = ids.sameSession(b);"
+              "ids.newSession(); out.afterRestart = ids.fresh(b); out.none = ids.fresh(null);"
+              "console.log(JSON.stringify(out));")
+    assert r == {"fresh": True, "afterTalk": False, "sameSessionAfterTalk": True, "afterEnd": False,
+                 "sameSessionAfterEnd": False, "afterRestart": False, "none": False}
+
+
+ACKS = [
+    ({"mode": "kb", "text": "What LTV does Sample Lender A give for home loans?"}, "ackPolicy"),
+    ({"mode": "kb", "text": "Who is the RM for HDFC in Pune?"}, "ackBankers"),
+    ({"mode": "kb", "text": "Give me the contact number of the Axis banker"}, "ackBankers"),
+    ({"mode": "kb", "text": "Which lenders are best for a self-employed doctor?"}, "ackBanks"),
+    ({"mode": "kb", "text": "home loan ke liye bank batao"}, "ackBanks"),
+    ({"mode": "kb", "text": "find suitable banks", "find": True}, "ackBanks"),
+    ({"mode": "ask", "text": "What if CIBIL is 720?"}, "ackResult"),
+    ({"mode": "describe", "text": "Salaried, 34, wants 45 lakh"}, "ackCase"),
+    ({"mode": "doc", "text": "What is the average bank balance?"}, "ackDoc"),
+    ({"mode": "answer", "text": "25 lakh"}, None),                       # the questionnaire goes on at once
+]
+
+
+def test_the_acknowledgement_matches_the_route_and_exists_in_every_language():
+    script = (f"import {{ ackKey }} from {json.dumps(SESSION_JS.as_uri())};"
+              f"import {{ phrase }} from {json.dumps(PHRASES_JS.as_uri())};"
+              f"const cases = {json.dumps([c for c, _ in ACKS])};"
+              "const keys = cases.map((c) => ackKey(c));"
+              "const langs = [null, 'hi', 'hi-latn', 'mr', 'mr-latn'];"
+              "const words = Object.fromEntries(keys.filter(Boolean).map((k) => [k, langs.map((l) => phrase(k, l))]));"
+              "console.log(JSON.stringify({ keys, words }));")
+    r = _node(script)
+    assert r["keys"] == [k for _, k in ACKS]
+    for key, said in r["words"].items():
+        assert all(said) and len(set(said)) == 5, (key, said)          # every language its own words
+
+
+def test_only_a_network_failure_is_retried():
+    r = _node(f"import {{ networkFailed, RETRY_MS }} from {json.dumps(SESSION_JS.as_uri())};"
+              "const http = Object.assign(new Error('Too many'), { status: 429 });"
+              "const abort = new Error('x'); abort.name = 'AbortError';"
+              "const marked = Object.assign(new Error('The connection was interrupted.'), { network: true });"
+              "console.log(JSON.stringify({ retry: RETRY_MS, got: ["
+              " networkFailed(new TypeError('Failed to fetch')), networkFailed(new TypeError('Load failed')),"
+              " networkFailed(new TypeError('NetworkError when attempting to fetch resource.')), networkFailed(marked),"
+              " networkFailed(http), networkFailed(abort), networkFailed(new TypeError(\"x is undefined\")),"
+              " networkFailed(new Error('boom')), networkFailed(null)] }));")
+    assert r["got"] == [True, True, True, True, False, False, False, False, False]
+    assert len(r["retry"]) >= 2 and r["retry"] == sorted(r["retry"])

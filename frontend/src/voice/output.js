@@ -184,4 +184,13 @@ export class VoiceOutput {
     this.cancelDevice?.(); this.cancelDevice = null;
     this.onSpeaking?.(false);
   }
+
+  /** End of the session (VOICE_V2 stage 3): silence, and let go of the player and the cached cue audio. Nothing is
+   *  said after this: say() and cue() return at once. */
+  close() {
+    this.stop();
+    this.closed = true; this.muted = true;
+    if (this.el) { try { this.el.removeAttribute("src"); this.el.load(); } catch { /* already gone */ } this.el = null; }
+    this.cues?.clear();
+  }
 }

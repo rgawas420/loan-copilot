@@ -182,6 +182,131 @@ def test_a_blocked_microphone_says_how_to_allow_it(v2_env, playwright_driver):
         browser.close()
 
 
+def _wait_state(screen, state, timeout=40_000):
+    expect(screen).to_have_attribute("data-voice-state", state, timeout=timeout)
+
+
+def test_a_question_is_acknowledged_at_once_and_the_checked_answer_follows(v2_env, v2_page):
+    """Stage 3 (D2): the moment the question goes to the answer engine, a short phrase for its route is said; the
+    answer itself only after its checks; "One moment." is not said on top of the acknowledgement."""
+    v2_env.fake.transcripts = [Q1]
+    v2_env.fake.delay = 4.0                                                  # the model takes a while
+    page = v2_page([(4.0, 5.6)], total=60)
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    _wait_state(screen, "listening")
+    screen.get_by_role("button", name="Hide transcript").click()            # captions: what is said right now
+    expect(page.locator(".msg.user").last).to_have_text(Q1, timeout=30_000)
+    cap = screen.locator(".voice-caption").first
+    expect(cap).to_contain_text("9paisa: Checking the policies.", timeout=2_500)
+    said = set()
+    for _ in range(600):
+        if cap.count():
+            said.add(cap.inner_text())
+        if any("80 percent" in s for s in said):
+            break
+        page.wait_for_timeout(100)
+    assert any("80 percent" in s for s in said), said                       # then the checked answer
+    assert not any("One moment" in s for s in said), said
+
+
+def test_a_question_still_being_transcribed_when_voice_ends_is_never_sent(v2_env, v2_page):
+    """Stage 3 response ids: before, a transcript that came back after End was held and sent on the next start."""
+    v2_env.fake.transcripts = [Q1, Q2, Q2]
+    page = v2_page([(4.0, 5.6)], total=60)
+    held = []
+    page.route("**/api/voice/transcribe", lambda route: held.append(route))
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    _wait_state(screen, "transcribing")
+    screen.get_by_role("button", name="End voice").click()
+    expect(page.locator(".voice-bar.ended")).to_be_visible()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held
+    held[0].continue_()                                                      # the late transcript (Q1) arrives
+    page.unroute("**/api/voice/transcribe")
+    page.wait_for_timeout(2_000)
+    expect(page.locator(".msg.user")).to_have_count(0)
+    page.locator(".voice-bar.ended").get_by_role("button", name="Dismiss").click()
+    page.get_by_role("button", name="Talk to 9paisa").click()                # a new session: Q1 is not sent now
+    _wait_state(_screen(page), "listening")
+    page.wait_for_timeout(2_500)
+    expect(page.locator(".msg.user", has_text=Q1)).to_have_count(0)
+
+
+def test_a_recording_lost_to_the_network_is_sent_once_it_is_back(v2_env, v2_page):
+    v2_env.fake.transcripts = [Q1]
+    page = v2_page([(4.0, 5.6)], total=120)
+    held = []
+    page.route("**/api/voice/transcribe", lambda route: held.append(route))
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    _wait_state(screen, "transcribing")
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    page.context.set_offline(True)                                          # the browser reports "offline"
+    held[0].abort("internetdisconnected")                                   # and the upload fails with it
+    _wait_state(screen, "reconnecting", timeout=10_000)
+    expect(screen.locator(".voice-status")).to_have_text("Reconnecting…")
+    page.wait_for_timeout(1_000)
+    assert page.locator(".msg.user").count() == 0
+    page.unroute("**/api/voice/transcribe")
+    page.context.set_offline(False)                                         # back: the same recording again
+    expect(page.locator(".msg.user").last).to_have_text(Q1, timeout=30_000)
+    expect(screen.locator(".voice-transcript .vt-ai").first).to_contain_text("80 percent", timeout=60_000)
+    expect(page.locator(".msg.user")).to_have_count(1)                      # sent once
+    assert len(v2_env.fake.transcriptions) == 1                             # the lost upload never reached it
+
+
+STREAMS = """() => {
+  const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  window.__streams = [];
+  navigator.mediaDevices.getUserMedia = async (c) => { const s = await g(c); window.__streams.push(s); return s; };
+}"""
+LIVE_TRACKS = "() => window.__streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length"
+
+
+def _visibility(page, state):
+    page.evaluate("(s) => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => s});"
+                  " document.dispatchEvent(new Event('visibilitychange')); }", state)
+
+
+def test_hidden_tab_unplugged_microphone_and_end_leave_nothing_open(v2_env, v2_page):
+    page = v2_page([], total=60)                                             # nobody talks
+    page.evaluate(STREAMS)
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    _wait_state(screen, "listening")
+    assert page.evaluate(LIVE_TRACKS) == 1
+
+    _visibility(page, "hidden")                                              # another tab: paused
+    _wait_state(screen, "paused", timeout=5_000)
+    _visibility(page, "visible")                                             # back: listening again by itself
+    _wait_state(screen, "listening", timeout=5_000)
+
+    # the microphone is unplugged: the default one is opened instead, and the partner is told
+    page.evaluate("() => { const t = window.__streams.at(-1).getAudioTracks()[0]; t.stop();"
+                  " t.dispatchEvent(new Event('ended')); }")
+    expect(screen.locator(".voice-notice")).to_contain_text("default microphone", timeout=10_000)
+    _wait_state(screen, "listening")
+    assert page.evaluate("() => window.__streams.length") == 2
+    assert page.evaluate(LIVE_TRACKS) == 1
+
+    screen.get_by_role("button", name="End voice").click()                   # End: no microphone left open
+    expect(page.locator(".voice-bar.ended")).to_be_visible()
+    assert page.evaluate(LIVE_TRACKS) == 0
+    _visibility(page, "hidden")                                              # and no listener left behind
+    _visibility(page, "visible")
+    page.wait_for_timeout(500)
+    expect(_screen(page)).to_have_count(0)
+    assert page.evaluate(LIVE_TRACKS) == 0
+
+
 def test_talking_over_an_answer_shows_the_interruption(v2_env, v2_page):
     v2_env.fake.transcripts = [Q1, Q2]
     v2_env.fake.word_delay = 0.5                                            # the second burst lands mid-answer

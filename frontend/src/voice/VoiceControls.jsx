@@ -126,6 +126,7 @@ function Captions({ voice, big }) {
         </p>
       )}
       {voice.error && <p className="voice-caption error">{voice.error}</p>}
+      {voice.notice && <p className="voice-caption voice-notice">{tr(voice.notice)}</p>}
     </>
   );
 }
@@ -194,6 +195,10 @@ function VoiceScreen({ voice, title }) {
           {label(state, { handsFree, micOff: voice.micOff })}
         </p>
         {note && <p className="voice-left">{note}</p>}
+        {voice.notice && <p className="voice-left voice-notice" role="status">{tr(voice.notice)}</p>}
+        {state === "reconnecting" && (
+          <p className="voice-left">{tr("The connection dropped. What you said is kept and sent when it is back.")}</p>
+        )}
         {state === "error" && (
           <p className="voice-caption error" role="alert">
             {voice.error || tr("That did not work.")}{" "}

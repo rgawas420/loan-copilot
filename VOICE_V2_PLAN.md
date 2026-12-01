@@ -101,7 +101,29 @@ Plan as written:
 - Permission denied: browser-specific instructions, asked once.
 - **Tests:** settings saved and applied, unsupported options hidden.
 
-### Stage 3: faster turns and reliability
+### Stage 3: faster turns and reliability — BUILT 2026-12-01 (local only, not deployed)
+Built: `frontend/src/voice/session.js` (response ids `Ids`: a session id and a turn id; `ackKey` for the route;
+`networkFailed`; retry waits), `useVoice.js`, `states.js` (RECONNECTING), `phrases.js` (acknowledgements in all five
+languages), `input.js` (audio woken on resume, `live`), `output.js` (`close()`), `VoiceControls.jsx` / `voice.css`.
+- Acknowledgement the moment a question goes to the engine: policy, bankers, lenders (also "find suitable banks"),
+  this result, case details, documents; none for a questionnaire answer. "One moment." is not said after it; the
+  10 s "still checking" cue stays. The answer is still spoken only after its checks (D2).
+- Response ids: a transcript, read-back or speech result for a turn that was talked over, or a session that ended,
+  is dropped. **Fixes a v1 bug** (applies with VOICE_V2 off too): a question still being transcribed when End was
+  pressed was held and sent on the next start. Also: End while the microphone opens leaves none open; a second tap
+  while it opens does nothing; a device change after End does not reopen it.
+- Network: `reconnecting` on the browser's offline or a failed upload; nothing heard or said meanwhile; back online,
+  the same recording is sent again (online but server unreachable: tried again after 1.5 / 4 / 9 s, then Retry).
+- Hidden tab pauses, return resumes (a microphone the browser took away is reopened). An unplugged microphone falls
+  back to the default one with a note; none left: voice ends. A sign-in that ran out ends voice with a message.
+- End: microphone tracks stopped, audio context closed, player and cue audio released, listeners removed.
+- Also fixed (stage 1): Resume while a read-back waited for yes / no left the screen on "Paused".
+- Not built: streaming speech to text (needs the Sarvam key, D1) and neural VAD (D5: only if real phones need it).
+- Tests: `tests/test_voice_v2.py` (stale ids, route acknowledgements in every language, network errors only, the
+  new moves), `tests/e2e/test_e2e_voice_v2.py` (acknowledgement then checked answer, End during transcription never
+  sends it, offline recording sent once when back, hidden tab, unplugged microphone, no track live after End).
+
+Plan as written:
 - Instant spoken acknowledgement from the route already known (bankers, policy, case, document) (D2).
 - Response ids on every answer and audio piece. A late piece from a cancelled answer is dropped, never played.
 - Streaming speech to text where the provider supports it (Sarvam streaming), else v1 upload per utterance.

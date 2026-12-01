@@ -13,10 +13,11 @@
 // interrupted     INTERRUPTED: the partner talked over the answer; it stopped, their words are being recorded
 // paused          PAUSED: nothing heard, nothing said, until Resume
 // error           ERROR: a turn failed; voice keeps listening and Retry is offered
-// RECONNECTING is stage 3 (network recovery).
+// reconnecting    RECONNECTING (stage 3): the network dropped; nothing heard or said until it is back, then the lost
+//                 recording is sent again
 
 export const STATES = ["off", "starting", "listening", "hearing", "transcribing", "thinking", "speaking", "confirming",
-  "interrupted", "paused", "error"];
+  "interrupted", "paused", "error", "reconnecting"];
 
 const TALK = ["hearing", "interrupted"];                     // the partner has started talking
 // from: the states reachable from it. "off" (End) and "error" are reachable from everywhere but off.
@@ -30,8 +31,10 @@ export const MOVES = {
   thinking: ["speaking", "listening", "confirming", ...TALK, "transcribing", "paused"],
   speaking: ["listening", "confirming", "thinking", "speaking", ...TALK, "transcribing", "paused"],
   confirming: ["thinking", "speaking", "listening", ...TALK, "transcribing", "paused"],
-  paused: ["listening", "thinking", "speaking"],
+  paused: ["listening", "thinking", "speaking", "confirming"],
   error: ["listening", "confirming", ...TALK, "transcribing", "speaking", "thinking", "paused"],
+  // back online: the lost recording is sent again (transcribing), or voice goes on where it was
+  reconnecting: ["transcribing", "listening", "thinking", "confirming", "paused"],
 };
 
 /** Whether the voice may move from one state to another. */
@@ -40,6 +43,7 @@ export function canGo(from, to) {
   if (!MOVES[from] || !MOVES[to]) return false;
   if (to === "off") return true;                              // End, from anywhere
   if (to === "error") return from !== "off";
+  if (to === "reconnecting") return from !== "off" && from !== "starting";
   return MOVES[from].includes(to);
 }
 
@@ -57,6 +61,7 @@ export function label(state, { handsFree = true, micOff = false } = {}) {
     case "confirming": return "Is that correct? Say yes or no";
     case "paused": return "Paused";
     case "error": return "Something went wrong";
+    case "reconnecting": return "Reconnecting…";
     default: return "";
   }
 }

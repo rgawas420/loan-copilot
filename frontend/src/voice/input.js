@@ -56,7 +56,9 @@ export class VoiceInput {
     this.analyser.fftSize = 1024;
     src.connect(this.analyser);
     this.buf = new Float32Array(this.analyser.fftSize);
-    this.stream.getAudioTracks()[0]?.addEventListener("ended", () => this.onError?.(new Error("The microphone stopped.")));
+    this.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      if (this.stream) this.onError?.(new Error("The microphone stopped."));    // not after stop(): that was us
+    });
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -152,7 +154,14 @@ export class VoiceInput {
     if (!this.manual) this.drop();
   }
 
-  resume() { this.paused = false; this.above = 0; }
+  resume() {
+    this.paused = false; this.above = 0;
+    // the browser suspends the audio while the tab is hidden or a call comes in (iOS): wake it, or nothing is heard
+    if (this.ctx?.state === "suspended") this.ctx.resume().catch(() => {});
+  }
+
+  /** Whether the microphone is still delivering sound (false after it was unplugged or the browser took it). */
+  get live() { return !!this.stream?.getAudioTracks().some((t) => t.readyState === "live"); }
 
   setStrict(on) { this.strict = !!on; }
 
