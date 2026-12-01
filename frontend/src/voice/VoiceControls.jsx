@@ -108,7 +108,9 @@ function Controls({ voice, full, onFull }) {
                   onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") voice.hold(false); }}>
             <MicIcon size={15} /> Hold to talk
           </button>
-          <button type="button" className="voice-link" onClick={() => voice.setHandsFree(true)}>{tr("Hands-free")}</button>
+          {voice.handsFreeAllowed !== false && (
+            <button type="button" className="voice-link" onClick={() => voice.setHandsFree(true)}>{tr("Hands-free")}</button>
+          )}
         </>
       )}
       <button type="button" className="voice-link" onClick={onFull}>{full ? "Keyboard" : "Full screen"}</button>
@@ -237,9 +239,11 @@ function VoiceScreen({ voice, title }) {
         <button type="button" className="voice-ctl" onClick={voice.replay} disabled={!voice.canReplay || paused}>
           {tr("Replay")}
         </button>
-        <button type="button" className="voice-ctl" onClick={() => voice.setHandsFree(!handsFree)}>
-          {handsFree ? tr("Switch to hold-to-talk") : tr("Switch to hands-free")}
-        </button>
+        {(handsFree || voice.handsFreeAllowed !== false) && (
+          <button type="button" className="voice-ctl" onClick={() => voice.setHandsFree(!handsFree)}>
+            {handsFree ? tr("Switch to hold-to-talk") : tr("Switch to hands-free")}
+          </button>
+        )}
         <button type="button" className="voice-ctl" aria-pressed={showText} onClick={toggleText}>
           {showText ? tr("Hide transcript") : tr("Show transcript")}
         </button>

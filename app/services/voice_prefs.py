@@ -37,13 +37,22 @@ def init_db() -> None:
         c.executescript(SCHEMA + ";")
 
 
-def get(user_id: int) -> dict:
-    """The account's settings over the defaults (a key no longer known is ignored)."""
+def defaults() -> dict:
+    """The defaults now: hands-free follows Admin > Voice (VOICE_DEFAULT_HANDS_FREE) for partners who never chose."""
+    from app.core.config import get_settings
+    return {**DEFAULTS, "hands_free": bool(get_settings().voice_default_hands_free)}
+
+
+def _stored(user_id: int) -> dict:
     init_db()
     with read() as c:
         r = c.execute("SELECT prefs FROM voice_prefs WHERE user_id=?", (user_id,)).fetchone()
-    stored = json.loads(r["prefs"]) if r else {}
-    return {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+    return {k: v for k, v in (json.loads(r["prefs"]) if r else {}).items() if k in DEFAULTS}
+
+
+def get(user_id: int) -> dict:
+    """The account's settings over the defaults (a key no longer known is ignored)."""
+    return {**defaults(), **_stored(user_id)}
 
 
 def _clean(k: str, v, speakers: list):
@@ -74,8 +83,11 @@ def _clean(k: str, v, speakers: list):
 def update(user_id: int, values: dict, speakers: Optional[list] = None) -> dict:
     """Validate (all or nothing) and store the changed settings; returns the settings in force."""
     clean = {k: _clean(k, v, speakers or []) for k, v in values.items() if k in DEFAULTS}
-    merged = {**get(user_id), **clean}
-    stored = {k: v for k, v in merged.items() if v != DEFAULTS[k]}
+    before = _stored(user_id)
+    merged = {**defaults(), **before, **clean}
+    # a choice the partner made is kept even when it equals today's default (an admin may change the default later)
+    dflt = defaults()
+    stored = {k: v for k, v in merged.items() if v != dflt[k] or k in clean or k in before}
     with transaction() as c:
         c.execute("INSERT INTO voice_prefs(user_id, prefs, updated) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE "
                   "SET prefs=excluded.prefs, updated=excluded.updated", (user_id, json.dumps(stored), iso(now())))

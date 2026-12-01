@@ -173,7 +173,29 @@ Plan as written:
   transcript, rename, delete (existing retention), resume in voice or text.
 - **Tests:** owner-only access, cross-team refusal.
 
-### Stage 6: Admin › AI Intelligence › Voice Management
+### Stage 6: Admin › AI Intelligence › Voice Management — BUILT 2026-12-01 (local only, not deployed)
+Built: `app/services/voice_admin.py` (tables `voice_settings`, `voice_events`), `app/api/voice_admin.py`
+(`/api/voice-admin/settings|providers|usage|audit`, admins only), `POST /api/voice/events` (VOICE_V2), new settings
+VOICE_MAX_SESSION_MIN / VOICE_DEFAULT_HANDS_FREE / VOICE_HANDS_FREE_ALLOWED, `frontend/src/components/VoiceAdmin.jsx`
+(Admin console › AI Intelligence › Voice).
+- General: voice on / off, who gets it (everyone / admins / emails), v2 on / off, speech-to-text provider and
+  fallback, voice output (Sarvam or device only), voices offered (first = default), longest utterance, longest
+  session (voice then ends and says why), hands-free default for partners who never chose, hands-free allowed (off:
+  hold-to-talk only). Saved over .env like Admin › New Chat: every process within 5 s; Reset goes back to .env.
+  Warnings for a provider chosen without its key. The language stays per chat (the account's language setting);
+  plan minutes stay in Billing.
+- Providers: key set or not, what each is used for, languages, calls, errors, latency median / 95%, last error.
+- Usage (24 h / 7 d / 30 d): sessions started / ended, active users, average / longest session, speech heard,
+  paid voice spoken, calls, provider error rate, refusals (limits / microphone), cost at the configured prices
+  (ledger), voice minutes by plan. Nothing estimated.
+- Audit (90 days): session started / ended (from the app, v2), microphone refused, refused by a limit, provider
+  error, each provider call with its latency, settings changed (which settings, never their values). No audio,
+  no words. Settings changes also go to Activity.
+- Tests: `tests/test_voice_v2_admin.py` (admins only, switch / rollout / v2 apply at once, session and talking
+  settings reach the app, a partner's own hands-free choice kept, invalid values store nothing, audit rows for
+  settings / sessions / refusals / provider errors, usage and providers from what was measured), e2e admin page.
+
+Plan as written:
 - General: on / off, default provider, voice and language, longest session, push-to-talk default, hands-free allowed.
 - Providers: which are configured for speech to text and speech, languages, health (last error, latency).
 - Usage: sessions, active users, average length, input / output seconds, error rate, cost from the ledger (real

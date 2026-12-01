@@ -1,6 +1,7 @@
 """Voice routes (app/services/voice.py). With VOICE_ASSISTANT off, or for an account the rollout does not include,
 every route answers 404, as if it did not exist. These routes only listen and speak: a transcript is sent by the app
 to the existing chat, questionnaire and Document Chat endpoints exactly as typed text."""
+import re
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
@@ -64,6 +65,24 @@ def record_session(body: VoiceSessionIn, user=Depends(voice_v2_user)):
         raise HTTPException(e.status, str(e))
 
 
+class VoiceEventIn(BaseModel):
+    kind: str = Field(max_length=40)
+    seconds: Optional[float] = Field(default=None, ge=0, le=86_400)
+    detail: str = Field(default="", max_length=60)      # e.g. "chat" / "doc": where voice was used
+
+
+@router.post("/events", dependencies=[Depends(rate_limited)])
+def record_event(body: VoiceEventIn, user=Depends(voice_v2_user)):
+    """The app's part of the voice audit (VOICE_V2_PLAN.md stage 6): a session started or ended (with its length), or
+    the browser refused the microphone. No audio, no words."""
+    from app.services import voice_admin
+    if body.kind not in voice_admin.CLIENT_KINDS:
+        raise HTTPException(422, "Unknown event.")
+    seconds = min(body.seconds, 4 * 3600) if body.seconds is not None else None
+    voice_admin.event(body.kind, user["id"], seconds=seconds, detail=re.sub(r"[^a-z_ -]", "", body.detail.lower()))
+    return {"ok": True}
+
+
 @router.get("/config")
 def config(user=Depends(voice_user)):
     """Whether voice can be used, the paid voice and its speakers, and the minutes left this period."""
@@ -73,7 +92,7 @@ def config(user=Depends(voice_user)):
 def _prefs_payload(user) -> dict:
     from app.services import voice_prefs
     premium = voice.premium_voice()
-    return {"settings": voice_prefs.get(user["id"]), "defaults": voice_prefs.DEFAULTS, "limits": voice_prefs.limits(),
+    return {"settings": voice_prefs.get(user["id"]), "defaults": voice_prefs.defaults(), "limits": voice_prefs.limits(),
             "speakers": voice.speakers() if premium else [], "premium_voice": premium,
             "default_speaker": (voice.speakers() or [None])[0] if premium else None}
 

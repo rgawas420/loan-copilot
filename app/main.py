@@ -53,6 +53,8 @@ from app.services import voice_prefs  # noqa: E402
 voice_prefs.init_db()                 # each account's voice settings (VOICE_V2_PLAN.md stage 2)
 from app.services import voice_history  # noqa: E402
 voice_history.init_db()               # which chats were held by voice (stage 5)
+from app.services import voice_admin  # noqa: E402
+voice_admin.init_db()                 # Admin > Voice settings and the voice audit (stage 6; values apply on first use)
 from app.services import question_templates  # noqa: E402
 question_templates.init_db()          # customer input templates (9PAISA.pdf); seeds version 1 once
 from app.services import case_documents  # noqa: E402
@@ -182,6 +184,8 @@ app.include_router(ads_router)
 app.include_router(byok_router)
 app.include_router(doc_chat_router)
 app.include_router(chat_admin_router)                 # Admin > New Chat settings and metrics
+from app.api.voice_admin import router as voice_admin_router  # noqa: E402
+app.include_router(voice_admin_router)                # Admin > AI Intelligence > Voice (VOICE_V2_PLAN.md stage 6)
 app.include_router(support_router)
 app.include_router(answer_quality_router)
 app.include_router(institutions_router)

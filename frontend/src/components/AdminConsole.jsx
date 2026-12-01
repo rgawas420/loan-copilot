@@ -10,6 +10,7 @@ import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import NewChatAdmin from "./NewChatAdmin.jsx";
+import VoiceAdmin from "./VoiceAdmin.jsx";
 import AdminSupport from "./AdminSupport.jsx";
 import AnswerQuality from "./AnswerQuality.jsx";
 import Institutions from "./Institutions.jsx";
@@ -47,6 +48,7 @@ const GROUPS = [
     { id: "ai_lender", label: "Lender preferences", icon: "sheet", desc: "The order of lenders inside an eligibility band. Never who is eligible." },
     { id: "ai_reports", label: "Report patterns", icon: "file", desc: "Approved report blueprints for customer-case answers: approve, preview, roll back, assumptions." },
     { id: "ai_playground", label: "Playground", icon: "shield", desc: "Try a draft on a made-up customer before publishing it." },
+    { id: "ai_voice", label: "Voice", title: "Voice management", icon: "chat", desc: "Voice switches, providers and their health, usage and cost, and the voice audit." },
   ] },
   { label: "Quality", tabs: [
     { id: "quality", label: "Answer quality", icon: "check", desc: "Monitored answers, feedback and gaps to fix." },
@@ -490,6 +492,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "templates" && <CustomerTemplates />}
               {tab === "documents" && <DocumentVerification />}
               {tab === "newchat" && <NewChatAdmin />}
+              {tab === "ai_voice" && <VoiceAdmin />}
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}

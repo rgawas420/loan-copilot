@@ -365,6 +365,45 @@ def test_a_voice_chat_is_marked_filtered_and_continued_in_voice(v2_env, v2_page)
     expect(page.locator(".msg.user").first).to_have_text(Q1)
 
 
+def test_admin_voice_management_shows_the_session_and_saves_settings(v2_env, v2_page, playwright_driver):
+    """Stage 6: a partner's voice session reaches the admin's audit and usage; a saved setting is audited and applies."""
+    v2_env.fake.transcripts = [Q1]
+    page = v2_page([(4.0, 5.6)], total=60)
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    expect(screen.locator(".voice-transcript .vt-ai").first).to_contain_text("80 percent", timeout=60_000)
+    screen.get_by_role("button", name="End voice").click()
+    expect(page.locator(".voice-bar.ended")).to_be_visible()
+
+    browser = playwright_driver.chromium.launch()
+    try:
+        admin = browser.new_context(base_url=v2_env.base).new_page()
+        admin.set_default_timeout(20_000)
+        sign_in(admin, v2_env.account("Voice Admin", role="admin"))
+        admin.goto("/#/admin/ai_voice")
+        audit = admin.get_by_role("region", name="Voice audit")
+        expect(audit).to_contain_text("Session ended", timeout=20_000)
+        expect(audit).to_contain_text("Speech to text")                   # the provider call, with its latency
+        expect(audit).to_contain_text("Voice Two Partner")
+        usage = admin.get_by_role("region", name="Voice usage")
+        calls = usage.locator(".stat", has_text="Calls (heard / spoken)")      # other tests share this server
+        expect(calls).to_contain_text(" /")
+        expect(calls).not_to_contain_text("spoken)0 /")
+        providers = admin.get_by_role("region", name="Voice providers")
+        expect(providers.locator("tr", has_text="Groq Whisper")).to_contain_text("primary")
+
+        form = admin.get_by_role("form", name="Voice settings")
+        form.get_by_label("Longest session (minutes, 0 = no limit)").fill("12")
+        form.get_by_role("button", name="Save settings").click()
+        expect(form.get_by_role("status")).to_contain_text("Saved")
+        expect(audit).to_contain_text("voice_max_session_min")              # saving reloads the audit
+        cfg = page.request.get("/api/voice/config").json()                 # the partner's app gets it
+        assert cfg["max_session_s"] == 12 * 60
+    finally:
+        admin.request.delete("/api/voice-admin/settings")
+        browser.close()
+
+
 def test_talking_over_an_answer_shows_the_interruption(v2_env, v2_page):
     v2_env.fake.transcripts = [Q1, Q2]
     v2_env.fake.word_delay = 0.5                                            # the second burst lands mid-answer

@@ -125,8 +125,10 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   useEffect(() => {                                    // the account's settings arrive with the config (VOICE_V2)
     if (!config?.prefs) return;
     setPrefs((p) => p || config.prefs);
-    setHandsFree(config.prefs.hands_free !== false);
+    // stage 6: an admin can allow hold-to-talk only
+    setHandsFree(config.prefs.hands_free !== false && config.hands_free_allowed !== false);
   }, [config]);
+  const handsFreeAllowed = config?.hands_free_allowed !== false;
   const level = useRef(0);
 
   const input = useRef(null), output = useRef(null);
@@ -157,6 +159,9 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const reconnectRef = useRef(null), utterRef = useRef(null), micLostRef = useRef(null), resumeRef = useRef(null);
   // stage 5: the chat this session is in (its saved id once a new chat gets one) and the questions spoken in it
   const sessionConv = useRef(null), spoken = useRef(0);
+  const sessionLive = useRef(false);                   // a session is open (its end is audited once)
+  const where = useRef(onHistory ? "chat" : "doc");    // stage 6 audit: New Chat or Document Chat
+  where.current = onHistory ? "chat" : "doc";
   const onHistoryRef = useRef(onHistory);
   onHistoryRef.current = onHistory;
   // the chat's language (MULTILINGUAL): asked again after each answer, since a message can change it
@@ -184,6 +189,10 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   const end = useCallback(() => {
     // stage 5: a session in which something was said is kept in the chat's voice history (once: cleared here)
     const cid = sessionConv.current, turns = spoken.current;
+    if (v2Ref.current && sessionLive.current) {        // stage 6 audit: the session's length (no words)
+      api.voiceEvent("session_end", Math.round((Date.now() - startedAt.current) / 100) / 10, where.current).catch(() => {});
+    }
+    sessionLive.current = false;
     sessionConv.current = null; spoken.current = 0;
     if (v2Ref.current && onHistoryRef.current && cid && !String(cid).startsWith("draft:") && turns > 0) {
       api.voiceRecordSession({ conversation_id: cid, seconds: Math.round((Date.now() - startedAt.current) / 100) / 10,
@@ -484,6 +493,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       if (output.current === out) output.current = null;
       setState("off");
       setError(micHelp());
+      api.voiceEvent("permission_denied", null, "blocked").catch(() => {});
       return;
     }
     if (stale()) { out.close(); return; }
@@ -494,6 +504,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
       if (stale()) return;
       output.current = null;
       setState("off");
+      if (v2Ref.current && err?.name === "NotAllowedError") api.voiceEvent("permission_denied", null, "refused").catch(() => {});
       setError(err?.name === "NotAllowedError" ? (v2Ref.current ? micHelp() : "Allow the microphone to talk to 9paisa.") :
                "No microphone was found. You can keep typing.");
       return;
@@ -502,6 +513,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     input.current = inp;
     setOn(true);
     sessionConv.current = convKey; spoken.current = 0; startedAt.current = Date.now();
+    if (v2Ref.current) { sessionLive.current = true; api.voiceEvent("session_start", null, where.current).catch(() => {}); }
     if (v2Ref.current) {                               // v2: the voice screen, a fresh transcript
       setFull(true); setTranscript([]); setEnded(null); setCanReplay(false); lastSaid.current = "";
       startedAt.current = Date.now();
@@ -528,7 +540,10 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     if (down) input.current.begin(); else input.current.end();      // begin() reports the start (interrupts)
   }, []);
 
-  const setMode = useCallback((free) => { setHandsFree(free); input.current?.setAuto(free); }, []);
+  const setMode = useCallback((free) => {
+    if (free && configCache?.hands_free_allowed === false) return;   // stage 6: hold-to-talk only
+    setHandsFree(free); input.current?.setAuto(free);
+  }, []);
 
   // ---------------------------------------------------------------- v2 controls (each does exactly what it says)
   /** Pause: stop talking, stop listening; an answer still being written finishes and is said on Resume. */
@@ -737,6 +752,17 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
             awaiting.current ? "confirming" : "listening", false);
   }, [sayText]);
 
+  // stage 6: the longest session an admin allows; then voice ends and says why
+  useEffect(() => {
+    const secs = config?.max_session_s || 0;
+    if (!on || !v2 || !secs) return undefined;
+    const t = setTimeout(() => {
+      finishRef.current?.();
+      setError(`Voice ends after ${Math.round(secs / 60)} minutes. Tap the microphone to talk again.`);
+    }, Math.max(0, secs * 1000 - (Date.now() - startedAt.current)));
+    return () => clearTimeout(t);
+  }, [on, v2, config?.max_session_s]);
+
   // stage 2: end voice after the chosen time with nothing said (the microphone is not left open)
   useEffect(() => {
     const secs = prefs?.idle_stop_s || 0;
@@ -748,7 +774,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
   return { available: allowed, config, on, state, caption, saying, error, level, handsFree, left, full, setFull,
            v2, micOff, speakerOff, transcript, canReplay, lang: langCode, ended, clearEnded: () => setEnded(null),
            pause, resume, toggleMic, toggleSpeaker, replay, retry, finish,
-           prefs, savePrefs, device, chooseDevice, preview, notice,
+           prefs, savePrefs, device, chooseDevice, preview, notice, handsFreeAllowed,
            start, end, silence, hold, setHandsFree: setMode, clearError: () => setError(""),
            yes: () => { output.current?.stop(); turn.current += 1; accept(); },
            no: () => { output.current?.stop(); turn.current += 1; reject(); } };

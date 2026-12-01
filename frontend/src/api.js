@@ -522,6 +522,16 @@ export const api = {
   voiceSaveSettings: (values) => request("/api/voice/settings", { method: "PUT", body: values }),
   // a voice session in a New Chat conversation ended (VOICE_V2 stage 5): {voice} = the chat's voice summary
   voiceRecordSession: (body) => request("/api/voice/sessions", { body }),
+  // the voice audit (VOICE_V2 stage 6): "session_start", "session_end" (seconds), "permission_denied"; never words
+  voiceEvent: (kind, seconds = null, detail = "") => request("/api/voice/events", { body: { kind, seconds, detail } }),
+  // Admin > AI Intelligence > Voice (app/api/voice_admin.py)
+  voiceAdminSettings: () => request("/api/voice-admin/settings"),
+  voiceAdminSaveSettings: (values) => request("/api/voice-admin/settings", { method: "PUT", body: values }),
+  voiceAdminResetSettings: () => request("/api/voice-admin/settings", { method: "DELETE" }),
+  voiceAdminProviders: (hours = 24) => request(`/api/voice-admin/providers?hours=${hours}`),
+  voiceAdminUsage: (hours = 24) => request(`/api/voice-admin/usage?hours=${hours}`),
+  voiceAdminAudit: (kind = "", limit = 200) =>
+    request(`/api/voice-admin/audit?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`),
   // language (MULTILINGUAL): the chat's language ("hi", "hi-latn", "mr", "mr-latn"; null = English)
   voiceTranscribe: (blob, seconds, language = null) => {
     const fd = new FormData();

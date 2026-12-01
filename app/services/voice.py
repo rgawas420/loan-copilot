@@ -21,6 +21,7 @@ import base64
 import json
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -67,7 +68,19 @@ UNAVAILABLE = "Voice is not available right now. Type your message instead."
 
 
 # ------------------------------------------------------------------ switch
+def _refresh() -> None:
+    """Admin > AI Intelligence > Voice: the console's values over .env (at most once per few seconds)."""
+    from app.services import voice_admin
+    voice_admin.refresh()
+
+
+def _audit(kind: str, user: Optional[dict] = None, **kw) -> None:
+    from app.services import voice_admin
+    voice_admin.event(kind, (user or {}).get("id"), **kw)
+
+
 def is_on() -> bool:
+    _refresh()
     return (get_settings().voice_assistant or "").strip().lower() == "on"
 
 
@@ -117,7 +130,10 @@ def status(user: dict) -> dict:
             "left_seconds": None if minutes is None else max(0, round(minutes * 60 - used, 1)),
             "in_plan": minutes is None or minutes > 0, "max_seconds": s.voice_max_seconds,
             "tts_max_chars": s.voice_tts_max_chars, "v2": v2_on(),
-            "prefs": _prefs(user["id"]) if v2_on() else None}
+            "prefs": _prefs(user["id"]) if v2_on() else None,
+            # v2 stage 6 (Admin > Voice): the longest session, and whether hands-free may be used at all
+            "max_session_s": int(s.voice_max_session_min) * 60 if v2_on() else 0,
+            "hands_free_allowed": bool(s.voice_hands_free_allowed) if v2_on() else True}
 
 
 def _prefs(user_id: int) -> dict:
@@ -127,7 +143,18 @@ def _prefs(user_id: int) -> dict:
 
 def v2_on() -> bool:
     """Voice v2's screen and controls (VOICE_V2_PLAN.md); off = v1 exactly."""
+    _refresh()
     return get_settings().voice_v2.strip().lower() == "on"
+
+
+def _admit_audited(user: dict, estimate_inr: float) -> usage.Reservation:
+    """admit(), with a refusal by a limit (plan, minutes, seat, allowance, budget) written to the voice audit."""
+    try:
+        return admit(user, estimate_inr)
+    except (VoiceError, usage.QuotaError) as e:
+        if getattr(e, "status", None) == 402:
+            _audit("limit_refused", user, detail=getattr(e, "code", "") or "")
+        raise
 
 
 def admit(user: dict, estimate_inr: float) -> usage.Reservation:
@@ -268,8 +295,9 @@ def transcribe(user: dict, audio: bytes, filename: str, content_type: str, clien
     if len(audio) > s.voice_max_upload_kb * 1024:
         raise VoiceError(413, "voice_too_long", f"That was too long. Speak for up to {s.voice_max_seconds} seconds.")
     seconds = min(max(float(client_seconds or 0), 1.0), float(s.voice_max_seconds))
-    ticket = admit(user, _stt_worst_inr(seconds))
+    ticket = _admit_audited(user, _stt_worst_inr(seconds))
     for provider in _stt_order():
+        t0 = time.monotonic()
         try:                                      # only the provider call: a recording error must not re-bill
             if provider == "groq":
                 text, measured = groq_transcribe(audio, filename, content_type, language)
@@ -277,7 +305,10 @@ def transcribe(user: dict, audio: bytes, filename: str, content_type: str, clien
                 text, measured = sarvam_transcribe(audio, filename, content_type, language), 0.0
         except Exception as e:                    # the next provider, if any; never the audio or the text in logs
             log.warning("Voice: speech to text failed on %s (%s)", provider, type(e).__name__)
+            _audit("provider_error", user, provider=provider, ms=(time.monotonic() - t0) * 1000,
+                   detail=f"speech to text: {type(e).__name__}")
             continue
+        _audit("stt", user, provider=provider, ms=(time.monotonic() - t0) * 1000, seconds=measured or seconds)
         if provider == "groq":
             seconds = min(measured or seconds, float(s.voice_max_seconds))
             _record(ticket, "speech_to_text", "groq", s.voice_stt_model,
@@ -312,11 +343,15 @@ def speak(user: dict, text: str, speaker: Optional[str] = None, language: Option
     choices = speakers()
     speaker = speaker if speaker in choices else (choices[0] if choices else "priya")
     cost_inr = len(text) / 10_000 * s.voice_sarvam_tts_inr_per_10k_chars
-    ticket = admit(user, cost_inr)
+    ticket = _admit_audited(user, cost_inr)
+    t0 = time.monotonic()
     try:
         audio = sarvam_speak(text, speaker, language)
     except Exception as e:
         log.warning("Voice: text to speech failed on sarvam (%s)", type(e).__name__)
+        _audit("provider_error", user, provider="sarvam", ms=(time.monotonic() - t0) * 1000,
+               detail=f"text to speech: {type(e).__name__}")
         raise _browser_voice()
+    _audit("tts", user, provider="sarvam", ms=(time.monotonic() - t0) * 1000)
     _record(ticket, "text_to_speech", "sarvam", s.voice_tts_model, cost_inr / _fx(), len(text), TTS_UNIT)
     return audio

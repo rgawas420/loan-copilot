@@ -191,6 +191,10 @@ class Settings(BaseSettings):
     voice_tts_speakers: str = "priya,rahul"              # offered to partners; the first is the default
     sarvam_api_key: str = ""
     voice_max_seconds: int = 60                          # longest single utterance accepted
+    # VOICE_V2 stage 6 (Admin > AI Intelligence > Voice): also changeable in the console
+    voice_max_session_min: int = 30                      # a voice session ends itself after this long (0 = no limit)
+    voice_default_hands_free: bool = True                # a partner who has not chosen starts hands-free (else hold)
+    voice_hands_free_allowed: bool = True                # off: hold-to-talk only (noisy branches, shared rooms)
     voice_max_upload_kb: int = 2048
     voice_tts_max_chars: int = 2500                      # Sarvam's limit per request
     # Prices (confirm on the providers' pages): what each call is charged at in the ledger and the AI budget

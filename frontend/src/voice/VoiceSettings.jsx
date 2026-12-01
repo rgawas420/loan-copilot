@@ -100,7 +100,7 @@ export default function VoiceSettings({ voice, onClose }) {
 
       <section>
         <h3>{tr("Conversation")}</h3>
-        {SWITCHES.map(([k, label, hint]) => (
+        {SWITCHES.filter(([k]) => k !== "hands_free" || voice.handsFreeAllowed !== false).map(([k, label, hint]) => (
           <label key={k} className="vs-check">
             <input type="checkbox" checked={!!prefs[k]} onChange={(e) => save({ [k]: e.target.checked })} />
             <span>{tr(label)}{hint && <small className="muted">{tr(hint)}</small>}</span>

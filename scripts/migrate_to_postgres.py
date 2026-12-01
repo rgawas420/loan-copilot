@@ -51,6 +51,8 @@ def create_main_schema(url: str):
     voice_prefs.init_db()                        # each account's voice settings
     from app.services import voice_history
     voice_history.init_db()                      # which chats were held by voice
+    from app.services import voice_admin
+    voice_admin.init_db()                        # Admin > Voice settings and the voice audit
 
 
 def create_doc_chat_schema(url: str):
