@@ -216,12 +216,12 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     setState(!live.current.on ? "off" : then);
   }, []);
 
-  const speakFrom = useCallback(async (md, start) => {
+  const speakFrom = useCallback(async (md, start, summarise = false) => {
     const t = turn.current;
     const id = ids.current.now();
     let part = null;
     for (let tries = 0; !part && tries < 2; tries += 1) {
-      try { part = await api.voiceSpeech(md, start, 20, lang.current); } catch (err) {
+      try { part = await api.voiceSpeech(md, start, 20, lang.current, summarise); } catch (err) {
         if (err.status !== 429 || tries) break;        // too many requests a minute: once more after a pause
         await new Promise((r) => { setTimeout(r, 2000); });
       }
@@ -229,7 +229,8 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     // the partner started talking meanwhile, or voice ended (and maybe started again): this answer is not said
     if (t !== turn.current || !ids.current.sameSession(id)) return;
     if (!part) { await sayText(phrase("onScreen", lang.current)); return; }   // never silent: the answer itself is on screen
-    more.current = part.more ? { md, next: part.next } : null;
+    // v2 stage 4: after a spoken summary, "yes" or "more" says the whole answer from its start
+    more.current = part.more ? { md, next: part.next, summary: !!part.summary } : null;
     await sayText(part.text);
   }, [sayText]);
 
@@ -265,7 +266,7 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
     const fresh = msgs.slice(spokenUpTo.current);
     spokenUpTo.current = msgs.length;
     const md = fresh.map((m) => spokenOf(m, q, lang.current)).filter(Boolean).join("\n\n");
-    if (md) speakFrom(md, 0);
+    if (md) speakFrom(md, 0, v2Ref.current);
     else setState((st) => (st === "thinking" ? "listening" : st));   // e.g. a stopped answer while the partner talks
   }, [speakFrom, acknowledge]);
 
@@ -397,6 +398,9 @@ export function useVoice({ convKey, langKey, messages, busy, send, stop, choose,
           const v = last.confirm.value;
           queue(({ confirmAnswer: c }) => c(v));
           return;
+        }
+        if (more.current?.summary) {                   // "Shall I go through it?" - yes
+          const m = more.current; more.current = null; await speakFrom(m.md, m.next); return;
         }
       }
       if (FIND.test(text) && live.current.canFind) {

@@ -131,7 +131,23 @@ Plan as written:
 - Optional neural VAD (D5).
 - **Tests:** stale-chunk test, cancel during stream, reconnect, device change, no mic left open after end.
 
-### Stage 4: spoken summaries for long answers
+### Stage 4: spoken summaries for long answers — BUILT 2026-12-01 (local only, not deployed)
+Built: `app/rag/speech_text.py` `summary()` and `v2_words()`, `/api/voice/speech` `summary` (VOICE_V2 only),
+`useVoice.js` (summary first; "yes" or "more" then reads the whole answer), 10 catalogue sentences (DRAFT hi / mr).
+- A bank comparison, a customer profile report or a CE credit report that would not fit in one 20 s part is first
+  said as: its own first line (eligibility / verdict), "I compared N lenders", the top lender and its fit, the next
+  two, how many details are still needed and the first one, every red flag / unverified line, "Shall I go through
+  it? Say yes, or more.", and the disclaimer. Built only from the answer's text (no model): every figure in it is one
+  the answer states. Never the profile table, bankers, phone numbers, UM codes or sources.
+- FOIR, LTV and ABB said in full the first time in the answer (not again in a later part, not when the answer
+  spells it out); "82/100" as "82 out of 100", "8.5-9.2" as "8.5 to 9.2"; Hindi and Marathi word order
+  ("100 में से 82", "100 पैकी 82", "8.5 से 9.2", "8.5 ते 9.2").
+- Also fixed for v1 (whole-answer reading): the disclaimer below the bankers table was dropped, and a profile table
+  under a bold "**Customer Profile**" label (not a heading) had its rows read out.
+- Tests: `tests/test_voice_v2_summary.py` (6 answer types: summary figures only from the answer, nothing private,
+  Hindi / Marathi, terms, the endpoint with VOICE_V2 on and off), e2e "summary, then yes reads it all".
+
+Plan as written:
 - Bank comparison, profile and report answers: a short spoken summary ("I found three lenders. The first is the
   strongest policy match. The comparison is on screen. Shall I explain the differences?"), with the full answer
   on screen. Figures in the summary come only from the checked answer.

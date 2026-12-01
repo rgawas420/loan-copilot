@@ -160,7 +160,7 @@ def _table_summary(rows: List[str], heading: str) -> str:
 def _sentences(markdown: str) -> List[Tuple[str, bool]]:
     """(sentence, must keep) in order, from a written answer."""
     out: List[Tuple[str, bool]] = []
-    lines, i, heading, skip = (markdown or "").splitlines(), 0, "", False
+    lines, i, heading, skip, label = (markdown or "").splitlines(), 0, "", False, ""
     while i < len(lines):
         line = lines[i].rstrip()
         if line.strip().startswith("```"):                        # code: never spoken
@@ -175,11 +175,15 @@ def _sentences(markdown: str) -> List[Tuple[str, bool]]:
                 block.append(lines[i])
                 i += 1
             if not skip:
-                said = _table_summary(block, heading)
+                # a bold label line right above it names the table too ("**Customer Profile**": never read out)
+                said = _table_summary(block, f"{heading} {label}".strip())
                 if said:
                     out.append((said, bool(_KEEP.search(said))))
+            label = ""
             continue
         i += 1
+        if line.strip():
+            label = line.strip() if re.fullmatch(r"\*\*[^*]{2,60}\*\*:?", line.strip()) else ""
         h = re.match(r"\s*#{1,6}\s+(.*)", line)
         if h:
             heading = _spoken_line(h.group(1))
@@ -207,12 +211,23 @@ def _sentences(markdown: str) -> List[Tuple[str, bool]]:
     return out
 
 
-def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS, lang: Optional[str] = None) -> dict:
+def speech(markdown: str, start: int = 0, seconds: int = DEFAULT_SECONDS, lang: Optional[str] = None,
+           v2: bool = False) -> dict:
     """The part of the answer to say now: {"text", "more", "next", "total"}. start = the "next" of the previous part
     (0 for the first). The first part also says every must-keep sentence the cut left out, and the disclaimer once
-    when the answer carries it; later parts do not repeat them."""
+    when the answer carries it; later parts do not repeat them. v2 (VOICE_V2 stage 4): FOIR, LTV and ABB said in full
+    the first time they come up, "82/100" as "82 out of 100", "8.5-9.2" as "8.5 to 9.2"."""
+    out = _speech(markdown, start, seconds, lang)
+    if v2:
+        said_before = " ".join(s for s, _ in _sentences(markdown)[:max(0, int(start))])
+        out["text"] = v2_words(out["text"], lang, said_before)
+    return out
+
+
+def _speech(markdown: str, start: int, seconds: int, lang: Optional[str]) -> dict:
     items = _sentences(markdown)
-    has_disclaimer = any(_DISCLAIMER.search(s) for s, _ in items)
+    # anywhere in the answer, also below a section that is not read out (the bankers table)
+    has_disclaimer = bool(_DISCLAIMER.search(markdown or ""))
     items = [(s, k) for s, k in items if not _DISCLAIMER.search(s)]            # said once, at the end
     budget = max(1, int(seconds)) * CHARS_PER_SECOND
     start = max(0, min(int(start), len(items)))
@@ -257,6 +272,172 @@ def spoken_in(text: str, lang: Optional[str]) -> str:
     for en, word in _SPOKEN_WORDS.get(lang, []):
         out = re.sub(rf"(?<![A-Za-z]){re.escape(en)}(?![A-Za-z])", word, out)
     return out
+
+
+# ------------------------------------------------------------------ VOICE_V2 stage 4: terms and number wording
+# The first FOIR, LTV and ABB of an answer said in full, in the chat's language (DRAFT wording, reviewed with the
+# catalogue). Skipped when the answer has already spelled it out.
+_TERMS = {
+    "FOIR": {None: "fixed obligations to income ratio", "hi": "आय पर तय किस्तों का अनुपात",
+             "hi-latn": "income par fixed kiston ka anupaat", "mr": "उत्पन्नावरील निश्चित हप्त्यांचे प्रमाण",
+             "mr-latn": "utpannavaril nishchit hapte yanche praman"},
+    "LTV": {None: "loan to value", "hi": "प्रॉपर्टी की कीमत पर लोन का अनुपात",
+            "hi-latn": "property ki keemat par loan ka anupaat", "mr": "मालमत्तेच्या किमतीवर कर्जाचे प्रमाण",
+            "mr-latn": "malmattechya kimtivar karjache praman"},
+    "ABB": {None: "average bank balance", "hi": "औसत बैंक बैलेंस", "hi-latn": "average bank balance",
+            "mr": "सरासरी बँक बॅलन्स", "mr-latn": "sarasari bank balance"},
+}
+_SPELLED = {"FOIR": re.compile(r"fixed obligations?\s+to\s+income", re.I), "LTV": re.compile(r"loan[\s-]+to[\s-]+value", re.I),
+            "ABB": re.compile(r"average (daily )?bank balance", re.I)}
+# "a out of b" and "a to b" as each language orders them
+_OUT_OF = {None: r"\1 out of \2", "hi": r"\2 में से \1", "hi-latn": r"\2 mein se \1", "mr": r"\2 पैकी \1",
+           "mr-latn": r"\2 paiki \1"}
+_TO = {None: "to", "hi": "से", "hi-latn": "se", "mr": "ते", "mr-latn": "te"}
+
+
+def v2_words(text: str, lang: Optional[str] = None, said_before: str = "") -> str:
+    """Spoken text made easier to follow: a score "82/100" as "82 out of 100", a range "8.5-9.2 percent" as "8.5 to
+    9.2 percent", and FOIR / LTV / ABB in full the first time (not when said_before, the parts already said, has it)."""
+    lang = lang if lang in _OUT_OF else None
+    text = re.sub(r"(?<![\d/])(\d+(?:\.\d+)?)\s?/\s?(100|10|5)\b(?!/)", _OUT_OF[lang], text)
+    text = re.sub(r"(?<![\d.,-])(\d+(?:\.\d+)?)\s?[-–]\s?(\d+(?:\.\d+)?)(?![\d,-])", rf"\1 {_TO[lang]} \2", text)
+    for term, words in _TERMS.items():
+        rx = re.compile(rf"\b{term}\b")
+        if rx.search(said_before) or _SPELLED[term].search(text) or words[lang] in text:
+            continue
+        text = rx.sub(f"{words[lang]}, {term}", text, count=1)
+    return text
+
+
+# ------------------------------------------------------------------ VOICE_V2 stage 4: spoken summaries
+# A long structured answer (a bank comparison, a customer profile / eligibility report, a CE credit report) is first
+# said as a short summary, built only from the answer's own text: its first line, the lenders in their order with
+# the fit the table shows, how many details are still needed, and every must-keep sentence (red flags, unverified,
+# the disclaimer). Never a profile table, never a banker, number or address. "Yes" or "more" then says the answer
+# section by section as before.
+SUMMARY_ASK = "The full answer is on screen. Shall I go through it? Say yes, or more."
+_REPORT = re.compile(r"case summary|eligibility calculation|financial eligibility|suitable lenders|documents required|"
+                     r"missing information|details needed|credit assessment|credit recommendation|eligibility report|"
+                     r"what decides this case|expected turnaround", re.I)
+_MISSING = re.compile(r"missing information|details needed", re.I)
+_LENDERS = re.compile(r"suitable lenders|lenders?\b", re.I)
+_LABEL_LINE = re.compile(r"^(customer profile|lender comparison|why and what to clear|my placement suggestion|"
+                         r"also check)\s*:?$", re.I)
+
+
+def _plain(cell: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[*_`]+|\[(?:S|s)?\d+\]", "", cell or "")).strip()
+
+
+def _outline(markdown: str) -> List[dict]:
+    """The answer as blocks: {"heading", "kind": "text" | "bullet" | "table", "value"} (table: list of cell rows)."""
+    from app.rag.localise import to_english
+    out, heading, lines, i = [], "", (markdown or "").splitlines(), 0
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if line.lstrip().startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                if not re.fullmatch(r"\|?[\s:|-]+\|?", lines[i].strip()):
+                    rows.append(_cells(lines[i]))
+                i += 1
+            if rows:
+                out.append({"heading": heading, "kind": "table", "value": rows})
+            continue
+        i += 1
+        h = re.match(r"\s*#{1,6}\s+(.*)", line)
+        if h:
+            heading = to_english(_plain(h.group(1)))
+            continue
+        if not line.strip() or re.fullmatch(r"\s*([-*_]\s*){3,}", line):
+            continue
+        b = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.*)", line)
+        out.append({"heading": heading, "kind": "bullet" if b else "text", "value": (b.group(1) if b else line).lstrip("> ")})
+    return out
+
+
+_AND = {None: "and", "hi": "और", "hi-latn": "aur", "mr": "आणि", "mr-latn": "ani"}
+
+
+def _names(names: List[str], lang: Optional[str] = None) -> str:
+    return f", ".join(names[:-1]) + f" {_AND.get(lang, 'and')} " + names[-1] if len(names) > 1 else names[0]
+
+
+def _comparison(blocks: List[dict]) -> Optional[List[Tuple[str, str]]]:
+    """(lender, fit) rows of the Bank Fit comparison table, in its order."""
+    for b in blocks:
+        if b["kind"] != "table":
+            continue
+        head = [h.lower() for h in b["value"][0]]
+        lc = next((k for k, h in enumerate(head) if "lender" in h), None)
+        fc = next((k for k, h in enumerate(head) if h == "fit" or "fit" in h.split()), None)
+        if lc is not None and fc is not None:
+            rows = [(_plain(r[lc]), _plain(r[fc])) for r in b["value"][1:] if len(r) > max(lc, fc) and _plain(r[lc])]
+            if rows:
+                return rows
+    return None
+
+
+def _lender_names(blocks: List[dict]) -> List[str]:
+    """The lenders of the answer's lenders section (its table's lender column, else its bold-led bullets)."""
+    for b in blocks:
+        if b["kind"] == "table" and _LENDERS.search(b["heading"] or "") and not _SCREEN_ONLY.search(b["heading"] or ""):
+            head = [h.lower() for h in b["value"][0]]
+            lc = next((k for k, h in enumerate(head) if "lender" in h), None)
+            if lc is not None:
+                names = [_plain(r[lc]) for r in b["value"][1:] if len(r) > lc and _plain(r[lc])]
+                if names:
+                    return names
+    return []
+
+
+def summary(markdown: str, lang: Optional[str] = None, v2: bool = True) -> Optional[dict]:
+    """The spoken summary of a long structured answer ({"text", "more": True, "next": 0, "summary": True}), or None
+    when the answer is short (said whole anyway) or not one of these answers (said as before)."""
+    blocks = _outline(markdown)
+    heads = {b["heading"].lower() for b in blocks if b["heading"]}
+    comp = _comparison(blocks)
+    report = sum(1 for h in heads if _REPORT.search(h)) >= 3
+    if not (comp or report) or not _speech(markdown, 0, DEFAULT_SECONDS, None)["more"]:
+        return None
+    said: List[str] = []
+    if report:                                         # the answer's own first line: the result, the verdict
+        for b in blocks:                               # a text line, or item 1 of the case summary's numbered list
+            lead_item = b["kind"] == "bullet" and re.search(r"case summary|eligibility report", b["heading"] or "", re.I)
+            if (b["kind"] != "text" and not lead_item) or _SCREEN_ONLY.search(b["heading"] or ""):
+                continue
+            text = _spoken_line(b["value"])
+            if text and not _LABEL_LINE.match(text.strip(" *")):
+                first = re.split(r"(?<=[.!?])\s+", text)[0].strip()
+                said.append(first if first[-1:] in ".!?" else first + ".")
+                break
+    if comp:
+        top, rest = comp[0], comp[1:3]
+        said.append(f"I compared {len(comp)} lenders." if len(comp) > 1 else "I compared one lender.")
+        said.append(f"{top[0]} is the strongest fit: {_spoken_line(top[1])}.")
+        if rest:
+            said.append(f"Next best: {_names([f'{l}: {_spoken_line(f)}' for l, f in rest], lang)}.")
+        said.append("The comparison is on screen.")
+    else:
+        names = _lender_names(blocks)
+        if names:
+            shown = names[:3] + ([f"{len(names) - 3} more"] if len(names) > 3 else [])
+            said.append(f"Suitable lenders: {_names(shown, lang)}.")
+    missing = [b for b in blocks if b["kind"] == "bullet" and _MISSING.search(b["heading"] or "")]
+    if missing:
+        first = _spoken_line(missing[0]["value"]).split(":")[0].strip(" .")
+        if first and not _PRIVATE.search(first):
+            said.append(f"{len(missing)} details are still needed. The first: {first}." if len(missing) > 1
+                        else f"One detail is still needed: {first}.")
+    items = _sentences(markdown)
+    said += [s for s, keep in items if keep and not _DISCLAIMER.search(s)]
+    said.append(SUMMARY_ASK)
+    if _DISCLAIMER.search(markdown or ""):
+        said.append(DISCLAIMER)
+    text = " ".join(spoken_in(s, lang) for s in dict.fromkeys(said))   # sentence by sentence: templates stay whole
+    if v2:
+        text = v2_words(text, lang)
+    return {"text": text, "more": True, "next": 0, "total": len(items), "summary": True}
 
 
 # ------------------------------------------------------------------ what the partner said

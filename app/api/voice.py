@@ -92,13 +92,21 @@ class SpeechIn(BaseModel):
     start: int = Field(default=0, ge=0, le=10_000)           # "next" of the part said before; 0 = the first part
     seconds: int = Field(default=20, ge=5, le=120)
     language: Optional[str] = Field(default=None, max_length=10)   # the chat's (MULTILINGUAL)
+    summary: bool = False      # VOICE_V2 stage 4: a long structured answer is first said as a short summary
 
 
 @router.post("/speech", dependencies=[Depends(rate_limited)])
 def speech(body: SpeechIn, user=Depends(voice_user)):
-    """The part of a written answer to say now (app/rag/speech_text.py). Plain code: no model, no cost."""
-    from app.rag.speech_text import speech as spoken
-    return spoken(body.text, body.start, body.seconds, _language(user, body.language))
+    """The part of a written answer to say now (app/rag/speech_text.py). Plain code: no model, no cost. With VOICE_V2
+    on: a long structured answer's first part is its spoken summary ("summary": true; then start 0 says it in full),
+    and terms and numbers are worded for listening."""
+    from app.rag.speech_text import speech as spoken, summary
+    lang, v2 = _language(user, body.language), voice.v2_on()
+    if v2 and body.summary and body.start == 0:
+        s = summary(body.text, lang)
+        if s:
+            return s
+    return spoken(body.text, body.start, body.seconds, lang, v2=v2)
 
 
 class ReadbackIn(BaseModel):

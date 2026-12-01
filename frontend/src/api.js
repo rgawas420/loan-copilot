@@ -528,8 +528,9 @@ export const api = {
     if (language) fd.append("language", language);
     return request("/api/voice/transcribe", { body: fd });
   },
-  voiceSpeech: (text, start = 0, seconds = 20, language = null) =>
-    request("/api/voice/speech", { body: { text, start, seconds, language } }),
+  // summary (VOICE_V2 stage 4): a long structured answer's first part is its spoken summary ("summary": true back)
+  voiceSpeech: (text, start = 0, seconds = 20, language = null, summary = false) =>
+    request("/api/voice/speech", { body: { text, start, seconds, language, summary } }),
   voiceReadback: (text, question, loanType, language = null) =>
     request("/api/voice/readback", { body: { text, question, loan_type: loanType || null, language } }),
   // the account's language preference and, with conversation_id, the chat's language (app/api/multilingual.py)

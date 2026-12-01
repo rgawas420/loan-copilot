@@ -788,6 +788,86 @@
    "status": "draft"
   },
   {
+   "en": "I compared {n} lenders.",
+   "hi": "मैंने {n} लेंडर्स की तुलना की।",
+   "hi-latn": "Maine {n} lenders ki tulna ki.",
+   "mr": "मी {n} लेंडर्सची तुलना केली.",
+   "mr-latn": "Mi {n} lenders chi tulna keli.",
+   "status": "draft"
+  },
+  {
+   "en": "I compared one lender.",
+   "hi": "मैंने एक लेंडर देखा।",
+   "hi-latn": "Maine ek lender dekha.",
+   "mr": "मी एक लेंडर तपासला.",
+   "mr-latn": "Mi ek lender tapasla.",
+   "status": "draft"
+  },
+  {
+   "en": "{lender} is the strongest fit: {fit}.",
+   "hi": "सबसे अच्छा मेल {lender} है: {fit}।",
+   "hi-latn": "Sabse achha match {lender} hai: {fit}.",
+   "mr": "सर्वात योग्य {lender} आहे: {fit}.",
+   "mr-latn": "Sarvat yogya {lender} aahe: {fit}.",
+   "status": "draft"
+  },
+  {
+   "en": "Next best: {rest}.",
+   "hi": "उसके बाद: {rest}।",
+   "hi-latn": "Uske baad: {rest}.",
+   "mr": "त्यानंतर: {rest}.",
+   "mr-latn": "Tyanantar: {rest}.",
+   "status": "draft"
+  },
+  {
+   "en": "The comparison is on screen.",
+   "hi": "पूरी तुलना स्क्रीन पर है।",
+   "hi-latn": "Poori tulna screen par hai.",
+   "mr": "पूर्ण तुलना स्क्रीनवर आहे.",
+   "mr-latn": "Purna tulna screen var aahe.",
+   "status": "draft"
+  },
+  {
+   "en": "Suitable lenders: {names}.",
+   "hi": "उपयुक्त लेंडर्स: {names}।",
+   "hi-latn": "Suitable lenders: {names}.",
+   "mr": "योग्य लेंडर्स: {names}.",
+   "mr-latn": "Yogya lenders: {names}.",
+   "status": "draft"
+  },
+  {
+   "en": "{n} details are still needed. The first: {item}.",
+   "hi": "अभी {n} जानकारियाँ चाहिए। पहली: {item}।",
+   "hi-latn": "Abhi {n} details chahiye. Pehli: {item}.",
+   "mr": "अजून {n} माहिती हव्या आहेत. पहिली: {item}.",
+   "mr-latn": "Ajun {n} mahiti havya aahet. Pahili: {item}.",
+   "status": "draft"
+  },
+  {
+   "en": "One detail is still needed: {item}.",
+   "hi": "अभी एक जानकारी चाहिए: {item}।",
+   "hi-latn": "Abhi ek detail chahiye: {item}.",
+   "mr": "अजून एक माहिती हवी आहे: {item}.",
+   "mr-latn": "Ajun ek mahiti havi aahe: {item}.",
+   "status": "draft"
+  },
+  {
+   "en": "{n} more",
+   "hi": "{n} और",
+   "hi-latn": "{n} aur",
+   "mr": "आणखी {n}",
+   "mr-latn": "aankhi {n}",
+   "status": "draft"
+  },
+  {
+   "en": "The full answer is on screen. Shall I go through it? Say yes, or more.",
+   "hi": "पूरा जवाब स्क्रीन पर है। क्या मैं विस्तार से बताऊँ? हाँ बोलिए, या 'और'।",
+   "hi-latn": "Poora jawab screen par hai. Kya main vistaar se bataun? Haan boliye, ya 'aur'.",
+   "mr": "पूर्ण उत्तर स्क्रीनवर आहे. सविस्तर सांगू का? हो म्हणा, किंवा 'अजून'.",
+   "mr-latn": "Purna uttar screen var aahe. Savistar sangu ka? Ho mhana, kinva 'ajun'.",
+   "status": "draft"
+  },
+  {
    "en": "REPORT STATUS:",
    "hi": "रिपोर्ट की स्थिति:",
    "hi-latn": "Report status:",

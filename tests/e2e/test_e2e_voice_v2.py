@@ -307,6 +307,26 @@ def test_hidden_tab_unplugged_microphone_and_end_leave_nothing_open(v2_env, v2_p
     assert page.evaluate(LIVE_TRACKS) == 0
 
 
+def test_a_long_comparison_is_summarised_and_yes_goes_through_it(v2_env, v2_page):
+    """Stage 4: a long structured answer is first said as a short summary; "yes" (said over it) reads it in full."""
+    from tests.test_voice_v2_summary import ANSWERS
+    v2_env.fake.answer = ANSWERS["home loan comparison"][0]
+    v2_env.fake.transcripts = [Q1, "yes"]
+    page = v2_page([(4.0, 5.6), (24.0, 25.0)], total=120)
+    page.get_by_role("button", name="Talk to 9paisa").click()
+    screen = _screen(page)
+    said = screen.locator(".voice-transcript .vt-ai")
+    expect(said.first).to_contain_text("I compared 4 lenders.", timeout=60_000)
+    expect(said.first).to_contain_text("HDFC Bank is the strongest fit: Eligible, 82 out of 100.")
+    expect(said.first).to_contain_text("Shall I go through it?")
+    expect(said.first).not_to_contain_text("9822012345")
+    expect(screen.locator(".voice-transcript .vt-you:not(.partial)").nth(1).locator("span")).to_have_text(
+        "yes", timeout=40_000)
+    expect(said.nth(1)).to_contain_text("Case summary.", timeout=30_000)       # the full answer, from its start
+    expect(said.nth(1)).to_contain_text("fixed obligations to income ratio, FOIR")
+    expect(page.locator(".msg.user")).to_have_count(1)                         # "yes" was not sent as a question
+
+
 def test_talking_over_an_answer_shows_the_interruption(v2_env, v2_page):
     v2_env.fake.transcripts = [Q1, Q2]
     v2_env.fake.word_delay = 0.5                                            # the second burst lands mid-answer
