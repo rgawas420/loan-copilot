@@ -211,8 +211,11 @@ def option_english(value: str, options: Optional[List[str]] = None) -> Optional[
             if _key(t) == _key(value or "") and en not in found:
                 found.append(en)
     if options is not None:
-        flat = {o.lower().replace("-", " ") for o in options}
-        found = [f for f in found if f.lower().replace("-", " ") in flat]
+        # the offered option's own spelling: catalogue entries that differ only in capitals ("New car purchase" from
+        # the car intake, "New Car Purchase" from the 9PAISA templates) are one option, not two
+        flat = {o.lower().replace("-", " "): o for o in options}
+        found = list(dict.fromkeys(flat[f.lower().replace("-", " ")] for f in found
+                                   if f.lower().replace("-", " ") in flat))
     return found[0] if len(found) == 1 else None
 
 

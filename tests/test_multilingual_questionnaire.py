@@ -131,7 +131,10 @@ def test_the_catalogue_lines_keep_placeholders_digits_and_script():
                 continue
             assert set(re.findall(r"\{\w+\}", t)) == names, (lang, e["en"])
             if lang.endswith("-latn"):
-                assert not re.search(r"[ऀ-ॿ]", t) and t.isascii() or "₹" in t or "·" in t, (lang, t)
+                # Latin script: no Devanagari, and nothing non-ASCII but ₹, · or punctuation the English line has too
+                # (the 9PAISA template headings use an en dash: "ABB – Last 6 Months")
+                odd = {ch for ch in t if not ch.isascii() and ch not in "₹·" and ch not in e["en"]}
+                assert not re.search(r"[ऀ-ॿ]", t) and not odd, (lang, t, odd)
             else:
                 assert not re.search(r"्(?=[\s.,;:!?)\"'।]|$)|य़", t), (lang, t)
 
