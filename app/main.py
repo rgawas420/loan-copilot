@@ -160,6 +160,8 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="9paisa Loan Copilot", lifespan=lifespan)
+from app.core.csrf import OriginCheck  # noqa: E402
+app.add_middleware(OriginCheck)          # cross-site API writes are refused (AUTH_ROLES_AUDIT.md stage 3)
 
 
 @app.exception_handler(spend.SpendCapReached)
