@@ -433,16 +433,28 @@ def _active():
         return None
 
 
+def _doc_type(meta: dict, authority: dict) -> str:
+    """A knowledge-base passage's document type: the admin-set one (kb_versions), else from its file name."""
+    a = authority.get(meta.get("source") or "") or {}
+    return a.get("doc_type") or a.get("category") or entities.infer_doc_type(str(meta.get("source") or ""))
+
+
 def apply_filters(plan: Plan, cands: Dict[str, Candidate], bank_filter: bool = True) -> dict:
     """Drop inactive versions, other loan types and other banks' documents; mark bank / product matches.
     Returns a summary of what the filters did (for the trace)."""
+    from app.core import permissions
+    from app.rag import metering
     from app.services.knowledge_base import CORPUS
     active = _active()
     summary = {"status": "ACTIVE versions only", "banks": plan.banks, "products": plan.products,
                "bank_filter": bank_filter and bool(plan.banks), "loan_type": plan.loan_type, "dropped": {}}
+    # A customer's (User's) request: partners' working documents (payouts, codes, contact lists) are never evidence.
+    internal = None if metering.shows("partner_documents") else _authority()
     for c in cands.values():
         m, text = c.doc.metadata, c.doc.page_content
-        if m.get("corpus") == CORPUS:
+        if internal is not None and m.get("corpus") == CORPUS and _doc_type(m, internal) in permissions.PARTNER_DOC_TYPES:
+            c.dropped = "partner-only document"
+        elif m.get("corpus") == CORPUS:
             if m.get("status") and m["status"] != "ACTIVE":
                 c.dropped = f"{m['status'].lower()} version"
             elif active is not None and m.get("sha") and active.get(m.get("source")) not in (None, m["sha"]):

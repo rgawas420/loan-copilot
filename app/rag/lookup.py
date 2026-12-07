@@ -267,7 +267,12 @@ ROWS_PER_BANK = 4                  # several banks in one question: rows shown f
 def find(question: str, banks: List[str], products: List[str]) -> Optional[Lookup]:
     """The rows that answer the question, or None when it does not ask for rows or nothing matches. A code / payout
     question naming several banks ("LAP codes for Kotak, Saraswat, ...") is looked up bank by bank: in one search
-    the first file with any match (a sheet that names one of them) would answer for all of them."""
+    the first file with any match (a sheet that names one of them) would answer for all of them.
+
+    A customer's (User's) request gets no rows: these sheets are partners' working documents (app/core/permissions.py)."""
+    from app.rag import metering
+    if not metering.shows("partner_documents"):
+        return None
     others = _unlisted_names(question, banks)
     if len(banks) + len(others) > 1 and _wanted_types(question):
         return _find_each(question, banks, products, others)

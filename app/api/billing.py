@@ -8,7 +8,7 @@ from typing import Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user, current_user
+from app.api.deps import admin_user, current_user, require_feature
 from app.core.config import get_settings
 from app.rag import providers
 from app.rag.llm import model_for
@@ -48,20 +48,20 @@ def usage_current(user=Depends(current_user)):
 
 @router.get("/usage/history", dependencies=[Depends(billing_on)])
 def usage_history(limit: int = 50, offset: int = 0, date_from: Optional[str] = None, date_to: Optional[str] = None,
-                  model: Optional[str] = None, conversation_id: Optional[str] = None, user=Depends(current_user)):
+                  model: Optional[str] = None, conversation_id: Optional[str] = None, user=Depends(require_feature("billing"))):
     return usage.history(user["id"], limit=limit, offset=offset, date_from=date_from, date_to=date_to, model=model,
                          conversation_id=conversation_id)
 
 
 @router.get("/usage/daily", dependencies=[Depends(billing_on)])
-def usage_daily(range: Range = "7d", user=Depends(current_user)):
+def usage_daily(range: Range = "7d", user=Depends(require_feature("billing"))):
     if usage.is_ai_mode(user["id"]):            # a % of the seat's allowance per day: no tokens, models or rupees
         return usage.seat_daily(user["id"], range)
     return usage.daily(user["id"], range)
 
 
 @router.get("/usage/by-model", dependencies=[Depends(billing_on)])
-def usage_by_model(range: Range = "period", user=Depends(current_user)):
+def usage_by_model(range: Range = "period", user=Depends(require_feature("billing"))):
     if usage.is_ai_mode(user["id"]):            # by kind of work (chat, case matching, Document Chat), as a %
         return {"models": [], **usage.seat_by_category(user["id"])}
     return usage.by_model(user["id"], range)
@@ -82,42 +82,42 @@ class OverageIn(BaseModel):
 
 
 @router.get("/team", dependencies=[Depends(billing_on)])
-def team_get(user=Depends(current_user)):
+def team_get(user=Depends(require_feature("team"))):
     return _guard(teams.team_view, user["id"])
 
 
 @router.post("/team/members", dependencies=[Depends(billing_on)])
-def team_add(body: MemberIn, user=Depends(current_user)):
+def team_add(body: MemberIn, user=Depends(require_feature("team"))):
     out = _guard(teams.add_member, user["id"], str(body.email), body.role)
     accounts.log(user["id"], "team_member_added", body.role)
     return out
 
 
 @router.patch("/team/members/{member_id}", dependencies=[Depends(billing_on)])
-def team_role(member_id: int, body: RoleIn, user=Depends(current_user)):
+def team_role(member_id: int, body: RoleIn, user=Depends(require_feature("team"))):
     return _guard(teams.set_role, user["id"], member_id, body.role)
 
 
 @router.delete("/team/members/{member_id}", dependencies=[Depends(billing_on)])
-def team_remove(member_id: int, user=Depends(current_user)):
+def team_remove(member_id: int, user=Depends(require_feature("team"))):
     out = _guard(teams.remove_member, user["id"], member_id)
     accounts.log(user["id"], "team_member_removed")
     return out
 
 
 @router.put("/team/overage", dependencies=[Depends(billing_on)])
-def team_overage(body: OverageIn, user=Depends(current_user)):
+def team_overage(body: OverageIn, user=Depends(require_feature("team"))):
     """The user's own seat agrees (or stops agreeing) to paid usage beyond its allowance."""
     return _guard(teams.set_overage_opt_in, user["id"], body.opt_in)
 
 
 @router.get("/invoices", dependencies=[Depends(billing_on)])
-def invoices_list(user=Depends(current_user)):
+def invoices_list(user=Depends(require_feature("billing"))):
     return {"invoices": invoices.list_for(user["id"])}
 
 
 @router.get("/invoices/{invoice_id}/pdf", dependencies=[Depends(billing_on)])
-def invoice_pdf(invoice_id: int, user=Depends(current_user)):
+def invoice_pdf(invoice_id: int, user=Depends(require_feature("billing"))):
     inv = invoices.get_for(user["id"], invoice_id)
     if inv is None:
         raise HTTPException(404, "Invoice not found.")
@@ -146,58 +146,58 @@ class MockPayIn(BaseModel):
 
 
 @router.get("/plans", dependencies=[Depends(billing_on)])
-def plans_list(_=Depends(current_user)):
+def plans_list(_=Depends(require_feature("billing"))):
     return {"plans": billing.list_plans(), "provider": get_settings().payment_provider}
 
 
 @router.get("/subscription", dependencies=[Depends(billing_on)])
-def subscription_get(user=Depends(current_user)):
+def subscription_get(user=Depends(require_feature("billing"))):
     return billing.get_subscription(user["id"])
 
 
 @router.post("/subscription/checkout", dependencies=[Depends(billing_on)])
-def subscription_checkout(body: PlanChoice, user=Depends(current_user)):
+def subscription_checkout(body: PlanChoice, user=Depends(require_feature("billing"))):
     client = _guard(billing.start_checkout, user, body.plan_id)
     accounts.log(user["id"], "checkout_started", f"plan {body.plan_id}")
     return {"checkout": client}
 
 
 @router.post("/subscription/upgrade", dependencies=[Depends(billing_on)])
-def subscription_upgrade(body: PlanChoice, user=Depends(current_user)):
+def subscription_upgrade(body: PlanChoice, user=Depends(require_feature("billing"))):
     client = _guard(billing.start_checkout, user, body.plan_id, "upgrade")
     accounts.log(user["id"], "checkout_started", f"upgrade to plan {body.plan_id}")
     return {"checkout": client}
 
 
 @router.post("/subscription/trial", dependencies=[Depends(billing_on)])
-def subscription_trial(body: PlanChoice, user=Depends(current_user)):
+def subscription_trial(body: PlanChoice, user=Depends(require_feature("billing"))):
     sub = _guard(billing.start_trial, user, body.plan_id)
     accounts.log(user["id"], "trial_started", sub["plan"]["name"])
     return {"subscription": sub}
 
 
 @router.post("/subscription/verify", dependencies=[Depends(billing_on)])
-def subscription_verify(body: VerifyIn, user=Depends(current_user)):
+def subscription_verify(body: VerifyIn, user=Depends(require_feature("billing"))):
     """The browser's checkout finished: the server confirms the payment with the provider before activating."""
     return _guard(billing.verify_checkout, user, body.checkout_id, body.payload)
 
 
 @router.post("/subscription/downgrade", dependencies=[Depends(billing_on)])
-def subscription_downgrade(body: PlanChoice, user=Depends(current_user)):
+def subscription_downgrade(body: PlanChoice, user=Depends(require_feature("billing"))):
     sub = _guard(billing.downgrade, user, body.plan_id)
     accounts.log(user["id"], "plan_downgrade_scheduled", f"plan {body.plan_id}")
     return {"subscription": sub}
 
 
 @router.post("/subscription/cancel", dependencies=[Depends(billing_on)])
-def subscription_cancel(user=Depends(current_user)):
+def subscription_cancel(user=Depends(require_feature("billing"))):
     sub = _guard(billing.cancel, user)
     accounts.log(user["id"], "subscription_canceled", sub["plan"]["name"])
     return {"subscription": sub}
 
 
 @router.post("/subscription/mock/complete", dependencies=[Depends(billing_on)])
-def subscription_mock_complete(body: MockPayIn, user=Depends(current_user)):
+def subscription_mock_complete(body: MockPayIn, user=Depends(require_feature("billing"))):
     """Development only: finish a test checkout. Sends signed test webhooks through the normal webhook path."""
     if get_settings().app_env == "production":
         raise HTTPException(404, "Not found.")

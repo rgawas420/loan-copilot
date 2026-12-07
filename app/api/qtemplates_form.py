@@ -10,7 +10,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import optional_user
+from app.api.deps import feature_caller
+
+# "Fill the form" is for partners; with ACCOUNT_TYPES=on it also needs a login (app/api/deps.py).
+FORM_CALLER = feature_caller("templates_form")
 
 router = APIRouter(prefix="/api/questionnaire/form")
 MAX_ANSWERS = 300
@@ -98,13 +101,13 @@ def _require_template(case: dict) -> dict:
 
 
 @router.post("")
-def form(body: FormIn, user=Depends(optional_user)):
+def form(body: FormIn, user=Depends(FORM_CALLER)):
     case = _require_template(body.case)
     return {"case": case, "form": _localised(_form(case), _lang(user, body.language))}
 
 
 @router.post("/save")
-def form_save(body: FormSaveIn, user=Depends(optional_user)):
+def form_save(body: FormSaveIn, user=Depends(FORM_CALLER)):
     """Apply the form's answers in template order (an answer can show or hide later questions). Each is validated
     as a chat answer is; a refused one is reported by key and the rest are still saved."""
     from app.rag import questionnaire as qn

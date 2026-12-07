@@ -27,7 +27,10 @@ QUESTIONNAIRE = "questionnaire answer"
 
 
 def is_on() -> bool:
-    return (get_settings().bank_compare or "").strip().lower() == "on" and context.mode() == context.ON
+    """Bank compare is a partner feature: a customer's (User's) request never gets it (app/core/permissions.py)."""
+    from app.rag import metering
+    return ((get_settings().bank_compare or "").strip().lower() == "on" and context.mode() == context.ON
+            and metering.shows("bank_compare"))
 
 
 # ------------------------------------------------------------------ reading details

@@ -123,9 +123,12 @@ def add_member(actor_id: int, email: str, role: str = "member") -> dict:
             raise TeamError("Only the team owner or an admin can add members.", 403)
         if role == "admin" and me["role"] != "owner":
             raise TeamError("Only the team owner can add an admin.", 403)
-        u = c.execute("SELECT id, name, email, active FROM users WHERE lower(email)=?", (email.strip().lower(),)).fetchone()
+        u = c.execute("SELECT * FROM users WHERE lower(email)=?", (email.strip().lower(),)).fetchone()
         if u is None or not u["active"]:
             raise TeamError("No active account with that email. Ask them to sign up first.", 404)
+        from app.core import permissions
+        if not permissions.allowed(dict(u), "team"):      # a borrower's account is never a partner team's seat
+            raise TeamError("That account is a customer (User) account. Only partner accounts can join a team.")
         if u["id"] == actor_id:
             raise TeamError("You are already in this team.")
         theirs = membership(c, u["id"])

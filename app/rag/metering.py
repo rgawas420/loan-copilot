@@ -55,6 +55,27 @@ def current() -> Optional[Meter]:
     return _meter.get()
 
 
+def account_type() -> str:
+    """The account type of the request in context (app/core/permissions.py): what the answer may show, such as
+    RM contacts. Read once per request from its reservation's account; a partner when there is no account
+    (visitors, which ACCOUNT_TYPES=on refuses) or no metered request."""
+    from app.core import permissions
+    m = _meter.get()
+    if m is None or not permissions.enabled():
+        return permissions.PARTNER
+    if not hasattr(m, "_account_type"):
+        uid = getattr(m.reservation, "user_id", None)
+        from app.services import accounts
+        m._account_type = permissions.effective_type(accounts.get_user(uid) if uid else None)
+    return m._account_type
+
+
+def shows(feature: str) -> bool:
+    """The request in context may show this feature's content (e.g. "rm_contacts")."""
+    from app.core import permissions
+    return account_type() in permissions.FEATURES[feature]
+
+
 def credentials():
     """The partner's own-key credentials for the request in context, or None (the app's keys)."""
     return getattr(_meter.get(), "credentials", None)

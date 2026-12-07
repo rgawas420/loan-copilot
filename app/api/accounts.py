@@ -4,18 +4,21 @@ from typing import Any, Dict, Literal, Optional
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from app.api.deps import SESSION_COOKIE, admin_user, current_user
+from app.api.deps import SESSION_COOKIE, admin_user, current_user, require_feature
+from app.core import permissions
 from app.core.config import get_settings
 from app.core.ratelimit import auth_rate_limited
 from app.services import accounts, attachments, source_policy, usage
 
 router = APIRouter(prefix="/api")
+AccountType = Literal["partner", "customer"]       # app/core/permissions.py
 
 
 class RegisterIn(BaseModel):
     email: str = Field(max_length=200)
     name: str = Field(max_length=80)
     password: str = Field(max_length=200)
+    account_type: Optional[AccountType] = None      # chosen at sign-up (partner / customer); None = partner
 
 
 class LoginIn(BaseModel):
@@ -25,6 +28,7 @@ class LoginIn(BaseModel):
 
 class GoogleIn(BaseModel):
     credential: str = Field(min_length=20, max_length=4096)     # the ID token from Google's sign-in button
+    account_type: Optional[AccountType] = None      # used only when this sign-in creates the account
 
 
 class PasswordIn(BaseModel):
@@ -54,6 +58,7 @@ class FeedbackIn(BaseModel):
 
 class UserPatch(BaseModel):
     role: Optional[str] = None
+    account_type: Optional[AccountType] = None
     active: Optional[bool] = None
     password: Optional[str] = Field(default=None, max_length=200)
 
@@ -70,11 +75,11 @@ def register(body: RegisterIn, response: Response):
     if not get_settings().allow_registration:
         raise HTTPException(403, "Sign-up is closed. Ask an administrator for an account.")
     try:
-        user = accounts.register(body.email, body.name, body.password)
+        user = accounts.register(body.email, body.name, body.password, body.account_type)
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
     _set_session(response, user["id"])
-    accounts.log(user["id"], "register", f"role={user['role']}")
+    accounts.log(user["id"], "register", f"role={user['role']}, type={user['account_type']}")
     return {"user": user}
 
 
@@ -98,13 +103,14 @@ def google_login(body: GoogleIn, response: Response):
         raise HTTPException(404, "Google sign-in is not set up.")
     try:
         g = google_auth.verify(body.credential)
-        user, created = accounts.google_login(g.sub, g.email, g.name, get_settings().allow_registration)
+        user, created = accounts.google_login(g.sub, g.email, g.name, get_settings().allow_registration,
+                                              body.account_type)
     except google_auth.GoogleAuthError as e:
         raise HTTPException(401, str(e))
     except accounts.AccountError as e:
         raise HTTPException(403, str(e))
     _set_session(response, user["id"])
-    accounts.log(user["id"], "register" if created else "login", "google" + (f", role={user['role']}" if created else ""))
+    accounts.log(user["id"], "register" if created else "login", "google" + (f", role={user['role']}, type={user['account_type']}" if created else ""))
     return {"user": user, "created": created}
 
 
@@ -122,13 +128,17 @@ def logout(response: Response, um_session: str | None = Cookie(default=None)):
 
 @router.get("/auth/me")
 def me(user=Depends(current_user)):
-    return {"user": user, "allow_registration": get_settings().allow_registration}
+    """The account, and what it may use (app/core/permissions.py): the menus and dashboards are drawn from
+    "features", never from a list of their own."""
+    return {"user": user, "allow_registration": get_settings().allow_registration,
+            "account_types": permissions.enabled(), "features": permissions.features(user)}
 
 
 @router.get("/auth/config")
 def auth_config():
     s = get_settings()
-    return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None}
+    return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None,
+            "account_types": permissions.enabled()}         # sign-up asks partner or customer only when on
 
 
 @router.post("/auth/password")
@@ -215,7 +225,7 @@ def conversation_case_to_sheet(cid: str, case_id: str, body: CaseToSheetIn, user
 
 
 @router.get("/conversations/{cid}/cases/{case_id}/checklist")
-def conversation_case_checklist(cid: str, case_id: str, user=Depends(current_user)):
+def conversation_case_checklist(cid: str, case_id: str, user=Depends(require_feature("checklist"))):
     """The 21-point checklist of a loan case typed in the chat (its details read through the questionnaire's checks,
     as "Copy to case sheet" does, without changing the sheet). Owner only; 404 unless LOAN_CHECKLIST=on."""
     from app.core.config import get_settings
@@ -348,7 +358,7 @@ def admin_users(_=Depends(admin_user)):
 @router.post("/admin/users")
 def admin_create_user(body: RegisterIn, admin=Depends(admin_user)):
     try:
-        user = accounts.register(body.email, body.name, body.password)
+        user = accounts.register(body.email, body.name, body.password, body.account_type)
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
     accounts.log(admin["id"], "admin_created_user", user["email"])
@@ -358,12 +368,12 @@ def admin_create_user(body: RegisterIn, admin=Depends(admin_user)):
 @router.patch("/admin/users/{user_id}")
 def admin_update_user(user_id: int, body: UserPatch, admin=Depends(admin_user)):
     try:
-        user = accounts.update_user(user_id, admin["id"], body.role, body.active, body.password)
+        user = accounts.update_user(user_id, admin["id"], body.role, body.active, body.password, body.account_type)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
-    changes = [f"role={body.role}" if body.role else "", f"active={body.active}" if body.active is not None else "",
+    changes = [f"role={body.role}" if body.role else "", f"type={body.account_type}" if body.account_type else "", f"active={body.active}" if body.active is not None else "",
                "password reset" if body.password else ""]
     accounts.log(admin["id"], "admin_updated_user", f"{user['email']}: {', '.join(c for c in changes if c)}")
     return {"user": user}

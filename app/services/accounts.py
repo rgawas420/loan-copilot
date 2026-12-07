@@ -61,8 +61,11 @@ def init_db():
             c.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
         if "archived" not in cols:
             c.execute("ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-        if "google_sub" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+        user_cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        if "google_sub" not in user_cols:
             c.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")      # Google account id, once linked
+        if "account_type" not in user_cols:     # every account made before the types existed is a partner
+            c.execute(f"ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT '{PARTNER}'")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
         c.commit()
 
@@ -101,10 +104,25 @@ def _check_password(password: str):
 # Accounts made with Google have no password: this marker never verifies (verify_password needs salt$hash).
 NO_PASSWORD = "google$"
 
+# Account types, apart from the staff role above them (role: user / admin / support_manager). A partner is a DSA or
+# channel partner (every account made before the types existed); a customer is a borrower, shown as "User".
+PARTNER, CUSTOMER = "partner", "customer"
+ACCOUNT_TYPES = (PARTNER, CUSTOMER)
+
+
+def account_type(value) -> str:
+    """A valid account type: None means a partner (sign-ups and admin-made accounts that did not choose)."""
+    if value is None:
+        return PARTNER
+    if value not in ACCOUNT_TYPES:
+        raise AccountError("Account type must be partner or customer.")
+    return value
+
 
 def public_user(row) -> dict:
     keys = row.keys()
     return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
+            "account_type": row["account_type"] if "account_type" in keys and row["account_type"] else PARTNER,
             "active": bool(row["active"]), "created": row["created"], "last_login": row["last_login"],
             "google": bool("google_sub" in keys and row["google_sub"]),
             "has_password": row["password_hash"] != NO_PASSWORD}
@@ -118,19 +136,22 @@ def _new_role(c, email: str) -> str:
 
 
 # ------------------------------------------------------------------ users
-def register(email: str, name: str, password: str) -> dict:
+def register(email: str, name: str, password: str, kind: str | None = None) -> dict:
+    """kind: the account type chosen at sign-up (None = partner)."""
     email, name = email.strip().lower(), name.strip()
     if not EMAIL_RE.match(email) or len(email) > 200:
         raise AccountError("Enter a valid email address.")
     if not name or len(name) > 80:
         raise AccountError("Enter your name (up to 80 characters).")
     _check_password(password)
+    kind = account_type(kind)
     with closing(_conn()) as c:
         if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise AccountError("An account with this email already exists. Log in instead.")
         role = _new_role(c, email)
-        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created) VALUES (?,?,?,?,1,?) "
-                        "RETURNING id", (email, name, hash_password(password), role, _now())).fetchone()[0]
+        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type) "
+                        "VALUES (?,?,?,?,1,?,?) RETURNING id",
+                        (email, name, hash_password(password), role, _now(), kind)).fetchone()[0]
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     return public_user(row)
@@ -151,11 +172,13 @@ def authenticate(email: str, password: str) -> dict:
     return public_user(row)
 
 
-def google_login(sub: str, email: str, name: str, allow_new: bool) -> tuple:
+def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None) -> tuple:
     """(user, created) for a verified Google identity (app/services/google_auth.py). The account is found by its
     Google id; else the account with the same (Google-verified) email gets linked to it, keeping its password,
-    chats and role; else, when sign-up is open, a new account without a password is made."""
+    chats, role and account type; else, when sign-up is open, a new account without a password is made, of the
+    type chosen at sign-up (kind; None = partner)."""
     email = email.strip().lower()
+    kind = account_type(kind)
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
         created = False
@@ -170,10 +193,10 @@ def google_login(sub: str, email: str, name: str, allow_new: bool) -> tuple:
             elif not EMAIL_RE.match(email) or len(email) > 200:
                 raise AccountError("This Google account's email address can't be used.")
             else:
-                uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub) "
-                                "VALUES (?,?,?,?,1,?,?) RETURNING id",
+                uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub,"
+                                "account_type) VALUES (?,?,?,?,1,?,?,?) RETURNING id",
                                 (email, (name or email.split("@")[0])[:80], NO_PASSWORD, _new_role(c, email), _now(),
-                                 sub)).fetchone()[0]
+                                 sub, kind)).fetchone()[0]
                 created = True
                 row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
             c.commit()
@@ -215,7 +238,11 @@ def _admin_count(c) -> int:
     return c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0]
 
 
-def update_user(user_id: int, actor_id: int, role=None, active=None, password=None) -> dict:
+def update_user(user_id: int, actor_id: int, role=None, active=None, password=None, kind=None) -> dict:
+    """kind: a new account type (partner / customer); None keeps it. The type is read on every request
+    (session_user), so the change applies from the person's next request without logging them out."""
+    if kind is not None:
+        account_type(kind)
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         if row is None:
@@ -230,6 +257,8 @@ def update_user(user_id: int, actor_id: int, role=None, active=None, password=No
             if role not in ROLES:
                 raise AccountError("Role must be user, admin or support_manager.")
             c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
+        if kind is not None:
+            c.execute("UPDATE users SET account_type=? WHERE id=?", (kind, user_id))
         if active is not None:
             c.execute("UPDATE users SET active=? WHERE id=?", (1 if active else 0, user_id))
             if not active:

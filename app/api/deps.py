@@ -3,6 +3,7 @@ import secrets
 
 from fastapi import Cookie, Depends, Header, HTTPException
 
+from app.core import permissions
 from app.core.config import get_settings
 from app.services import accounts
 from app.services.support import STAFF_ROLES
@@ -18,6 +19,38 @@ def current_user(user=Depends(optional_user)):
     if user is None:
         raise HTTPException(401, "Log in to continue.")
     return user
+
+
+def require_feature(feature: str):
+    """A dependency: the signed-in account may use this feature (app/core/permissions.py), else 403. Returns the
+    user, like current_user. The feature name is checked now, so a typo fails at start-up, not in a request."""
+    if feature not in permissions.FEATURES:
+        raise KeyError(f"Unknown feature: {feature}")
+
+    def check(user=Depends(current_user)):
+        if not permissions.allowed(user, feature):
+            raise HTTPException(403, {"code": "not_for_account", "feature": feature,
+                                      "message": permissions.NOT_FOR_CUSTOMERS})
+        return user
+    return check
+
+
+def feature_caller(feature: str):
+    """For the AI routes that also served visitors (the anonymous daily allowance): with ACCOUNT_TYPES=on a login is
+    required (a visitor has no account type) and the account must be allowed the feature; off, anyone, as before.
+    Returns the user or None."""
+    if feature not in permissions.FEATURES:
+        raise KeyError(f"Unknown feature: {feature}")
+
+    def check(user=Depends(optional_user)):
+        if permissions.enabled():
+            if user is None:
+                raise HTTPException(401, "Log in to continue.")
+            if not permissions.allowed(user, feature):
+                raise HTTPException(403, {"code": "not_for_account", "feature": feature,
+                                          "message": permissions.NOT_FOR_CUSTOMERS})
+        return user
+    return check
 
 
 def admin_user(user=Depends(current_user)):

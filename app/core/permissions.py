@@ -1,0 +1,65 @@
+"""What each account type may use (AUTH_ROLES_AUDIT.md). The one place the server and the menus read it from.
+
+Account types (users.account_type, app/services/accounts.py):
+    partner   a DSA / channel partner: every feature (all accounts made before the types existed)
+    customer  a borrower, shown as "User": their own loan in New Chat, their documents, voice, support
+
+Staff (role admin or support_manager) keep every feature whatever their type. With ACCOUNT_TYPES=off everyone is
+treated as a partner, exactly as before the types existed; the stored type is kept either way.
+"""
+from typing import List, Optional
+
+from app.core.config import get_settings
+
+PARTNER, CUSTOMER = "partner", "customer"
+STAFF_ROLES = ("admin", "support_manager")
+BOTH = frozenset({PARTNER, CUSTOMER})
+PARTNER_ONLY = frozenset({PARTNER})
+
+# feature -> account types that may use it. Every guarded route names one of these (deps.require_feature).
+FEATURES = {
+    "new_chat": BOTH,               # chats, questionnaire, intake, recommendation, KB questions
+    "doc_chat": BOTH,               # Document Chat: their own statements, ITR, salary slips...
+    "case_documents": BOTH,         # uploading a case's KYC and income documents
+    "voice": BOTH,                  # the voice assistant (still only when VOICE_ASSISTANT allows the account)
+    "support": BOTH,                # Help & Support
+    "rm_contacts": PARTNER_ONLY,    # banker / RM names, phones and emails ("Show more bankers")
+    "partner_documents": PARTNER_ONLY,  # knowledge-base payout grids, codes, contact and company lists
+    "bank_compare": PARTNER_ONLY,   # the Bank Fit Score comparison (BANK_COMPARE)
+    "checklist": PARTNER_ONLY,      # the 21-point loan checklist
+    "templates_form": PARTNER_ONLY,  # New Chat "Fill the form" customer templates
+    "billing": PARTNER_ONLY,        # usage history, plans, subscription, invoices
+    "team": PARTNER_ONLY,           # organisation members and seats
+    "byok": PARTNER_ONLY,           # own AI provider keys
+}
+
+# Knowledge-base document types (app/services/kb_versions.DOC_TYPES) that are partners' working material, never
+# shown to a customer: retrieval drops them and the table lookup is not used ("partner_documents").
+PARTNER_DOC_TYPES = frozenset({"Payout", "Codes", "Contacts", "Company list"})
+
+# What a customer is told when they reach a partner-only feature.
+NOT_FOR_CUSTOMERS = "This is available to 9paisa partner accounts only."
+
+
+def enabled() -> bool:
+    return get_settings().account_types == "on"
+
+
+def effective_type(user: Optional[dict]) -> str:
+    """The type the permissions use: a partner unless the switch is on and the account is a customer (staff
+    are partners here, so they keep everything)."""
+    if not user or not enabled() or user.get("role") in STAFF_ROLES:
+        return PARTNER
+    return CUSTOMER if user.get("account_type") == CUSTOMER else PARTNER
+
+
+def allowed(user: Optional[dict], feature: str) -> bool:
+    if feature not in FEATURES:
+        raise KeyError(f"Unknown feature: {feature}")     # a typo must fail loudly, never open a route
+    return effective_type(user) in FEATURES[feature]
+
+
+def features(user: Optional[dict]) -> List[str]:
+    """The features this account may use, for /api/auth/me (the menus and dashboards are drawn from it)."""
+    kind = effective_type(user)
+    return sorted(f for f, kinds in FEATURES.items() if kind in kinds)

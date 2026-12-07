@@ -44,6 +44,9 @@ MAX_ROWS_READ = 60000
 
 NOT_FOUND = ("No matching banker was found in the knowledge base for this loan type and location. Try another city, "
              "lender, or loan category, or update the knowledge base with the latest RM list.")
+# A customer's (User's) account: bank RM names and numbers are for 9paisa partners (app/core/permissions.py).
+HIDDEN = ("Bank RM names and contact numbers are shared by your 9paisa partner. Ask them to connect you with the "
+          "right banker, or use Help & Support.")
 
 _KEYS = {
     "lender": ("lender name", "lender", "bank name", "bank", "nbfc name", "financier"),
@@ -169,6 +172,7 @@ class Match:
     products: List[str] = field(default_factory=list)         # the loan types searched (several when combined)
     listed_as: str = ""                                       # the RM lists' product used for a business loan type
     order: str = ""                                           # how the rows are ordered, when not the usual ranking
+    hidden: bool = False                                      # a customer's request: RM contacts are partners' only
 
     @property
     def lenders(self) -> List[str]:
@@ -207,6 +211,8 @@ class Match:
         return docs
 
     def table(self) -> str:
+        if self.hidden:
+            return HIDDEN
         if not self.top:
             return NOT_FOUND
         out = ["| # | Bank / Lender | Banker / RM | Phone | Match |", "|---|---|---|---|---|"]
@@ -242,7 +248,12 @@ def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude
 
     The four business loans (NEW_LOAN_TYPES=on) are filed in the RM lists under other names ("MSME", "Term Loan",
     "Machinery loan", "Medical Equipment Loans"): their products are tried in order (business_intake.RM_PRODUCTS),
-    the first with bankers listed for that product wins, and listed_as says which it was."""
+    the first with bankers listed for that product wins, and listed_as says which it was.
+
+    A customer's (User's) request never gets bankers: an empty match marked hidden (app/core/permissions.py)."""
+    from app.rag import metering
+    if not metering.shows("rm_contacts"):
+        return Match(loan_type, city, lenders_filter=list(lenders or []), hidden=True)
     from app.rag import business_intake
     tries = business_intake.rm_products(loan_type)
     if tries:
@@ -438,6 +449,8 @@ def answer(match: Match, pending: bool = False) -> str:
     each banker cites its list [S#] (admins open it; partners never see it). The "Bankers" heading and the "Also
     check:" line are what followup.read_lenders reads back for "other than above". pending: a list is not yet
     approved by an admin."""
+    if match.hidden:
+        return HIDDEN
     cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ").strip()
     what = f"{match.loan_type} bankers".capitalize() if match.loan_type else "Bankers"
     at = f" at {', '.join(match.lenders_filter)}" if match.lenders_filter else ""

@@ -224,6 +224,13 @@ class Settings(BaseSettings):
     # Not a secret: the browser needs it too. Its "Authorized JavaScript origins" must list the app's URL.
     google_client_id: str = ""
     session_days: int = 7                                # login cookie lifetime
+    # Account types (AUTH_ROLES_AUDIT.md): every account is a 'partner' (DSA / channel partner, all of today's
+    # features) or a 'customer' (shown as "User": a borrower with a smaller set). off = everyone is treated as a
+    # partner, exactly as before the types existed; the stored type is kept either way.
+    account_types: str = "off"
+    # Other sites allowed to send state-changing API requests with the login cookie (app/core/csrf.py), as full
+    # origins, comma-separated (https://example.com). The app's own domains need no entry.
+    trusted_origins: str = ""
     auth_rate_limit_per_min: int = 10                    # per client IP, on login and register
     max_conversation_kb: int = 2048                      # largest saved conversation
     attachment_dir: Path = BASE_DIR / "var" / "attachments"  # text extracted from files attached to chats

@@ -13,7 +13,10 @@ from fastapi import APIRouter, Cookie, Depends, File, Form, Header, HTTPExceptio
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import current_user, optional_user, require_admin
+from app.api.deps import feature_caller, require_admin, require_feature
+
+# New Chat routes that also served visitors: with ACCOUNT_TYPES=on they need a login (app/api/deps.py).
+CHAT_CALLER = feature_caller("new_chat")
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.core.streaming import close_on_disconnect
@@ -159,14 +162,14 @@ def _ui_language(user, requested: Optional[str], value: Optional[str] = None) ->
 
 
 @router.post("/questionnaire/next")
-def questionnaire_next(body: CaseIn, user=Depends(optional_user)):
+def questionnaire_next(body: CaseIn, user=Depends(CHAT_CALLER)):
     from app.rag import localise
     case = prune_case(body.case)
     return {"case": case, **localise.ui_payload(next_payload(case), _ui_language(user, body.language))}
 
 
 @router.post("/questionnaire/answer")
-def questionnaire_answer(body: AnswerIn, user=Depends(optional_user)):
+def questionnaire_answer(body: AnswerIn, user=Depends(CHAT_CALLER)):
     """Validate one answer and return the updated case and next question. An unusual answer (a Personal Loan of
     5 crore) is answered with 422 code "confirm_answer": the same answer sent again with confirm=true is stored.
     MULTILINGUAL=on: questions and messages in the chat's language; answers in any language map to the option."""
@@ -182,7 +185,7 @@ def questionnaire_answer(body: AnswerIn, user=Depends(optional_user)):
 
 
 @router.post("/checklist")
-def loan_checklist(body: CaseIn, user=Depends(current_user)):
+def loan_checklist(body: CaseIn, user=Depends(require_feature("checklist"))):
     """The 21-point checklist for the case sheet: checkpoints, each matched lender's results, details to ask.
     Worked out by code (no model call, no charge). 404 unless LOAN_CHECKLIST=on."""
     if get_settings().loan_checklist != "on":
@@ -192,7 +195,7 @@ def loan_checklist(body: CaseIn, user=Depends(current_user)):
 
 
 @router.post("/intake", dependencies=[Depends(rate_limited)])
-def intake(body: IntakeIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
+def intake(body: IntakeIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     """Fill the case from a free-text description; then the questionnaire asks only what is missing."""
     from app.rag.intake import extract
     res = _reserve(user, "intake", _size(body.text, body.case), body.conversation_id, session=um_session,
@@ -263,7 +266,7 @@ def _activity(user, action, detail=""):
 
 
 @router.post("/recommend", dependencies=[Depends(rate_limited)])
-def recommend(body: CaseIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
+def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     from app.rag.workflow import run_recommendation      # heavy imports only when needed
     case = prune_case(body.case)
     res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
@@ -288,7 +291,7 @@ def _with_rms(result, case) -> None:
 
 
 @router.post("/recommend/stream", dependencies=[Depends(rate_limited)])
-def recommend_stream(body: CaseIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
+def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     """Server-sent events: 'step' for each agent step as it happens, then 'result' (or 'error')."""
     from app.rag.workflow import stream_recommendation
     case = prune_case(body.case)
@@ -341,7 +344,7 @@ def _monitor_result(user, case: dict, result: Optional[dict], res, t0: float):
 
 
 @router.post("/chat", dependencies=[Depends(rate_limited)])
-def chat(body: ChatIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
+def chat(body: ChatIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     from app.rag.chat import answer
     res = _reserve(user, "chat", _size(body.question, body.history, body.case, body.result), needs_rag=True,
                    session=um_session, use_plan=body.use_plan)
@@ -405,7 +408,7 @@ class QuestionEditIn(BaseModel):
 
 
 @router.post("/conversations/{cid}/edit", dependencies=[Depends(rate_limited)])
-def question_edit(cid: str, body: QuestionEditIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
+def question_edit(cid: str, body: QuestionEditIn, user=Depends(require_feature("new_chat")), um_session: str | None = Cookie(default=None)):
     """Edit a sent question (app/services/question_edit.py). Everything is checked first, the plan's limits included,
     so a refused edit changes nothing; the new answer is then asked for as usual, under a new message id."""
     from app.services import question_edit as qe
@@ -423,7 +426,7 @@ def question_edit(cid: str, body: QuestionEditIn, user=Depends(current_user), um
 
 
 @router.post("/chat/stream", dependencies=[Depends(rate_limited)])
-def chat_stream(body: ChatStreamIn, user=Depends(current_user), um_session: str | None = Cookie(default=None)):
+def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), um_session: str | None = Cookie(default=None)):
     """Server-sent events for the chat UI: 'status' as each retrieval step starts, 'token' for each piece of
     text as the model writes it, 'replace' with the whole answer if it was rewritten after failing the source
     check, 'sources' (the passages the answer cites) when it is complete, 'verification' if a figure in the
@@ -531,7 +534,7 @@ class MoreBankersIn(BaseModel):         # the answer state's more_bankers (app/r
 
 
 @router.post("/bankers/more", dependencies=[Depends(rate_limited)])
-def more_bankers(body: MoreBankersIn, user=Depends(current_user)):
+def more_bankers(body: MoreBankersIn, user=Depends(require_feature("rm_contacts"))):
     """"Show more bankers" under a banker answer: the next page of the app's ranking, read from the RM lists.
     No model call, so no tokens are reserved; a plan without knowledge-base answers is refused as in the chat."""
     from app.rag import bankers
@@ -628,7 +631,7 @@ class AskIn(BaseModel):
 
 
 @router.post("/kb/ask", dependencies=[Depends(rate_limited)])
-def kb_ask(body: AskIn, user=Depends(optional_user), um_session: str | None = Cookie(default=None)):
+def kb_ask(body: AskIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     """Answer a question from the Urban Money knowledge base, with the source files used (admins only)."""
     from app.rag.chat import ask_kb
     res = _reserve(user, "chat", _size(body.question, body.history), needs_rag=True, session=um_session,
