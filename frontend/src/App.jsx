@@ -6,12 +6,12 @@ import ChatView from "./components/ChatView.jsx";
 import Icon from "./components/Icon.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
-import { setPreference, useLanguage } from "./i18n.js";
+import { setPreference, t as tr, useLanguage } from "./i18n.js";
 
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
 // #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<message id> | ?doc=<doc chat id>&dmsg=<answer id>]
-// (Help & Support).
+// (Help & Support), #/home (each account type's dashboard, ACCOUNT_TYPES=on).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
@@ -36,6 +36,7 @@ function parseRoute(hash = window.location.hash) {
   if (adminTab) return { page: "admin", tab: adminTab[1] };
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
+  if (hash === "#/home") return { page: "home" };
   return { page: "chat", id: null };
 }
 
@@ -53,6 +54,9 @@ const ApiKeys = lazy(() => import("./components/ApiKeys.jsx"));
 const DocumentChat = lazy(() => import("./components/DocumentChat.jsx"));
 const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
 const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
+const Dashboard = lazy(() => import("./components/Dashboard.jsx"));
+// The page each route needs (app/core/permissions.py): a page the account may not use opens a new chat instead.
+const PAGE_FEATURE = { billing: "billing", keys: "byok", docs: "doc_chat" };
 const SUPPORT_STAFF = ["admin", "support_manager"];
 const SUPPORT_POLL_MS = 30000;                   // unread replies (and, for admins, the support inbox) for the badges
 const PageLoading = () => <main className="chat-main"><p className="muted page-loading" role="status">Loading…</p></main>;
@@ -90,7 +94,11 @@ function MonitoringNotice() {
 }
 const byUpdated = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updated || "").localeCompare(a.updated || "");
 
-function Workspace({ user, onLogout }) {
+function Workspace({ user, access, onLogout }) {
+  // access: /api/auth/me's "features" and "account_types". The menus and pages follow it; the server enforces it.
+  const typesOn = !!access?.typesOn;
+  const can = useCallback((f) => !access?.features || access.features.includes(f), [access]);
+  const partner = !typesOn || can("billing");          // a customer (User) has the smaller set
   useLanguage();                                      // every screen re-renders when the language changes
   useEffect(() => {                                   // the account's preference (another device may have set it)
     api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
@@ -185,6 +193,7 @@ function Workspace({ user, onLogout }) {
   const handleRoute = useCallback(async (r) => {
     if (r.page === "admin" && r.tab === "support" && user.role === "support_manager") r = { page: "desk", supportId: r.supportId };
     if ((r.page === "admin" && user.role !== "admin") || (r.page === "desk" && !SUPPORT_STAFF.includes(user.role))) r = { page: "chat", id: null };
+    if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !typesOn)) r = { page: "chat", id: null };
     setRoute(r);
     if (r.page !== "chat") return;
     if (r.id) { open(r.id); return; }
@@ -198,9 +207,15 @@ function Workspace({ user, onLogout }) {
       } catch { /* fall through to a blank chat */ }
     }
     newChat();
-  }, [open, newChat, user.role]);
+  }, [open, newChat, user.role, can, typesOn]);
 
+  const landed = useRef(false);
   useEffect(() => {
+    // Opening the app without a page: account types on, each type starts on its dashboard (#/ is still New Chat).
+    if (!landed.current && typesOn && !readLegacyLink() && ["", "#"].includes(window.location.hash)) {
+      window.history.replaceState(null, "", `${window.location.pathname}#/home`);
+    }
+    landed.current = true;
     handleRoute(parseRoute());
     const onHash = () => handleRoute(parseRoute());
     window.addEventListener("hashchange", onHash);
@@ -294,9 +309,10 @@ function Workspace({ user, onLogout }) {
                    onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
                    archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
                    voiceOnly={voiceOnly} onVoiceOnly={setVoiceOnly}
-                   onAdmin={() => go("#/admin")} onBilling={billingOn ? () => go("#/billing") : null} usage={usage}
-                   onKeys={ownKeys ? () => go("#/keys") : null}
-                   onDocs={docsOn ? () => go("#/docs") : null} docSessions={docSessions}
+                   onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
+                   onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
+                   onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
+                   onHome={typesOn ? () => go("#/home") : null} typeLabel={typesOn ? (partner ? tr("Partner") : tr("User")) : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
                    onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
@@ -317,11 +333,14 @@ function Workspace({ user, onLogout }) {
         : route.page === "support"
         ? <SupportPage route={route} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                        onUnreadChanged={refreshSupport} go={go} />
-        : route.page === "billing" && billingOn
+        : route.page === "home" && typesOn
+        ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
+                     usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
+        : route.page === "billing" && billingOn && can("billing")
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
-        : route.page === "keys"
+        : route.page === "keys" && can("byok")
         ? <ApiKeys sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
-        : route.page === "docs"
+        : route.page === "docs" && can("doc_chat")
         ? <DocumentChat sid={route.id} isAdmin={user.role === "admin"} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                         onSid={(id) => { window.history.replaceState(null, "", `${window.location.pathname}#/docs/${id}`);
                                          setRoute({ page: "docs", id }); refreshDocs(); }}
@@ -329,7 +348,7 @@ function Workspace({ user, onLogout }) {
                         onDeleted={() => { refreshDocs(); go("#/docs"); }} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
                     onAskSupport={askSupport}
-                    usage={usage} onViewUsage={() => go("#/billing")}
+                    usage={usage} onViewUsage={can("billing") ? () => go("#/billing") : null} can={can}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}
                     onRename={(t) => rename(conv.id, t)} onPin={(p) => pin(conv.id, p)}
                     onArchive={(a) => archive(conv.id, a)} onDelete={() => remove(conv.id)}
@@ -344,11 +363,18 @@ function Workspace({ user, onLogout }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined);       // undefined = checking the session, null = logged out
+  const [access, setAccess] = useState(null);        // { features, typesOn } from /api/auth/me
 
+  const loadMe = useCallback(() => api.me().then((r) => {
+    setAccess({ features: r.features || null, typesOn: !!r.account_types });
+    setUser(r.user);
+  }), []);
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
-    api.me().then((r) => setUser(r.user)).catch(() => setUser(null));
-  }, []);
+    loadMe().catch(() => setUser(null));
+  }, [loadMe]);
+  // After logging in: the features come with /me (the login reply has only the account)
+  const authed = useCallback((u) => { loadMe().catch(() => setUser(u)); }, [loadMe]);
 
   async function logout() {
     try { await api.logout(); } catch { /* the session is gone either way */ }
@@ -357,6 +383,6 @@ export default function App() {
   }
 
   if (user === undefined) return <div className="splash"><span className="logo xl" aria-hidden="true"></span></div>;
-  if (!user) return <AuthScreen onAuthed={setUser} />;
-  return <Workspace key={user.id} user={user} onLogout={logout} />;
+  if (!user) return <AuthScreen onAuthed={authed} />;
+  return <Workspace key={user.id} user={user} access={access} onLogout={logout} />;
 }

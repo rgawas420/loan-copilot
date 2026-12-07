@@ -770,12 +770,13 @@ function LoanCaseChip({ lc, onCopy }) {
 
 export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
                                    onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport,
-                                   onVoiceHistory }) {
+                                   onVoiceHistory, can = () => true }) {
+  // can(feature): what this account may use (/api/auth/me "features"; app/core/permissions.py)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);      // "Fill the form" (QUESTION_TEMPLATES=on)
   const [panel, setPanel] = useState("sheet");          // the side panel's tab: "sheet" or "checklist"
   const [clCounts, setClCounts] = useState(null);       // the top lender's checklist counts, for the header button
-  const checklistOn = !!health?.checklist;
+  const checklistOn = !!health?.checklist && can("checklist");
   const [mode, setMode] = useState(c.defaultMode);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
@@ -978,7 +979,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
               <button className="btn btn-primary btn-sm" onClick={c.find}>{tr("Find suitable banks")}</button>
             </div>
           )}
-          {c.formOn && !busy && c.status === "ready" && (
+          {c.formOn && can("templates_form") && !busy && c.status === "ready" && (
             <div className="form-bar">
               <button className="btn btn-ghost btn-sm" onClick={() => setFormOpen(true)}>
                 <Icon name="sheet" size={15} /><span>{data.filled?.length ? tr("Review the details in the form") : tr("Fill the form")}</span>

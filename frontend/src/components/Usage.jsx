@@ -63,7 +63,7 @@ export function UsageWarning({ usage, onView }) {
     <div className={`usage-warn ${usage.warning.level}`} role="status">
       <Icon name="alert" size={16} />
       <span>{usage.warning.message}</span>
-      <button className="link small" onClick={onView}>View usage</button>
+      {onView && <button className="link small" onClick={onView}>View usage</button>}
       <button className="icon-btn subtle" aria-label="Dismiss" onClick={dismiss}><Icon name="x" size={14} /></button>
     </div>
   );

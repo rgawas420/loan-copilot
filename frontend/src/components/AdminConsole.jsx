@@ -265,15 +265,15 @@ function Overview({ onAll }) {
 
 function NewUser({ onCreated }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", email: "", password: "" });
+  const [f, setF] = useState({ name: "", email: "", password: "", account_type: "partner" });
   const [msg, setMsg] = useState("");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   async function submit(e) {
     e.preventDefault();
     try {
-      const r = await api.adminCreateUser(f.email, f.name, f.password);
+      const r = await api.adminCreateUser(f.email, f.name, f.password, f.account_type);
       setMsg(`Created ${r.user.email}. Share the password with them securely.`);
-      setF({ name: "", email: "", password: "" });
+      setF({ name: "", email: "", password: "", account_type: f.account_type });
       onCreated();
     } catch (err) { setMsg(err.message); }
   }
@@ -286,6 +286,8 @@ function NewUser({ onCreated }) {
         <label>Email<input type="email" required maxLength={200} value={f.email} onChange={set("email")} /></label>
         <label>Temporary password<input type="text" required minLength={8} maxLength={200} value={f.password}
                                         autoComplete="off" onChange={set("password")} /></label>
+        <label>Account type<select value={f.account_type} onChange={set("account_type")}>
+          <option value="partner">Partner</option><option value="customer">User (customer)</option></select></label>
       </div>
       <div className="row-gap">
         <button className="btn btn-primary btn-sm" type="submit">Create user</button>
@@ -316,7 +318,15 @@ function UserRow({ u, me, onChanged, onActivity }) {
           <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.email}</label>
           <select id={`role-${u.id}`} value={u.role} disabled={self}
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { role: e.target.value }))}>
-            <option value="user">User</option><option value="support_manager">Support Manager</option><option value="admin">Admin</option>
+            <option value="user">Standard</option><option value="support_manager">Support Manager</option><option value="admin">Admin</option>
+          </select>
+        </td>
+        <td data-label="Account type">
+          {/* partner = DSA / channel partner (every feature); customer = a borrower, shown as "User" (app/core/permissions.py) */}
+          <label className="sr-only" htmlFor={`type-${u.id}`}>Account type for {u.email}</label>
+          <select id={`type-${u.id}`} value={u.account_type || "partner"}
+                  onChange={(e) => run(() => api.adminUpdateUser(u.id, { account_type: e.target.value }))}>
+            <option value="partner">Partner</option><option value="customer">User (customer)</option>
           </select>
         </td>
         <td data-label="Status"><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
@@ -336,7 +346,7 @@ function UserRow({ u, me, onChanged, onActivity }) {
       </tr>
       {(mode || err) && (
         <tr className="row-detail">
-          <td colSpan={7}>
+          <td colSpan={8}>
             {mode === "password" && (
               <form className="row-gap" onSubmit={(e) => { e.preventDefault(); run(() => api.adminUpdateUser(u.id, { password: pw })); }}>
                 <label className="sr-only" htmlFor={`pw-${u.id}`}>New password</label>
@@ -365,24 +375,29 @@ function UserRow({ u, me, onChanged, onActivity }) {
 function Users({ me, onActivity }) {
   const [users, setUsers] = useState(null);
   const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");                 // "" | "partner" | "customer"
   const [error, setError] = useState("");
   const load = useCallback(() => api.adminUsers().then((r) => setUsers(r.users)).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
 
-  const shown = (users || []).filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = (users || []).filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())
+                                            && (!kind || (u.account_type || "partner") === kind));
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>Users {users && <span className="count">{users.length}</span>}</h2>
         <input type="search" className="search" placeholder="Search users" aria-label="Search users" value={q}
                onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Account type" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">All account types</option><option value="partner">Partners</option><option value="customer">Users (customers)</option>
+        </select>
         <NewUser onCreated={load} />
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       {users && (
         <div className="table-wrap">
           <table className="table stack-table">
-            <thead><tr><th>User</th><th>Role</th><th>Status</th><th className="num">Chats</th><th>Last login</th><th>Joined</th><th /></tr></thead>
+            <thead><tr><th>User</th><th>Role</th><th>Account type</th><th>Status</th><th className="num">Chats</th><th>Last login</th><th>Joined</th><th /></tr></thead>
             <tbody>{shown.map((u) => <UserRow key={u.id} u={u} me={me} onChanged={load} onActivity={onActivity} />)}</tbody>
           </table>
         </div>

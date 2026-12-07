@@ -145,7 +145,7 @@ function ThemePicker() {
   );
 }
 
-function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling, onKeys }) {
+function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling, onKeys, typeLabel }) {
   const [open, setOpen] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
   const { canInstall, iosHint, install } = useInstallPrompt();
@@ -181,7 +181,7 @@ function UserMenu({ user, page, onAdmin, onChat, onPassword, onLogout, onBilling
       )}
       <button className="user-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="avatar">{initials}</span>
-        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}{user.role === "support_manager" && <small>{tr("Support")}</small>}</span>
+        <span className="user-name"><span>{user.name}</span>{user.role === "admin" && <small>Admin</small>}{user.role === "support_manager" && <small>{tr("Support")}</small>}{user.role === "user" && typeLabel && <small>{typeLabel}</small>}</span>
       </button>
     </div>
   );
@@ -193,7 +193,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
                                   onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
-                                  feedbackDue = 0, onFeedback }) {
+                                  feedbackDue = 0, onFeedback, onHome, typeLabel }) {
   const docsPage = page === "docs";
   // VOICE_V2 stage 5: the server marks every chat ("voice": null or its summary) only when voice history is on
   const voiceHistory = voiceOnly || conversations.some((c) => "voice" in c);
@@ -216,6 +216,11 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       <button className="side-new" onClick={onNew}>
         <span className="logo" aria-hidden="true"></span><span>{tr("New chat")}</span><Icon name="compose" />
       </button>
+      {onHome && (                                   // ACCOUNT_TYPES=on: each account type's dashboard
+        <button className={`side-link${page === "home" ? " active" : ""}`} onClick={onHome}>
+          <Icon name="gauge" /><span>{tr("Home")}</span>
+        </button>
+      )}
       {onDocs && (
         <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>
           <Icon name="file" /><span>{tr("Document Chat")}</span>
@@ -303,7 +308,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
 
       <UsageMeter usage={usage} onOpen={onBilling} />
       <UserMenu user={user} page={page} onAdmin={onAdmin} onChat={onNew} onPassword={onPassword} onLogout={onLogout}
-                onBilling={onBilling} onKeys={onKeys} />
+                onBilling={onBilling} onKeys={onKeys} typeLabel={typeLabel} />
     </nav>
   );
 }

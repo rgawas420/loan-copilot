@@ -47,33 +47,41 @@ export default function AuthScreen({ onAuthed }) {
   const [mode, setMode] = useState("login");
   const [allowRegister, setAllowRegister] = useState(true);
   const [googleId, setGoogleId] = useState(null);
+  const [typesOn, setTypesOn] = useState(false);        // ACCOUNT_TYPES=on: sign-up asks partner or customer
+  const [kind, setKind] = useState("");                 // "partner" | "customer", chosen at sign-up
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.authConfig().then((c) => { setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null); })
+    api.authConfig().then((c) => { setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null);
+                                   setTypesOn(!!c.account_types); })
       .catch(() => {});
   }, []);
 
+  const register = mode === "register";
+  const askKind = typesOn && register;
+  const needKind = () => { if (askKind && !kind) { setError("Choose whether you are a customer or a 9paisa partner."); return true; } return false; };
+
   async function google(credential) {
     setError("");
+    if (needKind()) return;
     setBusy(true);
-    try { onAuthed((await api.googleLogin(credential)).user); }
+    try { onAuthed((await api.googleLogin(credential, askKind ? kind : undefined)).user); }
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const register = mode === "register";
 
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (needKind()) return;
     if (register && form.password.length < 8) { setError("Use at least 8 characters for the password."); return; }
     setBusy(true);
     try {
-      const r = register ? await api.register(form.email, form.name, form.password)
+      const r = register ? await api.register(form.email, form.name, form.password, askKind ? kind : undefined)
                          : await api.login(form.email, form.password);
       onAuthed(r.user);
     } catch (err) { setError(err.message); }
@@ -91,6 +99,19 @@ export default function AuthScreen({ onAuthed }) {
         <img className="auth-logo" src={logo} alt="9paisa" width="120" height="120" />
         <h1>{register ? "Create your account" : "Welcome back"}</h1>
         <p className="auth-sub">9paisa Loan Copilot</p>
+        {askKind && (
+          <fieldset className="kind-pick">
+            <legend>I am</legend>
+            {[["customer", "A customer", "Looking for a loan for myself"],
+              ["partner", "A 9paisa partner", "DSA / channel partner handling customers' loans"]].map(([id, label, hint]) => (
+              <label key={id} className={`kind-option${kind === id ? " on" : ""}`}>
+                <input type="radio" name="account-kind" value={id} checked={kind === id}
+                       onChange={() => { setKind(id); setError(""); }} />
+                <span><b>{label}</b><small>{hint}</small></span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         {googleId && (
           <>
             <GoogleButton clientId={googleId} register={register} disabled={busy} onCredential={google} onError={setError} />
@@ -129,7 +150,7 @@ export default function AuthScreen({ onAuthed }) {
           </p>
         ) : !register && <p className="auth-switch muted">Sign-up is closed. Ask an administrator for an account.</p>}
       </div>
-      <p className="auth-foot">Indicative lender matching for 9paisa channel partners. Each account's chats are private.</p>
+      <p className="auth-foot">{typesOn ? "Loan guidance for customers and 9paisa partners." : "Indicative lender matching for 9paisa channel partners."} Each account's chats are private.</p>
     </main>
   );
 }

@@ -82,8 +82,11 @@ export const api = {
   me: () => request("/api/auth/me"),
   authConfig: () => request("/api/auth/config"),
   login: (email, password) => request("/api/auth/login", { body: { email, password } }),
-  googleLogin: (credential) => request("/api/auth/google", { body: { credential } }),
-  register: (email, name, password) => request("/api/auth/register", { body: { email, name, password } }),
+  // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out)
+  googleLogin: (credential, accountType) =>
+    request("/api/auth/google", { body: { credential, ...(accountType ? { account_type: accountType } : {}) } }),
+  register: (email, name, password, accountType) =>
+    request("/api/auth/register", { body: { email, name, password, ...(accountType ? { account_type: accountType } : {}) } }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   changePassword: (current, next) => request("/api/auth/password", { body: { current, new: next } }),
 
@@ -360,7 +363,8 @@ export const api = {
   // admin console (admin role)
   adminStats: () => request("/api/admin/stats"),
   adminUsers: () => request("/api/admin/users"),
-  adminCreateUser: (email, name, password) => request("/api/admin/users", { body: { email, name, password } }),
+  adminCreateUser: (email, name, password, accountType) =>
+    request("/api/admin/users", { body: { email, name, password, ...(accountType ? { account_type: accountType } : {}) } }),
   adminUpdateUser: (id, patch) => request(`/api/admin/users/${id}`, { method: "PATCH", body: patch }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: "DELETE" }),
   adminActivity: (userId, limit = 200) => request(`/api/admin/activity?limit=${limit}${userId ? `&user_id=${userId}` : ""}`),
