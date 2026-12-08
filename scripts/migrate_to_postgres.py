@@ -55,8 +55,9 @@ def create_main_schema(url: str):
     voice_admin.init_db()                        # Admin > Voice settings and the voice audit
     from app.services import knowledge
     knowledge.init_db(seed=False)                # Tools > Knowledge Series: the copy brings the lessons over
-    from app.services import lender_lists
+    from app.services import lender_lists, screening
     lender_lists.init_db()                       # lenders' company lists
+    screening.init_db()                          # lender screening rules and lists
 
 
 def create_doc_chat_schema(url: str):

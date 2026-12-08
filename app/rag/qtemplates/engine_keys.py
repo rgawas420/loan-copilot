@@ -21,6 +21,7 @@ overdue_6m own_contribution ownership_proof owns_premises pin plot_value possess
 profession profile profit_2y project_cost project_pin promoter_balance_by promoter_cash promoter_land prop_owner
 prop_pin prop_type prop_use qualification receivables rera residual_life salary_credits salary_mode saleable_area
 scholarship settled stock stock_days tenure_months turnover turnover_2y valuation veh_cost wc_facility wc_limit
+dpd_older hl_od pl_od
 """.split())
 
 

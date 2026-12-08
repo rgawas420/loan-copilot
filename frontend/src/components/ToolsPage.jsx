@@ -66,11 +66,18 @@ const FORMS = {
   ],
 };
 const START = { foir: { income_basis: "net", existing_emis: [{ name: "", amount: "" }] }, ltv: { purpose: "home", basis: "" } };
+const EMI_EXAMPLE = { amount: "5,00,000", rate: "10", tenure: "3" };
+const EMI_PRESETS = ["1,00,000", "5,00,000", "10,00,000", "25,00,000"];
+const EMI_RANGES = {
+  amount: { min: 10000, max: 5000000, step: 10000 },
+  rate: { min: 0, max: 50, step: 0.1 },
+  tenure: { min: 1, max: 40, step: 1 },
+};
 const saved = {};                                   // the inputs while the app is open: back and forth keeps them
 
 const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
-function Field({ f, values, set }) {
+function Field({ f, values, set, withSlider }) {
   const id = `tool-${f.key}`;
   if (f.options) {
     return (
@@ -81,8 +88,18 @@ function Field({ f, values, set }) {
       </label>
     );
   }
+  const inMonths = f.unit && values.tenure_unit === "months";
+  const range = withSlider && EMI_RANGES[f.key];
+  const max = inMonths ? 480 : range?.max;
+  const raw = String(values[f.key] ?? "").trim().replace(/[₹,%]/g, "");
+  const amount = raw.match(/^([\d.]+)\s*(lakh|lac|cr|crore)s?$/i);
+  const numeric = amount
+    ? Number(amount[1]) * (/^cr/i.test(amount[2]) ? 10000000 : 100000)
+    : Number(raw);
+  const rangeLabel = (n) => f.key === "amount" ? inr(n) : f.key === "rate" ? `${n}%` : n;
   return (
-    <label htmlFor={id}>{tr(f.label)}
+    <div className={range ? `calc-field calc-field-${f.key}` : undefined}>
+      <label htmlFor={id}>{tr(f.label)}
       <span className={f.unit ? "tool-unit" : undefined}>
         <input id={id} inputMode="decimal" autoComplete="off" placeholder={tr(f.hint)} value={values[f.key] ?? ""}
                onChange={(e) => set(f.key, e.target.value)} />
@@ -93,7 +110,25 @@ function Field({ f, values, set }) {
           </select>
         )}
       </span>
-    </label>
+      </label>
+      {range && (
+        <>
+          {f.key === "amount" && (
+            <div className="calc-presets">
+              {EMI_PRESETS.map((preset) => (
+                <button type="button" key={preset} aria-pressed={numeric === Number(preset.replaceAll(",", ""))}
+                        onClick={() => set(f.key, preset)}>₹{preset}</button>
+              ))}
+            </div>
+          )}
+          <input type="range" className="calc-range" aria-label={tr(f.label)}
+                 min={range.min} max={max} step={range.step}
+                 value={Number.isFinite(numeric) ? numeric : range.min}
+                 onChange={(e) => set(f.key, f.key === "amount" ? Number(e.target.value).toLocaleString("en-IN") : e.target.value)} />
+          <div className="calc-range-labels" aria-hidden="true"><span>{rangeLabel(range.min)}</span><span>{rangeLabel(max)}</span></div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -122,19 +157,14 @@ function Emis({ rows, onChange }) {
   );
 }
 
-/** Principal vs interest of the total paid: one stacked bar, both parts labelled with their amounts (the legend), so
- *  colour is never the only cue; the table below has the same figures. */
-function SplitBar({ principal, interest }) {
+function PaymentSplit({ principal, interest }) {
   const total = principal + interest;
   if (!(total > 0)) return null;
   const pp = (principal / total) * 100;
   const label = `${tr("Principal")} ${inr(principal)} (${pp.toFixed(0)}%), ${tr("Interest")} ${inr(interest)} (${(100 - pp).toFixed(0)}%)`;
   return (
-    <figure className="split" aria-label={label}>
-      <div className="split-bar" role="img" aria-label={label}>
-        <span className="split-a" style={{ width: `${pp}%` }} title={`${tr("Principal")}: ${inr(principal)}`} />
-        {interest > 0 && <span className="split-b" style={{ width: `${100 - pp}%` }} title={`${tr("Interest")}: ${inr(interest)}`} />}
-      </div>
+    <figure className="split calc-split">
+      <div className="calc-ring" role="img" aria-label={label} style={{ "--principal-share": `${pp}%` }} />
       <figcaption className="split-legend">
         <span><i className="split-a" aria-hidden="true" />{tr("Principal")} <b>{inr(principal)}</b> · {pp.toFixed(0)}%</span>
         <span><i className="split-b" aria-hidden="true" />{tr("Interest")} <b>{inr(interest)}</b> · {(100 - pp).toFixed(0)}%</span>
@@ -149,7 +179,6 @@ function Schedule({ yearly, monthly }) {
   return (
     <section className="tool-section">
       <div className="panel-head">
-        <h3>{tr("Repayment schedule")}</h3>
         <div className="panel-tabs" role="group" aria-label={tr("Schedule by")}>
           <button type="button" className={byMonth ? "" : "on"} aria-pressed={!byMonth} onClick={() => setByMonth(false)}>{tr("By year")}</button>
           <button type="button" className={byMonth ? "on" : ""} aria-pressed={byMonth} onClick={() => setByMonth(true)}>{tr("By month")}</button>
@@ -181,7 +210,7 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
   return (
     <section ref={ref} className="panel tool-result" aria-live="polite">
       <p className="tool-headline"><span>{tr(r.headline.label)}</span><b>{r.headline.text}</b></p>
-      {r.tool === "emi" && <SplitBar principal={r.extra.principal} interest={r.extra.interest} />}
+      {r.tool === "emi" && <PaymentSplit principal={r.extra.principal} interest={r.extra.interest} />}
       <table className="table tool-rows">
         <tbody>{r.rows.map(([k, v]) => <tr key={k}><th scope="row">{tr(k)}</th><td className="num">{tr(v)}</td></tr>)}</tbody>
       </table>
@@ -198,7 +227,6 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
           {r.warnings.map((w) => <p key={w}><Icon name="alert" size={16} /><span>{tr(w)}</span></p>)}
         </div>
       )}
-      {r.tool === "emi" && <Schedule yearly={r.extra.yearly} monthly={r.extra.monthly} />}
       <details className="tool-how">
         <summary>{tr("How it is worked out")}</summary>
         <p className="tool-formula">{r.formula}</p>
@@ -218,7 +246,7 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
 }
 
 function Calculator({ tool }) {
-  const [values, setValues] = useState(() => saved[tool.id]?.values ||{ ...(START[tool.id] || {}) });
+  const [values, setValues] = useState(() => saved[tool.id]?.values || { ...(tool.id === "emi" ? EMI_EXAMPLE : START[tool.id]) });
   const [result, setResult] = useState(() => saved[tool.id]?.result || null);
   const [problems, setProblems] = useState([]);
   const [open, setOpen] = useState({});
@@ -226,7 +254,10 @@ function Calculator({ tool }) {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [note, setNote] = useState("");
   const keep = (v, r) => { saved[tool.id] = { values: v, result: r }; };
-  const set = (k, v) => setValues((old) => { const n = { ...old, [k]: v }; keep(n, result); return n; });
+  const set = (k, v) => {
+    const next = { ...values, [k]: v };
+    setValues(next); setResult(null); setProblems([]); setNote(""); keep(next, null);
+  };
 
   async function calculate(e) {
     e.preventDefault();
@@ -264,8 +295,9 @@ function Calculator({ tool }) {
   }
 
   return (
-    <div className="tool-layout">
+    <div className="tool-layout calc-workbench">
       <form className="panel tool-form" onSubmit={calculate} noValidate>
+        <fieldset className="calc-inputs" disabled={busy || pdfBusy}>
         {FORMS[tool.id].map((g, i) => {
           const folded = g.optional && !open[i];
           return (
@@ -276,7 +308,9 @@ function Calculator({ tool }) {
                 : <legend>{tr(g.title)}</legend>)}
               {g.emis && <Emis rows={values.existing_emis || []} onChange={(rows) => set("existing_emis", rows)} />}
               {!folded && g.fields && (
-                <div className="form-grid">{g.fields.map((f) => <Field key={f.key} f={f} values={values} set={set} />)}</div>
+                <div className={tool.id === "emi" && i === 0 ? "form-grid calc-emi-grid" : "form-grid"}>
+                  {g.fields.map((f) => <Field key={f.key} f={f} values={values} set={set} withSlider={tool.id === "emi" && i === 0} />)}
+                </div>
               )}
             </fieldset>
           );
@@ -288,9 +322,20 @@ function Calculator({ tool }) {
           <button className="btn btn-primary" disabled={busy}>{busy ? tr("Calculating…") : tr("Calculate")}</button>
           <button type="button" className="btn btn-ghost" onClick={clear}>{tr("Clear")}</button>
         </div>
+        </fieldset>
       </form>
-      {result && <Result r={result} busy={pdfBusy} note={note} onCopy={copy} onPdf={pdf}
-                         onShare={() => window.open(`https://wa.me/?text=${encodeURIComponent(result.share_text)}`, "_blank", "noopener")} />}
+      {result ? <Result r={result} busy={pdfBusy} note={note} onCopy={copy} onPdf={pdf}
+                         onShare={() => window.open(`https://wa.me/?text=${encodeURIComponent(result.share_text)}`, "_blank", "noopener")} />
+        : <div className="panel calc-empty">
+            <Icon name="calc" size={24} />
+            <p>{tr("Enter your details and select Calculate to see your results.")}</p>
+          </div>}
+      {result?.tool === "emi" && (
+        <details className="panel calc-schedule">
+          <summary>{tr("Repayment schedule")}</summary>
+          <Schedule yearly={result.extra.yearly} monthly={result.extra.monthly} />
+        </details>
+      )}
     </div>
   );
 }
@@ -485,9 +530,177 @@ function CompanyCheck({ tool }) {
   );
 }
 
+// ------------------------------------------------------------------ Bank-wise PIN Code List (Stage 4)
+// Each lender's admin-approved PIN lists on one PIN (code only), and the reverse view: one lender's PINs for a city,
+// district or PIN prefix. Never "approved" / "not serviceable" from a missing row: a PIN missing from a list is
+// "Not in <lender>'s PIN list loaded in the app".
+const PIN_ICON = { negative: "x", ogl: "alert", serviceable: "check" };
+const psaved = { mode: "pin" };
+
+function PinStatus({ r }) {
+  return (
+    <span className={`co-check pn-${r.status}`}>
+      {PIN_ICON[r.status] && <Icon name={PIN_ICON[r.status]} size={14} />}
+      {tr(r.text)}
+    </span>
+  );
+}
+
+function PinCheck({ tool }) {
+  const [mode, setMode] = useState(psaved.mode);
+  const [product, setProduct] = useState(psaved.product || "Personal Loan");
+  const [options, setOptions] = useState(null);
+  const [pin, setPin] = useState(psaved.pin || "");
+  const [lender, setLender] = useState(psaved.lender || "");
+  const [q, setQ] = useState(psaved.q || "");
+  const [result, setResult] = useState(psaved.result || null);
+  const [pins, setPins] = useState(psaved.pins || null);
+  const [problems, setProblems] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.pincodeOptions(product).then((o) => {
+      setOptions(o);
+      if (!o.lenders.includes(lender)) setLender(o.lenders[0] || "");
+    }).catch((e) => setProblems([e.message]));
+  }, [product]);                                     // eslint-disable-line react-hooks/exhaustive-deps
+
+  const switchMode = (m) => { setMode(m); psaved.mode = m; setProblems([]); };
+  const run = async () => {
+    setBusy(true); setProblems([]);
+    try {
+      if (mode === "pin") {
+        const r = await api.pincodeCheck(pin.trim(), product);
+        Object.assign(psaved, { pin, product, result: r });
+        setResult(r);
+      } else {
+        const r = await api.pincodeLender(lender, product, q.trim());
+        Object.assign(psaved, { lender, q, product, pins: r });
+        setPins(r);
+      }
+    } catch (err) {
+      if (mode === "pin") setResult(null); else setPins(null);
+      setProblems(err.data?.problems || [err.message]);
+    } finally { setBusy(false); }
+  };
+  const found = result?.results.filter((r) => ["negative", "ogl", "serviceable"].includes(r.status)) || [];
+  const notIn = result?.results.filter((r) => !["negative", "ogl", "serviceable"].includes(r.status)) || [];
+  const place = result?.place ? [result.place.city, result.place.district, result.place.state].filter(Boolean)
+    .filter((x, i, a) => a.indexOf(x) === i).join(", ") : "";
+  const canRun = mode === "pin" ? /^\s*\d[\d\s-]{4,8}\s*$/.test(pin) : lender && q.trim().length >= 2;
+  return (
+    <div className="tool-layout co-layout">
+      <form className="panel tool-form" onSubmit={(e) => { e.preventDefault(); if (canRun) run(); }} noValidate>
+        <PreviewNote tool={tool} text="Admin preview: partners do not see the PIN Code List yet." />
+        <div className="seg pn-modes" role="tablist" aria-label={tr("Look up")}>
+          <button type="button" role="tab" aria-selected={mode === "pin"} className={mode === "pin" ? "on" : ""}
+                  onClick={() => switchMode("pin")}>{tr("By PIN code")}</button>
+          <button type="button" role="tab" aria-selected={mode === "lender"} className={mode === "lender" ? "on" : ""}
+                  onClick={() => switchMode("lender")}>{tr("By lender")}</button>
+        </div>
+        <div className="form-grid">
+          {(options?.products.length || 0) > 1 && (
+            <label htmlFor="pn-product">{tr("Loan type")}
+              <select id="pn-product" value={product} onChange={(e) => { setProduct(e.target.value); setResult(null); setPins(null); }}>
+                {options.products.map((p) => <option key={p} value={p}>{tr(p)}</option>)}
+              </select></label>)}
+          {mode === "pin" ? (
+            <label htmlFor="pn-pin">{tr("PIN code")}
+              <input id="pn-pin" inputMode="numeric" autoComplete="postal-code" maxLength={8} placeholder={tr("e.g. 411001")}
+                     value={pin} onChange={(e) => setPin(e.target.value)} /></label>
+          ) : (
+            <>
+              <label htmlFor="pn-lender">{tr("Lender")}
+                <select id="pn-lender" value={lender} onChange={(e) => setLender(e.target.value)} disabled={!options?.lenders.length}>
+                  {!options?.lenders.length && <option value="">{tr("No PIN list loaded yet")}</option>}
+                  {options?.lenders.map((l) => <option key={l} value={l}>{l}</option>)}
+                </select></label>
+              <label htmlFor="pn-q">{tr("City, district or first digits of the PIN")}
+                <input id="pn-q" autoComplete="off" maxLength={60} placeholder={tr("e.g. Pune or 4110")} value={q}
+                       onChange={(e) => setQ(e.target.value)} /></label>
+            </>
+          )}
+        </div>
+        {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
+        <div className="tool-actions">
+          <button className="btn btn-primary" disabled={busy || !canRun}>{busy ? tr("Checking…") : mode === "pin" ? tr("Check") : tr("Show PIN codes")}</button>
+        </div>
+        <p className="tool-disclaimer">{tr("Only lenders' PIN lists checked and approved by 9paisa are used.")}</p>
+      </form>
+      {mode === "pin" && result && (
+        <section className="panel tool-result" aria-live="polite">
+          <p className="tool-headline"><span>{tr("PIN code")}</span><b>{result.pin}</b>{place && <small className="muted">{place}</small>}</p>
+          {result.results.length === 0 && <p className="empty">{tr("No lender's PIN list is loaded yet.")}</p>}
+          {found.length > 0 && (
+            <div className="table-wrap">
+              <table className="table co-table pn-table">
+                <thead><tr><th>{tr("Lender")}</th><th>{tr("In the list as")}</th><th>{tr("Branch / area")}</th>
+                  <th>{tr("Note")}</th><th>{tr("List date")}</th></tr></thead>
+                <tbody>
+                  {found.map((r) => (
+                    <tr key={r.lender}>
+                      <td data-label={tr("Lender")}><b>{r.lender}</b></td>
+                      <td data-label={tr("In the list as")}><PinStatus r={r} /></td>
+                      <td data-label={tr("Branch / area")}>{[r.branch, r.city].filter(Boolean).join(" · ") || "–"}</td>
+                      <td data-label={tr("Note")}>{r.note || "–"}</td>
+                      <td data-label={tr("List date")}>{r.list_date || "–"}</td>
+                    </tr>))}
+                </tbody>
+              </table>
+            </div>)}
+          {notIn.length > 0 && (
+            <section className="tool-section">
+              <h3>{tr("Not in these lenders' lists")}</h3>
+              <ul className="co-list">
+                {notIn.map((r) => (
+                  <li key={r.lender}>{r.status === "not_negative"
+                    ? tr("Not in {lender}'s negative-area list loaded in the app (no serviceable list loaded)", { lender: r.lender })
+                    : tr("Not in {lender}'s PIN list loaded in the app", { lender: r.lender })}
+                    {r.list_date && <small className="muted"> · {tr("list of {date}", { date: r.list_date })}</small>}</li>))}
+              </ul>
+            </section>)}
+          {result.not_loaded.length > 0 && (
+            <section className="tool-section">
+              <h3>{tr("List not loaded")}</h3>
+              <p className="muted co-notloaded">{result.not_loaded.join(", ")}</p>
+            </section>)}
+          <p className="tool-disclaimer">{tr(result.indicative)}</p>
+        </section>
+      )}
+      {mode === "lender" && pins && (
+        <section className="panel tool-result" aria-live="polite">
+          <p className="tool-headline"><span>{pins.lender}</span><b>{pins.query}</b>
+            <small className="muted">{pins.pins.length === 1 && !pins.more ? tr("1 PIN code") : tr("{n} PIN codes", { n: pins.pins.length + (pins.more ? "+" : "") })}
+              {pins.lists.map((l) => ` · ${tr(l.kind === "negative" ? "negative-area list of {date}" : "PIN list of {date}", { date: l.list_date || "–" })}`).join("")}</small></p>
+          {pins.pins.length === 0 ? <p className="empty">{tr("No PIN code in {lender}'s list matches that.", { lender: pins.lender })}</p> : (
+            <div className="table-wrap">
+              <table className="table co-table pn-table">
+                <thead><tr><th>{tr("PIN code")}</th><th>{tr("In the list as")}</th><th>{tr("City / district")}</th>
+                  <th>{tr("State")}</th><th>{tr("Branch")}</th></tr></thead>
+                <tbody>
+                  {pins.pins.map((r) => (
+                    <tr key={r.pin}>
+                      <td data-label={tr("PIN code")}><b>{r.pin}</b></td>
+                      <td data-label={tr("In the list as")}><PinStatus r={r} /></td>
+                      <td data-label={tr("City / district")}>{[r.city, r.district].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(", ") || "–"}</td>
+                      <td data-label={tr("State")}>{r.state || "–"}</td>
+                      <td data-label={tr("Branch")}>{r.branch || "–"}</td>
+                    </tr>))}
+                </tbody>
+              </table>
+            </div>)}
+          {pins.more && <p className="hint">{tr("Showing the first 500. Type more of the name or PIN to narrow it.")}</p>}
+          <p className="tool-disclaimer">{tr(pins.indicative)}</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sidebarOpen, onOpenSidebar, go }) {
   useLanguage();
   const tool = toolId ? tools.find((x) => x.id === toolId) : null;
+  const calculators = tools.filter((x) => x.group === "calculators");
+  const calculator = tool ? calculators.find((x) => x.id === tool.id) : calculators.find((x) => x.id === "emi") || calculators[0];
   const back = lesson ? `#/tools/${toolId}` : "#/tools";
   return (
     <div className="chat-main admin-main tools-page">
@@ -499,35 +712,42 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
       </header>
       <div className="admin-scroll">
         <div className="admin-wrap">
+          {calculator && (
+            <section className="calc-area">
+              <nav className="calc-nav" aria-label={tr("Calculators")}>
+                {calculators.map((x) => (
+                  <a key={x.id} href={`#/tools/${x.id}`} aria-current={x.id === calculator.id ? "page" : undefined}
+                     onClick={(e) => {
+                       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+                       e.preventDefault();
+                       go(`#/tools/${x.id}`);
+                     }}>{tr(x.title)}</a>
+                ))}
+              </nav>
+              <div className="calc-heading">
+                <div className="calc-icon" aria-hidden="true"><Icon name="calc" size={24} /></div>
+                <div>
+                  <h2>{tr(calculator.title)}</h2>
+                  <p>{tr(calculator.description)}</p>
+                </div>
+              </div>
+              <Calculator key={calculator.id} tool={calculator} />
+            </section>
+          )}
           {tool?.id === "knowledge" ? (lesson ? <LessonPage key={lesson} slug={lesson} tool={tool} tools={tools} canAsk={canAsk} go={go} />
                                               : <KnowledgeHome tool={tool} go={go} />)
            : tool?.id === "company" ? <CompanyCheck tool={tool} />
-           : tool ? <Calculator key={tool.id} tool={tool} /> : (
+           : tool?.id === "pincode" ? <PinCheck tool={tool} />
+           : tool ? null : (
             <>
-              {tools.some((x) => x.group === "calculators") &&
-                <p className="muted tools-intro">{tr("Quick loan calculations. Worked out by the same formulas as New Chat; free to use.")}</p>}
               {!tools.length && <p className="empty">{tr("No tools are available yet.")}</p>}
-              {tools.some((x) => x.group === "calculators") && (
-                <section>
-                  <h2 className="tools-group">{tr("Calculators")}</h2>
-                  <div className="tool-cards">
-                    {tools.filter((x) => x.group === "calculators").map((x) => (
-                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
-                        <span className="tool-card-mark" aria-hidden="true">{x.id.toUpperCase()}</span>
-                        <b>{tr(x.title)}</b>
-                        <small>{tr(x.description)}</small>
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              )}
               {tools.some((x) => x.group === "personal") && (
                 <section>
                   <h2 className="tools-group">{tr("Personal loan")}</h2>
                   <div className="tool-cards">
                     {tools.filter((x) => x.group === "personal").map((x) => (
                       <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
-                        <span className="tool-card-mark" aria-hidden="true"><Icon name="users" size={18} /></span>
+                        <span className="tool-card-mark" aria-hidden="true"><Icon name={x.id === "pincode" ? "place" : "users"} size={18} /></span>
                         <b>{tr(x.title)}</b>
                         <small>{tr(x.description)}</small>
                         {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}

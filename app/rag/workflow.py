@@ -438,8 +438,13 @@ def _finish(result: dict, case: dict) -> dict:
         brief = _checklist_brief(case, out)
         if brief:
             out["checklist"] = brief
+        from app.services import screening            # LENDER_RULES: screening options (shadow: logged only)
+        scr = screening.for_result(case)
+        if scr is not None:
+            out["screening"] = scr                     # who sees it is decided on the way out (source_policy)
         from app.intelligence import bank_recommend   # BANK_COMPARE=on: scored and compared lenders for the card
-        bank = bank_recommend.for_questionnaire(case)
+        bank = bank_recommend.for_questionnaire(
+            case, screened=[l["lender"] for l in scr["lenders"]] if scr and scr.get("mode") == "on" else None)
         if bank is not None:
             out["bank_comparison"] = bank
         from app.rag.qtemplates import flow as tflow  # QUESTION_TEMPLATES=on: 9PAISA Part 4 sections 6 and 12

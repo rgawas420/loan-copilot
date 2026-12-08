@@ -144,8 +144,10 @@ def _order_by_rate(rows):
 def build(loan_type: str, fields: Dict[str, str], question: str, rm_lenders: List[str], fit_lenders: List[str],
           city: str = "", named: Optional[List[str]] = None, exclude: Optional[List[str]] = None,
           chat_bands: Optional[Dict[str, str]] = None, case: Optional[dict] = None,
-          subcategory: Optional[str] = None) -> Optional[Advice]:
-    """The advice for one case. named: the only lenders the partner asked about; exclude: lenders already shown."""
+          subcategory: Optional[str] = None, screened: Optional[List[str]] = None) -> Optional[Advice]:
+    """The advice for one case. named: the only lenders the partner asked about; exclude: lenders already shown;
+    screened: lenders a screening rule brought in (LENDER_RULES=on): they join the universe, and their Fit Score
+    still comes only from their own loaded rules."""
     if not loan_type:
         return None
     if case is None:
@@ -153,7 +155,7 @@ def build(loan_type: str, fields: Dict[str, str], question: str, rm_lenders: Lis
         case, sub = bc.case, bc.subcategory
     else:
         sub = subcategory if subcategory is not None else bank_case.subcategory(loan_type, case, question)[0]
-    uni = bank_case.universe(loan_type, rm_lenders, fit_lenders)
+    uni = bank_case.universe(loan_type, rm_lenders, fit_lenders, screened=screened or ())
     notes = []
     if named:
         keys = {bank_case.lender_key(n): n for n in named}
@@ -205,13 +207,13 @@ def for_profile(profile, match) -> Optional[Advice]:
         return None
 
 
-def for_questionnaire(case: dict) -> Optional[dict]:
+def for_questionnaire(case: dict, screened: Optional[List[str]] = None) -> Optional[dict]:
     """The comparison for a questionnaire result (workflow._finish), as data the result card shows."""
     if not bank_case.is_on() or not case.get("loan_type"):
         return None
     try:
         bc = bank_case.from_questionnaire(case)
-        adv = build(bc.loan_type, {}, "", [], [], case=bc.case, subcategory=bc.subcategory)
+        adv = build(bc.loan_type, {}, "", [], [], case=bc.case, subcategory=bc.subcategory, screened=screened)
         if adv is None:
             return None
         return {**adv.record(), "table": adv.table(), "columns": [bank_compare.COLUMNS[c][0] for c in adv.comparison.columns],

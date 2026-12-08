@@ -16,7 +16,8 @@ BANKS: Dict[str, List[str]] = {
     "Axis Bank": ["axis bank", "axis"],
     "Axis Finance": ["axis finance"],
     "Kotak Mahindra Bank": ["kotak mahindra", "kotak"],
-    "Bajaj Finserv": ["bajaj finserv", "bajaj finance", "bajaj housing finance", "bajaj"],
+    "Bajaj Finserv": ["bajaj finserv", "bajaj finance", "bajaj"],
+    "Bajaj Housing Finance": ["bajaj housing finance", "bajaj housing"],   # the HFC, apart from Bajaj Finance (LENDER_RULES_AUDIT.md 3)
     "Aditya Birla Capital": ["aditya birla", "abfl", "abhfl", "abcl"],
     "Cholamandalam (Chola)": ["cholamandalam", "chola"],
     "Bandhan Bank": ["bandhan bank", "bandhan"],
@@ -54,6 +55,7 @@ BANKS: Dict[str, List[str]] = {
     "Shriram Finance": ["shriram"],
     "Mahindra Finance": ["mahindra finance", "mahindra financial services", "mahindra & mahindra financial"],
     "Muthoot Finance": ["muthoot"],
+    "Muthoot Housing Finance": ["muthoot housing", "muthoot homefin", "muthoot home finance"],   # the HFC, not the gold-loan NBFC
     "AU Small Finance Bank": ["au small finance", "au sfb", "au bank"],
     "Ujjivan Small Finance Bank": ["ujjivan"],
     "Equitas Small Finance Bank": ["equitas"],
@@ -79,7 +81,8 @@ BANKS: Dict[str, List[str]] = {
     "Motilal Oswal Home Finance": ["motilal oswal", "mohfl"],
     "ICICI Home Finance": ["icici home finance", "icici hfc", "icici hfl"],
     "Kogta Financial": ["kogta"],
-    "MAS Financial Services": ["mas financial", "mas rural housing and mortgage", "mas rural housing"],
+    "MAS Financial Services": ["mas financial"],
+    "MAS Rural Housing Finance": ["mas rural housing and mortgage", "mas rural housing"],   # the HFC subsidiary
     "InCred": ["incred"],
     "KIFS Housing Finance": ["kifs"],
     "DCB Bank": ["dcb bank", "dcb"],

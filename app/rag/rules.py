@@ -170,6 +170,38 @@ def _pin_check(checks, p: Program, case: dict):
             checks.append(("PIN code", PASS, f"{place.capitalize()} PIN {pin} is covered"))
 
 
+def _pin_list_check(checks, p: Program, case: dict):
+    """The lender's PIN lists (Admin > Lender lists, TOOL_PINCODE=on) for this loan type, on the residence and
+    workplace PINs: a negative-area PIN fails the lender; OGL or a PIN not in its list is for the lender to confirm;
+    a lender with only a negative-area list says nothing about a PIN outside it."""
+    from app.services import lender_lists
+    if lender_lists.pin_mode() != "on":
+        return
+    from app.services import pin_lists
+    pins = [(place, str(case[k]).strip()) for place, k in (("residence", "pin"), ("workplace", "office_pin"))
+            if not unknown_answer(case.get(k)) and str(case.get(k) or "").strip()]
+    if not pins:
+        from app.services.banker_directory import canonical_lender
+        if canonical_lender(p.lender)[0].lower() in {x.lower() for x in pin_lists.active_lenders(p.loan_type)}:
+            checks.append(("PIN code", UNKNOWN, f"PIN code not captured; {p.lender} has a PIN list loaded"))
+        return
+    for place, pin in pins:
+        st = pin_lists.pin_status(pin, p.lender, p.loan_type)
+        if st is None or st["status"] == "not_negative":
+            continue
+        when = f" (list of {st['list_date']})" if st["list_date"] else ""
+        where = f"{place.capitalize()} PIN {pin}"
+        if st["status"] == pin_lists.NEGATIVE:
+            checks.append(("PIN code", FAIL, f"{where} is in {st['lender']}'s negative-area list{when}"))
+        elif st["status"] == pin_lists.OGL:
+            checks.append(("PIN code", UNKNOWN, f"{where} is marked OGL (outside geographic limits) in "
+                                                f"{st['lender']}'s list{when}; ask the lender"))
+        elif st["status"] == pin_lists.SERVICEABLE:
+            checks.append(("PIN code", PASS, f"{where} is serviceable in {st['lender']}'s list{when}"))
+        else:
+            checks.append(("PIN code", UNKNOWN, f"{where}: {st['text']}{when}; ask the lender"))
+
+
 COMPANY_LIST = "Company list"
 
 
@@ -231,6 +263,7 @@ def checkpoint_checks(p: Program, case: dict) -> List[tuple]:
             checks.append(("Age at maturity", PASS if ok else FAIL, f"{a:g} at the end of the loan; maximum "
                                                                     f"{p.age_max_at_maturity:g}"))
     _pin_check(checks, p, case)
+    _pin_list_check(checks, p, case)
     if p.ownership_proof_required:
         v = case.get("ownership_proof")
         if unknown_answer(v):
@@ -469,9 +502,12 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
             checks.append(("Loan amount", PASS, f"{rupees(req)} is within the program range"))
 
     if p.min_cibil:
-        raw = str(case.get("cibil") or "")
-        score = None if raw.lower().startswith("not") else num(raw)
-        if score is None:
+        from app.rag.eligibility import NTC, cibil_reading
+        score, kind = cibil_reading(case.get("cibil"))
+        if kind == NTC:
+            checks.append(("CIBIL", UNKNOWN, f"New to credit (no CIBIL score): assessed separately; program needs "
+                                             f"{p.min_cibil}+ for a scored profile"))
+        elif score is None:
             checks.append(("CIBIL", UNKNOWN, f"CIBIL not checked; program needs {p.min_cibil}+. Pull the report first"))
         elif score >= p.min_cibil:
             checks.append(("CIBIL", PASS, f"{score:g} meets {p.min_cibil}+"))

@@ -48,7 +48,7 @@ def _order(doc, label):
 
 def test_lowest_rate_first_and_values_that_cannot_be_read_last():
     doc = fs.across_lenders(_plan("Which bank has the lowest home loan ROI?", ["roi"]), {})
-    assert _order(doc, "Rate of interest") == ["Kotak Mahindra Bank", "ICICI Bank", "HDFC Bank", "Axis Bank", "Bajaj Finserv"]
+    assert _order(doc, "Rate of interest") == ["Kotak Mahindra Bank", "ICICI Bank", "HDFC Bank", "Axis Bank", "Bajaj Housing Finance"]
     assert "RANKED BY THE APP" in doc.page_content and "SBI" not in doc.page_content     # another product
     assert "Rank: 1" in _lines(doc, "Rate of interest")[0]
 

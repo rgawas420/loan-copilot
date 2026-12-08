@@ -19,6 +19,7 @@ import ReportPatterns from "./ReportPatterns.jsx";
 import AIPlayground from "./AIPlayground.jsx";
 import KnowledgeAdmin from "./KnowledgeAdmin.jsx";
 import LenderLists from "./LenderLists.jsx";
+import LenderRules from "./LenderRules.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -44,7 +45,9 @@ const GROUPS = [
     { id: "knowledge", label: "Knowledge Series", icon: "book", flag: "knowledge",
       desc: "Short loan lessons under Tools: write, translate, approve, hide and order. Readers see only approved versions." },
     { id: "lender_lists", label: "Lender lists", icon: "sheet", flag: "lists",
-      desc: "Lenders' company lists for Tools > Company Category Check and New Chat checkpoint 20: import, check, approve, versions." },
+      desc: "Lenders' company lists and PIN code lists for the Tools and New Chat's checks: import, check, approve, versions." },
+    { id: "lender_rules", label: "Lender rules", icon: "shield", flag: "rules",
+      desc: "Screening rules and the lender lists they show: edit, approve, versions, try a case, recent runs. Screening, never approval." },
     { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
     { id: "institutions", label: "Institutions", icon: "book", desc: "Banks, NBFCs and HFCs: official domains and the pages to monitor." },
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
@@ -90,6 +93,10 @@ const ACTIONS = {
   answer_review: "Reviewed answers", answer_golden: "Added a golden test from an answer",
   quality_task_created: "Created a quality task", quality_task_updated: "Updated a quality task",
   answer_gap_fixed: "Marked a question group fixed", answer_gap_reopened: "Reopened a question group",
+  lender_rules_seeded: "Loaded the starter lender rules", lender_rule_created: "Created a lender rule or list",
+  lender_rule_edited: "Edited a lender rule draft", lender_rule_approved: "Approved a lender rule or list",
+  lender_rule_rejected: "Rejected a lender rule draft", lender_rule_restored: "Restored a lender rule version",
+  lender_rule_archived: "Archived a lender rule or list", lender_rule_copied: "Copied a lender rule as a draft",
 };
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -446,6 +453,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   useEffect(() => {
     api.adminKnowledgeStatus().then((s) => setFlags((f) => ({ ...f, knowledge: s.mode !== "off" }))).catch(() => {});
     api.adminListsStatus().then((s) => setFlags((f) => ({ ...f, lists: s.mode !== "off" }))).catch(() => {});
+    api.adminRulesStatus().then((s) => setFlags((f) => ({ ...f, rules: s.mode !== "off" }))).catch(() => {});
   }, []);
   const scroller = useRef(null);
   useEffect(() => {
@@ -523,6 +531,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "knowledge" && <KnowledgeAdmin />}
               {tab === "lender_lists" && <LenderLists />}
+              {tab === "lender_rules" && <LenderRules />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}

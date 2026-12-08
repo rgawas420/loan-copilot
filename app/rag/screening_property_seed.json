@@ -1,0 +1,657 @@
+{
+ "source": "9Paisa_Simple_Lender_List.docx",
+ "note": "All listed acceptance claims require lender confirmation; 'Not available' rows (no property policy in the source) are not listed here.",
+ "rows": [
+  {
+   "lender": "Aavas Financiers",
+   "product": "Home Loan",
+   "types": [
+    "Gram Panchayat",
+    "Gunthewari",
+    "House"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Aavas Financiers",
+   "product": "LAP",
+   "types": [
+    "Gram Panchayat",
+    "House",
+    "Shop"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Aditya Birla Capital / Aditya Birla Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "House",
+    "Industrial shed",
+    "Office",
+    "Shop",
+    "Open plot",
+    "Gram Panchayat",
+    "R-Zone"
+   ],
+   "condition": "NA open plot explicitly; geography/branch and programme ceilings vary; open plot without NA not supported Loan (₹ lakh): 25–2500.; R-zone up to ₹1cr and Gram Panchayat property up to ₹50L; title/approved conversion need checking Area: Listed Maharashtra / Goa cities; within 50km branch reported"
+  },
+  {
+   "lender": "AU Small Finance Bank",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gaothan",
+    "Gram Panchayat",
+    "Gunthewari",
+    "Hotel",
+    "House",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Axis Bank",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Marriage/banquet hall",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "Loan against property advertised with these collaterals; transaction-specific conditions remain unverified"
+  },
+  {
+   "lender": "Axis Bank",
+   "product": "Working Capital",
+   "types": [
+    "Factory",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Marriage/banquet hall",
+    "Shop",
+    "Warehouse",
+    "NA-TP"
+   ],
+   "condition": "General collateral list from Axis promotional poster; ₹2–100cr headline conflicts with other WC ₹1–150cr message; product and locale need current confirmation Loan (₹ lakh): up to 10000. NA-TP mandatory.; Property acceptance unspecified; not a positive match. Branch presence alone not serviceability; banker message does not establish NA-TP acceptance; this is a platform filter class Area: Maharashtra Axis branches (claimed) Loan (₹ lakh): 100–15000. NA-TP mandatory."
+  },
+  {
+   "lender": "Axis Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gaothan",
+    "Gram Panchayat",
+    "Gunthewari",
+    "Hilltop/hill-slope risk designation",
+    "House",
+    "NA-TP",
+    "R-Zone",
+    "Sheti Na Vikas (ambiguous banker terminology)"
+   ],
+   "condition": "Gunthewari until 2012 in bulletin; architect-sanctioned self construction, lender legal review Area: Within claimed 75km radius; branch base not specified Loan (₹ lakh): 1–100."
+  },
+  {
+   "lender": "Bajaj Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gaothan",
+    "Gram Panchayat",
+    "Gunthewari",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Mixed-use residential/commercial building",
+    "NA-TP",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "Promotional claim all types of zones NOT blanket eligibility; verify each separate legal approval Loan (₹ lakh): up to 1500."
+  },
+  {
+   "lender": "Bajaj Finance",
+   "product": "Working Capital",
+   "types": [
+    "Factory",
+    "House",
+    "Shop"
+   ],
+   "condition": "Property acceptance unspecified; not a positive match. Hybrid OD promotional financing structure; secured working capital product eligibility and approved-property gate need verification NA-TP mandatory."
+  },
+  {
+   "lender": "Bajaj Housing Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House"
+   ],
+   "condition": "Property acceptance unspecified; not a positive match. Product identified, but explicit full property approval matrix absent; lender-specific collateral matching not proven"
+  },
+  {
+   "lender": "Bandhan Bank",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gunthewari",
+    "House",
+    "Plot with sanctioned construction"
+   ],
+   "condition": "Max ₹15cr from newer written channel note; conflicts with older ₹5cr poster; do not publish as verified Loan (₹ lakh): up to 1500."
+  },
+  {
+   "lender": "Bandhan Bank",
+   "product": "LAP",
+   "types": [
+    "Flat",
+    "Gunthewari",
+    "House",
+    "Shop"
+   ],
+   "condition": "Tenure conflicting within same supplied written reference: 15/20/30 years; unresolved Loan (₹ lakh): up to 1500."
+  },
+  {
+   "lender": "Cholamandalam Investment & Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House",
+    "Open plot",
+    "Gaothan",
+    "Gram Panchayat",
+    "Gunthewari",
+    "R-Zone",
+    "Sheti Na Vikas (ambiguous banker terminology)"
+   ],
+   "condition": "NA/TP; GP, Gaonthan, R-Zone, Sheti Na Vikas named; different terms require legal evidence Area: Pune region; branch radius 100km reported, base not stated Loan (₹ lakh): 10–125.; Property attribute/zone only; NOT an approval on its own Area: Pune region; 100 km stated"
+  },
+  {
+   "lender": "Cholamandalam Investment & Finance",
+   "product": "LAP",
+   "types": [
+    "Gaothan",
+    "Gram Panchayat",
+    "House",
+    "NA-TP",
+    "R-Zone",
+    "Shop",
+    "Sheti Na Vikas (ambiguous banker terminology)"
+   ],
+   "condition": "Source written 12Nov: LAP ₹10–50L, differs from Sep scanned flyer page 7 up to ₹75L Loan (₹ lakh): 10–50."
+  },
+  {
+   "lender": "Credit Saison",
+   "product": "LAP",
+   "types": [
+    "Gunthewari",
+    "House",
+    "R-Zone",
+    "Shop",
+    "Open plot"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "DBS Bank",
+   "product": "LAP",
+   "types": [
+    "House",
+    "Industrial shed",
+    "Office",
+    "Shop"
+   ],
+   "condition": "Light industrial claimed; offer zero login fee expired 10Nov2026; do not treat rate as current Loan (₹ lakh): up to 500."
+  },
+  {
+   "lender": "Equitas Small Finance Bank",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "MHADA",
+    "NA-TP",
+    "PMAY",
+    "Patra property",
+    "R-Zone"
+   ],
+   "condition": "Patra property cap reportedly 15 lakh; authority and legal documents must be verified; exact transactions by property not supplied Loan (₹ lakh): up to 150."
+  },
+  {
+   "lender": "Equitas Small Finance Bank",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "MHADA",
+    "NA-TP",
+    "Patra property",
+    "R-Zone",
+    "Shop"
+   ],
+   "condition": "Patra cap as reported ₹15L; scheme and jurisdiction not a substitute for legal title Loan (₹ lakh): up to 300."
+  },
+  {
+   "lender": "Godrej Capital / Godrej Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "MHADA",
+    "Office",
+    "R-Zone",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "Pune Gunthewari up to 2015; other zones basis verification; missing LTV for most collateral Loan (₹ lakh): 20–750."
+  },
+  {
+   "lender": "Godrej Housing Finance",
+   "product": "Home Loan",
+   "types": [
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "NA-TP"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "HDB Financial Services",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Hospital",
+    "Hostel / PG",
+    "House",
+    "Shop",
+    "School premises",
+    "Open plot",
+    "Warehouse"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Hero Fincorp",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "House",
+    "Industrial shed",
+    "Office",
+    "Shop",
+    "Gunthewari",
+    "R-Zone",
+    "Hospital",
+    "Hostel / PG",
+    "Hotel",
+    "Resort",
+    "School premises",
+    "Open plot"
+   ],
+   "condition": "General residential/commercial/industrial program reportedly up to ₹5cr Loan (₹ lakh): 50–500. ROI: 10.50–11% reducing (indicative).; R-Zone/industrial zone reported up to ₹7cr; Gunthewari before/2008 wording ambiguous; confirm exact built-vs-plot applicability Loan (₹ lakh): up to 700.; Schools special property ₹7cr; school funding program up to ₹10cr is separate; do not apply school cap to other properties Loan (₹ lakh): up to 700.; Only RESIDENTIAL/COMMERCIAL/INDUSTRIAL NA open plots explicitly; 60% LTV; R-zone vacant without NA not established Loan (₹ lakh): up to 750. LTV: 60%."
+  },
+  {
+   "lender": "ICICI Home Finance",
+   "product": "LAP",
+   "types": [
+    "College / university",
+    "Factory",
+    "Flat",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Leased commercial unit",
+    "Office",
+    "Shop",
+    "School premises"
+   ],
+   "condition": "Special LAP collateral explicitly reported; R-zone/Gunthewari 5 years corporation tax statement is NOT statutory NA approval"
+  },
+  {
+   "lender": "Jana Small Finance Bank",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "R-Zone"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Jana Small Finance Bank",
+   "product": "LAP",
+   "types": [
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "R-Zone"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "JM Financial Home Loans",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House"
+   ],
+   "condition": "General Home Loan property acceptance from poster; no subproperty-specific rules Area: Solapur within reported 60km"
+  },
+  {
+   "lender": "JSW One Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gunthewari",
+    "House",
+    "NA-TP",
+    "Plot with sanctioned construction",
+    "R-Zone",
+    "Shop"
+   ],
+   "condition": "Verified Gunthewari stated; Gunthewari approval must be documented Area: Pune/Nashik/Sambhajinagar/Ahilyanagar/Nagpur within claimed 70km Loan (₹ lakh): 50–500."
+  },
+  {
+   "lender": "Kogta Financial",
+   "product": "Home Loan",
+   "types": [
+    "Gram Panchayat",
+    "House"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Kogta Financial",
+   "product": "LAP",
+   "types": [
+    "Gram Panchayat",
+    "House",
+    "Industrial shed",
+    "Shop"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Kotak Mahindra Bank",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "House",
+    "MIDC industrial authority",
+    "Office",
+    "Plot with sanctioned construction",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "LTV up to 70% only for self-occupied residential/commercial; industrial plot+construction and warehouse LRD separately reported Loan (₹ lakh): 50–5000."
+  },
+  {
+   "lender": "Kotak Mahindra Prime",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Shop",
+    "Open plot",
+    "Warehouse"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "L&T Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "House",
+    "Shop"
+   ],
+   "condition": "Self-occupied residential LTV 75%, self-occupied commercial 70%, industrial self occupied 65%; derived classes must be individually checked Loan (₹ lakh): up to 1000."
+  },
+  {
+   "lender": "L&T Finance",
+   "product": "Working Capital",
+   "types": [
+    "Factory",
+    "House",
+    "Shop"
+   ],
+   "condition": "Property acceptance unspecified; not a positive match. DLOD shown in lender message; determine whether case is genuinely secured WC and lender accepts collateral type NA-TP mandatory."
+  },
+  {
+   "lender": "Mahindra Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "House",
+    "Shop",
+    "Open plot"
+   ],
+   "condition": "Plots advertised without NA/zoning detail. PLOT acceptance requires exact subtype clarification. Loan (₹ lakh): 200–1000. ROI: From 10% (indicative)."
+  },
+  {
+   "lender": "Muthoot Housing Finance",
+   "product": "Home Loan",
+   "types": [
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "R-Zone"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Muthoot Housing Finance",
+   "product": "LAP",
+   "types": [
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "R-Zone"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Nido Home Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Nido Home Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gram Panchayat",
+    "House",
+    "Shop",
+    "Warehouse"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Piramal Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gram Panchayat",
+    "Hospital",
+    "House",
+    "Resort",
+    "Shop",
+    "School premises",
+    "Open plot"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Repco Home Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "NA-TP",
+    "Plot with sanctioned construction",
+    "Row house"
+   ],
+   "condition": "Different subproduct and collateral rules; stated LTV <30L 90%, >30L 80%, ₹30L boundary unconfirmed Area: Pune/Narayan Peth within reported 50km"
+  },
+  {
+   "lender": "Repco Home Finance",
+   "product": "LAP",
+   "types": [
+    "Flat",
+    "Gram Panchayat",
+    "Gunthewari",
+    "House",
+    "Mixed-use residential/commercial building",
+    "Shop"
+   ],
+   "condition": "LAP-specific LTV, ROI and eligible amounts not separately stated; branch confirm Area: Pune within 50km"
+  },
+  {
+   "lender": "Sammaan Capital",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "Gunthewari",
+    "NA-TP",
+    "R-Zone"
+   ],
+   "condition": "Scanned sales poster; property conditions and current effective policy unavailable"
+  },
+  {
+   "lender": "Sammaan Capital",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Gunthewari",
+    "Hostel / PG",
+    "Hotel",
+    "House",
+    "MIDC industrial authority",
+    "Resort",
+    "Shop",
+    "Open plot"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Saraswat Co-operative Bank",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Hospital",
+    "Hotel",
+    "House",
+    "Shop",
+    "School premises",
+    "Open plot",
+    "Warehouse"
+   ],
+   "condition": "Poster states asset class; actual sanction/property documents, full policy and PIN serviceability not verified"
+  },
+  {
+   "lender": "Singularity Creditworld",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House",
+    "NA-TP",
+    "PMC authority approval"
+   ],
+   "condition": "NA-TP / PMC-approved scheme, builder and resale purchases; lender/partner performing disbursement must be identified Loan (₹ lakh): up to 100."
+  },
+  {
+   "lender": "Singularity Creditworld",
+   "product": "LAP",
+   "types": [
+    "Auction purchase/title-origin",
+    "Flat",
+    "Gram Panchayat",
+    "House",
+    "Office",
+    "R-Zone",
+    "Shop",
+    "Open plot"
+   ],
+   "condition": "NA plot LAP, GP and auction considered; no blanket treatment for unconverted plots or adverse titles Loan (₹ lakh): up to 300."
+  },
+  {
+   "lender": "SMFG India Credit",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "Flat",
+    "Godown",
+    "Guest house",
+    "House",
+    "Mixed-use residential/commercial building",
+    "Office",
+    "Shop",
+    "Open plot",
+    "Warehouse"
+   ],
+   "condition": "NA open plot / MIDC plot; multi-tenant and vacant accepted as advertised Area: Pune region 100km; Nashik/Nagpur/Sambhajinagar location listed, radius unknown Loan (₹ lakh): 100–600."
+  },
+  {
+   "lender": "Tata Capital Housing Finance",
+   "product": "Home Loan",
+   "types": [
+    "Flat",
+    "House"
+   ],
+   "condition": "Product LTV program, not full zoning or approval grid Loan (₹ lakh): up to 500. LTV: 60%."
+  },
+  {
+   "lender": "Tata Capital Housing Finance",
+   "product": "LAP",
+   "types": [
+    "Factory",
+    "House",
+    "Shop",
+    "Open plot"
+   ],
+   "condition": "Prime Plus low LTV program; industrial LTV 60%; CAT A developer plot funding 60%; do not generalize to all plots Loan (₹ lakh): up to 400."
+  },
+  {
+   "lender": "Utkarsh Small Finance Bank",
+   "product": "Working Capital",
+   "types": [
+    "Factory",
+    "Godown",
+    "House",
+    "Mixed-use residential/commercial building",
+    "Shop",
+    "Open plot",
+    "Warehouse"
+   ],
+   "condition": "Reported GP and authority-jurisdiction assets; 9Paisa NA-TP-equivalent mandatory gate OVERRIDES any wider banker acceptance. Plots LTV 40%, but source does not confirm planning/NA class for any particular plot. Loan (₹ lakh): 200–2000. NA-TP mandatory."
+  }
+ ]
+}

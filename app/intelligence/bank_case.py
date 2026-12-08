@@ -88,6 +88,9 @@ def credit_details(text: str) -> Dict[str, str]:
         out["bounce_overdue"] = "No"
     elif _BOUNCED.search(t):
         out["bounce_overdue"] = "Yes"
+    from app.rag import screening_questions        # DPD before 6 months, PL / HL as OD, card overdues
+    for k, v in screening_questions.read(t).items():
+        out.setdefault(k, v)
     return out
 
 
@@ -204,6 +207,7 @@ def subcategory(loan_type: str, case: Dict[str, object], text: str) -> Tuple[str
 
 # ------------------------------------------------------------------ lender universe
 RULES, RM_LIST, FACTS, KB = "rules loaded", "RM list", "approved facts", "knowledge base"
+SCREENING = "screening rule"                     # LENDER_RULES=on: a screening rule's lender list
 
 
 @dataclass
@@ -224,7 +228,7 @@ def lender_key(name: str) -> str:
 
 
 def universe(loan_type: str, rm_lenders: Iterable[str] = (), fit_lenders: Iterable[str] = (),
-             with_facts: bool = True) -> List[Lender]:
+             with_facts: bool = True, screened: Iterable[str] = ()) -> List[Lender]:
     """Every lender that may fund this loan, one entry each (canonical name, every list it was found in). Order:
     lenders with rules, then the RM lists' order, then lenders known only from facts, then the knowledge base."""
     from app.rag.policies import programs_for
@@ -248,6 +252,7 @@ def universe(loan_type: str, rm_lenders: Iterable[str] = (), fit_lenders: Iterab
         from app.services import policy_facts
         add(policy_facts.lenders_for(loan_type), FACTS)
     add(fit_lenders, KB)
+    add(screened, SCREENING)
     try:
         types = confirmed_types()
     except Exception:                            # the registry is optional: unknown types stay unknown

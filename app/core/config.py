@@ -254,6 +254,9 @@ class Settings(BaseSettings):
     tool_calculators: str = "off"                        # EMI, FOIR, LTV and DSCR calculators (code only, free)
     tool_knowledge: str = "off"                          # 9paisa Knowledge Series: off / admin (admins write and preview) / on
     tool_company_category: str = "off"                   # Company Category Check (PL): off / admin (admins import lists and try it) / on
+    tool_pincode: str = "off"                            # Bank-wise PIN Code List: off / admin (admins import lists and try it) / on
+    # Lender screening rules (LENDER_RULES_PROMPT.md): off / shadow (runs and logs, nobody sees it) / admin / on
+    lender_rules: str = "off"
     # A case's uploaded documents (app/services/case_documents.py): admins verify them; kept this long after upload
     case_documents_dir: Path = BASE_DIR / "var" / "case_documents"
     case_documents_retention_days: int = 180

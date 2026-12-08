@@ -1193,6 +1193,34 @@ h1,h2,h3,h4{line-height:1.3}
   .result .md-table table{min-width:0}
 }
 .res-steps{margin:0;padding-left:1.3em;font-size:.86rem;color:var(--muted)}
+/* Lender screening (ScreeningView.jsx, LENDER_RULES): classes as badges, panels for CIBIL Call / special / age, each
+   lender folded with "Why this lender matched". Theme tokens only, so light and dark both work. */
+.scr{margin-top:6px}
+.scr-badge{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:.76rem;font-weight:600;line-height:1.6;vertical-align:baseline}
+.scr-badge.ok{background:var(--ok-soft);color:var(--ok)}
+.scr-badge.info{background:var(--info-soft);color:var(--info)}
+.scr-badge.warn{background:var(--warn-soft);color:var(--warn)}
+.scr-badge.bad{background:var(--danger-soft);color:var(--danger)}
+.scr-group-h .scr-badge,.scr-table .scr-badge{margin-left:0}
+.scr-note{padding:6px 10px;border-radius:10px;background:var(--info-soft);color:var(--info);font-size:.86rem}
+.scr-panel{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.scr-panel.scr-warn{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+.scr-title{margin:0 0 6px;font-weight:600}
+.scr-group{margin:10px 0}
+.scr-group-h{margin:4px 0}
+.scr-lender{border-bottom:1px solid var(--line)}
+.scr-lender > summary{cursor:pointer;padding:8px 2px;list-style-position:inside}
+.scr-why{padding:0 4px 10px 18px;font-size:.92rem}
+.scr-why ul{margin:2px 0 6px;padding-left:1.2em}
+.scr-h{margin:6px 0 2px;font-weight:600;font-size:.86rem}
+@container (max-width:560px){
+  .result .scr-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .result .scr-table,.result .scr-table tbody,.result .scr-table tr,.result .scr-table td{display:block;width:100%}
+  .result .scr-table tr{padding:8px 10px;border-top:1px solid var(--line)}
+  .result .scr-table td{border:0;padding:2px 0;display:flex;flex-wrap:wrap;gap:2px 10px}
+  .result .scr-table td::before{content:attr(data-label);flex:0 0 7rem;font-size:.76rem;color:var(--muted)}
+  .scr-why{padding-left:8px}
+}
 .res-steps li{margin:.15em 0}
 .result .disclaimer{margin-top:12px}
 
@@ -1358,14 +1386,80 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .tool-formula{margin:6px 0 0;font-family:ui-monospace,monospace;font-size:.82rem}
 .tool-disclaimer{margin:12px 0 0;font-size:.85rem;color:var(--muted)}
 .split{margin:0 0 12px}
-.split-bar{display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;background:var(--surface)}
-.split-bar span{display:block;height:100%;min-width:2px}
 .split-a{background:var(--series-1)} .split-b{background:var(--series-2)}
 .split-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px;font-size:.85rem;color:var(--muted)}
 .split-legend span{display:inline-flex;align-items:center;gap:6px}
 .split-legend b{color:var(--text);font-variant-numeric:tabular-nums}
 .split-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
 @media (forced-colors:active){.split-a{background:Highlight}.split-b{background:CanvasText}}
+
+/* Loan calculators */
+.calc-area{display:grid;gap:20px;margin:12px 0 6px}
+.calc-nav{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}
+.calc-nav a{flex:1 1 auto;padding:10px 14px;border-radius:9px;text-align:center;text-decoration:none;color:var(--muted);font-weight:600;font-size:.9rem}
+.calc-nav a:hover{background:var(--hover);color:var(--text)}
+.calc-nav a[aria-current]{color:var(--accent);background:var(--bg);box-shadow:0 1px 4px #0002}
+.calc-nav a:focus-visible,.calc-presets button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.calc-heading{display:flex;align-items:center;gap:14px}
+.calc-heading h2{margin:0;font-size:clamp(1.3rem,2.8vw,1.85rem);line-height:1.2}
+.calc-heading p{margin:5px 0 0;color:var(--muted);font-size:.94rem}
+.calc-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:14px;background:var(--accent-soft);color:var(--accent)}
+.calc-workbench{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;padding:14px;border:1px solid var(--line);border-radius:20px;background:var(--surface-2)}
+.calc-workbench > *{min-width:0}
+.calc-inputs{margin:0;padding:0;border:0;min-width:0}
+.calc-emi-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+.calc-field{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.calc-field-amount{grid-column:1 / -1}
+.calc-presets{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.calc-presets button{min-height:34px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:.83rem;cursor:pointer}
+.calc-presets button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.tool-form .calc-field .calc-range{display:block;min-height:24px;margin:8px 0 0;padding:0;border:0;background:transparent;accent-color:var(--accent);cursor:pointer}
+.calc-range-labels{display:flex;justify-content:space-between;gap:4px;color:var(--muted);font-size:.75rem}
+.calc-empty{display:grid;align-content:center;justify-items:center;min-height:210px;text-align:center;color:var(--muted)}
+.calc-empty svg{color:var(--accent)}
+.calc-empty p{margin:10px 0 0;max-width:26ch}
+.calc-workbench .tool-headline{padding:16px;border-radius:12px;background:var(--accent-soft)}
+.calc-workbench .tool-headline b{overflow-wrap:anywhere}
+.calc-split{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:6px 0}
+.calc-ring{width:76px;aspect-ratio:1;flex:none;border-radius:50%;background:conic-gradient(var(--series-1) 0 var(--principal-share),var(--series-2) var(--principal-share) 100%);display:grid;place-items:center}
+.calc-ring::after{content:"";width:65%;aspect-ratio:1;border-radius:50%;background:var(--bg)}
+.calc-split .split-legend{display:grid;margin:0}
+.calc-schedule{grid-column:1 / -1}
+.calc-schedule summary{cursor:pointer;font-weight:600}
+@media (max-width:1100px){.calc-workbench{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  .calc-area{
+    --bg:light-dark(#fff,#152238);
+    --surface-2:light-dark(#f1f6ff,#101b2e);
+    --hover:light-dark(#e7efff,#1b3050);
+    --line:light-dark(#d5e2f5,#324768);
+    --text:light-dark(#132750,#edf4ff);
+    --muted:light-dark(#485d7e,#afc2df);
+    --accent:light-dark(#1556bf,#91bdff);
+    --accent-soft:light-dark(#e6efff,#20385f);
+    --brand:#185ac8;
+    --brand-hover:#124ba9;
+    --series-1:light-dark(#2167d5,#78aeff);
+    --series-2:light-dark(#e69b31,#ffc165);
+    gap:14px;
+    color:var(--text);
+  }
+  .calc-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--surface-2)}
+  .calc-nav a{display:grid;place-items:center;min-height:var(--touch);padding:8px;text-wrap:balance}
+  .calc-nav a[aria-current]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+  .calc-heading{padding:14px 12px;background:var(--accent-soft);border-radius:14px}
+  .calc-icon{background:var(--bg)}
+  .calc-workbench{gap:10px}
+  .calc-workbench .tool-form > .calc-inputs > .tool-actions .btn-primary{flex:1;min-width:0;white-space:normal}
+  .calc-workbench .tool-actions .btn,.calc-presets button,.calc-schedule summary{min-height:var(--touch)}
+  .calc-schedule summary{align-content:center}
+  .calc-workbench .tool-headline b{color:var(--accent)}
+}
+@media (max-width:480px){
+  .calc-emi-grid{grid-template-columns:minmax(0,1fr)}
+  .calc-workbench{padding:8px}
+}
+@media (forced-colors:active){.calc-ring{display:none}}
 /* Tools > Company Category Check */
 .co-layout .tool-form .tool-disclaimer{margin-top:4px}
 .co-suggest{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;font-size:.9rem}
@@ -1376,6 +1470,13 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .co-check.co-meets{color:var(--accent)}
 .co-check.co-below{color:var(--danger)}
 .co-check.co-not_given,.co-check.co-no_minimum{color:var(--muted)}
+.co-check.pn-serviceable{color:var(--accent)}
+.co-check.pn-negative{color:var(--danger)}
+.co-check.pn-ogl{color:var(--warn)}
+.pn-modes{margin:4px 0 12px}
+.pn-table td:last-child,.pn-table th:last-child{white-space:nowrap}
+.pn-table td:first-child{min-width:9em}
+.tool-headline small.muted{display:block;font-size:.85rem;font-weight:400}
 .co-layout .tool-form .form-grid{grid-template-columns:minmax(0,1fr)}
 @media (max-width:640px){
   .co-table thead{display:none}

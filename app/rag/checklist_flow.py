@@ -68,6 +68,7 @@ KEY_CHECKPOINT: Dict[str, int] = {
     "employer": 20, "employer_category": 20,
     "existing_pl": 21, "pl_outstanding": 21, "bt_app_loan": 21, "bt_app_amount": 21, "bt_credit_card": 21,
     "bt_card_amount": 21,
+    "dpd_older": 6, "pl_od": 3, "hl_od": 3,   # LENDER_RULES screening questions (app/rag/screening_questions.py)
 }
 
 

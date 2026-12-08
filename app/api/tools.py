@@ -1,9 +1,9 @@
 """Tools (PARTNER_TOOLS_PROMPT.md): the Tools page's list, the calculators (Stage 1), the 9paisa Knowledge
-Series (Stage 2, with its admin routes) and the Company Category Check (Stage 3; its admin routes are
-app/api/lender_lists.py).
+Series (Stage 2, with its admin routes), the Company Category Check (Stage 3) and the Bank-wise PIN Code List
+(Stage 4); the lender lists' admin routes are app/api/lender_lists.py.
 
 TOOLS_PAGE=off: every /api/tools route is 404 and the menu is hidden. Each tool also has its own switch
-(TOOL_CALCULATORS, TOOL_KNOWLEDGE, TOOL_COMPANY_CATEGORY) and an account-type permission (app/core/permissions.py). TOOL_KNOWLEDGE=admin
+(TOOL_CALCULATORS, TOOL_KNOWLEDGE, TOOL_COMPANY_CATEGORY, TOOL_PINCODE) and an account-type permission (app/core/permissions.py). TOOL_KNOWLEDGE=admin
 shows the lessons to admins only, so they can write and approve them before everyone sees them. Nothing here
 calls a model or is charged to the plan."""
 from typing import Any, Dict, List, Optional
@@ -44,6 +44,14 @@ def knowledge_visible(user) -> bool:
     return m == "on" or user.get("role") == "admin"
 
 
+def pincode_visible(user) -> bool:
+    """The PIN Code List is open to this account (partners only; TOOL_PINCODE admin: admins)."""
+    m = lender_lists.pin_mode()
+    if not page_on() or m == "off" or not permissions.allowed(user, "tools_pincode"):
+        return False
+    return m == "on" or user.get("role") == "admin"
+
+
 def company_visible(user) -> bool:
     """The Company Category Check is open to this account (partners only; TOOL_COMPANY_CATEGORY admin: admins)."""
     m = lender_lists.company_mode()
@@ -54,6 +62,8 @@ def company_visible(user) -> bool:
 
 COMPANY_TOOL = {"id": "company", "group": "personal", "title": "Company Category Check",
                 "description": "Type an employer's name: its category with each lender and that lender's minimum salary"}
+PINCODE_TOOL = {"id": "pincode", "group": "personal", "title": "Bank-wise PIN Code List",
+                "description": "Type a PIN code: which lenders serve it, which mark it a negative area, which have no list"}
 KNOWLEDGE_TOOL = {"id": "knowledge", "group": "learn", "title": "9paisa Knowledge Series",
                   "description": "Short lessons on loans: credit score, FOIR, LTV, loan types and documents"}
 
@@ -70,6 +80,8 @@ def tools_list(user=Depends(current_user)):
         tools.append({**KNOWLEDGE_TOOL, "preview": knowledge.mode() == "admin"})
     if company_visible(user):
         tools.append({**COMPANY_TOOL, "preview": lender_lists.company_mode() == "admin"})
+    if pincode_visible(user):
+        tools.append({**PINCODE_TOOL, "preview": lender_lists.pin_mode() == "admin"})
     return {"enabled": True, "tools": tools}
 
 
@@ -254,15 +266,16 @@ def _company_user(user=Depends(require_feature("tools_company"))):
     return user
 
 
-def personal_loan_lenders() -> List[str]:
-    """Lenders a partner would expect to see for a personal loan, so a lender with no company list shows as
-    "List not loaded": the loaded Personal Loan programs, the KB's company-list files and lenders that have had a
-    list here."""
+def expected_lenders(list_type: str = lender_lists.COMPANY, product: str = lender_lists.DEFAULT_PRODUCT) -> List[str]:
+    """Lenders a partner would expect to see for this loan type, so a lender with no list shows as "List not
+    loaded": the loaded programs for the loan type, the KB's files of this kind of list (tagged with that loan type
+    or none) and lenders that have had such a list here."""
     from app.rag.policies import programs_for
     from app.services.banker_directory import canonical_lender
-    names = {p.lender for p in programs_for(lender_lists.DEFAULT_PRODUCT) if p.lender}
-    names |= {f["bank"] for f in lender_lists.kb_files() if f["bank"]}
-    names |= {x["lender"] for x in lender_lists.lists()}
+    names = {p.lender for p in programs_for(product) if p.lender}
+    names |= {f["bank"] for f in lender_lists.kb_files(list_type)
+              if f["bank"] and (f["product"] or lender_lists.DEFAULT_PRODUCT) == product}
+    names |= {x["lender"] for x in lender_lists.lists(list_type) if x["product"] == product}
     return sorted({canonical_lender(n)[0] for n in names if n}, key=str.lower)
 
 
@@ -277,6 +290,64 @@ def company_check(body: CompanyIn, user=Depends(_company_user)):
         if problems:
             raise HTTPException(422, {"code": "tool_input", "problems": problems, "message": problems[0]})
     try:
-        return lender_lists.check_company(body.company, salary, lenders=personal_loan_lenders())
+        return lender_lists.check_company(body.company, salary, lenders=expected_lenders())
     except lender_lists.ListError as e:
         raise HTTPException(422, {"code": "tool_input", "problems": e.problems, "message": e.problems[0]})
+
+
+# ------------------------------------------------------------------ Bank-wise PIN Code List (Stage 4)
+class PinIn(BaseModel):
+    pin: str = Field(..., min_length=1, max_length=12)
+    product: str = Field(lender_lists.DEFAULT_PRODUCT, max_length=80)
+
+
+class PinLenderIn(BaseModel):
+    lender: str = Field(..., min_length=1, max_length=120)
+    product: str = Field(lender_lists.DEFAULT_PRODUCT, max_length=80)
+    q: str = Field(..., max_length=60)
+
+
+def _pincode_user(user=Depends(require_feature("tools_pincode"))):
+    if not pincode_visible(user):
+        raise HTTPException(404, "The PIN Code List is not switched on.")
+    return user
+
+
+def _list_error(e):
+    return HTTPException(422, {"code": "tool_input", "problems": e.problems, "message": e.problems[0]})
+
+
+@router.get("/pincode/options")
+def pincode_options(product: str = Query(lender_lists.DEFAULT_PRODUCT, max_length=80), user=Depends(_pincode_user)):
+    """The loan types with a PIN list loaded, and the lenders with one (for the "By lender" view)."""
+    from app.services import pin_lists
+    return {"products": pin_lists.products(), "lenders": pin_lists.active_lenders(product)}
+
+
+@router.post("/pincode")
+def pincode_check(body: PinIn, user=Depends(_pincode_user)):
+    """Each lender's active PIN lists on this PIN, the place (India Post, cached), and lenders with no list loaded.
+    Code only, no charge."""
+    from app.services import pin_lists, places
+    pin = pin_lists.clean_pin(body.pin)
+    if not pin:
+        raise _list_error(lender_lists.ListError(["Type a 6-digit PIN code."]))
+    try:
+        place = places.pin_place(pin)
+    except Exception:                                # the place is a convenience: the lists answer without it
+        place = None
+    try:
+        return pin_lists.check_pin(pin, body.product, lenders=expected_lenders(lender_lists.PIN, body.product),
+                                   place=place)
+    except lender_lists.ListError as e:
+        raise _list_error(e)
+
+
+@router.post("/pincode/lender")
+def pincode_lender(body: PinLenderIn, user=Depends(_pincode_user)):
+    """The reverse view: one lender's PIN codes for a city, district, state, branch or PIN prefix."""
+    from app.services import pin_lists
+    try:
+        return pin_lists.lender_pins(body.lender, body.product, body.q)
+    except lender_lists.ListError as e:
+        raise _list_error(e)

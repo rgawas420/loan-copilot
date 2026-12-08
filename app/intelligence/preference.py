@@ -45,10 +45,10 @@ def facts_of(case: dict) -> CaseFacts:
     """The details rules match on, from a full case (the keys the rules engine reads)."""
     from app.rag.eligibility import monthly_income, num
     from app.rag.rules import property_category, property_text
-    raw = str(case.get("cibil") or "")
+    from app.rag.eligibility import cibil_reading
     return CaseFacts(case.get("loan_type") or "", case.get("profile") or "", property_category(property_text(case)) or "",
                      " ".join(str(case.get("property_location") or "").split()), num(case.get("loan_amount")) or None,
-                     None if raw.lower().startswith("not") else num(raw), monthly_income(case)[0],
+                     cibil_reading(case.get("cibil"))[0], monthly_income(case)[0],
                      _years(case.get("tenure")))
 
 

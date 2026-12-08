@@ -18,11 +18,17 @@ Only ACTIVE lists are read by the tool and the rules engine. No model call anywh
 (app/rag/company_names.py). TOOL_COMPANY_CATEGORY: off (nothing read), admin (admins import, approve and try the
 tool), on (partners use the tool and New Chat's checkpoint 20 reads the lists).
 
+A PIN list (Stage 4, app/services/pin_lists.py) is a lender's spreadsheet of PIN codes: serviceable, negative area or
+OGL, with branch, city and notes. It has its own kinds (serviceable / negative / mixed) and the same lifecycle; a
+lender may have one active main list (serviceable or mixed) and one active negative-area list per loan type.
+
 Tables (main database: SQLite file or Postgres, additive only):
   ll_lists      one row per imported version: lender, product, kind, status, version, list date, source, mapping,
                 minimum salaries, category counts
   ll_companies  the rows of a company list version: name as written, its key, first word of the key, category, CIN,
-                city"""
+                city
+  ll_pins       the rows of a PIN list version: PIN, status (serviceable / negative / ogl / unread), the status as
+                written, city, district, state, branch, note"""
 import csv
 import io
 import json
@@ -53,9 +59,19 @@ CREATE TABLE IF NOT EXISTS ll_companies(list_id INTEGER NOT NULL, row_no INTEGER
     city TEXT NOT NULL DEFAULT '', PRIMARY KEY(list_id, row_no));
 CREATE INDEX IF NOT EXISTS ll_companies_key ON ll_companies(list_id, key);
 CREATE INDEX IF NOT EXISTS ll_companies_first ON ll_companies(list_id, first);
+CREATE TABLE IF NOT EXISTS ll_pins(list_id INTEGER NOT NULL, row_no INTEGER NOT NULL, pin TEXT NOT NULL,
+    status TEXT NOT NULL, raw_status TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+    district TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '', PRIMARY KEY(list_id, row_no));
+CREATE INDEX IF NOT EXISTS ll_pins_pin ON ll_pins(list_id, pin);
 """
-COMPANY = "company"
-KINDS = ("category", "approved")
+COMPANY, PIN = "company", "pin"
+LIST_TYPES = (COMPANY, PIN)
+KINDS = ("category", "approved")                       # company lists
+PIN_KINDS = ("serviceable", "negative", "mixed")      # PIN lists: mixed = a status column says which each PIN is
+ROW_TABLE = {COMPANY: "ll_companies", PIN: "ll_pins"}
+ROW_COLUMNS = {COMPANY: "row_no, name, key, first, category, cin, city",
+               PIN: "row_no, pin, status, raw_status, city, district, state, branch, note"}
 DRAFT, ACTIVE, ARCHIVED, REJECTED = "draft", "active", "archived", "rejected"
 DEFAULT_PRODUCT = "Personal Loan"
 MAX_ROWS = 300_000
@@ -100,10 +116,23 @@ def _conn():
     return db.tune(c)
 
 
+def _mode(value) -> str:
+    v = (value or "off").strip().lower()
+    return v if v in ("off", "admin", "on") else "off"
+
+
 def company_mode() -> str:
     """off / admin / on (TOOL_COMPANY_CATEGORY)."""
-    v = (get_settings().tool_company_category or "off").strip().lower()
-    return v if v in ("off", "admin", "on") else "off"
+    return _mode(get_settings().tool_company_category)
+
+
+def pin_mode() -> str:
+    """off / admin / on (TOOL_PINCODE)."""
+    return _mode(get_settings().tool_pincode)
+
+
+def mode_for(list_type: str) -> str:
+    return pin_mode() if list_type == PIN else company_mode()
 
 
 def init_db():
@@ -197,12 +226,13 @@ def _head(rows: Iterator[List[str]], n: int) -> List[List[str]]:
     return out
 
 
-def guess_header(rows: List[List[str]]) -> int:
+def guess_header(rows: List[List[str]], headers: Optional[dict] = None) -> int:
     """The index of the row that looks most like a header (most cells naming a known column), else the first row
     with two or more filled cells."""
+    headers = headers or _HEADERS
     best, best_score = None, 0
     for i, row in enumerate(rows[:25]):
-        score = sum(1 for cell in row for rx in _HEADERS.values() if _heading(cell) and rx.search(cell))
+        score = sum(1 for cell in row for rx in headers.values() if _heading(cell) and rx.search(cell))
         if score > best_score:
             best, best_score = i, score
     if best is not None:
@@ -281,13 +311,13 @@ def stage_upload(filename: str, data: bytes) -> str:
     return token
 
 
-def _source(token: str = "", kb_path: str = "") -> Tuple[Path, str, str, str]:
-    """(file, source name shown to admins, 'upload' / 'kb', the KB file's lender tag)."""
+def _source(token: str = "", kb_path: str = "") -> Tuple[Path, str, str, str, str]:
+    """(file, source name shown to admins, 'upload' / 'kb', the KB file's lender tag, its product tag)."""
     if kb_path:
         from app.services import knowledge_base as kb
         with closing(kb._db()) as c:
-            r = c.execute("SELECT bank FROM kb_docs WHERE path=?", (kb_path,)).fetchone()
-        return _kb_path(kb_path), kb_path, "kb", (r["bank"] if r else "") or ""
+            r = c.execute("SELECT bank, product FROM kb_docs WHERE path=?", (kb_path,)).fetchone()
+        return _kb_path(kb_path), kb_path, "kb", (r["bank"] if r else "") or "", (r["product"] if r else "") or ""
     if not re.fullmatch(r"[0-9a-f]{32}", token or ""):
         raise ListError(["Upload the file again."])
     found = [p for p in _pending_dir().glob(f"{token}.*") if p.suffix != ".name"]
@@ -295,12 +325,14 @@ def _source(token: str = "", kb_path: str = "") -> Tuple[Path, str, str, str]:
         raise ListError(["Upload the file again (it is no longer kept)."])
     name_file = _pending_dir() / f"{token}.name"
     name = name_file.read_text(encoding="utf-8") if name_file.is_file() else found[0].name
-    return found[0], name, "upload", ""
+    return found[0], name, "upload", "", ""
 
 
-def preview(token: str = "", kb_path: str = "", sheet: str = "", header_row: Optional[int] = None) -> dict:
-    """The file's sheets, the first rows of the chosen sheet, and the guessed header row, columns, lender and date."""
-    path, name, source_kind, kb_bank = _source(token, kb_path)
+def preview(token: str = "", kb_path: str = "", sheet: str = "", header_row: Optional[int] = None,
+            list_type: str = COMPANY) -> dict:
+    """The file's sheets, the first rows of the chosen sheet, and the guessed header row, columns, lender and date.
+    header_row -1: the sheet has no header row (a bare column of PIN codes)."""
+    path, name, source_kind, kb_bank, kb_product = _source(token, kb_path)
     with sheets(path) as books:
         names = list(books)
         if not names:
@@ -309,13 +341,37 @@ def preview(token: str = "", kb_path: str = "", sheet: str = "", header_row: Opt
         head = _head(books[use], 40)
     if not head:
         raise ListError([f"The sheet {use} is empty."])
-    h = header_row if header_row is not None and 0 <= header_row < len(head) else guess_header(head)
+    if list_type == PIN:
+        from app.services import pin_lists
+        h = header_row if header_row is not None and -1 <= header_row < len(head) else pin_lists.guess_header(head)
+    else:
+        h = header_row if header_row is not None and 0 <= header_row < len(head) else guess_header(head)
+    width = max(len(r) for r in head)
+    header = head[h] + [""] * (width - len(head[h])) if h >= 0 else [f"Column {_col(i)}" for i in range(width)]
+    body = head[h + 1:h + 11]
+    if list_type == PIN:
+        from app.services import pin_lists
+        mapping = pin_lists.guess_mapping(header if h >= 0 else [""] * width, body)
+    else:
+        mapping = guess_mapping(header)
     lender = _guess_lender(name, kb_bank)
     from app.services.banker_directory import canonical_lender
     return {"token": token, "kb_path": kb_path, "source": name, "source_kind": source_kind, "sheets": names,
-            "sheet": use, "header_row": h, "header": head[h], "rows": head[h + 1:h + 11],
-            "mapping": guess_mapping(head[h]), "lender": canonical_lender(lender)[0] if lender else "",
-            "list_date": _guess_date(name), "product": DEFAULT_PRODUCT}
+            "sheet": use, "header_row": h, "header": header, "rows": body, "mapping": mapping,
+            "lender": canonical_lender(lender)[0] if lender else "", "list_date": _guess_date(name),
+            "product": _guess_product(name, kb_product) or DEFAULT_PRODUCT, "list_type": list_type}
+
+
+def _col(i: int) -> str:
+    return chr(65 + i % 26) * (i // 26 + 1)
+
+
+def _guess_product(source: str, kb_product: str = "") -> str:
+    if kb_product:
+        return kb_product
+    if re.search(r"(?<![a-z])(bl|business|sme|msme|udyog)(?![a-z])", source, re.I):
+        return "Business Loan"
+    return ""
 
 
 # ------------------------------------------------------------------ importing a version
@@ -339,11 +395,13 @@ def _clean_salaries(raw) -> Dict[str, float]:
     return out
 
 
-def _check_meta(lender: str, kind: str, list_date: Optional[str], product: str) -> List[str]:
+def _check_meta(lender: str, kind: str, list_date: Optional[str], product: str, list_type: str = COMPANY) -> List[str]:
     problems = []
     if not lender.strip():
         problems.append("Choose the lender this list belongs to.")
-    if kind not in KINDS:
+    if list_type == PIN and kind not in PIN_KINDS:
+        problems.append("Choose whether the list holds serviceable PIN codes, negative-area PIN codes, or both.")
+    elif list_type != PIN and kind not in KINDS:
         problems.append("Choose whether this is a category list or an approved-company list.")
     if list_date:
         try:
@@ -363,7 +421,7 @@ def import_company_list(*, token: str = "", kb_path: str = "", sheet: str = "", 
                         by: str = "") -> dict:
     """Read the whole sheet into a new DRAFT version. Rows without a company name are skipped (and counted)."""
     from app.services.banker_directory import canonical_lender
-    path, name, source_kind, _ = _source(token, kb_path)
+    path, name, source_kind, _, _ = _source(token, kb_path)
     lender = canonical_lender(" ".join((lender or "").split()))[0]
     product = " ".join((product or DEFAULT_PRODUCT).split())
     col = {f: (int(mapping[f]) if mapping.get(f) not in (None, "") else None) for f in COMPANY_FIELDS}
@@ -413,21 +471,32 @@ def import_company_list(*, token: str = "", kb_path: str = "", sheet: str = "", 
     if unknown:
         raise ListError([f"Minimum salary given for a category not in the list: {', '.join(unknown)}."])
     mapping_saved = {"sheet": sheet, "header_row": header_row, **col}
+    lid = store_draft(COMPANY, lender=lender, product=product, kind=kind, list_date=list_date, source=name,
+                      source_kind=source_kind, mapping=mapping_saved, min_salary=salaries, categories=cats, rows=out,
+                      skipped=skipped, note=note, by=by, token=token)
+    return get_list(lid)
+
+
+def store_draft(list_type: str, *, lender, product, kind, list_date, source, source_kind, mapping, min_salary,
+                categories, rows, skipped, note, by, token="") -> int:
+    """A new DRAFT version and its rows (each row: the row table's columns after list_id). Returns its id; an
+    uploaded file is deleted once stored."""
+    table, cols = ROW_TABLE[list_type], ROW_COLUMNS[list_type]
+    marks = ",".join("?" * (cols.count(",") + 2))
     with closing(_conn()) as c:
         lid = c.execute("INSERT INTO ll_lists(list_type, lender, product, kind, status, version, list_date, source, "
                         "source_kind, mapping, min_salary, categories, rows, skipped, note, created, created_by) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
-                        (COMPANY, lender, product, kind, DRAFT, 0, list_date, name, source_kind,
-                         json.dumps(mapping_saved), json.dumps(salaries), json.dumps(cats), len(out), skipped,
-                         note[:500], t, by)).fetchone()["id"]
-        for i in range(0, len(out), 5000):
-            c.executemany("INSERT INTO ll_companies(list_id, row_no, name, key, first, category, cin, city) "
-                          "VALUES (?,?,?,?,?,?,?,?)", [(lid, *r) for r in out[i:i + 5000]])
+                        (list_type, lender, product, kind, DRAFT, 0, list_date, source, source_kind,
+                         json.dumps(mapping), json.dumps(min_salary), json.dumps(categories), len(rows), skipped,
+                         (note or "")[:500], _now(), by)).fetchone()["id"]
+        for i in range(0, len(rows), 5000):
+            c.executemany(f"INSERT INTO {table}(list_id, {cols}) VALUES ({marks})", [(lid, *r) for r in rows[i:i + 5000]])
         c.commit()
-    if source_kind == "upload":
+    if source_kind == "upload" and token:
         for p in _pending_dir().glob(f"{token}.*"):
             p.unlink(missing_ok=True)
-    return get_list(lid)
+    return lid
 
 
 # ------------------------------------------------------------------ admin: read, approve, change
@@ -454,8 +523,10 @@ def get_list(list_id: int, sample: int = 0) -> Optional[dict]:
             return None
         out = _view(r)
         if sample:
+            cols = ("name, category, cin, city" if r["list_type"] == COMPANY
+                    else "pin, status, raw_status, city, district, state, branch, note")
             out["sample"] = [dict(x) for x in c.execute(
-                "SELECT name, category, cin, city FROM ll_companies WHERE list_id=? ORDER BY row_no LIMIT ?",
+                f"SELECT {cols} FROM {ROW_TABLE[r['list_type']]} WHERE list_id=? ORDER BY row_no LIMIT ?",
                 (list_id, sample))]
     return out
 
@@ -472,7 +543,21 @@ def update_draft(list_id: int, data: dict, by: str = "") -> Optional[dict]:
     product = " ".join(str(data.get("product", cur["product"])).split())
     kind = data.get("kind", cur["kind"])
     list_date = data.get("list_date", cur["list_date"]) or None
-    problems = _check_meta(lender, kind, list_date, product)
+    problems = _check_meta(lender, kind, list_date, product, cur["list_type"])
+    if cur["list_type"] == PIN:
+        if (kind == "mixed") != (cur["mapping"].get("status") is not None):
+            problems.append("Only a list with a status column is mixed; re-import the file to change that.")
+        if problems:
+            raise ListError(problems)
+        with closing(_conn()) as c:
+            c.execute("UPDATE ll_lists SET lender=?, product=?, kind=?, list_date=?, note=? WHERE id=?",
+                      (lender, product, kind, list_date, str(data.get("note", cur["note"]))[:500], list_id))
+            if kind != "mixed" and kind != cur["kind"]:      # a one-kind list: every PIN takes the new kind
+                c.execute("UPDATE ll_pins SET status=? WHERE list_id=?", (kind, list_id))
+                c.execute("UPDATE ll_lists SET categories=? WHERE id=?", (json.dumps({"": {"status": kind,
+                          "rows": cur["rows"]}}), list_id))
+            c.commit()
+        return get_list(list_id)
     if kind == "category" and cur["mapping"].get("category") is None:
         problems.append("This list has no category column; it can only be an approved-company list.")
     if problems:
@@ -489,6 +574,16 @@ def update_draft(list_id: int, data: dict, by: str = "") -> Optional[dict]:
     return get_list(list_id)
 
 
+def _slot(cur: dict) -> Tuple[str, tuple]:
+    """The versions that replace each other: a lender's lists of one type for one loan type; for PIN lists the
+    negative-area list and the main (serviceable / mixed) list are separate slots."""
+    sql, args = "list_type=? AND lender=? AND product=?", (cur["list_type"], cur["lender"], cur["product"])
+    if cur["list_type"] == PIN:
+        sql += " AND kind IN (?, ?)" if cur["kind"] != "negative" else " AND kind IN (?)"
+        args += ("serviceable", "mixed") if cur["kind"] != "negative" else ("negative",)
+    return sql, args
+
+
 def approve(list_id: int, by: str = "") -> Optional[dict]:
     """The draft becomes the lender's active list for its product; the one it replaces is archived."""
     cur = get_list(list_id)
@@ -499,11 +594,11 @@ def approve(list_id: int, by: str = "") -> Optional[dict]:
     if not cur["list_date"]:
         raise ListError(["Set the list date before approving: every result shows it."])
     t = _now()
+    slot, args = _slot(cur)
     with closing(_conn()) as c:
-        top = c.execute("SELECT MAX(version) AS v FROM ll_lists WHERE list_type=? AND lender=? AND product=?",
-                        (cur["list_type"], cur["lender"], cur["product"])).fetchone()["v"] or 0
-        c.execute("UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE list_type=? AND lender=? AND product=? "
-                  "AND status=?", (ARCHIVED, t, by, cur["list_type"], cur["lender"], cur["product"], ACTIVE))
+        top = c.execute(f"SELECT MAX(version) AS v FROM ll_lists WHERE {slot}", args).fetchone()["v"] or 0
+        c.execute(f"UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE {slot} AND status=?",
+                  (ARCHIVED, t, by, *args, ACTIVE))
         c.execute("UPDATE ll_lists SET status=?, version=?, decided=?, decided_by=? WHERE id=?",
                   (ACTIVE, top + 1, t, by, list_id))
         c.commit()
@@ -518,9 +613,10 @@ def restore(list_id: int, by: str = "") -> Optional[dict]:
     if cur["status"] != ARCHIVED:
         raise ListError(["Only an archived version can be restored."])
     t = _now()
+    slot, args = _slot(cur)
     with closing(_conn()) as c:
-        c.execute("UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE list_type=? AND lender=? AND product=? "
-                  "AND status=?", (ARCHIVED, t, by, cur["list_type"], cur["lender"], cur["product"], ACTIVE))
+        c.execute(f"UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE {slot} AND status=?",
+                  (ARCHIVED, t, by, *args, ACTIVE))
         c.execute("UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE id=?", (ACTIVE, t, by, list_id))
         c.commit()
     return get_list(list_id)
@@ -547,7 +643,7 @@ def reject(list_id: int, by: str = "") -> Optional[dict]:
     if cur["status"] != DRAFT:
         raise ListError(["Only a draft can be rejected."])
     with closing(_conn()) as c:
-        c.execute("DELETE FROM ll_companies WHERE list_id=?", (list_id,))
+        c.execute(f"DELETE FROM {ROW_TABLE[cur['list_type']]} WHERE list_id=?", (list_id,))
         c.execute("UPDATE ll_lists SET status=?, decided=?, decided_by=? WHERE id=?", (REJECTED, _now(), by, list_id))
         c.commit()
     return get_list(list_id)
@@ -566,9 +662,8 @@ def copy_as_draft(list_id: int, by: str = "") -> Optional[dict]:
                         "SELECT list_type, lender, product, kind, ?, 0, list_date, source, source_kind, mapping, "
                         "min_salary, categories, rows, skipped, ?, ?, ? FROM ll_lists WHERE id=? RETURNING id",
                         (DRAFT, f"Copy of v{cur['version']}", _now(), by, list_id)).fetchone()["id"]
-        c.execute("INSERT INTO ll_companies(list_id, row_no, name, key, first, category, cin, city) "
-                  "SELECT ?, row_no, name, key, first, category, cin, city FROM ll_companies WHERE list_id=?",
-                  (new, list_id))
+        table, cols = ROW_TABLE[cur["list_type"]], ROW_COLUMNS[cur["list_type"]]
+        c.execute(f"INSERT INTO {table}(list_id, {cols}) SELECT ?, {cols} FROM {table} WHERE list_id=?", (new, list_id))
         c.commit()
     return get_list(new)
 

@@ -67,10 +67,16 @@ def test_unknown_history_asks_for_the_bureau_report(case):
     assert "pull the bureau report" in one(case)
 
 
-@pytest.mark.parametrize("cibil,flagged", [("699", True), ("700", False), ("750", False), ("-1", True)])
+@pytest.mark.parametrize("cibil,flagged", [("699", True), ("700", False), ("750", False)])
 def test_cibil_boundary(cibil, flagged):
     got = flags({"cibil": cibil})
     assert bool(got) is flagged and (not flagged or f"CIBIL {cibil} is below 700" in got[0])
+
+
+@pytest.mark.parametrize("cibil", ["-1", "0", "NTC"])
+def test_new_to_credit_is_never_a_low_score(cibil):        # LENDER_RULES_AUDIT.md decision 7
+    got = one({"cibil": cibil})
+    assert "New to credit" in got and "below 700" not in got
 
 
 @pytest.mark.parametrize("cibil", ["Not checked", "not known", "NOT AVAILABLE"])

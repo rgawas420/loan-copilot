@@ -19870,6 +19870,60 @@
    "hi-latn": "{p1}: ek hi key, ek hi type",
    "mr": "{p1}: एकाच key, एकाच type",
    "mr-latn": "{p1}: {p1}: ekach key, ekach type"
+  },
+  {
+   "en": "Apart from the last 6 months, was any loan EMI or credit card payment ever past due (DPD)?",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "पिछले 6 महीनों के अलावा, क्या कभी किसी लोन की EMI या क्रेडिट कार्ड पेमेंट में DPD (देरी) हुई थी?",
+   "hi-latn": "pichhle 6 mahino ke alawa, kya kabhi kisi loan ki EMI ya credit card payment mein DPD (deri) hui thi?",
+   "mr": "मागील 6 महिन्यांव्यतिरिक्त, कधी कोणत्या कर्जाचा EMI किंवा क्रेडिट कार्ड पेमेंट DPD (उशिरा) झाला होता का?",
+   "mr-latn": "magil 6 mahinyanvyatirikt, kadhi konatya karjacha EMI kinva credit card payment DPD (ushira) jhala hota ka?"
+  },
+  {
+   "en": "Does the customer want the Personal Loan as an overdraft (OD / flexi limit)?",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "क्या ग्राहक को पर्सनल लोन ओवरड्राफ्ट (OD / फ्लेक्सी लिमिट) के रूप में चाहिए?",
+   "hi-latn": "kya customer ko personal loan overdraft (OD / flexi limit) ke roop mein chahiye?",
+   "mr": "ग्राहकाला पर्सनल लोन ओव्हरड्राफ्ट (OD / फ्लेक्सी लिमिट) स्वरूपात हवे आहे का?",
+   "mr-latn": "grahakala personal loan overdraft (OD / flexi limit) swarupat have aahe ka?"
+  },
+  {
+   "en": "Does the customer want the Home Loan as an overdraft (OD / MaxGain-type, surplus money parked against the loan)?",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "क्या ग्राहक को होम लोन ओवरड्राफ्ट (OD / MaxGain जैसा, अतिरिक्त पैसा लोन खाते में रखकर ब्याज बचाना) के रूप में चाहिए?",
+   "hi-latn": "kya customer ko home loan overdraft (OD / MaxGain jaisa, extra paisa loan account mein rakhkar byaaj bachana) ke roop mein chahiye?",
+   "mr": "ग्राहकाला होम लोन ओव्हरड्राफ्ट (OD / MaxGain सारखे, जादा पैसे कर्ज खात्यात ठेवून व्याज वाचवणे) स्वरूपात हवे आहे का?",
+   "mr-latn": "grahakala home loan overdraft (OD / MaxGain sarkhe, jada paise karj khatyat thevun vyaj vachavane) swarupat have aahe ka?"
+  },
+  {
+   "en": "DPD before the last 6 months",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "पिछले 6 महीनों से पहले DPD",
+   "hi-latn": "pichhle 6 mahino se pehle DPD",
+   "mr": "मागील 6 महिन्यांपूर्वी DPD",
+   "mr-latn": "magil 6 mahinyanpurvi DPD"
+  },
+  {
+   "en": "Personal Loan as OD",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "पर्सनल लोन OD के रूप में",
+   "hi-latn": "personal loan OD ke roop mein",
+   "mr": "पर्सनल लोन OD स्वरूपात",
+   "mr-latn": "personal loan OD swarupat"
+  },
+  {
+   "en": "Home Loan as OD",
+   "where": "app/rag/screening_questions.py",
+   "status": "draft",
+   "hi": "होम लोन OD के रूप में",
+   "hi-latn": "home loan OD ke roop mein",
+   "mr": "होम लोन OD स्वरूपात",
+   "mr-latn": "home loan OD swarupat"
   }
  ]
 }

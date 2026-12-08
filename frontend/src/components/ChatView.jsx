@@ -20,11 +20,6 @@ import { t as tr } from "../i18n.js";
 // result, answers to the questionnaire and a whole case description; every spoken figure is read back first.
 const VOICE_MODES = ["kb", "ask", "answer", "describe"];
 
-const SUGGESTIONS = [
-  { mode: "kb", label: "Find an RM", text: "Who is the home loan RM for Bajaj Finserv in Pune?" },
-  { mode: "kb", label: "Explain a policy", text: "Explain the payout capping and clawback rules" },
-  { mode: "describe", label: "Match lenders", text: "Salaried, 32, 85k in hand, wants 40 lakh for a resale flat in Pune, CIBIL 760, no EMIs" },
-];
 // Suggested follow-ups under a result with a top lender. "Make this a Policy Match" only fits a Conditional Match: a
 // Policy Match already is one.
 const followUps = (status) => ["Why is this the best fit?", "Why not the other lenders?",
@@ -927,20 +922,14 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             <h2>{tr("How can I help you?")}</h2>
             <UsageWarning usage={usage} onView={onViewUsage} />
             <div className="hero-composer">{composer}</div>
-            <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s.label} className="suggestion" disabled={!!busy}
-                        onClick={() => c.send(s.text, s.mode)}>
-                  <b>{s.label}</b><span>{s.text}</span>
-                </button>
-              ))}
-              {checklistOn && view.question?.options && (
+            {checklistOn && view.question?.options && (
+              <div className="suggestions">
                 <button className="suggestion" disabled={!!busy}
                         onClick={() => { openChecklist(); document.querySelector(".case-start .chip")?.focus(); }}>
                   <b>{tr("Loan checklist")}</b><span>{tr("Check a case against the 21 lender checkpoints. Pick the loan type below to start.")}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
             {view.question?.options && (
               <div className="case-start">
                 <p>{tr("Or match lenders for a case. Pick the loan type:")}</p>

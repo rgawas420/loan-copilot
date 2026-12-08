@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "../format.js";
+import ScreeningView from "./ScreeningView.jsx";
 
 // The recommendation, in the same seven sections as a typed customer case (app/rag/profile.py PROFILE_RULES): case
 // summary, missing information, eligibility calculation, suitable lenders, documents required, banker contacts and
@@ -451,6 +452,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
                    n.reasons.length ? n.reasons.join("; ") : "Did not meet the program's rules"])} />
         </Fold>
       ) : ruledOut.length > 0 && <p className="muted">Not suitable: {ruledOut.map((a) => `${a.lender} (${a.program})`).join(", ")}.</p>}
+      <ScreeningView s={r.screening} isAdmin={isAdmin} />
       {r.next_steps?.length > 0 && (
         <>
           <p><strong>Next steps:</strong></p>

@@ -780,7 +780,8 @@ def applicable(case):
     the same questions and keys."""
     if tflow.applies(case):                  # QUESTION_TEMPLATES=on: the template's sections, in order
         return [_loan_type_question()] + tflow.questions(case)
-    base = _applicable_today(case)
+    from app.rag import screening_questions
+    base = screening_questions.add(case, _applicable_today(case))     # LENDER_RULES: three screening questions
     if cflow.applies(case):                  # the category's own PDF order: the checkpoints do not reorder it
         return base
     from app.rag import checklist_flow
@@ -850,8 +851,9 @@ _LABELS = {q.key: q.label for q in car_intake.ALL_FLOW}
 
 def label_of(key):
     from app.rag.checklist_flow import LABELS
+    from app.rag.screening_questions import LABELS as SCREENING_LABELS
     return ((tflow.label(key) if tflow.is_on() else None) or (cflow.label(key) if cflow.is_on() else None) or
-            _LABELS.get(key) or LABELS.get(key) or
+            _LABELS.get(key) or LABELS.get(key) or SCREENING_LABELS.get(key) or
             bi.LABELS.get(key) or key.replace("_", " ").capitalize())
 
 
@@ -1019,13 +1021,15 @@ def field_catalogue(loan_type: str = ""):
     """Compact list of the questions for free-text intake extraction (personal fields excluded). With the new
     questionnaire and a loan type whose category is built: only that category's questions (finding F3: the model
     reads a short list, never every category's). Otherwise the list as before, without the categories' questions."""
-    from app.rag import checklist_flow
+    from app.rag import checklist_flow, screening_questions
+    screening = screening_questions.QUESTIONS if screening_questions.is_on() else []
     if loan_type and tflow.applies({"loan_type": loan_type}):
         q = _loan_type_question()
         return f"{q.key}: {q.text} Options: {', '.join(q.options)}\n" + tflow.catalogue(loan_type)
     if loan_type and cflow.applies({"loan_type": loan_type}):
         seen, out = set(), []
-        for q in [_loan_type_question()] + cflow.questions({"loan_type": loan_type}) + _all_category_questions(loan_type):
+        for q in ([_loan_type_question()] + cflow.questions({"loan_type": loan_type}) + _all_category_questions(loan_type)
+                  + screening):
             if q.key in seen or q.key in PERSONAL_KEYS:
                 continue
             seen.add(q.key)
@@ -1034,7 +1038,7 @@ def field_catalogue(loan_type: str = ""):
     seen, out = set(), []
     extra = checklist_flow.NEW if checklist_flow.is_on() else []
     business = bi.ALL_QUESTIONS if bi.is_on() else []        # after the others: a shared key keeps its usual text
-    for q in extra + ALL_QUESTIONS + car_intake.FLOW + business:
+    for q in extra + ALL_QUESTIONS + car_intake.FLOW + business + screening:
         if q.key in seen or q.key in PERSONAL_KEYS:
             continue
         if q.key == "loan_type":
@@ -1057,6 +1061,7 @@ NAME_KEYS |= cflow.name_keys()
 KNOWN_KEYS |= cflow.known_keys()
 PERSONAL_KEYS |= tflow.personal_keys()        # the 9PAISA templates' names, address, contacts (never to a model)
 KNOWN_KEYS |= tflow.known_keys()
+KNOWN_KEYS |= {"dpd_older", "pl_od", "hl_od"}   # LENDER_RULES screening questions (app/rag/screening_questions.py)
 
 
 def _all_category_questions(loan_type: str):

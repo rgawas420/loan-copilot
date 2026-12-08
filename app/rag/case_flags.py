@@ -37,8 +37,11 @@ def red_flags(case: dict, e: dict) -> List[str]:
                    "closure / NOC letter.")
     if "Do Not Know" in (case.get("overdue"), case.get("settled")):
         out.append("Overdue / settlement history not known: pull the bureau report before logging the file.")
+    from app.rag.eligibility import NTC, cibil_reading
     cibil = str(case.get("cibil") or "")
-    if cibil.lower().startswith("not"):
+    if cibil_reading(cibil)[1] == NTC:
+        out.append("New to credit (no CIBIL score): lenders assess NTC profiles separately; this is not a low score.")
+    elif cibil.lower().startswith("not"):
         out.append("CIBIL not checked: the match is indicative until the score is known.")
     elif num(cibil) is not None and num(cibil) < LOW_CIBIL:
         out.append(f"CIBIL {cibil} is below {LOW_CIBIL}: most lenders need {LOW_CIBIL}-750 or more.")

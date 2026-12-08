@@ -141,15 +141,29 @@ export const api = {
   adminKnowledgePreview: (id, lang) => request(`/api/admin/knowledge/${id}/preview?${qs({ lang })}`),
   // Company Category Check (TOOL_COMPANY_CATEGORY, partners): each lender's approved list on an employer
   companyCheck: (company, salary) => request("/api/tools/company", { body: { company, salary: salary || null } }),
+  // Bank-wise PIN Code List (TOOL_PINCODE, partners): each lender's PIN lists on one PIN, and one lender's PINs by place
+  pincodeOptions: (product) => request(`/api/tools/pincode/options${product ? `?product=${encodeURIComponent(product)}` : ""}`),
+  pincodeCheck: (pin, product) => request("/api/tools/pincode", { body: { pin, product } }),
+  pincodeLender: (lender, product, q) => request("/api/tools/pincode/lender", { body: { lender, product, q } }),
   // Admin > Lender lists: import (upload or KB file), preview, draft, approve, versions
   adminListsStatus: () => request("/api/admin/lender-lists/status"),
-  adminLists: () => request("/api/admin/lender-lists"),
-  adminListUpload: (file) => { const fd = new FormData(); fd.append("file", file); return request("/api/admin/lender-lists/upload", { body: fd }); },
+  adminLists: (listType = "company") => request(`/api/admin/lender-lists?list_type=${listType}`),
+  adminListUpload: (file, listType = "company") => { const fd = new FormData(); fd.append("file", file); return request(`/api/admin/lender-lists/upload?list_type=${listType}`, { body: fd }); },
   adminListPreview: (data) => request("/api/admin/lender-lists/preview", { body: data }),
   adminListImport: (data) => request("/api/admin/lender-lists/import", { body: data }),
   adminList: (id) => request(`/api/admin/lender-lists/${id}`),
   adminListSave: (id, data) => request(`/api/admin/lender-lists/${id}`, { method: "PUT", body: data }),
   adminListAct: (id, action) => request(`/api/admin/lender-lists/${id}/${action}`, { method: "POST" }),  // approve / reject / restore / withdraw / copy
+  // Admin > Lender rules (LENDER_RULES: screening rules and the lender lists they name)
+  adminRulesStatus: () => request("/api/admin/lender-rules/status"),
+  adminRules: () => request("/api/admin/lender-rules"),
+  adminRulesSeed: () => request("/api/admin/lender-rules/seed", { method: "POST" }),
+  adminRule: (id) => request(`/api/admin/lender-rules/items/${id}`),
+  adminRuleCreate: (data) => request("/api/admin/lender-rules/items", { body: data }),
+  adminRuleSave: (id, data) => request(`/api/admin/lender-rules/items/${id}`, { method: "PUT", body: data }),
+  adminRuleAct: (id, action) => request(`/api/admin/lender-rules/items/${id}/${action}`, { method: "POST" }),  // approve / reject / restore / withdraw / copy
+  adminRulesTry: (caseAnswers, useDrafts) => request("/api/admin/lender-rules/try", { body: { case: caseAnswers, use_drafts: useDrafts } }),
+  adminRulesRuns: (offset = 0) => request(`/api/admin/lender-rules/runs?offset=${offset}`),
   docPage: (sid, fid, order) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {

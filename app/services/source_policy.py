@@ -40,8 +40,17 @@ def text_for(user: Optional[dict], text: str) -> str:
 
 
 def result_for(user: Optional[dict], result: dict) -> dict:
-    """A recommendation result without its document citations (for non-admins)."""
-    if is_admin(user) or not isinstance(result, dict) or "citations" not in result:
+    """A recommendation result without its document citations (for non-admins), and with the lender screening
+    block only for those who may see it (app/services/screening.py for_user: LENDER_RULES)."""
+    if not isinstance(result, dict):
+        return result
+    if "screening" in result:
+        from app.services import screening
+        block = screening.for_user(user, result["screening"])
+        result = {k: v for k, v in result.items() if k != "screening"}
+        if block is not None:
+            result["screening"] = block
+    if is_admin(user) or "citations" not in result:
         return result
     return {k: v for k, v in result.items() if k != "citations"}
 
@@ -53,7 +62,8 @@ def conversation_for(user: Optional[dict], data):
     out = copy.copy(data)
     msgs = []
     for m in data["messages"]:
-        if isinstance(m, dict) and (m.get("sources") or (isinstance(m.get("result"), dict) and "citations" in m["result"])):
+        if isinstance(m, dict) and (m.get("sources") or (isinstance(m.get("result"), dict) and
+                                                          ("citations" in m["result"] or "screening" in m["result"]))):
             m = dict(m)
             if m.get("sources"):
                 m["sources"] = sources_for(user, m["sources"])

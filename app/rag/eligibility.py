@@ -115,6 +115,26 @@ def unknown_answer(v) -> bool:
     return answer_kind(str(v)) in ("dont_know", "not_checked")
 
 
+NTC = "ntc"
+_NTC_WORDS = re.compile(r"\b(ntc|new to credit|no credit history|no cibil history)\b")
+
+
+def cibil_reading(v):
+    """(score, kind) for the CIBIL answer. kind: "score"; "ntc" for -1 / 0 / "NTC" (new to credit: no scored
+    history, never a low score; LENDER_RULES_AUDIT.md 7); "unknown" for not checked or not given."""
+    raw = " ".join(str(v if v is not None else "").lower().split())
+    if _NTC_WORDS.search(raw):
+        return None, NTC
+    if unknown_answer(v) or raw.startswith("not"):
+        return None, "unknown"
+    n = num(raw)
+    if n is None:
+        return None, "unknown"
+    if n in (-1, 0):
+        return None, NTC
+    return n, "score"
+
+
 def age_at_maturity(case) -> Optional[float]:
     """The customer's age when the loan ends: age now + the tenure wanted (tenure_months). None if either is missing."""
     age, months = num(case.get("age")), num(case.get("tenure_months"))

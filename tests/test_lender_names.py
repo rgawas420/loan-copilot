@@ -52,7 +52,8 @@ def test_short_names_do_not_match_inside_other_words(text):
 def test_and_and_ampersand_are_the_same_for_every_lender():
     assert entities.find_banks("Punjab and Sind Bank") == entities.find_banks("Punjab & Sind Bank") == ["Punjab & Sind Bank"]
     assert entities.find_banks("Mahindra and Mahindra Financial") == ["Mahindra Finance"]
-    assert entities.find_banks("MAS Rural Housing & Mortgage") == ["MAS Financial Services"]
+    # the HFC subsidiary is its own lender (LENDER_RULES_AUDIT.md decision 9)
+    assert entities.find_banks("MAS Rural Housing & Mortgage") == ["MAS Rural Housing Finance"]
 
 
 def test_dotted_acronyms_are_read_as_one_word():
