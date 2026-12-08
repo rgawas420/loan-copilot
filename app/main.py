@@ -23,6 +23,7 @@ from app.api.answer_quality import router as answer_quality_router
 from app.api.institutions import router as institutions_router
 from app.api.voice import router as voice_router
 from app.api.multilingual import router as multilingual_router
+from app.api.tools import router as tools_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
 from app.intelligence import rule_store
@@ -195,6 +196,7 @@ app.include_router(ai_rules_router)
 app.include_router(report_patterns_router)
 app.include_router(voice_router)                      # 404 on every route unless VOICE_ASSISTANT=on (app/api/voice.py)
 app.include_router(multilingual_router)               # the account's language and the chat's (MULTILINGUAL)
+app.include_router(tools_router)                      # Tools page and calculators (404 unless TOOLS_PAGE=on)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

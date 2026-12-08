@@ -253,18 +253,20 @@ def _text(page, x: float, y: float, text: str, font, size: float, color, right: 
     tw.write_text(page, color=color)
 
 
-def _frame(page, number: int, total: int, report_id: str, prepared: str, fonts):
-    """The one header and footer of every report, on every page: never varies with the document or the answer."""
+def _frame(page, number: int, total: int, report_id: str, prepared: str, fonts, tagline: str = TAGLINE,
+           footer: str = FOOTER):
+    """The one header and footer of every report, on every page: never varies with the document or the answer
+    (another report, such as a Tools calculator, passes its own tagline and footer)."""
     reg, bold = fonts
     w, hgt = page.rect.width, page.rect.height
     page.insert_image(pymupdf.Rect(SIDE, 20, SIDE + 38, 58), filename=str(ASSETS / "logo.png"), keep_proportion=True)
     _text(page, SIDE + 48, 36, BRAND, bold, 9.5, NAVY)
-    _text(page, SIDE + 48, 50, TAGLINE, reg, 8, GREY)
+    _text(page, SIDE + 48, 50, tagline, reg, 8, GREY)
     _text(page, w - SIDE, 36, f"Report ID {report_id}", bold, 8, NAVY, right=True)
     _text(page, w - SIDE, 50, prepared, reg, 8, GREY, right=True)
     page.draw_line((SIDE, 66), (w - SIDE, 66), color=RULE, width=0.8)
     page.draw_line((SIDE, hgt - 40), (w - SIDE, hgt - 40), color=RULE, width=0.8)
-    _text(page, SIDE, hgt - 26, FOOTER, reg, 7, GREY)
+    _text(page, SIDE, hgt - 26, footer, reg, 7, GREY)
     _text(page, w - SIDE, hgt - 26, f"Page {number} of {total}", reg, 7, GREY, right=True)
 
 
@@ -285,7 +287,8 @@ def _shade(page, placed: dict):
                            width=0, overlay=False)
 
 
-def render(html: str, title: str, report_id: str, prepared: str) -> bytes:
+def render(html: str, title: str, report_id: str, prepared: str, tagline: str = TAGLINE, footer: str = FOOTER,
+           creator: str = "9paisa Document Chat") -> bytes:
     story = pymupdf.Story(html=f"<body>{html}</body>", user_css=CSS, archive=pymupdf.Archive(str(ASSETS)))
     buf = io.BytesIO()
     writer = pymupdf.DocumentWriter(buf)
@@ -305,9 +308,9 @@ def render(html: str, title: str, report_id: str, prepared: str) -> bytes:
     fonts = _fonts()
     for i, page in enumerate(doc):
         _shade(page, placed[i])
-        _frame(page, i + 1, doc.page_count, report_id, prepared, fonts)
+        _frame(page, i + 1, doc.page_count, report_id, prepared, fonts, tagline, footer)
     doc.set_metadata({"title": title, "author": "9paisa Loan Copilot", "subject": f"{title} ({report_id})",
-                      "creator": "9paisa Document Chat", "producer": "9paisa.com"})
+                      "creator": creator, "producer": "9paisa.com"})
     doc.subset_fonts()
     return doc.tobytes(garbage=3, deflate=True)
 

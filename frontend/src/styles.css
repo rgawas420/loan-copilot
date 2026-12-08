@@ -1311,3 +1311,58 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .dash-list li:first-child{border-top:0}
 .dash-list .link{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%}
 .dash-plan{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 8px}
+
+/* Tools (PARTNER_TOOLS_PROMPT.md): calculators. The principal / interest bar uses two validated categorical hues
+   (blue, orange) stepped per theme; text stays in the text colours. */
+.tools-page{--series-1:#257de0;--series-2:#f47230}
+:root[data-theme="dark"] .tools-page{--series-1:#338ced;--series-2:#e76624}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tools-page{--series-1:#338ced;--series-2:#e76624}}
+.tools-intro{margin:4px 0 0}
+.tools-group{font-size:1rem;margin:6px 0 10px}
+.tool-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.tool-card{display:flex;flex-direction:column;gap:4px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--text);text-decoration:none;min-height:var(--touch)}
+.tool-card:hover{background:var(--hover)}
+.tool-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tool-card small{color:var(--muted)}
+.tool-card-mark{align-self:flex-start;font-size:.72rem;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.tool-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
+@media (max-width:1000px){.tool-layout{grid-template-columns:minmax(0,1fr)}}
+.tool-group{border:0;margin:0 0 4px;padding:0;min-width:0}
+.tool-group legend{font-weight:600;font-size:.95rem;padding:0;margin:0 0 2px}
+.tool-group legend .link{display:inline-flex;align-items:center;gap:4px;color:var(--text)}
+.tool-form .form-grid input,.tool-form .form-grid select{width:100%;box-sizing:border-box;min-height:40px}
+.tool-unit{display:flex;gap:6px}
+.tool-form .tool-unit select{width:auto;flex:none}
+.tool-form .tool-unit input{flex:1;width:auto;min-width:0}
+.tool-unit input{flex:1;min-width:0}
+.tool-emis{display:flex;flex-direction:column;gap:8px;margin:8px 0 12px;align-items:flex-start}
+.tool-emi-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:8px;width:100%;align-items:center}
+.tool-emi-row input{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);min-width:0}
+.tool-form .err p{margin:2px 0}
+.tool-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.tool-actions .btn{display:inline-flex;align-items:center;gap:6px}
+.tool-headline{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}
+.tool-headline span{color:var(--muted);font-size:.9rem}
+.tool-headline b{font-size:2rem;line-height:1.15;font-variant-numeric:tabular-nums}
+.tool-rows{width:100%}
+.tool-rows th{text-align:left;font-weight:500;color:var(--muted)}
+.tool-section{margin-top:16px}
+.tool-section h3{font-size:.95rem;margin:0 0 6px}
+.tool-schedule{max-height:340px;overflow:auto}
+.tool-warn{margin-top:12px;padding:8px 12px;border-radius:10px;background:var(--warn-soft);color:var(--text)}
+.tool-warn p{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:.9rem}
+.tool-warn svg{color:var(--warn);flex:none;margin-top:2px}
+.tool-how{margin-top:14px;font-size:.88rem;color:var(--muted)}
+.tool-how summary{cursor:pointer;color:var(--text);font-weight:500}
+.tool-how ul{margin:6px 0 0;padding-left:18px}
+.tool-formula{margin:6px 0 0;font-family:ui-monospace,monospace;font-size:.82rem}
+.tool-disclaimer{margin:12px 0 0;font-size:.85rem;color:var(--muted)}
+.split{margin:0 0 12px}
+.split-bar{display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;background:var(--surface)}
+.split-bar span{display:block;height:100%;min-width:2px}
+.split-a{background:var(--series-1)} .split-b{background:var(--series-2)}
+.split-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px;font-size:.85rem;color:var(--muted)}
+.split-legend span{display:inline-flex;align-items:center;gap:6px}
+.split-legend b{color:var(--text);font-variant-numeric:tabular-nums}
+.split-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+@media (forced-colors:active){.split-a{background:Highlight}.split-b{background:CanvasText}}

@@ -71,12 +71,18 @@ def dscr(pat: float, depreciation: float, interest: float, annual_debt_service: 
         return _missing("DSCR", f, miss, inputs)
     if annual_debt_service <= 0:
         return _missing("DSCR", f, ["annual_debt_service must be above zero"], inputs)
+    # PAT may be a loss; depreciation and interest are added back, so they cannot be negative
+    bad = [f"{k} cannot be negative" for k, v in (("depreciation", depreciation), ("interest", interest)) if v < 0]
+    if bad:
+        return _missing("DSCR", f, bad, inputs)
     cash = pat + depreciation + interest
     v = cash / annual_debt_service
     r = Result("DSCR", round(v, 2), f, inputs, rows=[
         ("Cash available for debt service", rupees(cash)), ("Annual debt service", rupees(annual_debt_service)),
         ("DSCR", _ratio(v))])
-    if v < DSCR_TYPICAL_MIN:
+    if cash <= 0:
+        r.warnings.append("the cash flow is negative or nil: the business cannot service debt from its profits")
+    elif v < DSCR_TYPICAL_MIN:
         r.warnings.append(f"DSCR below {DSCR_TYPICAL_MIN}, the floor most lenders use")
     return r
 
@@ -447,6 +453,33 @@ def ltv(loan_amount: float, market_value: Optional[float] = None, agreement_valu
     if v > 1:
         r.warnings.append("the loan is more than the property value")
     return r
+
+
+# RBI ceilings on individual housing loans, by the loan amount: up to ₹30 lakh 90%, above ₹30 lakh up to ₹75 lakh
+# 80%, above ₹75 lakh 75%. A lender's own cap may be lower; this is the regulator's ceiling, never a lender's rule.
+RBI_HOME_LTV = ((30_00_000, 0.90), (75_00_000, 0.80), (None, 0.75))
+RBI_HOME_LTV_NOTE = ("RBI ceiling for home loans: loan up to ₹30 lakh 90%, up to ₹75 lakh 80%, above ₹75 lakh 75% "
+                     "(the lender's own cap may be lower)")
+
+
+def rbi_home_ltv_cap(loan_amount: float) -> float:
+    """The RBI LTV ceiling for a home loan of this amount."""
+    for upto, cap in RBI_HOME_LTV:
+        if upto is None or loan_amount <= upto:
+            return cap
+    return RBI_HOME_LTV[-1][1]
+
+
+def rbi_home_max_loan(value: float) -> float:
+    """The largest home loan the RBI ceilings allow on a property of this value: the best of each slab's loan (value ×
+    the slab's LTV, kept inside the slab), since the cap depends on the loan itself."""
+    best, low = 0.0, 0.0
+    for upto, cap in RBI_HOME_LTV:
+        loan = value * cap if upto is None else min(value * cap, upto)
+        if loan > low:                        # the slab applies only to loans above the previous slab's limit
+            best = max(best, loan)
+        low = upto or low
+    return best
 
 
 def margin_money(property_cost: float, loan_amount: Optional[float] = None, ltv_cap: Optional[float] = None) -> Result:

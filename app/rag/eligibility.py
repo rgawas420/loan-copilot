@@ -163,7 +163,8 @@ NOT_COMPUTED = {"Construction Finance", "Project Finance"}   # project-appraisal
 
 
 def emi_to_principal(emi, roi_pct, years):
-    r = roi_pct / 1200; n = years * 12
+    # whole months, as emi() counts them: otherwise a tenure like 2.55 years turns an EMI back into a different loan
+    r = roi_pct / 1200; n = round(years * 12)
     if r == 0:                                  # an interest-free loan: the EMIs simply add up
         return emi * n
     return emi * (1 - (1 + r) ** -n) / r

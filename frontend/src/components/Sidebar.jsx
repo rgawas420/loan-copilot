@@ -193,7 +193,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
                                   onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
-                                  feedbackDue = 0, onFeedback, onHome, typeLabel }) {
+                                  feedbackDue = 0, onFeedback, onHome, typeLabel, onTools }) {
   const docsPage = page === "docs";
   // VOICE_V2 stage 5: the server marks every chat ("voice": null or its summary) only when voice history is on
   const voiceHistory = voiceOnly || conversations.some((c) => "voice" in c);
@@ -224,6 +224,11 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       {onDocs && (
         <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>
           <Icon name="file" /><span>{tr("Document Chat")}</span>
+        </button>
+      )}
+      {onTools && (                                  // TOOLS_PAGE: calculators and other tools
+        <button className={`side-link${page === "tools" ? " active" : ""}`} onClick={onTools}>
+          <Icon name="calc" /><span>{tr("Tools")}</span>
         </button>
       )}
       {onSupport && (

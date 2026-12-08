@@ -267,25 +267,46 @@ def apr(amount: float, roi: float, years: float, fees: float) -> Result:
         assumptions=["fees paid at disbursal; dates assumed monthly (use the actual dates for an exact XIRR)"])
 
 
+def amortisation(principal: float, roi: float, years: float) -> List[dict]:
+    """Month by month: {month, emi, interest, principal, balance} (unrounded). Inputs are assumed checked (schedule
+    checks them); the last month's principal is capped at the balance left."""
+    n, r = months_of(years), roi / 1200
+    e = principal * factor(roi, years)
+    bal, out = principal, []
+    for m in range(1, n + 1):
+        i = bal * r
+        p = min(e - i, bal)
+        bal -= p
+        out.append({"month": m, "emi": i + p, "interest": i, "principal": p, "balance": max(bal, 0.0)})
+    return out
+
+
+def yearly(months: List[dict]) -> List[dict]:
+    """The monthly schedule summed by loan year: {year, emi, interest, principal, balance (closing)}."""
+    out: List[dict] = []
+    for row in months:
+        y = math.ceil(row["month"] / 12)
+        if not out or out[-1]["year"] != y:
+            out.append({"year": y, "emi": 0.0, "interest": 0.0, "principal": 0.0, "balance": 0.0})
+        acc = out[-1]
+        acc["emi"] += row["emi"]
+        acc["interest"] += row["interest"]
+        acc["principal"] += row["principal"]
+        acc["balance"] = row["balance"]
+    return out
+
+
 def schedule(principal: float, roi: float, years: float) -> Result:
     """Year-by-year amortisation; the headline is the total interest."""
     f = "Monthly: interest = balance × r; principal = EMI − interest"
     inputs = dict(principal=principal, roi=roi, years=years)
     if bad := _check("Amortisation schedule", f, inputs, inputs, positive=("principal",), rate=(roi, years)):
         return bad
-    n, r = months_of(years), roi / 1200
     e = principal * factor(roi, years)
-    bal, rows, tot_i = principal, [], 0.0
-    yi = yp = 0.0
-    for m in range(1, n + 1):
-        i = bal * r
-        p = min(e - i, bal)
-        bal -= p
-        yi, yp, tot_i = yi + i, yp + p, tot_i + i
-        if m % 12 == 0 or m == n:
-            rows.append((f"Year {math.ceil(m / 12)}", f"interest {rupees(yi)} · principal {rupees(yp)} · "
-                                                     f"closing {rupees(max(bal, 0))}"))
-            yi = yp = 0.0
+    years_ = yearly(amortisation(principal, roi, years))
+    rows = [(f"Year {y['year']}", f"interest {rupees(y['interest'])} · principal {rupees(y['principal'])} · "
+                                  f"closing {rupees(y['balance'])}") for y in years_]
+    tot_i = sum(y["interest"] for y in years_)
     return Result("Amortisation schedule", round(tot_i), f, inputs,
                   rows=[("EMI", rupees(e))] + rows + [("Total interest", rupees(tot_i))])
 

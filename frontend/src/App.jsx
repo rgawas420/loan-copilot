@@ -11,7 +11,7 @@ import { setPreference, t as tr, useLanguage } from "./i18n.js";
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
 // #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<message id> | ?doc=<doc chat id>&dmsg=<answer id>]
-// (Help & Support), #/home (each account type's dashboard, ACCOUNT_TYPES=on).
+// (Help & Support), #/home (each account type's dashboard, ACCOUNT_TYPES=on), #/tools and #/tools/<id> (Tools, TOOLS_PAGE).
 function parseRoute(hash = window.location.hash) {
   const m = hash.match(/^#\/c\/([A-Za-z0-9]+)$/);
   if (m) return { page: "chat", id: m[1] };
@@ -37,6 +37,8 @@ function parseRoute(hash = window.location.hash) {
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
   if (hash === "#/home") return { page: "home" };
+  const tool = hash.match(/^#\/tools(?:\/([a-z]+))?$/);
+  if (tool) return { page: "tools", tool: tool[1] || null };
   return { page: "chat", id: null };
 }
 
@@ -55,6 +57,7 @@ const DocumentChat = lazy(() => import("./components/DocumentChat.jsx"));
 const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
 const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
 const Dashboard = lazy(() => import("./components/Dashboard.jsx"));
+const ToolsPage = lazy(() => import("./components/ToolsPage.jsx"));
 // The page each route needs (app/core/permissions.py): a page the account may not use opens a new chat instead.
 const PAGE_FEATURE = { billing: "billing", keys: "byok", docs: "doc_chat" };
 const SUPPORT_STAFF = ["admin", "support_manager"];
@@ -136,6 +139,10 @@ function Workspace({ user, access, onLogout }) {
     api.docSessions().then((r) => { setDocsOn(true); setDocSessions(r.sessions); }).catch(() => setDocsOn(false));
   }, []);
   useEffect(() => { refreshDocs(); }, [refreshDocs]);
+  const [tools, setTools] = useState(null);                // Tools (TOOLS_PAGE): null until known; [] = no menu
+  const toolsRef = useRef(null);                           // read by the route handler without re-running it
+  toolsRef.current = tools;
+  useEffect(() => { api.tools().then((r) => setTools(r.enabled ? r.tools : [])).catch(() => setTools([])); }, []);
   const [supportUnread, setSupportUnread] = useState(0);   // replies from support the user has not read
   const [inboxUnread, setInboxUnread] = useState(0);       // admins: support conversations with unread messages
   const [feedbackDue, setFeedbackDue] = useState(0);       // admins: disliked answers to review or overdue
@@ -194,6 +201,9 @@ function Workspace({ user, access, onLogout }) {
     if (r.page === "admin" && r.tab === "support" && user.role === "support_manager") r = { page: "desk", supportId: r.supportId };
     if ((r.page === "admin" && user.role !== "admin") || (r.page === "desk" && !SUPPORT_STAFF.includes(user.role))) r = { page: "chat", id: null };
     if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !typesOn)) r = { page: "chat", id: null };
+    // Tools: while the list is loading the page waits; with no tools (switched off) it opens a new chat
+    const tl = toolsRef.current;
+    if (r.page === "tools" && tl && (!tl.length || (r.tool && !tl.some((x) => x.id === r.tool)))) r = { page: "chat", id: null };
     setRoute(r);
     if (r.page !== "chat") return;
     if (r.id) { open(r.id); return; }
@@ -208,6 +218,10 @@ function Workspace({ user, access, onLogout }) {
     }
     newChat();
   }, [open, newChat, user.role, can, typesOn]);
+
+  useEffect(() => {                             // the tools list arrived while a Tools link was open: check it now
+    if (tools && route.page === "tools") handleRoute(parseRoute());
+  }, [tools]);                                   // eslint-disable-line react-hooks/exhaustive-deps
 
   const landed = useRef(false);
   useEffect(() => {
@@ -313,6 +327,7 @@ function Workspace({ user, access, onLogout }) {
                    onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
                    onHome={typesOn ? () => go("#/home") : null} typeLabel={typesOn ? (partner ? tr("Partner") : tr("User")) : null}
+                   onTools={tools?.length ? () => go("#/tools") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
                    onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
@@ -336,6 +351,9 @@ function Workspace({ user, access, onLogout }) {
         : route.page === "home" && typesOn
         ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
+        : route.page === "tools"
+        ? (tools ? <ToolsPage toolId={route.tool} tools={tools} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
+                 : <PageLoading />)
         : route.page === "billing" && billingOn && can("billing")
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />
         : route.page === "keys" && can("byok")

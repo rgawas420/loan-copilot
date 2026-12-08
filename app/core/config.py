@@ -248,6 +248,10 @@ class Settings(BaseSettings):
     # Editable customer input templates from 9PAISA.pdf (app/rag/qtemplates, app/services/question_templates.py,
     # CUSTOMER_TEMPLATES_PROMPT.md): off = New Chat exactly as before; on = the templates drive New Chat.
     question_templates: str = "off"
+    # Tools (PARTNER_TOOLS_PROMPT.md): TOOLS_PAGE shows the Tools menu; each tool has its own switch. off = the app
+    # exactly as before (no menu, every /api/tools route 404).
+    tools_page: str = "off"
+    tool_calculators: str = "off"                        # EMI, FOIR, LTV and DSCR calculators (code only, free)
     # A case's uploaded documents (app/services/case_documents.py): admins verify them; kept this long after upload
     case_documents_dir: Path = BASE_DIR / "var" / "case_documents"
     case_documents_retention_days: int = 180

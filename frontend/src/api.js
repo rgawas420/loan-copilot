@@ -112,6 +112,20 @@ export const api = {
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-report.pdf";
     return { blob: await res.blob(), name };
   },
+  // Tools (TOOLS_PAGE): the tools this account can open, and the calculators (code only, no charge)
+  tools: () => request("/api/tools"),
+  toolCalc: (tool, data) => request(`/api/tools/calc/${encodeURIComponent(tool)}`, { body: data }),
+  toolPdf: async (tool, data) => {                 // { blob, name }
+    const res = await fetch(`/api/tools/calc/${encodeURIComponent(tool)}/pdf`, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 401) onUnauthorized();
+      throw httpError(res.status, body.detail);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-calculator.pdf";
+    return { blob: await res.blob(), name };
+  },
   docPage: (sid, fid, order) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {
