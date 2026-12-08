@@ -53,6 +53,8 @@ def create_main_schema(url: str):
     voice_history.init_db()                      # which chats were held by voice
     from app.services import voice_admin
     voice_admin.init_db()                        # Admin > Voice settings and the voice audit
+    from app.services import knowledge
+    knowledge.init_db(seed=False)                # Tools > Knowledge Series: the copy brings the lessons over
 
 
 def create_doc_chat_schema(url: str):
