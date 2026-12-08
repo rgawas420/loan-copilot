@@ -383,6 +383,8 @@ def screen(case: dict, rules: List[dict], sets: Dict[str, dict], loan_type: str 
             if not s:
                 continue
             sb = s["body"]
+            if sb.get("type") == "property":         # a filter, never a source (rule 11; decided 2026-12-08):
+                continue                             # property_status below checks the lenders other rules bring in
             if not _applies(sb.get("loan_types") or [], lt) or (sb.get("when") and check(sb["when"], fact) is not True):
                 continue
             for row in sb.get("rows") or []:
@@ -438,18 +440,7 @@ def property_status(key: str, rows: List[dict], fact: dict, lt: str) -> dict:
 def _add_row(row, sb, s, rule_name, category, fact, lt, adverse, lenders, excluded, rule_key=""):
     if row.get("products") and lt not in row["products"]:
         return
-    if sb.get("type") == "property":
-        if row.get("product") and row["product"] != lt:
-            return
-        ok, looked = property_match(row, fact)
-        if not ok:
-            return
-        note = f"Property ({looked}) listed in the lender's screening data: confirm with the lender"
-        if row.get("condition"):
-            note += f"; {row['condition']}"
-        notes = [note]
-    else:
-        notes = []
+    notes = []
     key, shown = _key(row["lender"])
     score = fact.get("cibil_score")
     floor = row.get("min_cibil")
@@ -471,7 +462,7 @@ def _add_row(row, sb, s, rule_name, category, fact, lt, adverse, lenders, exclud
         notes.append(f"CIBIL {floor}+")
     if profiles and not fact.get("profile"):
         notes.append(f"For {', '.join(profiles)} profiles")
-    for n in (row.get("condition") if sb.get("type") != "property" else "", row.get("note")):
+    for n in (row.get("condition"), row.get("note")):
         if n:
             notes.append(n)
     if row.get("confirm") and "requires confirmation" not in (row.get("condition") or ""):
@@ -492,5 +483,5 @@ def _add_row(row, sb, s, rule_name, category, fact, lt, adverse, lenders, exclud
         e["deviation"] = True
     if s.get("verification") == "NEEDS_CONFIRMATION" or row.get("confirm"):
         e["needs_confirmation"] = True
-    if lt and lt in (sb.get("loan_types") or []) and sb.get("type") != "property":
+    if lt and lt in (sb.get("loan_types") or []):
         e["product_listed"] = True               # a list for this loan type names it (not only the all-products one)

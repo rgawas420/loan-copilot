@@ -232,8 +232,16 @@ def test_age_warnings_at_the_edges():
 
 def test_property_type_and_legal_category():
     res = run({"loan_type": "Home Loan", "cibil": "760", **CLEAN, "prop_type": "Flat", "legal_cat": "Gram Panchayat"})
-    prop = [l for l in res["lenders"] if "PROPERTY" in l["categories"]]
-    assert prop and all(any(n.startswith("Property (Flat / Gram Panchayat)") for n in l["notes"]) for l in prop)
+    assert outcome(res, "PROPERTY_TYPE") == "match"
+    # the property list is a filter, never a source: it brings in no lender of its own (decided 2026-12-08) ...
+    assert not any("PROPERTY" in l["categories"] for l in res["lenders"])
+    assert all(l["lists"] for l in res["lenders"]) and "Property types per lender and product" not in \
+        {n for l in res["lenders"] for n in l["lists"]}
+    # ... it checks the lenders the other rules bring in: each one gets a property status
+    assert res["lenders"] and all(l.get("property") for l in res["lenders"])
+    # with an unknown CIBIL no rule brings lenders in, so the property list shows none either
+    unknown = run({"loan_type": "Home Loan", "prop_type": "Flat", "legal_cat": "Gram Panchayat"})
+    assert unknown["lenders"] == []
     row = {"types": ["Flat", "House"]}
     assert ev.property_match(row, {"property_type": "Flat", "legal_cat": "NA-TP"}) == (False, "Flat / NA-TP")
     assert ev.property_match(row, {"property_type": "Row House", "legal_cat": None})[0] is True
