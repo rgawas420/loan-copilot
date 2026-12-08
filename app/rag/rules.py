@@ -170,6 +170,51 @@ def _pin_check(checks, p: Program, case: dict):
             checks.append(("PIN code", PASS, f"{place.capitalize()} PIN {pin} is covered"))
 
 
+COMPANY_LIST = "Company list"
+
+
+def _company_list_check(checks, p: Program, case: dict):
+    """The lender's approved company list (Admin > Lender lists, TOOL_COMPANY_CATEGORY=on), for a personal loan:
+    the employer's category with this lender and, when the program has no salary table of its own, the list's
+    minimum take-home salary for that category. A company not in a category list is not a fail (the lender may
+    still place it); not in an approved-company list is."""
+    if p.loan_type != "Personal Loan":
+        return
+    from app.services import lender_lists
+    if lender_lists.company_mode() != "on":
+        return
+    emp = case.get("employer")
+    if unknown_answer(emp):
+        from app.services.banker_directory import canonical_lender
+        if canonical_lender(p.lender)[0].lower() in {x.lower() for x in lender_lists.active_lenders()}:
+            checks.append((COMPANY_LIST, UNKNOWN, f"Employer not captured; {p.lender} has a company list loaded"))
+        return
+    st = lender_lists.company_status(str(emp), p.lender)
+    if st is None:
+        return
+    when = f" (list of {st['list_date']})" if st["list_date"] else ""
+    if not st["listed"]:
+        text = f"{lender_lists.not_listed_text(st['lender'])}{when}"
+        if st["kind"] == "approved":
+            checks.append((COMPANY_LIST, FAIL, f"{text}; this lender lends only to companies on its list"))
+        else:
+            checks.append((COMPANY_LIST, UNKNOWN, f"{text}; ask the lender for the company's category"))
+        return
+    cat = st["category"]
+    checks.append((COMPANY_LIST, PASS, f"{st['matched']} is {cat or 'on the list'} with {st['lender']}{when}"))
+    need = st["min_salary"].get(cat) if cat else None
+    if need is None or p.min_salary_by_category:           # the program's own table is checked below
+        return
+    inc = num(case.get("net_salary"))
+    if inc is None:
+        checks.append(("Salary for employer category", UNKNOWN,
+                       f"Take-home salary not captured (minimum {rupees(need)} for {cat})"))
+    else:
+        ok = inc >= need
+        checks.append(("Salary for employer category", PASS if ok else FAIL,
+                       f"{rupees(inc)} {'meets' if ok else 'is below'} the minimum {rupees(need)} for {cat}"))
+
+
 def checkpoint_checks(p: Program, case: dict) -> List[tuple]:
     """The checks for the lender rules added for the 21-point checklist. Only a rule the lender has is checked; a
     missing answer or "Do Not Know" is unknown (never a pass); profile-specific rules are checked only for that
@@ -252,10 +297,12 @@ def checkpoint_checks(p: Program, case: dict) -> List[tuple]:
             if unknown_answer(emp):
                 checks.append(("Approved company", UNKNOWN, "Employer not captured; the lender has an approved company list"))
             else:
-                ok = _norm(emp) in {_norm(c) for c in p.approved_companies}
+                from app.rag import company_names       # "Infosys Ltd" is "INFOSYS LIMITED" (TOOLS_AUDIT.md 3)
+                ok = company_names.key(emp) in {company_names.key(c) for c in p.approved_companies}
                 checks.append(("Approved company", PASS if ok else FAIL,
                                "Employer is on the lender's approved company list" if ok
                                else "Employer is not on the lender's approved company list"))
+        _company_list_check(checks, p, case)
         if p.min_salary_by_category:
             cat = case.get("employer_category")
             need = next((v for k, v in p.min_salary_by_category.items() if not unknown_answer(cat) and _norm(k) == _norm(cat)),

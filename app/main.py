@@ -24,6 +24,7 @@ from app.api.institutions import router as institutions_router
 from app.api.voice import router as voice_router
 from app.api.multilingual import router as multilingual_router
 from app.api.tools import admin_router as knowledge_admin_router
+from app.api.lender_lists import router as lender_lists_router
 from app.api.tools import router as tools_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
@@ -75,6 +76,8 @@ official_kb.init_db()                 # official pages added to the knowledge ba
 support.init_db()                     # Help & Support conversations (after accounts and teams: it joins their tables)
 from app.services import knowledge  # noqa: E402
 knowledge.init_db()                   # Knowledge Series lessons; the starter drafts are added once
+from app.services import lender_lists  # noqa: E402
+lender_lists.init_db()                # lenders' company lists (Tools > Company Category Check)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
 byok.init_db()
@@ -201,6 +204,7 @@ app.include_router(voice_router)                      # 404 on every route unles
 app.include_router(multilingual_router)               # the account's language and the chat's (MULTILINGUAL)
 app.include_router(tools_router)                      # Tools page and calculators (404 unless TOOLS_PAGE=on)
 app.include_router(knowledge_admin_router)            # Admin > Knowledge Series (404 unless TOOL_KNOWLEDGE is admin / on)
+app.include_router(lender_lists_router)               # Admin > Lender lists (404 unless TOOL_COMPANY_CATEGORY is admin / on)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

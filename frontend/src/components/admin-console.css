@@ -277,6 +277,17 @@
 .ai-wide textarea{resize:vertical}
 .ai-wide{color:var(--muted)}
 
+/* Admin > Content > Lender lists */
+.ll-import,.ll-detail{gap:12px}
+.ll-import .panel-tabs{align-self:flex-start}
+.ll-kb{max-width:100%;min-width:0;flex:1}
+.ll-peek{max-height:320px;overflow:auto}
+.ll-peek th,.ll-peek td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}
+.ll-peek .ll-on{background:var(--accent-soft)}
+.ll-cats input{width:140px;text-align:right;box-sizing:border-box}
+.ll-detail .panel-head h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+.ll-table tr.ll-open td{background:var(--hover)}
+.ll-table .ai-chip,.ll-table td:nth-child(5){white-space:nowrap}
 /* Admin > Content > Knowledge Series */
 .kn-admin{display:flex;flex-direction:column;gap:12px;min-width:0}
 .kn-bar{justify-content:space-between}

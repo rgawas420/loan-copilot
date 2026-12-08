@@ -18,6 +18,7 @@ import AIRules from "./AIRules.jsx";
 import ReportPatterns from "./ReportPatterns.jsx";
 import AIPlayground from "./AIPlayground.jsx";
 import KnowledgeAdmin from "./KnowledgeAdmin.jsx";
+import LenderLists from "./LenderLists.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -42,6 +43,8 @@ const GROUPS = [
     { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
     { id: "knowledge", label: "Knowledge Series", icon: "book", flag: "knowledge",
       desc: "Short loan lessons under Tools: write, translate, approve, hide and order. Readers see only approved versions." },
+    { id: "lender_lists", label: "Lender lists", icon: "sheet", flag: "lists",
+      desc: "Lenders' company lists for Tools > Company Category Check and New Chat checkpoint 20: import, check, approve, versions." },
     { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
     { id: "institutions", label: "Institutions", icon: "book", desc: "Banks, NBFCs and HFCs: official domains and the pages to monitor." },
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
@@ -442,6 +445,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   const [flags, setFlags] = useState({});
   useEffect(() => {
     api.adminKnowledgeStatus().then((s) => setFlags((f) => ({ ...f, knowledge: s.mode !== "off" }))).catch(() => {});
+    api.adminListsStatus().then((s) => setFlags((f) => ({ ...f, lists: s.mode !== "off" }))).catch(() => {});
   }, []);
   const scroller = useRef(null);
   useEffect(() => {
@@ -518,6 +522,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "ai_voice" && <VoiceAdmin />}
               {tab === "docchat" && <DocChatAdmin />}
               {tab === "knowledge" && <KnowledgeAdmin />}
+              {tab === "lender_lists" && <LenderLists />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}

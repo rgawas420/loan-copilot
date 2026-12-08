@@ -148,7 +148,7 @@ CRITERION_CHECKPOINT = {
     "Highest DPD in 6 months": 6, "Enquiries in 6 months": 6, "Credit card payments": 7, "Assessment method": 8,
     "Facility type": 9, "Tenure": 11, "Salary credits": 13, "Constitution": 16, "Qualification": 17,
     "Professional registration": 17, "Gross receipts": 17, "Occupancy": 18, "Employer category": 20,
-    "Approved company": 20, "Salary for employer category": 20, "Lending-app loan transfer": 21,
+    "Approved company": 20, "Company list": 20, "Salary for employer category": 20, "Lending-app loan transfer": 21,
     "Credit card transfer": 21,
     # rules.business_checks (NEW_LOAN_TYPES=on)
     "DSCR": 7, "Promoter contribution": 8, "CGTMSE": 9, "Udyam class": 15, "LTV for the asset's condition": 19,

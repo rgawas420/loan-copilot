@@ -300,9 +300,9 @@ function Calculator({ tool }) {
 // when the lesson has it, else English. Loans only: a search on anything else gets the server's notice.
 const kcache = { list: {}, lesson: {} };            // by language (and search): back and forth does not reload
 
-function PreviewNote({ tool }) {
+function PreviewNote({ tool, text = "Admin preview: partners and customers do not see the Knowledge Series yet." }) {
   return tool.preview ? <p className="tool-warn kn-note" role="note"><Icon name="alert" size={16} />
-    <span>{tr("Admin preview: partners and customers do not see the Knowledge Series yet.")}</span></p> : null;
+    <span>{tr(text)}</span></p> : null;
 }
 
 function KnowledgeHome({ tool, go }) {
@@ -387,6 +387,104 @@ function LessonPage({ slug, tool, tools, canAsk, go }) {
   );
 }
 
+// ------------------------------------------------------------------ Company Category Check (Stage 3)
+// Each lender's admin-approved company list on one employer: exact name match only (code, app/rag/company_names.py);
+// close names are offered as "Did you mean", never used. Never "approved" or "not approved": a company missing from a
+// list is "Not in <lender>'s list loaded in the app".
+const SALARY_CHECK = { meets: "Meets the minimum", below: "Below the minimum", not_given: "Salary not given",
+                       no_minimum: "No minimum loaded" };
+const csaved = {};
+
+function CompanyCheck({ tool }) {
+  const [company, setCompany] = useState(csaved.company || "");
+  const [salary, setSalary] = useState(csaved.salary || "");
+  const [result, setResult] = useState(csaved.result || null);
+  const [problems, setProblems] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const run = async (name) => {
+    const q = (name ?? company).trim();
+    if (name) setCompany(name);
+    setBusy(true); setProblems([]);
+    try {
+      const r = await api.companyCheck(q, salary.trim());
+      Object.assign(csaved, { company: q, salary, result: r });
+      setResult(r);
+    } catch (err) { setResult(null); setProblems(err.data?.problems || [err.message]); }
+    finally { setBusy(false); }
+  };
+  const listed = result?.results.filter((r) => r.status === "listed") || [];
+  const missing = result?.results.filter((r) => r.status === "not_listed") || [];
+  return (
+    <div className="tool-layout co-layout">
+      <form className="panel tool-form" onSubmit={(e) => { e.preventDefault(); run(); }} noValidate>
+        <PreviewNote tool={tool} text="Admin preview: partners do not see the Company Category Check yet." />
+        <div className="form-grid">
+          <label htmlFor="co-name">{tr("Company name")}
+            <input id="co-name" autoComplete="off" maxLength={200} placeholder={tr("e.g. Infosys Ltd")} value={company}
+                   onChange={(e) => setCompany(e.target.value)} /></label>
+          <label htmlFor="co-salary">{tr("Take-home salary (monthly, optional)")}
+            <input id="co-salary" inputMode="decimal" autoComplete="off" maxLength={30} placeholder={tr("e.g. 45,000")}
+                   value={salary} onChange={(e) => setSalary(e.target.value)} /></label>
+        </div>
+        {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
+        <div className="tool-actions">
+          <button className="btn btn-primary" disabled={busy || !company.trim()}>{busy ? tr("Checking…") : tr("Check")}</button>
+        </div>
+        <p className="tool-disclaimer">{tr("Only lenders' company lists checked and approved by 9paisa are used. The salary is compared here and not stored.")}</p>
+      </form>
+      {result && (
+        <section className="panel tool-result" aria-live="polite">
+          <p className="tool-headline"><span>{tr("Company")}</span><b>{result.query}</b></p>
+          {result.suggestions.length > 0 && (
+            <div className="co-suggest" role="group" aria-label={tr("Did you mean")}>
+              <span>{tr("Did you mean:")}</span>
+              {result.suggestions.map((s) => (
+                <button key={s} type="button" className="chip" onClick={() => run(s)}>{s}</button>))}
+            </div>)}
+          {result.results.length === 0 && <p className="empty">{tr("No lender's company list is loaded yet.")}</p>}
+          {listed.length > 0 && (
+            <div className="table-wrap">
+              <table className="table co-table">
+                <thead><tr><th>{tr("Lender")}</th><th>{tr("Category")}</th><th className="num">{tr("Minimum salary")}</th>
+                  <th>{tr("Salary check")}</th><th>{tr("List date")}</th></tr></thead>
+                <tbody>
+                  {listed.map((r) => (
+                    <tr key={`${r.lender}-${r.category}`}>
+                      <td data-label={tr("Lender")}><b>{r.lender}</b>{r.matched && r.matched.toLowerCase() !== result.query.toLowerCase() &&
+                        <small className="muted co-as">{tr("listed as")} {r.matched}</small>}</td>
+                      <td data-label={tr("Category")}>{r.category || tr("On the list")}</td>
+                      <td data-label={tr("Minimum salary")} className="num">{r.min_salary ? inr(r.min_salary) : "–"}</td>
+                      <td data-label={tr("Salary check")}><span className={`co-check co-${r.salary_check}`}>
+                        {r.salary_check === "meets" && <Icon name="check" size={14} />}
+                        {r.salary_check === "below" && <Icon name="alert" size={14} />}
+                        {tr(SALARY_CHECK[r.salary_check] || "")}</span></td>
+                      <td data-label={tr("List date")}>{r.list_date || "–"}</td>
+                    </tr>))}
+                </tbody>
+              </table>
+            </div>)}
+          {missing.length > 0 && (
+            <section className="tool-section">
+              <h3>{tr("Not in these lenders' lists")}</h3>
+              <ul className="co-list">
+                {missing.map((r) => (
+                  <li key={r.lender}>{tr("Not in {lender}'s list loaded in the app", { lender: r.lender })}
+                    {r.kind === "approved" && <small className="muted"> · {tr("this lender lends only to companies on its list")}</small>}
+                    {r.list_date && <small className="muted"> · {tr("list of {date}", { date: r.list_date })}</small>}</li>))}
+              </ul>
+            </section>)}
+          {result.not_loaded.length > 0 && (
+            <section className="tool-section">
+              <h3>{tr("List not loaded")}</h3>
+              <p className="muted co-notloaded">{result.not_loaded.join(", ")}</p>
+            </section>)}
+          <p className="tool-disclaimer">{tr(result.indicative)}</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sidebarOpen, onOpenSidebar, go }) {
   useLanguage();
   const tool = toolId ? tools.find((x) => x.id === toolId) : null;
@@ -403,6 +501,7 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
         <div className="admin-wrap">
           {tool?.id === "knowledge" ? (lesson ? <LessonPage key={lesson} slug={lesson} tool={tool} tools={tools} canAsk={canAsk} go={go} />
                                               : <KnowledgeHome tool={tool} go={go} />)
+           : tool?.id === "company" ? <CompanyCheck tool={tool} />
            : tool ? <Calculator key={tool.id} tool={tool} /> : (
             <>
               {tools.some((x) => x.group === "calculators") &&
@@ -417,6 +516,21 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
                         <span className="tool-card-mark" aria-hidden="true">{x.id.toUpperCase()}</span>
                         <b>{tr(x.title)}</b>
                         <small>{tr(x.description)}</small>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {tools.some((x) => x.group === "personal") && (
+                <section>
+                  <h2 className="tools-group">{tr("Personal loan")}</h2>
+                  <div className="tool-cards">
+                    {tools.filter((x) => x.group === "personal").map((x) => (
+                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
+                        <span className="tool-card-mark" aria-hidden="true"><Icon name="users" size={18} /></span>
+                        <b>{tr(x.title)}</b>
+                        <small>{tr(x.description)}</small>
+                        {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
                       </a>
                     ))}
                   </div>

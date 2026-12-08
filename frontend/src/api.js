@@ -139,6 +139,17 @@ export const api = {
   adminKnowledgeReorder: (ids) => request("/api/admin/knowledge/reorder", { body: { ids } }),
   adminKnowledgeVersions: (id) => request(`/api/admin/knowledge/${id}/versions`),
   adminKnowledgePreview: (id, lang) => request(`/api/admin/knowledge/${id}/preview?${qs({ lang })}`),
+  // Company Category Check (TOOL_COMPANY_CATEGORY, partners): each lender's approved list on an employer
+  companyCheck: (company, salary) => request("/api/tools/company", { body: { company, salary: salary || null } }),
+  // Admin > Lender lists: import (upload or KB file), preview, draft, approve, versions
+  adminListsStatus: () => request("/api/admin/lender-lists/status"),
+  adminLists: () => request("/api/admin/lender-lists"),
+  adminListUpload: (file) => { const fd = new FormData(); fd.append("file", file); return request("/api/admin/lender-lists/upload", { body: fd }); },
+  adminListPreview: (data) => request("/api/admin/lender-lists/preview", { body: data }),
+  adminListImport: (data) => request("/api/admin/lender-lists/import", { body: data }),
+  adminList: (id) => request(`/api/admin/lender-lists/${id}`),
+  adminListSave: (id, data) => request(`/api/admin/lender-lists/${id}`, { method: "PUT", body: data }),
+  adminListAct: (id, action) => request(`/api/admin/lender-lists/${id}/${action}`, { method: "POST" }),  // approve / reject / restore / withdraw / copy
   docPage: (sid, fid, order) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {

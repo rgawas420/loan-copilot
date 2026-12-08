@@ -1,8 +1,9 @@
-"""Tools (PARTNER_TOOLS_PROMPT.md): the Tools page's list, the calculators (Stage 1) and the 9paisa Knowledge
-Series (Stage 2, with its admin routes).
+"""Tools (PARTNER_TOOLS_PROMPT.md): the Tools page's list, the calculators (Stage 1), the 9paisa Knowledge
+Series (Stage 2, with its admin routes) and the Company Category Check (Stage 3; its admin routes are
+app/api/lender_lists.py).
 
 TOOLS_PAGE=off: every /api/tools route is 404 and the menu is hidden. Each tool also has its own switch
-(TOOL_CALCULATORS, TOOL_KNOWLEDGE) and an account-type permission (app/core/permissions.py). TOOL_KNOWLEDGE=admin
+(TOOL_CALCULATORS, TOOL_KNOWLEDGE, TOOL_COMPANY_CATEGORY) and an account-type permission (app/core/permissions.py). TOOL_KNOWLEDGE=admin
 shows the lessons to admins only, so they can write and approve them before everyone sees them. Nothing here
 calls a model or is charged to the plan."""
 from typing import Any, Dict, List, Optional
@@ -16,7 +17,7 @@ from app.core import permissions
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import tools_calc
-from app.services import accounts, knowledge
+from app.services import accounts, knowledge, lender_lists
 
 router = APIRouter(prefix="/api/tools")
 admin_router = APIRouter(prefix="/api/admin/knowledge")
@@ -43,6 +44,16 @@ def knowledge_visible(user) -> bool:
     return m == "on" or user.get("role") == "admin"
 
 
+def company_visible(user) -> bool:
+    """The Company Category Check is open to this account (partners only; TOOL_COMPANY_CATEGORY admin: admins)."""
+    m = lender_lists.company_mode()
+    if not page_on() or m == "off" or not permissions.allowed(user, "tools_company"):
+        return False
+    return m == "on" or user.get("role") == "admin"
+
+
+COMPANY_TOOL = {"id": "company", "group": "personal", "title": "Company Category Check",
+                "description": "Type an employer's name: its category with each lender and that lender's minimum salary"}
 KNOWLEDGE_TOOL = {"id": "knowledge", "group": "learn", "title": "9paisa Knowledge Series",
                   "description": "Short lessons on loans: credit score, FOIR, LTV, loan types and documents"}
 
@@ -57,6 +68,8 @@ def tools_list(user=Depends(current_user)):
         tools += [{"id": k, "group": "calculators", **v} for k, v in tools_calc.TOOLS.items()]
     if knowledge_visible(user):
         tools.append({**KNOWLEDGE_TOOL, "preview": knowledge.mode() == "admin"})
+    if company_visible(user):
+        tools.append({**COMPANY_TOOL, "preview": lender_lists.company_mode() == "admin"})
     return {"enabled": True, "tools": tools}
 
 
@@ -227,3 +240,43 @@ def knowledge_versions(lesson_id: int, user=Depends(_editor)):
 def knowledge_preview(lesson_id: int, lang: Optional[str] = None, user=Depends(_editor)):
     """The working copy as a reader would see it (not yet approved)."""
     return _done(knowledge.preview(lesson_id, _lang(lang)), "Lesson")
+
+
+# ------------------------------------------------------------------ Company Category Check (Stage 3)
+class CompanyIn(BaseModel):
+    company: str = Field(..., min_length=1, max_length=200)
+    salary: Optional[str] = Field(None, max_length=30)       # monthly take-home, optional ("85,000", "85k")
+
+
+def _company_user(user=Depends(require_feature("tools_company"))):
+    if not company_visible(user):
+        raise HTTPException(404, "The Company Category Check is not switched on.")
+    return user
+
+
+def personal_loan_lenders() -> List[str]:
+    """Lenders a partner would expect to see for a personal loan, so a lender with no company list shows as
+    "List not loaded": the loaded Personal Loan programs, the KB's company-list files and lenders that have had a
+    list here."""
+    from app.rag.policies import programs_for
+    from app.services.banker_directory import canonical_lender
+    names = {p.lender for p in programs_for(lender_lists.DEFAULT_PRODUCT) if p.lender}
+    names |= {f["bank"] for f in lender_lists.kb_files() if f["bank"]}
+    names |= {x["lender"] for x in lender_lists.lists()}
+    return sorted({canonical_lender(n)[0] for n in names if n}, key=str.lower)
+
+
+@router.post("/company")
+def company_check(body: CompanyIn, user=Depends(_company_user)):
+    """Each lender's active company list on this employer; code only, no charge. The salary is only compared with
+    each lender's minimum here: it is not stored or logged."""
+    salary = None
+    if body.salary not in (None, ""):
+        problems: List[str] = []
+        salary = tools_calc._amount(body.salary, "Take-home salary", problems)
+        if problems:
+            raise HTTPException(422, {"code": "tool_input", "problems": problems, "message": problems[0]})
+    try:
+        return lender_lists.check_company(body.company, salary, lenders=personal_loan_lenders())
+    except lender_lists.ListError as e:
+        raise HTTPException(422, {"code": "tool_input", "problems": e.problems, "message": e.problems[0]})

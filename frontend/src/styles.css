@@ -1366,6 +1366,28 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .split-legend b{color:var(--text);font-variant-numeric:tabular-nums}
 .split-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
 @media (forced-colors:active){.split-a{background:Highlight}.split-b{background:CanvasText}}
+/* Tools > Company Category Check */
+.co-layout .tool-form .tool-disclaimer{margin-top:4px}
+.co-suggest{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;font-size:.9rem}
+.co-suggest .chip{min-height:32px;padding:4px 12px;cursor:pointer;color:var(--text)}
+.co-table td{vertical-align:top}
+.co-as{display:block;font-size:.78rem}
+.co-check{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.co-check.co-meets{color:var(--accent)}
+.co-check.co-below{color:var(--danger)}
+.co-check.co-not_given,.co-check.co-no_minimum{color:var(--muted)}
+.co-layout .tool-form .form-grid{grid-template-columns:minmax(0,1fr)}
+@media (max-width:640px){
+  .co-table thead{display:none}
+  .co-table,.co-table tbody,.co-table tr,.co-table td{display:block;width:100%;box-sizing:border-box}
+  .co-table tr{padding:10px 0;border-bottom:1px solid var(--line)}
+  .co-table td{display:flex;justify-content:space-between;gap:12px;padding:3px 12px;border:0;text-align:right}
+  .co-table td::before{content:attr(data-label);color:var(--muted);text-align:left;flex:none}
+  .co-table td:first-child{display:block;text-align:left}
+  .co-table td:first-child::before{content:none}
+}
+.co-list{margin:0;padding-left:18px;font-size:.9rem;display:flex;flex-direction:column;gap:4px}
+.co-notloaded{margin:0;font-size:.9rem}
 /* Tools > 9paisa Knowledge Series */
 .kn-home{display:flex;flex-direction:column;gap:14px}
 .kn-note{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:.9rem}

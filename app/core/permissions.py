@@ -33,6 +33,7 @@ FEATURES = {
     "byok": PARTNER_ONLY,           # own AI provider keys
     "tools_calculators": BOTH,      # Tools > EMI / FOIR / LTV / DSCR calculators (TOOLS_PAGE + TOOL_CALCULATORS)
     "tools_knowledge": BOTH,        # Tools > 9paisa Knowledge Series (TOOLS_PAGE + TOOL_KNOWLEDGE)
+    "tools_company": PARTNER_ONLY,  # Tools > Company Category Check (TOOLS_PAGE + TOOL_COMPANY_CATEGORY): lender lists
 }
 
 # Knowledge-base document types (app/services/kb_versions.DOC_TYPES) that are partners' working material, never
