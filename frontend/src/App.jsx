@@ -37,8 +37,8 @@ function parseRoute(hash = window.location.hash) {
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
   if (hash === "#/home") return { page: "home" };
-  const tool = hash.match(/^#\/tools(?:\/([a-z]+))?$/);
-  if (tool) return { page: "tools", tool: tool[1] || null };
+  const tool = hash.match(/^#\/tools(?:\/([a-z]+)(?:\/([a-z0-9-]+))?)?$/);   // #/tools/knowledge/<lesson>
+  if (tool) return { page: "tools", tool: tool[1] || null, lesson: tool[2] || null };
   return { page: "chat", id: null };
 }
 
@@ -352,7 +352,8 @@ function Workspace({ user, access, onLogout }) {
         ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
         : route.page === "tools"
-        ? (tools ? <ToolsPage toolId={route.tool} tools={tools} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
+        ? (tools ? <ToolsPage toolId={route.tool} lesson={route.lesson} tools={tools} canAsk={can("new_chat")}
+                              sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
                  : <PageLoading />)
         : route.page === "billing" && billingOn && can("billing")
         ? <BillingPage sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onUsageChanged={refreshUsage} />

@@ -74,7 +74,8 @@ def test_switch_on_a_customer_is_refused_partner_features_with_a_clear_reason(ty
         assert _call(c, method, path, body).status_code not in (401, 403), path
     me = c.get("/api/auth/me").json()
     assert me["account_types"] is True
-    assert set(me["features"]) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "tools_calculators"}
+    assert set(me["features"]) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "tools_calculators",
+                                  "tools_knowledge"}
 
 
 def test_switch_on_a_partner_keeps_everything(types_on):

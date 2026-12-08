@@ -1,11 +1,14 @@
-// Tools (PARTNER_TOOLS_PROMPT.md): #/tools lists the tools this account can open; #/tools/<id> opens one.
+// Tools (PARTNER_TOOLS_PROMPT.md): #/tools lists the tools this account can open; #/tools/<id> opens one;
+// #/tools/knowledge/<lesson> opens a Knowledge Series lesson (Stage 2).
 // Stage 1: the EMI, FOIR, LTV and DSCR calculators. Every figure comes from the server's formula code
 // (app/rag/tools_calc.py), the same code New Chat uses; this screen only collects the inputs and lays out the result.
 // Amounts may be typed the Indian way: "10 lakh", "1.5 cr", "10,00,000".
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
-import { t as tr, useLanguage } from "../i18n.js";
+import Markdown from "./Markdown.jsx";
+import { setAsk } from "../askHandoff.js";
+import { screenLanguage, t as tr, useLanguage } from "../i18n.js";
 
 const TENURE_UNITS = [["years", "Years"], ["months", "Months"]];
 
@@ -292,21 +295,118 @@ function Calculator({ tool }) {
   );
 }
 
-export default function ToolsPage({ toolId, tools, sidebarOpen, onOpenSidebar, go }) {
+// ------------------------------------------------------------------ 9paisa Knowledge Series (Stage 2)
+// Lessons written and approved by admins (Admin > Content > Knowledge Series); the server sends the reader's language
+// when the lesson has it, else English. Loans only: a search on anything else gets the server's notice.
+const kcache = { list: {}, lesson: {} };            // by language (and search): back and forth does not reload
+
+function PreviewNote({ tool }) {
+  return tool.preview ? <p className="tool-warn kn-note" role="note"><Icon name="alert" size={16} />
+    <span>{tr("Admin preview: partners and customers do not see the Knowledge Series yet.")}</span></p> : null;
+}
+
+function KnowledgeHome({ tool, go }) {
+  const lang = useLanguage();
+  const [q, setQ] = useState(kcache.q || "");
+  const [data, setData] = useState(() => kcache.list[`${lang}|${kcache.q || ""}`] || null);
+  const [error, setError] = useState("");
+  const load = (query) => {
+    const key = `${lang}|${query}`;
+    kcache.q = query;
+    setError("");
+    api.knowledge(query).then((d) => { kcache.list[key] = d; setData(d); }).catch((e) => setError(e.message));
+  };
+  useEffect(() => { load(kcache.q || ""); }, [lang]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const byTopic = data ? data.topics.map((t) => [t, data.lessons.filter((x) => x.topic === t)]).filter(([, l]) => l.length) : [];
+  return (
+    <div className="kn-home">
+      <PreviewNote tool={tool} />
+      <p className="muted tools-intro">{tr("Short lessons on loans for partners and their customers: credit score, FOIR, LTV, loan types, documents and the loan process.")}</p>
+      <form className="kn-search" role="search" onSubmit={(e) => { e.preventDefault(); load(q.trim()); }}>
+        <input type="search" aria-label={tr("Search the lessons")} placeholder={tr("Search the lessons, e.g. FOIR")} value={q}
+               maxLength={100} onChange={(e) => { setQ(e.target.value); if (!e.target.value) load(""); }} />
+        <button className="btn btn-ghost btn-sm">{tr("Search")}</button>
+      </form>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!data && !error && <p className="hint">{tr("Loading…")}</p>}
+      {data?.notice && <p className="tool-warn kn-note" role="note"><Icon name="alert" size={16} /><span>{tr(data.notice)}</span></p>}
+      {data && !data.lessons.length && !data.notice && (
+        <p className="empty">{data.query ? tr("No lesson matches that search.") : tr("No lessons are published yet.")}</p>)}
+      {byTopic.map(([topic, list]) => (
+        <section key={topic}>
+          <h2 className="tools-group">{tr(topic)}</h2>
+          <div className="tool-cards">
+            {list.map((x) => (
+              <a key={x.slug} className="tool-card kn-card" href={`#/tools/knowledge/${x.slug}`}
+                 onClick={(e) => { e.preventDefault(); go(`#/tools/knowledge/${x.slug}`); }}>
+                <b>{x.title}</b>
+                {x.summary && <small>{x.summary}</small>}
+                <span className="kn-level">{tr(x.level)}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function LessonPage({ slug, tool, tools, canAsk, go }) {
+  const lang = useLanguage();
+  const key = `${lang}|${slug}`;
+  const [lesson, setLesson] = useState(() => kcache.lesson[key] || null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setError("");
+    api.knowledgeLesson(slug).then((d) => { kcache.lesson[key] = d; setLesson(d); })
+      .catch((e) => setError(e.status === 404 ? tr("This lesson is not available.") : e.message));
+  }, [key]);                                       // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <p className="err" role="alert">{error}</p>;
+  if (!lesson) return <p className="hint">{tr("Loading…")}</p>;
+  const calcs = lesson.tools.map((id) => tools.find((x) => x.id === id)).filter(Boolean);
+  return (
+    <article className="panel kn-lesson">
+      <PreviewNote tool={tool} />
+      <p className="kn-meta">{tr(lesson.topic)} · {tr(lesson.level)}</p>
+      <h2 className="kn-title">{lesson.title}</h2>
+      {lesson.lang === "en" && screenLanguage() && screenLanguage() !== "en" &&
+        <p className="hint">{tr("This lesson is not translated yet: shown in English.")}</p>}
+      <div className="kn-body"><Markdown text={lesson.body} /></div>
+      <p className="tool-disclaimer">{tr("General information on loans, not advice for a particular case. Each lender's own policy decides.")}</p>
+      {(calcs.length > 0 || canAsk) && (
+        <div className="tool-actions">
+          {calcs.map((c) => (
+            <button key={c.id} type="button" className="btn btn-ghost btn-sm" onClick={() => go(`#/tools/${c.id}`)}>
+              <Icon name="calc" size={16} /> {tr("Try the {name}", { name: tr(c.title) })}</button>))}
+          {canAsk && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAsk(`${lesson.title}: `); go("#/"); }}>
+              <Icon name="chat" size={16} /> {tr("Ask in New Chat")}</button>)}
+        </div>)}
+    </article>
+  );
+}
+
+export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sidebarOpen, onOpenSidebar, go }) {
   useLanguage();
   const tool = toolId ? tools.find((x) => x.id === toolId) : null;
+  const back = lesson ? `#/tools/${toolId}` : "#/tools";
   return (
     <div className="chat-main admin-main tools-page">
       <header className="topbar">
         {!sidebarOpen && <button className="icon-btn" aria-label={tr("Open sidebar")} onClick={onOpenSidebar}><Icon name="menu" size={20} /></button>}
-        {tool && <button className="icon-btn" aria-label={tr("All tools")} title={tr("All tools")} onClick={() => go("#/tools")}><Icon name="back" size={20} /></button>}
+        {tool && <button className="icon-btn" aria-label={tr(lesson ? "All lessons" : "All tools")} title={tr(lesson ? "All lessons" : "All tools")}
+                         onClick={() => go(back)}><Icon name="back" size={20} /></button>}
         <h1 className="top-title">{tool ? tr(tool.title) : tr("Tools")}</h1>
       </header>
       <div className="admin-scroll">
         <div className="admin-wrap">
-          {tool ? <Calculator key={tool.id} tool={tool} /> : (
+          {tool?.id === "knowledge" ? (lesson ? <LessonPage key={lesson} slug={lesson} tool={tool} tools={tools} canAsk={canAsk} go={go} />
+                                              : <KnowledgeHome tool={tool} go={go} />)
+           : tool ? <Calculator key={tool.id} tool={tool} /> : (
             <>
-              <p className="muted tools-intro">{tr("Quick loan calculations. Worked out by the same formulas as New Chat; free to use.")}</p>
+              {tools.some((x) => x.group === "calculators") &&
+                <p className="muted tools-intro">{tr("Quick loan calculations. Worked out by the same formulas as New Chat; free to use.")}</p>}
               {!tools.length && <p className="empty">{tr("No tools are available yet.")}</p>}
               {tools.some((x) => x.group === "calculators") && (
                 <section>
@@ -317,6 +417,21 @@ export default function ToolsPage({ toolId, tools, sidebarOpen, onOpenSidebar, g
                         <span className="tool-card-mark" aria-hidden="true">{x.id.toUpperCase()}</span>
                         <b>{tr(x.title)}</b>
                         <small>{tr(x.description)}</small>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {tools.some((x) => x.group === "learn") && (
+                <section>
+                  <h2 className="tools-group">{tr("Learn")}</h2>
+                  <div className="tool-cards">
+                    {tools.filter((x) => x.group === "learn").map((x) => (
+                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
+                        <span className="tool-card-mark" aria-hidden="true"><Icon name="book" size={18} /></span>
+                        <b>{tr(x.title)}</b>
+                        <small>{tr(x.description)}</small>
+                        {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
                       </a>
                     ))}
                   </div>

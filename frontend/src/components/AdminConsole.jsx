@@ -17,6 +17,7 @@ import Institutions from "./Institutions.jsx";
 import AIRules from "./AIRules.jsx";
 import ReportPatterns from "./ReportPatterns.jsx";
 import AIPlayground from "./AIPlayground.jsx";
+import KnowledgeAdmin from "./KnowledgeAdmin.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -39,6 +40,8 @@ const GROUPS = [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
     { id: "newchat", label: "New Chat", icon: "chat", desc: "Answer length, input size, search depth and token metrics." },
     { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
+    { id: "knowledge", label: "Knowledge Series", icon: "book", flag: "knowledge",
+      desc: "Short loan lessons under Tools: write, translate, approve, hide and order. Readers see only approved versions." },
     { id: "policies", label: "Policies and audit", icon: "folder", desc: "Lender policies, structured programs and recent recommendations." },
     { id: "institutions", label: "Institutions", icon: "book", desc: "Banks, NBFCs and HFCs: official domains and the pages to monitor." },
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
@@ -435,6 +438,11 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   const [activityUser, setActivityUser] = useState(null);
   const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
   const [picker, setPicker] = useState(false);          // phones: the section list opens as a bottom sheet
+  // sections behind a switch (flag) are listed only while it is on: Knowledge Series with TOOL_KNOWLEDGE admin / on
+  const [flags, setFlags] = useState({});
+  useEffect(() => {
+    api.adminKnowledgeStatus().then((s) => setFlags((f) => ({ ...f, knowledge: s.mode !== "off" }))).catch(() => {});
+  }, []);
   const scroller = useRef(null);
   useEffect(() => {
     if (!picker) return;
@@ -453,7 +461,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
     GROUPS.map((g) => (
       <div key={g.label} className="nav-group" role="group" aria-label={g.label}>
         <p className="nav-label" aria-hidden="true">{g.label}</p>
-        {g.tabs.map((t) => (
+        {g.tabs.filter((t) => !t.flag || flags[t.flag] || tab === t.id).map((t) => (
           <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
                   onClick={() => open(t.id)}><Icon name={t.icon} size={16} /><span className="nav-text">{t.label}</span>
             {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}
@@ -509,6 +517,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "newchat" && <NewChatAdmin />}
               {tab === "ai_voice" && <VoiceAdmin />}
               {tab === "docchat" && <DocChatAdmin />}
+              {tab === "knowledge" && <KnowledgeAdmin />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}

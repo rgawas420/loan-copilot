@@ -252,6 +252,7 @@ class Settings(BaseSettings):
     # exactly as before (no menu, every /api/tools route 404).
     tools_page: str = "off"
     tool_calculators: str = "off"                        # EMI, FOIR, LTV and DSCR calculators (code only, free)
+    tool_knowledge: str = "off"                          # 9paisa Knowledge Series: off / admin (admins write and preview) / on
     # A case's uploaded documents (app/services/case_documents.py): admins verify them; kept this long after upload
     case_documents_dir: Path = BASE_DIR / "var" / "case_documents"
     case_documents_retention_days: int = 180

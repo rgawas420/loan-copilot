@@ -29,6 +29,7 @@ SKIP = {
     "/api/byok/keys/{provider}/test": "a provider name: always the caller's own key",
     "/api/tools/calc/{tool}": "a calculator's name: nothing stored, nothing owned",
     "/api/tools/calc/{tool}/pdf": "a calculator's name: nothing stored, nothing owned",
+    "/api/tools/knowledge/{slug}": "a published lesson: shared with every reader, not owned",
 }
 
 # a request body that passes validation, so the call reaches the ownership check

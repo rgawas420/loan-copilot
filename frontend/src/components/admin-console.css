@@ -277,6 +277,22 @@
 .ai-wide textarea{resize:vertical}
 .ai-wide{color:var(--muted)}
 
+/* Admin > Content > Knowledge Series */
+.kn-admin{display:flex;flex-direction:column;gap:12px;min-width:0}
+.kn-bar{justify-content:space-between}
+.kn-filter{display:inline-flex;align-items:center;gap:8px;font-size:.86rem;color:var(--muted)}
+.kn-tools,.kn-editor .ai-wide{grid-column:1 / -1}
+.kn-editor .kn-tools label{flex-direction:row;color:var(--text)}
+.kn-editor .kn-tools input{width:auto;padding:0}
+.kn-langs{align-self:flex-start}
+.kn-row h4{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.kn-move{display:inline-flex;gap:2px;margin-left:auto}
+.kn-up{transform:rotate(180deg)}
+.kn-preview{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 16px}
+.kn-preview .panel-head{flex-wrap:wrap;gap:8px}
+.kn-title{margin:4px 0 0;font-size:1.2rem}
+.kn-editor .ai-wide textarea{font-family:var(--mono, ui-monospace, monospace);font-size:.84rem}
+
 /* Response instructions, stage 1 (RESPONSE_INSTRUCTIONS_PROMPT.md): options with a help line, the live "Applies to"
    sentence, warnings that do not block, the lender-preferences explanation and the advanced fields */
 .ai-picks.detailed{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 14px}

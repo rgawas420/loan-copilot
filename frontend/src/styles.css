@@ -1366,3 +1366,16 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .split-legend b{color:var(--text);font-variant-numeric:tabular-nums}
 .split-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
 @media (forced-colors:active){.split-a{background:Highlight}.split-b{background:CanvasText}}
+/* Tools > 9paisa Knowledge Series */
+.kn-home{display:flex;flex-direction:column;gap:14px}
+.kn-note{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:.9rem}
+.kn-search{display:flex;gap:8px;max-width:520px}
+.kn-search input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--text);font:inherit}
+.kn-card b{line-height:1.3}
+.kn-level{align-self:flex-start;margin-top:auto;padding:1px 8px;border-radius:99px;font-size:.74rem;background:var(--surface);color:var(--muted)}
+.kn-lesson{max-width:760px;padding:20px 22px;display:flex;flex-direction:column;gap:6px}
+.kn-meta{margin:0;font-size:.82rem;color:var(--muted)}
+.kn-title,.panel h2.kn-title{display:block;margin:0 0 6px;font-size:1.35rem;line-height:1.3}
+.kn-body{font-size:.97rem;line-height:1.6;min-width:0}
+.kn-lesson .tool-actions{margin-top:10px}
+@media (max-width:640px){.kn-lesson{padding:14px}.kn-title{font-size:1.15rem}}

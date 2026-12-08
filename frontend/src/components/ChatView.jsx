@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { withoutCites } from "../sources.js";
+import { takeAsk } from "../askHandoff.js";
 import CaseSheet from "./CaseSheet.jsx";
 import CaseForm from "./CaseForm.jsx";
 import ChecklistPanel, { PanelTabs } from "./ChecklistPanel.jsx";
@@ -830,6 +831,10 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const repeatQ = answering && activeQ === -1 && c.status === "ready" && mode === "answer";
   const answeredCount = view.summary.filter((s) => !s.skipped).length;
   const [prefill, setPrefill] = useState(null);
+  useEffect(() => {                                  // a question handed over from Tools (placed in the box, not sent)
+    const text = takeAsk();
+    if (text) setPrefill({ text, n: Date.now() });
+  }, [c.key]);
   const send = c.send;
   const suggest = useCallback((a, mode) => (a.send ? send(a.text, mode || "kb") : setPrefill({ text: a.text, n: Date.now() })),
     [send]);

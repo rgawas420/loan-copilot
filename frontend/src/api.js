@@ -126,6 +126,19 @@ export const api = {
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-calculator.pdf";
     return { blob: await res.blob(), name };
   },
+  // 9paisa Knowledge Series (TOOL_KNOWLEDGE): published lessons in the screen language (English when not translated)
+  knowledge: (q = "") => request(`/api/tools/knowledge?${qs({ lang: screenLanguage(), q })}`),
+  knowledgeLesson: (slug) => request(`/api/tools/knowledge/${encodeURIComponent(slug)}?${qs({ lang: screenLanguage() })}`),
+  // admins: write, translate, approve (readers see only the approved version), hide, order
+  adminKnowledgeStatus: () => request("/api/admin/knowledge/status"),
+  adminKnowledge: () => request("/api/admin/knowledge"),
+  adminKnowledgeCreate: (data) => request("/api/admin/knowledge", { body: data }),
+  adminKnowledgeSave: (id, data) => request(`/api/admin/knowledge/${id}`, { method: "PUT", body: data }),
+  adminKnowledgeAct: (id, action) => request(`/api/admin/knowledge/${id}/${action}`, { method: "POST" }),  // approve / hide / show
+  adminKnowledgeDelete: (id) => request(`/api/admin/knowledge/${id}`, { method: "DELETE" }),
+  adminKnowledgeReorder: (ids) => request("/api/admin/knowledge/reorder", { body: { ids } }),
+  adminKnowledgeVersions: (id) => request(`/api/admin/knowledge/${id}/versions`),
+  adminKnowledgePreview: (id, lang) => request(`/api/admin/knowledge/${id}/preview?${qs({ lang })}`),
   docPage: (sid, fid, order) =>
     request(`/api/doc-chat/sessions/${encodeURIComponent(sid)}/files/${encodeURIComponent(fid)}/page?order=${encodeURIComponent(order)}`),
   docUpload: (sid, file) => {
