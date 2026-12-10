@@ -105,6 +105,8 @@ const ACTIONS = {
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
 const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("en-IN"));
 
+const BANKER_REVIEW = { pending: "Under review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected" };
+
 function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 60) return "Just now";
@@ -339,11 +341,15 @@ function UserRow({ u, me, onChanged, onActivity }) {
         </td>
         <td data-label="Account type">
           {/* partner = DSA / channel partner (every feature); customer = a borrower, shown as "User" (app/core/permissions.py) */}
+          {u.account_type === "banker" ? (       // made only by the Banking Partner registration; its type never changes here
+            <span>Banking Partner{u.review_status ? <span className="muted"> · {BANKER_REVIEW[u.review_status] || u.review_status}</span> : null}</span>
+          ) : (<>
           <label className="sr-only" htmlFor={`type-${u.id}`}>Account type for {u.email}</label>
           <select id={`type-${u.id}`} value={u.account_type || "partner"}
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { account_type: e.target.value }))}>
             <option value="partner">Partner</option><option value="customer">User (customer)</option>
           </select>
+          </>)}
         </td>
         <td data-label="Status"><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
         <td data-label="Chats" className="num">{u.conversations}</td>
@@ -405,7 +411,7 @@ function Users({ me, onActivity }) {
         <input type="search" className="search" placeholder="Search users" aria-label="Search users" value={q}
                onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Account type" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">All account types</option><option value="partner">Partners</option><option value="customer">Users (customers)</option>
+          <option value="">All account types</option><option value="partner">Partners</option><option value="customer">Users (customers)</option><option value="banker">Banking Partners</option>
         </select>
         <NewUser onCreated={load} />
       </div>

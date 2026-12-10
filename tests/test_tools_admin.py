@@ -36,7 +36,7 @@ def test_only_admins_reach_the_settings():
     v = _client(role="admin").get("/api/admin/tools/settings").json()
     assert v["settings"]["tools_page"] == get_settings().tools_page and v["saved"] == []
     assert v["choices"]["tools_page"] == ["off", "on"] and v["choices"]["tool_cibil"] == ["off", "admin", "on"]
-    assert v["access"]["tools_company"] == ["partner"] and v["access"]["tools_calculators"] == ["customer", "partner"]
+    assert v["access"]["tools_company"] == ["partner"] and v["access"]["tools_calculators"] == ["banker", "customer", "partner"]
 
 
 def test_nothing_saved_follows_env(monkeypatch):
@@ -64,7 +64,7 @@ def test_switch_saved_in_the_console_opens_the_tools(monkeypatch):
 def test_bad_values_save_nothing():
     admin = _client(role="admin")
     for body in ({"tools_page": "admin"}, {"tool_cibil": "maybe"}, {"tool_foir_default": 95},
-                 {"tool_foir_default": 10}, {"access": {"tools_cibil": ["banker"]}}, {"access": {"tools_xyz": ["partner"]}}):
+                 {"tool_foir_default": 10}, {"access": {"tools_cibil": ["auditor"]}}, {"access": {"tools_xyz": ["partner"]}}):
         r = admin.put("/api/admin/tools/settings", json=body)
         assert r.status_code == 400, body
     # all or nothing: a good value beside a bad one is not saved either
@@ -108,7 +108,7 @@ def test_who_sees_each_tool(monkeypatch):
     # null goes back to the built-in rule; other tools' saved choices are kept
     admin.put("/api/admin/tools/settings", json={"access": {"tools_cibil": ["partner"]}})
     r = admin.put("/api/admin/tools/settings", json={"access": {"tools_calculators": None}})
-    assert r.json()["access_saved"] == ["tools_cibil"] and r.json()["access"]["tools_calculators"] == ["customer", "partner"]
+    assert r.json()["access_saved"] == ["tools_cibil"] and r.json()["access"]["tools_calculators"] == ["banker", "customer", "partner"]
     assert len(customer.get("/api/tools").json()["tools"]) == 4
 
 

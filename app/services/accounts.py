@@ -71,6 +71,8 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")      # Google account id, once linked
         if "account_type" not in user_cols:     # every account made before the types existed is a partner
             c.execute(f"ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT '{PARTNER}'")
+        if "review_status" not in user_cols:    # a Banking Partner's application: pending / ... / approved (else NULL)
+            c.execute("ALTER TABLE users ADD COLUMN review_status TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
         c.commit()
 
@@ -111,14 +113,20 @@ NO_PASSWORD = "google$"
 
 # Account types, apart from the staff role above them (role: user / admin / support_manager). A partner is a DSA or
 # channel partner (every account made before the types existed); a customer is a borrower, shown as "User".
-PARTNER, CUSTOMER = "partner", "customer"
-ACCOUNT_TYPES = (PARTNER, CUSTOMER)
+# A banker is a Banking Partner (BANKING_PARTNER_PROMPT.md): made only by its own registration, never chosen in the
+# ordinary sign-up or set by an admin, so no one becomes a banker without an application.
+PARTNER, CUSTOMER, BANKER = "partner", "customer", "banker"
+ACCOUNT_TYPES = (PARTNER, CUSTOMER)                 # what the sign-up and Admin > Users may choose
+ALL_TYPES = (PARTNER, CUSTOMER, BANKER)
+REVIEW_STATUSES = ("pending", "changes_requested", "approved", "rejected")
 
 
 def account_type(value) -> str:
     """A valid account type: None means a partner (sign-ups and admin-made accounts that did not choose)."""
     if value is None:
         return PARTNER
+    if value == BANKER:
+        raise AccountError("Banking Partner accounts are made by the Banking Partner registration.")
     if value not in ACCOUNT_TYPES:
         raise AccountError("Account type must be partner or customer.")
     return value
@@ -128,6 +136,7 @@ def public_user(row) -> dict:
     keys = row.keys()
     return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
             "account_type": row["account_type"] if "account_type" in keys and row["account_type"] else PARTNER,
+            "review_status": row["review_status"] if "review_status" in keys else None,
             "active": bool(row["active"]), "created": row["created"], "last_login": row["last_login"],
             "google": bool("google_sub" in keys and row["google_sub"]),
             "has_password": row["password_hash"] != NO_PASSWORD}
@@ -159,6 +168,52 @@ def register(email: str, name: str, password: str, kind: str | None = None) -> d
                         (email, name, hash_password(password), role, _now(), kind)).fetchone()[0]
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    return public_user(row)
+
+
+def create_banker(email: str, name: str, password: str | None = None, google_sub: str | None = None) -> dict:
+    """A Banking Partner's account, made when the registration is submitted (app/services/banker_applications.py):
+    type banker, review 'pending', never an admin (not even the first account or a listed admin email). Signs in
+    with the password, or with Google (google_sub), and sees only the application until an admin approves it."""
+    email, name = email.strip().lower(), name.strip()
+    if not EMAIL_RE.match(email) or len(email) > 200:
+        raise AccountError("Enter a valid email address.")
+    if not name or len(name) > 80:
+        raise AccountError("Enter your name (up to 80 characters).")
+    if password is None and not google_sub:
+        raise AccountError("Set a password, or sign up with Google.")
+    if password is not None:
+        _check_password(password)
+    with closing(_conn()) as c:
+        if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+            raise AccountError("An account with this email already exists. Sign in instead.")
+        if google_sub and c.execute("SELECT 1 FROM users WHERE google_sub=?", (google_sub,)).fetchone():
+            raise AccountError("This Google account already has an account here. Sign in instead.")
+        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type,review_status,"
+                        "google_sub) VALUES (?,?,?,?,1,?,?,?,?) RETURNING id",
+                        (email, name, hash_password(password) if password is not None else NO_PASSWORD, "user",
+                         _now(), BANKER, "pending", google_sub)).fetchone()[0]
+        c.commit()
+        row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    return public_user(row)
+
+
+def email_exists(email: str) -> bool:
+    with closing(_conn()) as c:
+        return c.execute("SELECT 1 FROM users WHERE email=?", ((email or "").strip().lower(),)).fetchone() is not None
+
+
+def set_review_status(user_id: int, status: str) -> dict:
+    """A banker's review status (banker_applications.set_status keeps this in step with the application)."""
+    if status not in REVIEW_STATUSES:
+        raise AccountError(f"Review status must be one of: {', '.join(REVIEW_STATUSES)}.")
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if row is None or row["account_type"] != BANKER:
+            raise AccountError("Not a Banking Partner account.")
+        c.execute("UPDATE users SET review_status=? WHERE id=?", (status, user_id))
+        c.commit()
+        row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return public_user(row)
 
 
@@ -269,7 +324,9 @@ def update_user(user_id: int, actor_id: int, role=None, active=None, password=No
             if role not in ROLES:
                 raise AccountError("Role must be user, admin or support_manager.")
             c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
-        if kind is not None:
+        if kind is not None and kind != row["account_type"]:
+            if row["account_type"] == BANKER:     # a bank employee never becomes a partner or customer by a click
+                raise AccountError("A Banking Partner's type cannot be changed. Reject the application instead.")
             c.execute("UPDATE users SET account_type=? WHERE id=?", (kind, user_id))
         if active is not None:
             c.execute("UPDATE users SET active=? WHERE id=?", (1 if active else 0, user_id))
@@ -306,6 +363,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         answer_log.forget_user(user_id)                             # monitored answers and notice acknowledgements
         from app.services import cibil_check
         cibil_check.forget_user(user_id)                            # CIBIL reports and customer details (masked rows stay)
+        from app.services import banker_applications
+        banker_applications.forget_user(user_id)                    # a Banking Partner's application details and file
         from app.services import loan_cases
         loan_cases.forget_user(user_id, c)                          # loan case memory of their chats
         from app.services import multilingual

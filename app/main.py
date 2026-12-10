@@ -87,12 +87,16 @@ screening.init_db()                   # lender screening rules and lists (LENDER
 from app.services import cibil_check  # noqa: E402
 from app.services import tool_settings  # noqa: E402
 tool_settings.init_db()               # Admin > Tools settings (the table only; values are read per request)
+from app.services import banker_applications  # noqa: E402
+banker_applications.init_db()         # Banking Partner applications (BANKING_PARTNER)
 cibil_check.init_db()                 # Tools > CIBIL Check pulls (TOOL_CIBIL; personal data encrypted at rest)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
 byok.init_db()
 rule_store.init_db()                  # admin AI rules (app/intelligence)
 byok.check_startup()
+# after every table exists: a rejected banker's account is deleted with everything it holds (accounts.delete_user)
+banker_applications.sweep()           # rejected Banking Partner applications and old drafts past BANKER_RETENTION_DAYS
 log = logging.getLogger(__name__)
 
 

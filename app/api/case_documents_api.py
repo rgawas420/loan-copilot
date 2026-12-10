@@ -4,10 +4,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user, current_user
+from app.api.deps import admin_user, current_user, require_feature
 from app.services import accounts
 
-router = APIRouter(prefix="/api")
+# every route needs the case_documents permission (staff always have it; never a Banking Partner)
+router = APIRouter(prefix="/api", dependencies=[Depends(require_feature("case_documents"))])
 
 
 def _call(fn, *a, **k):

@@ -228,6 +228,11 @@ class Settings(BaseSettings):
     # features) or a 'customer' (shown as "User": a borrower with a smaller set). off = everyone is treated as a
     # partner, exactly as before the types existed; the stored type is kept either way.
     account_types: str = "off"
+    # Banking Partner (BANKING_PARTNER_PROMPT.md): a banker / NBFC employee who registers, is verified and is
+    # approved by an admin. off = no one sees it; admin = the admin review works and admins try the registration;
+    # on = the sign-up offers it. Needs ACCOUNT_TYPES=on. A banker account is never treated as a partner.
+    banking_partner: str = "off"
+    banker_retention_days: int = 90                      # a rejected application's personal details and file
     # Other sites allowed to send state-changing API requests with the login cookie (app/core/csrf.py), as full
     # origins, comma-separated (https://example.com). The app's own domains need no entry.
     trusted_origins: str = ""

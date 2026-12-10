@@ -9,14 +9,15 @@ from typing import Literal
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user, current_user
+from app.api.deps import admin_user, current_user, require_feature
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import doc_chat_search
 from app.services import doc_chat_process as process, doc_chat_store as store, source_policy
 from app.services.spend import SpendCapReached
 
-router = APIRouter(prefix="/api/doc-chat")
+# every route needs the doc_chat permission (partners and customers; never a Banking Partner: app/core/permissions.py)
+router = APIRouter(prefix="/api/doc-chat", dependencies=[Depends(require_feature("doc_chat"))])
 
 
 def enabled():

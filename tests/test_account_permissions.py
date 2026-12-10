@@ -43,12 +43,16 @@ BOTH = [("GET", "/api/usage/current", None), ("GET", "/api/conversations", None)
         ("GET", "/api/doc-chat/config", None), ("GET", "/api/language", None), ("POST", "/api/questionnaire/next", {"case": {}})]
 
 
+# every feature a partner can have (all but the Banking Partner's own: application_status, banker_portal)
+PARTNER_FEATURES = {f for f, kinds in permissions.FEATURES.items() if permissions.PARTNER in kinds}
+
+
 def _call(c, method, path, body):
     return c.request(method, path, json=body) if body is not None else c.request(method, path)
 
 
 def test_the_feature_map_names_every_feature_once_and_a_typo_fails_loudly():
-    assert set(permissions.features({"role": "user", "account_type": "partner"})) == set(permissions.FEATURES)
+    assert set(permissions.features({"role": "user", "account_type": "partner"})) == PARTNER_FEATURES
     with pytest.raises(KeyError):
         permissions.allowed({"role": "user"}, "bank_compre")
     from app.api.deps import feature_caller, require_feature
@@ -61,7 +65,7 @@ def test_switch_off_everyone_keeps_every_feature():
     c, u = _client("customer")
     assert u["account_type"] == "customer"
     me = c.get("/api/auth/me").json()
-    assert me["account_types"] is False and set(me["features"]) == set(permissions.FEATURES)
+    assert me["account_types"] is False and set(me["features"]) == PARTNER_FEATURES
     for method, path, body in PARTNER_ONLY:
         assert _call(c, method, path, body).status_code != 403, path
     assert TestClient(app).post("/api/questionnaire/next", json={"case": {}}).status_code != 401   # visitors, as before
@@ -85,13 +89,13 @@ def test_switch_on_a_partner_keeps_everything(types_on):
     c, _ = _client("partner")
     for method, path, body in PARTNER_ONLY + BOTH:
         assert _call(c, method, path, body).status_code not in (401, 403), path
-    assert set(c.get("/api/auth/me").json()["features"]) == set(permissions.FEATURES)
+    assert set(c.get("/api/auth/me").json()["features"]) == PARTNER_FEATURES
 
 
 def test_switch_on_staff_keep_everything_whatever_their_type(types_on):
     for role in ("admin", "support_manager"):
         c, u = _client("customer", role)
-        assert permissions.features(u) == sorted(permissions.FEATURES)
+        assert permissions.features(u) == sorted(PARTNER_FEATURES)
         assert c.get("/api/plans").status_code != 403
 
 

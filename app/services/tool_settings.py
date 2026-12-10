@@ -42,7 +42,7 @@ TOOL_FEATURES = {
     "tools_pincode": "tool_pincode",
     "tools_cibil": "tool_cibil",
 }
-ACCOUNT_TYPES = ("partner", "customer")
+ACCOUNT_TYPES = ("partner", "customer", "banker")      # banker: an approved Banking Partner (BANKING_PARTNER)
 CACHE_TTL_S = 5.0
 _SCHEMA = "CREATE TABLE IF NOT EXISTS tool_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
 

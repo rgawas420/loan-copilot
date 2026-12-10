@@ -3,18 +3,24 @@
 Account types (users.account_type, app/services/accounts.py):
     partner   a DSA / channel partner: every feature (all accounts made before the types existed)
     customer  a borrower, shown as "User": their own loan in New Chat, their documents, voice, support
+    banker    a Banking Partner (BANKING_PARTNER_PROMPT.md): a bank / NBFC employee. Until an admin approves the
+              application (users.review_status = 'approved') only "application_status"; after it, the features below
 
 Staff (role admin or support_manager) keep every feature whatever their type. With ACCOUNT_TYPES=off everyone is
-treated as a partner, exactly as before the types existed; the stored type is kept either way.
+treated as a partner, exactly as before the types existed; the stored type is kept either way. A banker is never
+treated as a partner, whatever the switches say, and a type this map does not know gets nothing.
 """
 from typing import List, Optional
 
 from app.core.config import get_settings
 
-PARTNER, CUSTOMER = "partner", "customer"
+PARTNER, CUSTOMER, BANKER = "partner", "customer", "banker"
+NO_TYPE = "none"                  # an account type this map does not know: no feature includes it
 STAFF_ROLES = ("admin", "support_manager")
 BOTH = frozenset({PARTNER, CUSTOMER})
 PARTNER_ONLY = frozenset({PARTNER})
+EVERYONE = frozenset({PARTNER, CUSTOMER, BANKER})
+BANKER_ONLY = frozenset({BANKER})
 
 # feature -> account types that may use it. Every guarded route names one of these (deps.require_feature).
 FEATURES = {
@@ -22,7 +28,7 @@ FEATURES = {
     "doc_chat": BOTH,               # Document Chat: their own statements, ITR, salary slips...
     "case_documents": BOTH,         # uploading a case's KYC and income documents
     "voice": BOTH,                  # the voice assistant (still only when VOICE_ASSISTANT allows the account)
-    "support": BOTH,                # Help & Support
+    "support": EVERYONE,            # Help & Support (an approved banker too)
     "rm_contacts": PARTNER_ONLY,    # banker / RM names, phones and emails ("Show more bankers")
     "partner_documents": PARTNER_ONLY,  # knowledge-base payout grids, codes, contact and company lists
     "bank_compare": PARTNER_ONLY,   # the Bank Fit Score comparison (BANK_COMPARE)
@@ -31,13 +37,17 @@ FEATURES = {
     "billing": PARTNER_ONLY,        # usage history, plans, subscription, invoices
     "team": PARTNER_ONLY,           # organisation members and seats
     "byok": PARTNER_ONLY,           # own AI provider keys
-    "tools_calculators": BOTH,      # Tools > EMI / FOIR / LTV / DSCR calculators (TOOLS_PAGE + TOOL_CALCULATORS)
-    "tools_knowledge": BOTH,        # Tools > 9paisa Knowledge Series (TOOLS_PAGE + TOOL_KNOWLEDGE)
+    "tools_calculators": EVERYONE,  # Tools > EMI / FOIR / LTV / DSCR calculators (TOOLS_PAGE + TOOL_CALCULATORS)
+    "tools_knowledge": EVERYONE,    # Tools > 9paisa Knowledge Series (TOOLS_PAGE + TOOL_KNOWLEDGE)
     "tools_company": PARTNER_ONLY,  # Tools > Company Category Check (TOOLS_PAGE + TOOL_COMPANY_CATEGORY): lender lists
     "tools_pincode": PARTNER_ONLY,  # Tools > Bank-wise PIN Code List (TOOLS_PAGE + TOOL_PINCODE): lender lists
     "tools_cibil": BOTH,            # Tools > CIBIL Check (TOOLS_PAGE + TOOL_CIBIL): partners for a customer (customer's OTP), customers for themselves
     "lender_screening": PARTNER_ONLY,  # lender screening options in the recommendation (LENDER_RULES=on)
+    "application_status": BANKER_ONLY,  # a Banking Partner's own application: the only feature before approval
+    "banker_portal": BANKER_ONLY,   # an approved banker's products, policies and profile (BANKING_PARTNER)
 }
+# What a banker may use before an admin approves the application (users.review_status).
+BANKER_PENDING = frozenset({"application_status"})
 
 # Knowledge-base document types (app/services/kb_versions.DOC_TYPES) that are partners' working material, never
 # shown to a customer: retrieval drops them and the table lookup is not used ("partner_documents").
@@ -51,12 +61,27 @@ def enabled() -> bool:
     return get_settings().account_types == "on"
 
 
+def banking_mode() -> str:
+    """off / admin / on (BANKING_PARTNER)."""
+    v = (get_settings().banking_partner or "off").strip().lower()
+    return v if v in ("off", "admin", "on") else "off"
+
+
 def effective_type(user: Optional[dict]) -> str:
-    """The type the permissions use: a partner unless the switch is on and the account is a customer (staff
-    are partners here, so they keep everything)."""
-    if not user or not enabled() or user.get("role") in STAFF_ROLES:
+    """The type the permissions use. Staff and visitors are partners here (staff keep everything). A banker is
+    always a banker, even with ACCOUNT_TYPES=off: a bank employee must never get partner material (payout grids,
+    codes, RM lists). Otherwise a partner unless the switch is on and the account is a customer; a type this map
+    does not know gets NO_TYPE, which no feature includes."""
+    if not user or user.get("role") in STAFF_ROLES:
         return PARTNER
-    return CUSTOMER if user.get("account_type") == CUSTOMER else PARTNER
+    kind = user.get("account_type") or PARTNER
+    if kind == BANKER:
+        return BANKER
+    if kind not in (PARTNER, CUSTOMER):
+        return NO_TYPE
+    if not enabled():
+        return PARTNER
+    return kind
 
 
 def kinds_for(feature: str) -> frozenset:
@@ -75,7 +100,13 @@ def allowed(user: Optional[dict], feature: str) -> bool:
         raise KeyError(f"Unknown feature: {feature}")     # a typo must fail loudly, never open a route
     if user and user.get("role") in STAFF_ROLES and feature.startswith("tools_"):
         return True                                       # staff keep the tools even if partners are taken off one
-    return effective_type(user) in kinds_for(feature)
+    kind = effective_type(user)
+    if kind == BANKER:
+        if banking_mode() == "off" or not enabled():
+            return False                                  # the Banking Partner feature is switched off: nothing
+        if (user or {}).get("review_status") != "approved" and feature not in BANKER_PENDING:
+            return False                                  # under review / changes asked / rejected: the application only
+    return kind in kinds_for(feature)
 
 
 def features(user: Optional[dict]) -> List[str]:

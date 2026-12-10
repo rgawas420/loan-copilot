@@ -133,7 +133,8 @@ def me(user=Depends(current_user)):
     """The account, and what it may use (app/core/permissions.py): the menus and dashboards are drawn from
     "features", never from a list of their own."""
     return {"user": user, "allow_registration": get_settings().allow_registration,
-            "account_types": permissions.enabled(), "features": permissions.features(user)}
+            "account_types": permissions.enabled(), "features": permissions.features(user),
+            "kind": permissions.effective_type(user)}       # partner / customer / banker: the menus' label and home
 
 
 @router.get("/auth/config")
@@ -304,7 +305,7 @@ def _save_attachment(user: dict, token: Optional[str], filename: str, data: byte
 
 
 @router.post("/attachments")
-async def attachment_upload(file: UploadFile = File(...), user=Depends(current_user),
+async def attachment_upload(file: UploadFile = File(...), user=Depends(require_feature("new_chat")),
                             um_session: str | None = Cookie(default=None)):
     """Read a file attached to a chat message; returns an id to send with the question."""
     from fastapi.concurrency import run_in_threadpool

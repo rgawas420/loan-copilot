@@ -10,12 +10,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import current_user, support_staff
+from app.api.deps import current_user, require_feature, support_staff
 from app.core.config import get_settings
 from app.core.ratelimit import _hit
 from app.services import accounts, admin_push, support
 
-router = APIRouter(prefix="/api")
+# every route needs the support permission: everyone but a Banking Partner under review (staff always)
+router = APIRouter(prefix="/api", dependencies=[Depends(require_feature("support"))])
 
 
 def _call(fn, *args, **kwargs):

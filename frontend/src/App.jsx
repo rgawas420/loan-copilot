@@ -102,7 +102,8 @@ function Workspace({ user, access, onLogout }) {
   // access: /api/auth/me's "features" and "account_types". The menus and pages follow it; the server enforces it.
   const typesOn = !!access?.typesOn;
   const can = useCallback((f) => !access?.features || access.features.includes(f), [access]);
-  const partner = !typesOn || can("billing");          // a customer (User) has the smaller set
+  const kind = access?.kind || "partner";             // partner / customer / banker (/api/auth/me "kind")
+  const partner = !typesOn || kind === "partner";
   useLanguage();                                      // every screen re-renders when the language changes
   useEffect(() => {                                   // the account's preference (another device may have set it)
     api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
@@ -329,7 +330,7 @@ function Workspace({ user, access, onLogout }) {
                    onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
-                   onHome={typesOn ? () => go("#/home") : null} typeLabel={typesOn ? (partner ? tr("Partner") : tr("User")) : null}
+                   onHome={typesOn ? () => go("#/home") : null} typeLabel={typesOn ? (kind === "banker" ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
                    onTools={tools?.length ? () => go("#/tools") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
@@ -388,7 +389,7 @@ export default function App() {
   const [access, setAccess] = useState(null);        // { features, typesOn } from /api/auth/me
 
   const loadMe = useCallback(() => api.me().then((r) => {
-    setAccess({ features: r.features || null, typesOn: !!r.account_types });
+    setAccess({ features: r.features || null, typesOn: !!r.account_types, kind: r.kind || "partner" });
     setUser(r.user);
   }), []);
   useEffect(() => {

@@ -88,6 +88,9 @@ def allowed(user: Optional[dict]) -> bool:
     """Voice for this account: the switch is on and VOICE_ASSISTANT_ONLY lets them in."""
     if not is_on() or not user:
         return False
+    from app.core import permissions
+    if not permissions.allowed(user, "voice"):                # never a Banking Partner (app/core/permissions.py)
+        return False
     only = (get_settings().voice_assistant_only or "").strip().lower()
     if not only:
         return True

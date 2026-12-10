@@ -61,6 +61,8 @@ def create_main_schema(url: str):
     from app.services import cibil_check, tool_settings
     cibil_check.init_db()                        # Tools > CIBIL Check pulls (personal data encrypted at rest)
     tool_settings.init_db()                      # Admin > Tools switches and who sees each tool
+    from app.services import banker_applications
+    banker_applications.init_db()                # Banking Partner applications and their decisions
 
 
 def create_doc_chat_schema(url: str):
