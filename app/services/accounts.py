@@ -26,6 +26,11 @@ class AccountError(Exception):
     pass
 
 
+class AccountTypeNeeded(AccountError):
+    """A Google sign-in would make a new account but no account type was chosen (ACCOUNT_TYPES=on): nothing is
+    made; the sign-in screen asks partner or customer and sends the same Google token again."""
+
+
 def _conn():
     pg = db.postgres()                           # DATABASE_URL set
     if pg is not None:
@@ -172,12 +177,15 @@ def authenticate(email: str, password: str) -> dict:
     return public_user(row)
 
 
-def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None) -> tuple:
+def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None,
+                 ask_type: bool = False) -> tuple:
     """(user, created) for a verified Google identity (app/services/google_auth.py). The account is found by its
     Google id; else the account with the same (Google-verified) email gets linked to it, keeping its password,
     chats, role and account type; else, when sign-up is open, a new account without a password is made, of the
-    type chosen at sign-up (kind; None = partner)."""
+    type chosen at sign-up (kind; None = partner). ask_type (ACCOUNT_TYPES=on): a new non-admin account with no
+    kind raises AccountTypeNeeded instead of becoming a partner."""
     email = email.strip().lower()
+    chosen = kind is not None
     kind = account_type(kind)
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
@@ -193,9 +201,13 @@ def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | N
             elif not EMAIL_RE.match(email) or len(email) > 200:
                 raise AccountError("This Google account's email address can't be used.")
             else:
+                role = _new_role(c, email)
+                if ask_type and not chosen and role != "admin":
+                    raise AccountTypeNeeded("Choose whether you are a customer or a 9paisa partner to create "
+                                            "your account.")
                 uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub,"
                                 "account_type) VALUES (?,?,?,?,1,?,?,?) RETURNING id",
-                                (email, (name or email.split("@")[0])[:80], NO_PASSWORD, _new_role(c, email), _now(),
+                                (email, (name or email.split("@")[0])[:80], NO_PASSWORD, role, _now(),
                                  sub, kind)).fetchone()[0]
                 created = True
                 row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()

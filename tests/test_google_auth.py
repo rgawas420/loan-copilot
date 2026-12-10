@@ -147,3 +147,32 @@ def test_the_token_must_be_for_this_app_from_google_with_a_verified_email(token_
         said["info"] = bad
         with pytest.raises(google_auth.GoogleAuthError):
             google_auth.verify("t")
+
+
+def test_with_account_types_on_a_new_google_account_must_choose_a_type(google, monkeypatch):
+    """ACCOUNT_TYPES=on: Google on the log-in screen (no type sent) makes no account for a new email; the screen asks
+    partner or customer and sends the same token again. Existing accounts sign in as before, with no question."""
+    monkeypatch.setattr(get_settings(), "account_types", "on")
+    TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "First", "password": PASSWORD})
+    email = _email()
+    tok = google(email)
+    r = _login(TestClient(app), tok)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "account_type_needed"
+    assert TestClient(app).post(
+        "/api/auth/login", json={"email": email, "password": "x" * 8}).status_code == 401      # nothing was made
+    c = TestClient(app)
+    r = c.post("/api/auth/google", json={"credential": tok, "account_type": "customer"})        # the same token
+    assert r.status_code == 200 and r.json()["created"] and r.json()["user"]["account_type"] == "customer"
+    r = _login(TestClient(app), tok)                     # signing in again: no question
+    assert r.status_code == 200 and not r.json()["created"] and r.json()["user"]["account_type"] == "customer"
+    old = TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "Old", "password": PASSWORD,
+                                                           "account_type": "partner"}).json()["user"]
+    r = _login(TestClient(app), google(old["email"]))   # an existing account linked by email: no question
+    assert r.status_code == 200 and r.json()["user"]["id"] == old["id"]
+
+
+def test_with_account_types_off_a_new_google_account_is_a_partner_without_a_question(google, monkeypatch):
+    monkeypatch.setattr(get_settings(), "account_types", "off")
+    TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "First", "password": PASSWORD})
+    r = _login(TestClient(app), google(_email()))
+    assert r.status_code == 200 and r.json()["created"] and r.json()["user"]["account_type"] == "partner"

@@ -104,9 +104,11 @@ def google_login(body: GoogleIn, response: Response):
     try:
         g = google_auth.verify(body.credential)
         user, created = accounts.google_login(g.sub, g.email, g.name, get_settings().allow_registration,
-                                              body.account_type)
+                                              body.account_type, ask_type=permissions.enabled())
     except google_auth.GoogleAuthError as e:
         raise HTTPException(401, str(e))
+    except accounts.AccountTypeNeeded as e:          # new account, no type: the screen asks, then sends it again
+        raise HTTPException(409, {"code": "account_type_needed", "message": str(e)})
     except accounts.AccountError as e:
         raise HTTPException(403, str(e))
     _set_session(response, user["id"])

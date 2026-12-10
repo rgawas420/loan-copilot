@@ -59,17 +59,41 @@ export default function AuthScreen({ onAuthed }) {
       .catch(() => {});
   }, []);
 
+  // A Google sign-in that would make a new account before a type was chosen (the Google button on "Welcome back",
+  // or on "Create your account" before picking): its token is kept here, the picker shows, and choosing a type
+  // finishes the sign-in with the same token (Google's tokens last about an hour).
+  const [pendingGoogle, setPendingGoogle] = useState(null);
+
   const register = mode === "register";
-  const askKind = typesOn && register;
+  const askKind = typesOn && (register || !!pendingGoogle);
   const needKind = () => { if (askKind && !kind) { setError("Choose whether you are a customer or a 9paisa partner."); return true; } return false; };
 
-  async function google(credential) {
+  async function google(credential, chosen = kind) {
     setError("");
-    if (needKind()) return;
+    if (typesOn && register && !chosen) {             // sign-up: the type first, then the account
+      setPendingGoogle(credential);
+      setError("Choose whether you are a customer or a 9paisa partner to finish signing up with Google.");
+      return;
+    }
     setBusy(true);
-    try { onAuthed((await api.googleLogin(credential, askKind ? kind : undefined)).user); }
-    catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    try {
+      onAuthed((await api.googleLogin(credential, typesOn && chosen ? chosen : undefined)).user);
+      setPendingGoogle(null);
+    } catch (err) {
+      if (err.code === "account_type_needed") {        // a new Google account on "Welcome back"
+        setPendingGoogle(credential);
+        setError("This Google account is new here. Choose whether you are a customer or a 9paisa partner to create your account.");
+      } else {
+        setPendingGoogle(null);
+        setError(err.message);
+      }
+    } finally { setBusy(false); }
+  }
+
+  function pickKind(id) {
+    setKind(id);
+    setError("");
+    if (pendingGoogle) google(pendingGoogle, id);      // finish the Google sign-in that was waiting for the type
   }
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -88,7 +112,7 @@ export default function AuthScreen({ onAuthed }) {
     finally { setBusy(false); }
   }
 
-  function switchMode(m) { setMode(m); setError(""); }
+  function switchMode(m) { setMode(m); setError(""); setPendingGoogle(null); }
   // The error below the form describes the fields; focusing on load would open a phone's keyboard over the page.
   const invalid = error ? { "aria-invalid": true, "aria-describedby": "auth-error" } : {};
   const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? true;
@@ -97,7 +121,7 @@ export default function AuthScreen({ onAuthed }) {
     <main className="auth">
       <div className="auth-card">
         <img className="auth-logo" src={logo} alt="9paisa" width="120" height="120" />
-        <h1>{register ? "Create your account" : "Welcome back"}</h1>
+        <h1>{register || pendingGoogle ? "Create your account" : "Welcome back"}</h1>
         <p className="auth-sub">9paisa Loan Copilot</p>
         {askKind && (
           <fieldset className="kind-pick">
@@ -106,12 +130,20 @@ export default function AuthScreen({ onAuthed }) {
               ["partner", "A 9paisa partner", "DSA / channel partner handling customers' loans"]].map(([id, label, hint]) => (
               <label key={id} className={`kind-option${kind === id ? " on" : ""}`}>
                 <input type="radio" name="account-kind" value={id} checked={kind === id}
-                       onChange={() => { setKind(id); setError(""); }} />
+                       disabled={busy} onChange={() => pickKind(id)} />
                 <span><b>{label}</b><small>{hint}</small></span>
               </label>
             ))}
           </fieldset>
         )}
+        {pendingGoogle ? (                                 // a Google sign-up waiting for its type: only the picker
+          <>
+            <p className="form-error" id="auth-error" role="alert">{busy ? "Please wait…" : error}</p>
+            <p className="auth-switch">
+              <button type="button" className="link" disabled={busy} onClick={() => switchMode(mode)}>Back</button>
+            </p>
+          </>
+        ) : <>
         {googleId && (
           <>
             <GoogleButton clientId={googleId} register={register} disabled={busy} onCredential={google} onError={setError} />
@@ -149,6 +181,7 @@ export default function AuthScreen({ onAuthed }) {
             </button>
           </p>
         ) : !register && <p className="auth-switch muted">Sign-up is closed. Ask an administrator for an account.</p>}
+        </>}
       </div>
       <p className="auth-foot">{typesOn ? "Loan guidance for customers and 9paisa partners." : "Indicative lender matching for 9paisa channel partners."} Each account's chats are private.</p>
     </main>
