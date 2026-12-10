@@ -67,6 +67,9 @@ CREATE INDEX IF NOT EXISTS kg_gap_hits_user ON kg_gap_hits(user_id);
 def init_db():
     with read() as c:
         c.executescript(SCHEMA)
+    from app.services import rules_regression, verification_requests
+    verification_requests.init_db()      # the requests that answer gaps (Stage 5)
+    rules_regression.init_db()           # the rules suite's runs after a policy change (decision 7)
 
 
 def on() -> bool:
@@ -213,7 +216,7 @@ def flush(user: Optional[dict], items: Optional[list], source: str = "chat", *, 
     try:
         titles = json.dumps(_source_titles(sources), ensure_ascii=False)
         t, uid, n = iso(now()), (user or {}).get("id"), 0
-        seen = set()
+        seen, conflicts = set(), []
         with transaction() as c:
             for g in items:
                 k = gap_key(g)
@@ -234,12 +237,17 @@ def flush(user: Optional[dict], items: Optional[list], source: str = "chat", *, 
                     c.execute("UPDATE kg_gaps SET hits=hits+1, last_seen=?, reason=?" +
                               (", status='open', resolved_at=NULL" if reopen else "") + " WHERE id=?",
                               (t, g["reason"], gid))
+                if g["gap_type"] == POLICY_CONFLICT and (row is None or row[1] != IN_PROGRESS):
+                    conflicts.append(gid)
                 c.execute("INSERT INTO kg_gap_hits(gap_id, ts, user_id, source, location, customer_fields, sources, "
                           "retrieval_status, conversation_id, message_id, doc_session_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                           (gid, t, uid, source if source in SOURCES else "chat", g["location"],
                            json.dumps(g["customer_fields"]), titles, g["retrieval_status"], conversation_id, message_id,
                            doc_session_id))
                 n += 1
+        if conflicts:                         # decision 6: a conflict opens a verification request by itself
+            from app.services import verification_requests
+            verification_requests.open_for_gaps(conflicts)
         return n
     except Exception:
         log.exception("Could not save the knowledge gaps")
@@ -251,7 +259,13 @@ def purge(retention_days: int) -> int:
     """Hits older than the retention period are deleted; the gaps (no personal data) stay."""
     cutoff = iso(now() - timedelta(days=retention_days))
     with transaction() as c:
-        return c.execute("DELETE FROM kg_gap_hits WHERE ts < ?", (cutoff,)).rowcount
+        n = c.execute("DELETE FROM kg_gap_hits WHERE ts < ?", (cutoff,)).rowcount
+    try:                                  # requests nobody moved for a long time expire (their gaps reopen)
+        from app.services import verification_requests
+        verification_requests.expire_stale()
+    except Exception:
+        log.exception("Could not expire stale verification requests")
+    return n
 
 
 def forget_user(user_id: int):

@@ -310,6 +310,16 @@ h1,h2,h3,h4{line-height:1.3}
 .bank-compare.compact .cc-detail td{background:var(--soft,rgba(127,127,127,.06))}
 .bank-compare.compact .cc-detail p{margin:0 0 4px}
 @media (max-width:480px){.bank-compare.compact .cc-status{white-space:normal}}
+.kg-form{display:grid;gap:10px;margin-bottom:10px;max-width:560px}
+.kg-form label{display:grid;gap:4px}
+.kg-form input,.kg-form select,.kg-form textarea,.kg-work textarea{width:100%;box-sizing:border-box}
+.kg-work{margin:12px 0}
+.kg-work h3{font-size:.95rem;margin:12px 0 6px}
+.kg-work .row-gap{flex-wrap:wrap}
+.kg-reply{margin:6px 0;padding:6px 10px;border-left:3px solid var(--line,#e5e7eb)}
+.kg-moves{margin-top:10px}
+.kg-regression pre{white-space:pre-wrap;margin:6px 0 0}
+.kg-regression.warn{border-color:var(--warn,#b45309)}
 .kb-gap-actions a{text-decoration:none}
 .more-bankers{margin-top:10px}
 .more-bankers .md-table{margin-top:0}

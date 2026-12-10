@@ -240,6 +240,8 @@ app.include_router(lender_rules_router)               # Admin > Lender rules (40
 app.include_router(banker_router)                     # Banking Partner registration (404 unless BANKING_PARTNER is admin / on)
 app.include_router(banker_admin_router)               # Admin > Banking Partners: the review queue and decisions
 app.include_router(banker_updates_router)             # ... and approved bankers' newer policies (stage 5)
+from app.api.kg_admin import router as kg_admin_router  # noqa: E402
+app.include_router(kg_admin_router)                   # Admin > Knowledge gaps: verification requests (404 unless KNOWLEDGE_GAPS)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

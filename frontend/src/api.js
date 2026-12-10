@@ -112,6 +112,17 @@ export const api = {
   adminBankerUpdateToKb: (id, folder = "") =>
     request(`/api/admin/banker-updates/${encodeURIComponent(id)}/kb`, { body: { folder } }),
   // Admin > Banking Partners (stage 4): Support Managers may look, only admins decide
+  // KNOWLEDGE_GAPS: lender policy verification requests (admins and Support Managers; 404 while off)
+  kgRequests: (q = {}) => request(`/api/admin/kg/requests?${new URLSearchParams(q)}`),
+  kgRequestsMeta: () => request("/api/admin/kg/requests/meta"),
+  kgRequest: (id) => request(`/api/admin/kg/requests/${encodeURIComponent(id)}`),
+  kgRequestCreate: (body) => request("/api/admin/kg/requests", { body }),
+  kgRequestAssign: (id, body) => request(`/api/admin/kg/requests/${encodeURIComponent(id)}/assign`, { body }),
+  kgRequestResponse: (id, response) => request(`/api/admin/kg/requests/${encodeURIComponent(id)}/response`, { body: { response } }),
+  kgRequestFile: (id, file) => { const fd = new FormData(); fd.append("file", file, file.name); return request(`/api/admin/kg/requests/${encodeURIComponent(id)}/files`, { body: fd }); },
+  kgRequestFileUrl: (id, fid) => `/api/admin/kg/requests/${encodeURIComponent(id)}/files/${encodeURIComponent(fid)}`,
+  kgRequestStatus: (id, body) => request(`/api/admin/kg/requests/${encodeURIComponent(id)}/status`, { body }),
+  kgRegression: () => request("/api/admin/kg/regression"),
   adminBankers: (status = "pending") => request(`/api/admin/bankers?status=${encodeURIComponent(status)}`),
   adminBanker: (id) => request(`/api/admin/bankers/${encodeURIComponent(id)}`),
   adminBankerFileUrl: (id) => `/api/admin/bankers/${encodeURIComponent(id)}/file`,

@@ -393,7 +393,11 @@ def facts_approve(body: FactIdsIn, user=Depends(admin_user)):
     from app.services import fact_programs
     n = policy_facts.approve(body.ids, user["email"])
     kb_audit.record("facts", user["email"], detail=f"approved {n} fact(s)")
-    return {"approved": n, "rules": fact_programs.rebuild()}     # lender programs for the rules engine
+    rules = fact_programs.rebuild()                              # lender programs for the rules engine
+    if n:                                                        # KNOWLEDGE_GAPS: the rules golden suite (decision 7)
+        from app.services import rules_regression
+        rules_regression.start(f"{n} policy fact(s) approved")
+    return {"approved": n, "rules": rules}
 
 
 @router.post("/facts/delete")

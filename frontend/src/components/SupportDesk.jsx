@@ -7,13 +7,16 @@ import { api } from "../api.js";
 import AdminSupport from "./AdminSupport.jsx";
 import BankerReview from "./BankerReview.jsx";
 import Icon from "./Icon.jsx";
+import { VerificationRequests } from "./KnowledgeGaps.jsx";
 import { FeedbackReview } from "./RagQuality.jsx";
 import "./support.css";
 
 export default function SupportDesk({ me, ticket, sidebarOpen, onOpenSidebar }) {
   const [view, setView] = useState("inbox");
   const [bankers, setBankers] = useState(false);
+  const [kg, setKg] = useState(false);                 // KNOWLEDGE_GAPS=on: verification requests (404 otherwise)
   useEffect(() => { api.adminBankers().then(() => setBankers(true)).catch(() => {}); }, []);
+  useEffect(() => { api.kgRequests({ status: "open" }).then(() => setKg(true)).catch(() => {}); }, []);
   const tab = (id, label) => (
     <button role="tab" aria-selected={view === id} className={view === id ? "on" : ""} onClick={() => setView(id)}>{label}</button>
   );
@@ -26,10 +29,13 @@ export default function SupportDesk({ me, ticket, sidebarOpen, onOpenSidebar }) 
           {tab("inbox", "Inbox")}
           {tab("feedback", "Answer feedback")}
           {bankers && tab("bankers", "Banking Partners")}
+          {kg && tab("kg", "Verification requests")}
         </div>
       </header>
       {view === "inbox"
         ? <div className="sup-desk-body"><AdminSupport me={me} ticket={ticket} /></div>
+        : view === "kg"
+        ? <div className="sup-desk-body admin-main" style={{ overflow: "auto", padding: 16 }}><VerificationRequests /></div>
         : view === "bankers"
         ? <div className="sup-desk-body admin-main" style={{ overflow: "auto", padding: 16 }}><BankerReview /></div>
         : <div className="sup-desk-body" style={{ overflow: "auto", padding: 16 }}><FeedbackReview deskLinks /></div>}

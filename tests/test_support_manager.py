@@ -96,6 +96,13 @@ FEEDBACK_STAFF = {("GET", "/api/admin/rag/feedback"), ("GET", "/api/admin/rag/fe
 # masked); the file, decisions and the Knowledge Base step stay admin-only.
 FEEDBACK_STAFF |= {("GET", "/api/admin/bankers"), ("GET", "/api/admin/bankers/{app_id}"),
                    ("GET", "/api/admin/banker-updates")}
+# Verification requests (KNOWLEDGE_GAPS_AUDIT.md decision 9): Support Managers create, assign, record replies and
+# evidence; the status route refuses them verify / publish / reject / expire inside (tests/test_verification_requests.py).
+FEEDBACK_STAFF |= {("GET", "/api/admin/kg/requests"), ("GET", "/api/admin/kg/requests/meta"),
+                   ("POST", "/api/admin/kg/requests"), ("GET", "/api/admin/kg/requests/{rid}"),
+                   ("POST", "/api/admin/kg/requests/{rid}/assign"), ("POST", "/api/admin/kg/requests/{rid}/response"),
+                   ("POST", "/api/admin/kg/requests/{rid}/files"), ("GET", "/api/admin/kg/requests/{rid}/files/{fid}"),
+                   ("POST", "/api/admin/kg/requests/{rid}/status")}
 
 
 def test_the_support_guard_is_on_the_support_routes_and_nowhere_else():

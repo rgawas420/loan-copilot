@@ -22,6 +22,7 @@ import ToolsAdmin from "./ToolsAdmin.jsx";
 import LenderLists from "./LenderLists.jsx";
 import LenderRules from "./LenderRules.jsx";
 import BankerReview from "./BankerReview.jsx";
+import KnowledgeGaps from "./KnowledgeGaps.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
 
@@ -69,6 +70,8 @@ const GROUPS = [
     { id: "quality", label: "Answer quality", icon: "check", desc: "Monitored answers, feedback and gaps to fix." },
     { id: "rag", label: "RAG quality", icon: "shield", desc: "Test questions, traces, partner feedback and golden tests." },
     { id: "data", label: "Data quality", icon: "sheet", desc: "Eligibility rules, bankers, name aliases, policy facts and checklists." },
+    { id: "knowledge_gaps", label: "Knowledge gaps", icon: "shield", flag: "kg",
+      desc: "Lender policy the app is missing: verification requests to RMs, checked and published by admins." },
   ] },
 ];
 const TABS = GROUPS.flatMap((g) => g.tabs);
@@ -467,6 +470,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
     api.adminListsStatus().then((s) => setFlags((f) => ({ ...f, lists: s.mode !== "off" }))).catch(() => {});
     api.adminRulesStatus().then((s) => setFlags((f) => ({ ...f, rules: s.mode !== "off" }))).catch(() => {});
     api.adminBankers().then(() => setFlags((f) => ({ ...f, bankers: true }))).catch(() => {});   // 404 while off
+    api.kgRequests({ status: "open" }).then(() => setFlags((f) => ({ ...f, kg: true }))).catch(() => {});   // 404 while off
   }, []);
   const scroller = useRef(null);
   useEffect(() => {
@@ -529,6 +533,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "support" && <AdminSupport me={me} ticket={supportId} />}
               {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }} />}
               {tab === "bankers" && <BankerReview />}
+              {tab === "knowledge_gaps" && <KnowledgeGaps />}
               {tab === "billing" && <AdminBilling />}
               {tab === "kb" && <KnowledgeBase />}
               {tab === "ai_response" && <AIRules kind="response" />}
