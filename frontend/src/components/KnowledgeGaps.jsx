@@ -191,13 +191,13 @@ function RegressionRuns() {
   );
 }
 
-export function VerificationRequests() {
+export function VerificationRequests({ initial = null }) {
   const [status, setStatus] = useState("open");
   const [mine, setMine] = useState(false);
   const [data, setData] = useState(null);
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(initial);
   const [adding, setAdding] = useState(false);
   const latest = useRef(0);
   const load = useCallback(() => {
@@ -248,6 +248,216 @@ export function VerificationRequests() {
   );
 }
 
+// ------------------------------------------------------------------ Stage 6: the dashboard and the gaps (admins)
+const GAP_TONE = { open: "warn", in_progress: "warn", resolved: "ok", dismissed: "off" };
+const fmtN = (n) => (n == null ? "–" : Number(n).toLocaleString("en-IN"));
+
+function Filters({ f, setF, types, statuses }) {
+  const [draft, setDraft] = useState(f);
+  const set = (k) => (e) => setDraft({ ...draft, [k]: e.target.value });
+  const apply = (e) => { e.preventDefault(); setF(draft); };
+  return (
+    <form className="kg-filters" onSubmit={apply} aria-label="Filters">
+      <input value={draft.lender} onChange={set("lender")} placeholder="Lender" aria-label="Lender" maxLength={120} />
+      <input value={draft.loan_type} onChange={set("loan_type")} placeholder="Loan type" aria-label="Loan type" maxLength={60} />
+      <input value={draft.location} onChange={set("location")} placeholder="City or district" aria-label="Location" maxLength={80} />
+      <select value={draft.gap_type} onChange={set("gap_type")} aria-label="Gap type">
+        <option value="">Every gap type</option>{Object.entries(types || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <select value={draft.status} onChange={set("status")} aria-label="Gap status">
+        <option value="">Not dismissed</option>{Object.entries(statuses || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <button className="btn btn-ghost btn-sm" type="submit">Apply</button>
+    </form>
+  );
+}
+
+function Tile({ label, value, sub }) {
+  return (
+    <div className="kpi">
+      <div className="kpi-top"><span className="kpi-label">{label}</span></div>
+      <b className="kpi-value">{fmtN(value)}</b>
+      {sub && <span className="kpi-sub">{sub}</span>}
+    </div>
+  );
+}
+
+function Dashboard({ f, onLender }) {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { setS(null); api.kgSummary(f).then(setS).catch((e) => setErr(e.message)); }, [f]);
+  if (err) return <p className="err" role="alert">{err}</p>;
+  if (!s) return <p className="muted">Loading…</p>;
+  const g = s.gaps, r = s.requests;
+  return (
+    <>
+      <div className="kpis">
+        <Tile label="Knowledge gaps" value={g.total} sub={`${fmtN(g.open)} open`} />
+        <Tile label="Verification requested" value={g.in_progress} sub={`${fmtN(r.pending)} requests pending`} />
+        <Tile label="Under review" value={r.under_review} sub={`${fmtN(r.waiting_for_admin)} waiting for an admin`} />
+        <Tile label="Resolved" value={g.resolved} sub={`${fmtN(r.published)} requests published`} />
+        <Tile label="Retrieval failures" value={s.retrieval_failures} sub="Policy could not be read" />
+        <Tile label="Outdated policies" value={s.outdated} sub="Not verified recently" />
+        <Tile label="Conflicting facts" value={s.conflicts} sub="Approved values disagree" />
+      </div>
+      <section className="panel">
+        <div className="panel-head"><h2>Most-met missing lender policies</h2></div>
+        {s.top_missing.length === 0 ? <p className="empty">None open.</p> : (
+          <div className="md-table"><table>
+            <thead><tr><th>Lender</th><th>Loan type</th><th>Times met</th><th>Status</th><th>Last met</th></tr></thead>
+            <tbody>{s.top_missing.map((x) => (
+              <tr key={x.id}><td><button className="linkish" onClick={() => onLender(x.lender)}>{x.lender}</button></td>
+                <td>{x.loan_type || "—"}</td><td>{fmtN(x.hits)}</td><td>{x.status === "in_progress" ? "Verification requested" : "Open"}</td>
+                <td>{when(x.last_seen)}</td></tr>))}</tbody>
+          </table></div>
+        )}
+      </section>
+      <section className="panel">
+        <div className="panel-head"><h2>Loan types with the least coverage</h2></div>
+        <p className="hint">Lenders the app could not conclude on for each loan type (no policy, outdated, conflicting or unreadable).</p>
+        {s.loan_types.length === 0 ? <p className="empty">None open.</p> : (
+          <div className="md-table"><table>
+            <thead><tr><th>Loan type</th><th>Lenders without a usable policy</th><th>Times met</th></tr></thead>
+            <tbody>{s.loan_types.map((x) => <tr key={x.loan_type}><td>{x.loan_type}</td><td>{fmtN(x.lenders)}</td><td>{fmtN(x.hits)}</td></tr>)}</tbody>
+          </table></div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function GapDetail({ id, conversions, onChanged, onClose, onRequest }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => api.kgGap(id).then(setD).catch((e) => setErr(e.message)), [id]);
+  useEffect(() => { setD(null); setDone(""); load(); }, [load]);
+  function download(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function convert(kind) {
+    setBusy(true); setErr(""); setDone("");
+    try {
+      const r = await api.kgGapConvert(id, kind);
+      if (r.text) download(r.text, r.filename, kind === "facts_csv" ? "text/csv" : "text/yaml");
+      setDone(`${r.label}: ${r.ref}.`);
+      await load();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  async function status(to) {
+    setBusy(true); setErr(""); setDone("");
+    try { setD(await api.kgGapStatus(id, to, note)); setNote(""); onChanged(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  async function request() {
+    setBusy(true); setErr("");
+    try {
+      const r = await api.kgRequestCreate({ lender: d.lender, loan_type: d.loan_type, fields: d.policy_fields, gap_ids: [d.id] });
+      onRequest(r.id);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  if (err && !d) return <section className="panel"><p className="err" role="alert">{err}</p></section>;
+  if (!d) return <section className="panel"><p className="muted">Loading…</p></section>;
+  return (
+    <section className="panel kg-detail" aria-labelledby="kg-gap-h">
+      <div className="panel-head">
+        <h2 id="kg-gap-h">Gap #{d.id} · {d.lender || "Knowledge base"}{d.loan_type ? ` · ${d.loan_type}` : ""}{" "}
+          <span className={`tag ${GAP_TONE[d.status] || ""}`}>{d.status_label}</span></h2>
+        <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
+      </div>
+      <dl className="ba-dl">
+        <div><dt>Type</dt><dd>{d.type_label}</dd></div>
+        <div><dt>Policy fields</dt><dd>{d.policy_fields.join(", ") || "—"}</dd></div>
+        <div><dt>Why</dt><dd>{d.reason || "—"}</dd></div>
+        <div><dt>Met</dt><dd>{fmtN(d.hits)} times, {when(d.first_seen)} to {when(d.last_seen)}</dd></div>
+        {d.resolution_note && <div><dt>Resolution</dt><dd>{d.resolution_note}</dd></div>}
+      </dl>
+      {d.hits_recent.length > 0 && (
+        <details className="ba-history">
+          <summary>Where it was met ({d.hits_recent.length} recent)</summary>
+          <ol>{d.hits_recent.map((h) => (
+            <li key={h.id}>{when(h.ts)} · {h.source}{h.location ? ` · ${h.location}` : ""}
+              {h.customer_fields.length > 0 && ` · details still needed: ${h.customer_fields.join(", ")}`}
+              {h.sources.length > 0 && ` · read: ${h.sources.join("; ")}`}</li>))}</ol>
+        </details>
+      )}
+      <h3>Turn into</h3>
+      <div className="row-gap kg-convert">
+        {Object.entries(conversions || {}).map(([k, v]) => (
+          <button key={k} className="btn btn-ghost btn-sm" disabled={busy} onClick={() => convert(k)}>{v}</button>))}
+        {d.lender && !d.request_id && d.status !== "dismissed" && (
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={request}>Ask the lender's RM</button>)}
+      </div>
+      {d.conversions.length > 0 && (
+        <p className="small muted">Done: {d.conversions.map((c) => `${c.label} (${c.ref}, ${when(c.ts)})`).join("; ")}</p>)}
+      <div className="row-gap kg-gap-status">
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (needed to dismiss)" aria-label="Note" maxLength={300} />
+        {d.status !== "resolved" && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => status("resolved")}>Mark resolved</button>}
+        {d.status !== "dismissed" && <button className="btn btn-ghost btn-sm" disabled={busy || !note.trim()} onClick={() => status("dismissed")}>Dismiss</button>}
+        {["resolved", "dismissed"].includes(d.status) && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => status("open")}>Reopen</button>}
+      </div>
+      {done && <p className="ok-msg" role="status">{done}</p>}
+      {err && <p className="err" role="alert">{err}</p>}
+    </section>
+  );
+}
+
+function GapList({ f, onRequest }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => api.kgGaps(f).then((d) => { setData(d); setErr(""); }).catch((e) => setErr(e.message)), [f]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <>
+      {open && <GapDetail id={open} conversions={data?.conversions} onChanged={load} onClose={() => setOpen(null)} onRequest={onRequest} />}
+      <section className="panel">
+        <div className="panel-head"><h2>Gaps {data && <span className="count">{data.gaps.length}</span>}</h2></div>
+        {err && <p className="err" role="alert">{err}</p>}
+        {data && (data.gaps.length === 0 ? <p className="empty">No gaps match.</p> : (
+          <div className="md-table"><table>
+            <thead><tr><th>#</th><th>Lender</th><th>Loan type</th><th>Type</th><th>Fields</th><th>Met</th><th>Where</th><th>Status</th></tr></thead>
+            <tbody>{data.gaps.map((g) => (
+              <tr key={g.id} className={open === g.id ? "on" : ""}>
+                <td><button className="linkish" onClick={() => setOpen(g.id)}>{g.id}</button></td>
+                <td>{g.lender || "—"}</td><td>{g.loan_type || "—"}</td><td>{g.type_label}</td>
+                <td>{g.policy_fields.join(", ") || "—"}</td><td>{fmtN(g.hits)}</td><td>{g.locations.join(", ") || "—"}</td>
+                <td><span className={`tag ${GAP_TONE[g.status] || ""}`}>{g.status_label}</span></td>
+              </tr>))}</tbody>
+          </table></div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+const EMPTY = { lender: "", loan_type: "", location: "", gap_type: "", status: "" };
+// app/services/knowledge_gaps.py TYPE_LABELS and STATUSES
+const GAP_TYPES = { CUSTOMER_DATA_MISSING: "Customer detail missing", LENDER_POLICY_MISSING: "Lender policy missing",
+                    RETRIEVAL_FAILURE: "Could not be read", POLICY_OUTDATED: "Policy outdated",
+                    POLICY_CONFLICT: "Policy conflict", SOURCE_VERIFICATION_REQUIRED: "Source verification required" };
+const GAP_STATUSES = { open: "Open", in_progress: "Verification requested", resolved: "Resolved", dismissed: "Dismissed" };
+
 export default function KnowledgeGaps() {
-  return <VerificationRequests />;
+  const [view, setView] = useState("dashboard");
+  const [f, setF] = useState(EMPTY);
+  const [fkey, setFkey] = useState(0);                   // remounts the filter form when a lender link sets it
+  const [made, setMade] = useState(null);                // a request just made from a gap: opened on its tab
+  const tab = (id, label) => (
+    <button role="tab" aria-selected={view === id} className={view === id ? "on" : ""} onClick={() => setView(id)}>{label}</button>);
+  return (
+    <div className="kg-page">
+      <div className="fb-views" role="tablist">
+        {tab("dashboard", "Dashboard")}{tab("gaps", "Gaps")}{tab("requests", "Verification requests")}
+      </div>
+      {view !== "requests" && <Filters key={fkey} f={f} setF={setF} types={GAP_TYPES} statuses={GAP_STATUSES} />}
+      {view === "dashboard" && <Dashboard f={f} onLender={(l) => { setF({ ...EMPTY, lender: l }); setFkey((n) => n + 1); setView("gaps"); }} />}
+      {view === "gaps" && <GapList f={f} onRequest={(id) => { setMade(id); setView("requests"); }} />}
+      {view === "requests" && <VerificationRequests initial={made} />}
+    </div>
+  );
 }

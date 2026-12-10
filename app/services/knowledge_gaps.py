@@ -67,9 +67,10 @@ CREATE INDEX IF NOT EXISTS kg_gap_hits_user ON kg_gap_hits(user_id);
 def init_db():
     with read() as c:
         c.executescript(SCHEMA)
-    from app.services import rules_regression, verification_requests
+    from app.services import kg_dashboard, rules_regression, verification_requests
     verification_requests.init_db()      # the requests that answer gaps (Stage 5)
     rules_regression.init_db()           # the rules suite's runs after a policy change (decision 7)
+    kg_dashboard.init_db()               # what each gap was turned into (Stage 6)
 
 
 def on() -> bool:
