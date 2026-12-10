@@ -812,6 +812,8 @@ def _file_root() -> Path:
 def _purge(c, r):
     if r["file_path"]:
         (_file_root() / r["file_path"]).unlink(missing_ok=True)
+    from app.services import banker_portal
+    banker_portal.purge_updates(c, r["id"])              # later policy versions go with it (stage 5)
     c.execute("""UPDATE ba_applications SET full_name=NULL, mobile=NULL, personal_email=NULL, work_email=NULL,
                  branch=NULL, branch_pin=NULL, benefits=NULL, file_name=NULL, file_path=NULL, file_sha256=NULL,
                  authorised_ip=NULL, draft_token_hash=NULL, user_id=NULL, pw_hash=NULL, google_sub=NULL,

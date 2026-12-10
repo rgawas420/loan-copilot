@@ -94,7 +94,8 @@ FEEDBACK_STAFF = {("GET", "/api/admin/rag/feedback"), ("GET", "/api/admin/rag/fe
                   ("POST", "/api/admin/rag/feedback/{fid}/ask"), ("POST", "/api/admin/rag/feedback/{fid}/notify")}
 # Banking Partners (BANKING_PARTNER_AUDIT.md decision 7): Support Managers view the queue and an application (contacts
 # masked); the file, decisions and the Knowledge Base step stay admin-only.
-FEEDBACK_STAFF |= {("GET", "/api/admin/bankers"), ("GET", "/api/admin/bankers/{app_id}")}
+FEEDBACK_STAFF |= {("GET", "/api/admin/bankers"), ("GET", "/api/admin/bankers/{app_id}"),
+                   ("GET", "/api/admin/banker-updates")}
 
 
 def test_the_support_guard_is_on_the_support_routes_and_nowhere_else():

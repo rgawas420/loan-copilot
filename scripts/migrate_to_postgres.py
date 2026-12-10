@@ -65,6 +65,8 @@ def create_main_schema(url: str):
     banker_applications.init_db()                # Banking Partner applications and their decisions
     from app.services import verification
     verification.init_db()                       # verification codes (hashed) and their send limits
+    from app.services import banker_portal
+    banker_portal.init_db()                      # approved bankers' policy updates
 
 
 def create_doc_chat_schema(url: str):

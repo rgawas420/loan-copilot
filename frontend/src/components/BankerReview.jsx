@@ -142,6 +142,105 @@ function Detail({ id, onChanged, onClose }) {
   );
 }
 
+const UTONE = { pending: "warn", approved: "ok", rejected: "off" };
+
+/** Newer policies approved bankers sent from their portal (stage 5): approve (it becomes their policy in force) or
+ *  reject with a reason the banker sees; then, as with the first policy, an admin may add it to the Knowledge Base. */
+function PolicyUpdates() {
+  const [status, setStatus] = useState("pending");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [act, setAct] = useState(null);                 // { id, to } being written
+  const [note, setNote] = useState("");
+  const [folder, setFolder] = useState({});             // update id -> folder typed
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState("");
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    const n = ++latest.current;
+    return api.adminBankerUpdates(status).then((d) => { if (n === latest.current) { setData(d); setError(""); } })
+      .catch((e) => { if (n === latest.current) setError(e.message); });
+  }, [status]);
+  useEffect(() => { load(); }, [load]);
+  async function decide() {
+    setBusy(true); setError("");
+    try {
+      const r = await api.adminBankerUpdateDecide(act.id, act.to, note);
+      setDone(`${act.to === "approved" ? "Approved" : "Rejected"}. Email: ${r.notified?.email}.`);
+      setAct(null); setNote("");
+      await load();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  async function toKb(u) {
+    setBusy(true); setError("");
+    try {
+      const r = await api.adminBankerUpdateToKb(u.id, folder[u.id] ?? `Banking Partner Policies/${u.lender || ""}`);
+      setDone(`Added to the Knowledge Base for checking, in ${r.folder}. Finish it in Knowledge base > Pending.`);
+      await load();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  const c = data?.counts || {};
+  return (
+    <section className="panel" aria-labelledby="ba-upd-h">
+      <div className="panel-head">
+        <h2 id="ba-upd-h">Policy updates {c.pending > 0 && <span className="count">{c.pending} waiting</span>}</h2>
+        <select value={status} onChange={(e) => { setStatus(e.target.value); setAct(null); setDone(""); }} aria-label="Update status">
+          <option value="pending">Waiting ({c.pending ?? 0})</option>
+          <option value="approved">Approved ({c.approved ?? 0})</option>
+          <option value="rejected">Rejected ({c.rejected ?? 0})</option>
+          <option value="">All</option>
+        </select>
+      </div>
+      <p className="hint">Newer policies sent by approved Banking Partners. Approving makes it their policy in force; it reaches the
+        Knowledge Base only when you add it.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {done && <p className="ok-msg" role="status">{done}</p>}
+      {data && (data.updates.length === 0 ? <p className="empty">Nothing here.</p> : (
+        <ul className="ba-updates">{data.updates.map((u) => (
+          <li key={u.id}>
+            <div className="ba-upd-head">
+              <b>{u.full_name}</b><span className="small muted">{u.lender}{u.city ? ` · ${u.city}` : ""} · {when(u.created)}</span>
+              <span className={`tag ${UTONE[u.status] || ""}`}>{u.status_label}</span>
+            </div>
+            <p className="small">
+              {data.can_decide ? <a href={api.adminBankerUpdateFileUrl(u.id)} target="_blank" rel="noopener noreferrer">{u.file_name}</a>
+                : <span>{u.file_name} (admins open the file)</span>}
+              <span className="muted"> · {kb(u.file_size)} · {(u.products || []).join(", ")}</span></p>
+            {u.benefits && <p className="small ba-upd-benefits">{u.benefits}</p>}
+            {u.reason && <p className="hint"><b>Reason given:</b> {u.reason}</p>}
+            {data.can_decide && u.status === "pending" && (act?.id === u.id ? (
+              <div className="ba-decide">
+                {act.to === "approved" ? <p>Approve: it becomes {u.full_name}'s policy in force and they are told by email.</p> : (
+                  <label className="ba-note-field"><span>Reason (the banker sees this)</span>
+                    <textarea rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} autoFocus /></label>
+                )}
+                <div className="row-gap">
+                  <button className="btn btn-primary btn-sm" disabled={busy || (act.to === "rejected" && !note.trim())} onClick={decide}>
+                    {busy ? "Saving…" : act.to === "approved" ? "Confirm: approve" : "Confirm: reject"}</button>
+                  <button className="link small" onClick={() => setAct(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <div className="row-gap">
+                <button className="btn btn-primary btn-sm" onClick={() => { setAct({ id: u.id, to: "approved" }); setNote(""); setDone(""); }}>Approve</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => { setAct({ id: u.id, to: "rejected" }); setNote(""); setDone(""); }}>Reject</button>
+              </div>
+            ))}
+            {data.can_decide && u.status === "approved" && (
+              <div className="row-gap">
+                {u.kb_added_at && <span className="small muted">Added {when(u.kb_added_at)} by {u.kb_added_by}.</span>}
+                <input type="text" value={folder[u.id] ?? `Banking Partner Policies/${u.lender || ""}`} maxLength={200}
+                       aria-label="Knowledge Base folder" onChange={(e) => setFolder((f) => ({ ...f, [u.id]: e.target.value }))} />
+                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => toKb(u)}>Add to the Knowledge Base</button>
+              </div>
+            )}
+          </li>
+        ))}</ul>
+      ))}
+    </section>
+  );
+}
+
 export default function BankerReview() {
   const [status, setStatus] = useState("pending");
   const [data, setData] = useState(null);
@@ -196,6 +295,7 @@ export default function BankerReview() {
         ))}
       </section>
       {open && <Detail id={open} onChanged={load} onClose={() => setOpen(null)} />}
+      <PolicyUpdates />
     </>
   );
 }

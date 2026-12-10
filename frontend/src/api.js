@@ -95,6 +95,22 @@ export const api = {
   bankerRemoveFile: () => request("/api/banker/file", { method: "DELETE" }),
   bankerFileUrl: "/api/banker/file",
   bankerSubmit: (authorised) => request("/api/banker/submit", { body: { authorised } }),
+  // The Banking Partner portal (stage 5): approved bankers only. A newer policy is sent with uploadSupportFile
+  // (bankerPolicyPath, with products and benefits as fields) and waits for an admin.
+  bankerPortal: () => request("/api/banker/portal"),
+  bankerPolicyPath: "/api/banker/portal/policy",
+  bankerPolicyWithdraw: (id) => request(`/api/banker/portal/policy/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  bankerPolicyFileUrl: (id) => `/api/banker/portal/policy/${encodeURIComponent(id)}/file`,
+  bankerPortalFileUrl: "/api/banker/portal/file",
+  bankerProfile: (full_name, work_email) => request("/api/banker/portal/profile", { method: "PUT", body: { full_name, work_email } }),
+  bankerMobileCode: (mobile) => request("/api/banker/portal/mobile/code", { body: { mobile } }),
+  bankerMobileVerify: (mobile, code) => request("/api/banker/portal/mobile/verify", { body: { mobile, code } }),
+  adminBankerUpdates: (status = "pending") => request(`/api/admin/banker-updates?status=${encodeURIComponent(status)}`),
+  adminBankerUpdateFileUrl: (id) => `/api/admin/banker-updates/${encodeURIComponent(id)}/file`,
+  adminBankerUpdateDecide: (id, status, note = "") =>
+    request(`/api/admin/banker-updates/${encodeURIComponent(id)}/decision`, { body: { status, note } }),
+  adminBankerUpdateToKb: (id, folder = "") =>
+    request(`/api/admin/banker-updates/${encodeURIComponent(id)}/kb`, { body: { folder } }),
   // Admin > Banking Partners (stage 4): Support Managers may look, only admins decide
   adminBankers: (status = "pending") => request(`/api/admin/bankers?status=${encodeURIComponent(status)}`),
   adminBanker: (id) => request(`/api/admin/bankers/${encodeURIComponent(id)}`),
@@ -697,11 +713,12 @@ export function uploadKbFiles(files, folder, target, onProgress) {
 
 /** One file for a support message, with progress (0..1) and a way to cancel it: { promise, abort }.
  *  path: the conversation's attachments endpoint (partner or admin). Resolves with the stored file. */
-export function uploadSupportFile(path, file, onProgress) {
+export function uploadSupportFile(path, file, onProgress, fields = null) {
   const xhr = new XMLHttpRequest();
   const promise = new Promise((resolve, reject) => {
     const fd = new FormData();
     fd.append("file", file, file.name);
+    Object.entries(fields || {}).forEach(([k, v]) => fd.append(k, v));   // other form fields sent with the file
     xhr.open("POST", path);
     xhr.withCredentials = true;
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };

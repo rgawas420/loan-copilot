@@ -61,6 +61,7 @@ const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
 const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
 const Dashboard = lazy(() => import("./components/Dashboard.jsx"));
 const ToolsPage = lazy(() => import("./components/ToolsPage.jsx"));
+const BankerPortal = lazy(() => import("./components/BankerPortal.jsx"));
 // The page each route needs (app/core/permissions.py): a page the account may not use opens a new chat instead.
 const PAGE_FEATURE = { billing: "billing", keys: "byok", docs: "doc_chat" };
 const SUPPORT_STAFF = ["admin", "support_manager"];
@@ -106,6 +107,9 @@ function Workspace({ user, access, onLogout }) {
   const can = useCallback((f) => !access?.features || access.features.includes(f), [access]);
   const kind = access?.kind || "partner";             // partner / customer / banker (/api/auth/me "kind")
   const partner = !typesOn || kind === "partner";
+  const banker = kind === "banker";                   // an approved Banking Partner: the portal is the home page
+  const homeOn = typesOn || banker;
+  const chatsOn = can("new_chat");
   useLanguage();                                      // every screen re-renders when the language changes
   useEffect(() => {                                   // the account's preference (another device may have set it)
     api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
@@ -204,7 +208,12 @@ function Workspace({ user, access, onLogout }) {
   const handleRoute = useCallback(async (r) => {
     if (r.page === "admin" && r.tab === "support" && user.role === "support_manager") r = { page: "desk", supportId: r.supportId };
     if ((r.page === "admin" && user.role !== "admin") || (r.page === "desk" && !SUPPORT_STAFF.includes(user.role))) r = { page: "chat", id: null };
-    if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !typesOn)) r = { page: "chat", id: null };
+    if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !homeOn)) r = { page: "chat", id: null };
+    // No New Chat for this account (a Banking Partner): the chat pages open its home page instead
+    if (r.page === "chat" && !chatsOn && homeOn) {
+      window.history.replaceState(null, "", `${window.location.pathname}#/home`);
+      r = { page: "home" };
+    }
     // Tools: while the list is loading the page waits; with no tools (switched off) it opens a new chat
     const tl = toolsRef.current;
     if (r.page === "tools" && tl && (!tl.length || (r.tool && !tl.some((x) => x.id === r.tool)))) r = { page: "chat", id: null };
@@ -223,7 +232,7 @@ function Workspace({ user, access, onLogout }) {
     const handed = takeCase();                    // Tools > CIBIL Check "Use in New Chat"
     if (handed) { newChat(handed.fields, handed.note); return; }
     newChat();
-  }, [open, newChat, user.role, can, typesOn]);
+  }, [open, newChat, user.role, can, homeOn, chatsOn]);
 
   useEffect(() => {                             // the tools list arrived while a Tools link was open: check it now
     if (tools && route.page === "tools") handleRoute(parseRoute());
@@ -232,7 +241,7 @@ function Workspace({ user, access, onLogout }) {
   const landed = useRef(false);
   useEffect(() => {
     // Opening the app without a page: account types on, each type starts on its dashboard (#/ is still New Chat).
-    if (!landed.current && typesOn && !readLegacyLink() && ["", "#"].includes(window.location.hash)) {
+    if (!landed.current && homeOn && !readLegacyLink() && ["", "#"].includes(window.location.hash)) {
       window.history.replaceState(null, "", `${window.location.pathname}#/home`);
     }
     landed.current = true;
@@ -332,7 +341,7 @@ function Workspace({ user, access, onLogout }) {
                    onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
-                   onHome={typesOn ? () => go("#/home") : null} typeLabel={typesOn ? (kind === "banker" ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
+                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
                    onTools={tools?.length ? () => go("#/tools") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
@@ -354,6 +363,9 @@ function Workspace({ user, access, onLogout }) {
         : route.page === "support"
         ? <SupportPage route={route} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                        onUnreadChanged={refreshSupport} go={go} />
+        : route.page === "home" && banker
+        ? <BankerPortal user={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go}
+                        hasTools={!!tools?.length} />
         : route.page === "home" && typesOn
         ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />

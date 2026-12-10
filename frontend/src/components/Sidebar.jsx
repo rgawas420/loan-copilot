@@ -193,7 +193,8 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
                                   onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
-                                  feedbackDue = 0, onFeedback, onHome, typeLabel, onTools }) {
+                                  feedbackDue = 0, onFeedback, onHome, typeLabel, onTools, chats = true }) {
+  // chats: false for an account without New Chat (a Banking Partner): no New chat, search or chat list
   const docsPage = page === "docs";
   // VOICE_V2 stage 5: the server marks every chat ("voice": null or its summary) only when voice history is on
   const voiceHistory = voiceOnly || conversations.some((c) => "voice" in c);
@@ -210,12 +211,14 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
         <button className="icon-btn" aria-label={tr("Close sidebar")} title={tr("Close sidebar")} onClick={onCollapse}>
           <Icon name="sidebar" size={20} />
         </button>
-        <button className="icon-btn" aria-label={tr("New chat")} title={tr("New chat")} onClick={onNew}><Icon name="compose" size={20} /></button>
+        {chats && <button className="icon-btn" aria-label={tr("New chat")} title={tr("New chat")} onClick={onNew}><Icon name="compose" size={20} /></button>}
       </div>
 
-      <button className="side-new" onClick={onNew}>
-        <span className="logo" aria-hidden="true"></span><span>{tr("New chat")}</span><Icon name="compose" />
-      </button>
+      {chats && (
+        <button className="side-new" onClick={onNew}>
+          <span className="logo" aria-hidden="true"></span><span>{tr("New chat")}</span><Icon name="compose" />
+        </button>
+      )}
       {onHome && (                                   // ACCOUNT_TYPES=on: each account type's dashboard
         <button className={`side-link${page === "home" ? " active" : ""}`} onClick={onHome}>
           <Icon name="gauge" /><span>{tr("Home")}</span>
@@ -273,7 +276,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
             </ul>
           </section>
         </div>
-      ) : (<>
+      ) : !chats ? <div className="side-list" /> : (<>
       <div className="side-search">
         <Icon name="search" />
         <label htmlFor="chat-search" className="sr-only">{tr("Search chats")}</label>
@@ -311,7 +314,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       </div>
       </>)}
 
-      <UsageMeter usage={usage} onOpen={onBilling} />
+      {chats && <UsageMeter usage={usage} onOpen={onBilling} />}
       <UserMenu user={user} page={page} onAdmin={onAdmin} onChat={onNew} onPassword={onPassword} onLogout={onLogout}
                 onBilling={onBilling} onKeys={onKeys} typeLabel={typeLabel} />
     </nav>

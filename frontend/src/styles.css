@@ -1586,3 +1586,25 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .ok-msg{margin:0;color:var(--accent);font-size:.9rem}
 .table tr.on td{background:var(--accent-soft)}
 @media (max-width:640px){.ba-dl div{grid-template-columns:1fr;gap:2px}}
+/* Admin > Banking Partners > Policy updates (stage 5) */
+.ba-updates{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ba-updates li{padding:12px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.ba-updates li:first-child{border-top:0}
+.ba-updates p{margin:0}
+.ba-upd-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+.ba-upd-benefits{white-space:pre-line;overflow-wrap:anywhere}
+.ba-updates input[type=text]{flex:1 1 220px;min-width:0}
+/* The Banking Partner portal (BankerPortal.jsx) */
+.bp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.bp-chips .chip{cursor:default}
+.bp-benefits{margin:12px 0 0;white-space:pre-line;overflow-wrap:anywhere;font-size:.92rem;line-height:1.5}
+.bp-actions{display:flex;gap:8px;flex-wrap:wrap}
+.bp-mobile-link{margin-top:10px}
+.bp-mobile{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.bp-history{list-style:none;margin:0;padding:0}
+.bp-history li{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:9px 0;border-top:1px solid var(--line)}
+.bp-history li:first-child{border-top:0}
+.bp-history-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:100%;justify-content:space-between}
+.bp-history-head a,.bp-history-head span:first-child{overflow-wrap:anywhere;min-width:0}
+.bp-reason{margin:2px 0 0;font-size:.88rem;color:var(--danger)}
+.dash .dash-panel .ba-form .field{margin-bottom:10px}

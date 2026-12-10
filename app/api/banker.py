@@ -13,11 +13,11 @@ details never reach the logs or a model.
 """
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import optional_user
+from app.api.deps import optional_user, require_feature
 from app.core import permissions
 from app.core.config import get_settings
 from app.core.ratelimit import _ip, auth_rate_limited, rate_limited
@@ -291,3 +291,120 @@ def submit(body: SubmitIn, request: Request, response: Response, user=Depends(op
         from app.api.accounts import _set_session
         _set_session(response, created["id"])
     return _out(view)
+
+
+# ------------------------------------------------------------------ the portal (stage 5): approved bankers only
+class ProfileIn(BaseModel):
+    full_name: str = Field(max_length=120)
+    work_email: str = Field(default="", max_length=254)
+
+
+class MobileIn(BaseModel):
+    mobile: str = Field(max_length=20)
+
+
+class MobileVerifyIn(BaseModel):
+    mobile: str = Field(max_length=20)
+    code: str = Field(max_length=12)
+
+
+def _portal_user(user=Depends(require_feature("banker_portal"))):
+    if not _on():
+        raise HTTPException(404, "Not found.")
+    return user
+
+
+@router.get("/portal")
+def portal(user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        out = bp.portal(user)
+    except ba.ApplicationError as e:
+        raise _err(e)
+    out["application"]["missing"] = {}
+    return out
+
+
+@router.post("/portal/policy", dependencies=[Depends(rate_limited)])
+def policy_update(file: UploadFile = File(...), products: str = Form(...), benefits: str = Form(default=""),
+                  user=Depends(_portal_user)):
+    """A newer policy: it waits for an admin, as the first did."""
+    import json
+    from app.services import banker_portal as bp
+    try:
+        chosen = json.loads(products)
+        if not isinstance(chosen, list) or not all(isinstance(p, str) for p in chosen):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, {"code": "bad_products", "message": "Choose one or more products from the list."})
+    if len(benefits) > ba.MAX_BENEFITS + 100:
+        raise HTTPException(422, {"code": "too_long", "message": "Key benefits and eligibility is too long."})
+    try:
+        return {"update": bp.submit_update(user, chosen, benefits, file.filename or "", file.file)}
+    except ba.ApplicationError as e:
+        raise _err(e)
+
+
+@router.delete("/portal/policy/{uid}")
+def policy_withdraw(uid: str, user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        return {"update": bp.withdraw_update(user, uid)}
+    except ba.ApplicationError as e:
+        raise _err(e)
+
+
+@router.get("/portal/policy/{uid}/file")
+def policy_update_file(uid: str, user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        f = bp.update_file(uid, bp.own(user)["id"])
+    except ba.ApplicationError as e:
+        raise _err(e)
+    if not f:
+        raise HTTPException(404, "No file.")
+    path, name, mime = f
+    return FileResponse(path, media_type=mime, filename=name, headers={"Cache-Control": "no-store",
+                                                                        "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/portal/file")
+def portal_file(user=Depends(_portal_user)):
+    """The policy file in the application (the first one)."""
+    from app.services import banker_portal as bp
+    try:
+        f = ba.file_path(bp.own(user)["id"])
+    except ba.ApplicationError as e:
+        raise _err(e)
+    if not f:
+        raise HTTPException(404, "No file.")
+    path, name, mime = f
+    return FileResponse(path, media_type=mime, filename=name, headers={"Cache-Control": "no-store",
+                                                                        "X-Content-Type-Options": "nosniff"})
+
+
+@router.put("/portal/profile", dependencies=[Depends(rate_limited)])
+def profile(body: ProfileIn, user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        return {"application": bp.set_profile(user, body.full_name, body.work_email)}
+    except ba.ApplicationError as e:
+        raise _err(e)
+
+
+@router.post("/portal/mobile/code", dependencies=[Depends(auth_rate_limited)])
+def mobile_code(body: MobileIn, request: Request, user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        return bp.send_mobile_code(user, body.mobile, _ip(request))
+    except ba.ApplicationError as e:
+        raise _err(e)
+
+
+@router.post("/portal/mobile/verify", dependencies=[Depends(auth_rate_limited)])
+def mobile_verify(body: MobileVerifyIn, user=Depends(_portal_user)):
+    from app.services import banker_portal as bp
+    try:
+        return {"application": bp.verify_mobile(user, body.mobile, body.code)}
+    except ba.ApplicationError as e:
+        raise _err(e)

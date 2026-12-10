@@ -100,3 +100,58 @@ def to_kb(app_id: str, body: KbIn, admin=Depends(admin_user)):
         return ba.add_to_kb(app_id, admin, body.folder)
     except ba.ApplicationError as e:
         raise _err(e)
+
+
+# ------------------------------------------------------------------ policy updates from approved bankers (stage 5)
+updates_router = APIRouter(prefix="/api/admin/banker-updates")
+
+
+class UpdateDecisionIn(BaseModel):
+    status: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=2000)
+
+
+@updates_router.get("")
+def updates(status: Optional[str] = "pending", staff=Depends(support_staff)):
+    """Newer policies waiting for an admin (Support Managers may look, decision 7)."""
+    from app.services import banker_portal as bp
+    _on()
+    if status and status not in bp.UPDATE_STATUSES:
+        raise HTTPException(422, "Unknown status.")
+    return {"updates": bp.queue(status or None), "counts": bp.counts(), "can_decide": staff["role"] == "admin"}
+
+
+@updates_router.get("/{uid}/file")
+def update_file(uid: str, admin=Depends(admin_user)):
+    from app.services import banker_portal as bp
+    _on()
+    try:
+        f = bp.update_file(uid)
+    except ba.ApplicationError as e:
+        raise _err(e)
+    if not f:
+        raise HTTPException(404, "No file.")
+    accounts.log(admin["id"], "banker_policy_opened", f"update={uid}")
+    path, name, mime = f
+    return FileResponse(path, media_type=mime, filename=name, headers={"Cache-Control": "no-store",
+                                                                        "X-Content-Type-Options": "nosniff"})
+
+
+@updates_router.post("/{uid}/decision")
+def update_decision(uid: str, body: UpdateDecisionIn, admin=Depends(admin_user)):
+    from app.services import banker_portal as bp
+    _on()
+    try:
+        return bp.decide(uid, body.status, admin, body.note)
+    except ba.ApplicationError as e:
+        raise _err(e)
+
+
+@updates_router.post("/{uid}/kb")
+def update_to_kb(uid: str, body: KbIn, admin=Depends(admin_user)):
+    from app.services import banker_portal as bp
+    _on()
+    try:
+        return bp.add_to_kb(uid, admin, body.folder)
+    except ba.ApplicationError as e:
+        raise _err(e)

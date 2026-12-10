@@ -66,6 +66,20 @@ TEMPLATES: Dict[str, dict] = {
                       "If you think this is a mistake, reply through Help & Support or contact the 9paisa team."
                       "{link}\n\n9paisa Loan Copilot",
     },
+    # A newer policy from an approved Banking Partner (stage 5): email only. Values: {name}, {file}, {reason}.
+    "banker_policy_approved": {
+        "version": 1,
+        "email_subject": "Your policy update was accepted",
+        "email_body": "Dear {name},\n\nThe 9paisa team accepted your policy update ({file}). It is now the policy "
+                      "shown in your Banking Partner portal.\n\n9paisa Loan Copilot",
+    },
+    "banker_policy_rejected": {
+        "version": 1,
+        "email_subject": "Your policy update was not accepted",
+        "email_body": "Dear {name},\n\nThe 9paisa team did not accept your policy update ({file}).\n\nReason: "
+                      "{reason}\n\nYou can send a corrected version from your Banking Partner portal.\n\n"
+                      "9paisa Loan Copilot",
+    },
 }
 
 _outbox: List[dict] = []

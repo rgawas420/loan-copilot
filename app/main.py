@@ -30,6 +30,7 @@ from app.api.tools import router as tools_router
 from app.api.tools_admin import router as tools_admin_router
 from app.api.banker import router as banker_router
 from app.api.banker_admin import router as banker_admin_router
+from app.api.banker_admin import updates_router as banker_updates_router
 from app.api.cibil import admin_router as cibil_admin_router
 from app.api.cibil import router as cibil_router
 from app.core.config import BASE_DIR, get_settings
@@ -93,6 +94,8 @@ from app.services import banker_applications  # noqa: E402
 banker_applications.init_db()         # Banking Partner applications (BANKING_PARTNER)
 from app.services import verification  # noqa: E402
 verification.init_db()                # verification codes (hashed) for the banker's mobile and email
+from app.services import banker_portal  # noqa: E402
+banker_portal.init_db()               # approved bankers' newer policies, waiting for an admin (stage 5)
 verification.sweep()                  # codes older than 2 days (only the last hour matters for the limits)
 cibil_check.init_db()                 # Tools > CIBIL Check pulls (TOOL_CIBIL; personal data encrypted at rest)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
@@ -234,6 +237,7 @@ app.include_router(lender_lists_router)               # Admin > Lender lists (40
 app.include_router(lender_rules_router)               # Admin > Lender rules (404 unless LENDER_RULES is shadow / admin / on)
 app.include_router(banker_router)                     # Banking Partner registration (404 unless BANKING_PARTNER is admin / on)
 app.include_router(banker_admin_router)               # Admin > Banking Partners: the review queue and decisions
+app.include_router(banker_updates_router)             # ... and approved bankers' newer policies (stage 5)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
