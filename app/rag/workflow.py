@@ -188,7 +188,10 @@ Return JSON only matching this schema:
 
     base = {"evidence_source": "structured_policy", "eligibility_calc": top["eligibility"],
             "summary": exp.summary, "next_steps": exp.next_steps,
-            "comparison": [{k: r[k] for k in ("lender", "program", "status", "max_loan", "checks", "sample")} for r in m],
+            "comparison": [{k: r.get(k) for k in ("lender", "program", "status", "max_loan", "checks", "sample",
+                                                  # KNOWLEDGE_GAPS: the status code beside the status, never instead
+                                                  "status_code", "coverage", "evaluation", "conflict_fields",
+                                                  "policy_silent", "policy_last_verified")} for r in m],
             "citations": [{"source": r["source"], "lender": r["lender"], "program": r["program"]} for r in m[:3]] +
                          [{"source": d.metadata.get("source"), "lender": d.metadata.get("lender"),
                            "program": d.metadata.get("program")} for d in state["kb_docs"]]}

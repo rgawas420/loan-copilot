@@ -291,6 +291,17 @@ h1,h2,h3,h4{line-height:1.3}
 .kb-gap-help{margin-top:12px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-radius:12px;max-width:520px}
 .kb-gap-help p{margin:0 0 10px}
 .kb-gap-actions{display:flex;flex-wrap:wrap;gap:8px}
+.next-action{margin-top:12px;padding:12px 14px;border:1px solid var(--line,#e5e7eb);border-left:3px solid var(--accent,#2563eb);border-radius:12px;max-width:620px}
+.next-action p{margin:0 0 8px}
+.next-action .na-title{display:flex;align-items:center;gap:6px}
+.next-action .na-question{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.next-action .na-question p{margin:0;flex:1 1 260px}
+.next-action .na-count{font-weight:400;opacity:.7;font-size:.9em}
+.next-action .na-action{opacity:.85}
+.next-action .na-more{display:inline-flex;align-items:center;gap:4px}
+.next-action .na-detail{margin-top:8px}
+.next-action .na-detail ul{margin:0 0 8px;padding-left:18px}
+.next-action .na-detail small{opacity:.7}
 .kb-gap-actions a{text-decoration:none}
 .more-bankers{margin-top:10px}
 .more-bankers .md-table{margin-top:0}

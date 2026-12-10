@@ -520,7 +520,13 @@ def purge() -> dict:
     cutoff = iso(now() - timedelta(days=settings()["retention_days"]))
     with transaction() as c:
         n = c.execute("DELETE FROM answer_log WHERE ts < ?", (cutoff,)).rowcount
-    return {"deleted": n}
+    from app.services import knowledge_gaps          # knowledge gap hits keep the same retention period
+    try:
+        gaps = knowledge_gaps.purge(settings()["retention_days"])
+    except Exception:
+        log.exception("Knowledge gap purge failed")
+        gaps = 0
+    return {"deleted": n, "gap_hits_deleted": gaps}
 
 
 def forget_user(user_id: int):

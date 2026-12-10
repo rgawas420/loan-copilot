@@ -99,6 +99,8 @@ banker_portal.init_db()               # approved bankers' newer policies, waitin
 verification.sweep()                  # codes older than 2 days (only the last hour matters for the limits)
 cibil_check.init_db()                 # Tools > CIBIL Check pulls (TOOL_CIBIL; personal data encrypted at rest)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
+from app.services import knowledge_gaps  # noqa: E402
+knowledge_gaps.init_db()              # knowledge gap records (KNOWLEDGE_GAPS; hits purged with the answer log)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
 byok.init_db()
 rule_store.init_db()                  # admin AI rules (app/intelligence)

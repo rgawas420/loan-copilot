@@ -187,6 +187,7 @@ class Prepared:
         self.lender_plan = None             # the lender order, when AI_ENGINE=on (app/intelligence/preference.py)
         self.removed = 0                    # lender claims taken out of the answer (app/intelligence/validator.py)
         self.state_info = None              # the final state, with its actions
+        self.next_action = None             # KNOWLEDGE_GAPS: what to do when lenders cannot be concluded on
         self.report = None                  # the approved report blueprint, REPORT_PATTERNS=on (report_patterns.py)
         self.report_figures = None          # a follow-up about the case: the report's figures again
         self.case_rm = None                 # a banker request answered from the loan case (_case_bankers)
@@ -235,6 +236,9 @@ class Prepared:
             self.bankers, profile.eligibility, self.lender_plan = preference.for_chat(profile.fields, self.bankers,
                                                                                       profile.eligibility)
             profile.order_note = self.lender_plan.note if self.lender_plan else ""
+            from app.services import knowledge_gaps                # KNOWLEDGE_GAPS: noted only, saved by the route
+            knowledge_gaps.note_lender_results(profile.eligibility, lt, profile.city or "")
+            self.next_action = _next_action(profile, lt)
             from app.intelligence import bank_recommend           # BANK_COMPARE=on: scored, compared, recommended
             profile.bank = bank_recommend.for_profile(profile, self.bankers)
             stop = _profile_stop(profile, self.bankers)
@@ -331,6 +335,8 @@ class Prepared:
             self.gap = policy_gap.find(question, self.retrieval.plan, self.retrieval.selected)
             if self.gap:
                 self.direct, self.state = self.gap.text(), states.KNOWLEDGE_BASE_GAP
+                from app.services import knowledge_gaps
+                knowledge_gaps.note_kb_gap(self.gap.lender, self.gap.product)
         # A knowledge-base question with no reliable evidence is answered "not found" without the LLM.
         # (A profile is still answered: its table and eligibility stand without a passage.)
         self.not_found = (mode == "kb" and not self.retrieval.validation["sufficient"] and not self.attachments
@@ -1158,6 +1164,19 @@ def _tag_case(memory):
     loan_cases.tag(memory.user_id, cid, mid, memory.case.id)
 
 
+def _next_action(profile, loan_type: str) -> Optional[dict]:
+    """KNOWLEDGE_GAPS (not off): the next-action card for a typed customer case (app/intelligence/next_action.py);
+    the route sends it only to accounts allowed to see it. Never breaks an answer."""
+    from app.intelligence import lender_status, next_action
+    if lender_status.mode() == "off":
+        return None
+    try:
+        return next_action.build(profile.eligibility or [], profile.fields or {}, loan_type, profile.city or "")
+    except Exception:
+        log.exception("Next action failed; the answer goes without it")
+        return None
+
+
 def _with_undo(info: Optional[dict], memory) -> Optional[dict]:
     """An answer whose message changed the case gets an Undo chip (a misread what-if is one tap to take back)."""
     act = memory.undo_action() if memory is not None else None
@@ -1432,6 +1451,8 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "token", local(text)
         yield "sources", post["sources"]
         yield "state", _with_undo(prep.state_info, memory)
+        if prep.next_action:
+            yield "next_action", prep.next_action
         return
     places = _start_places(prep)                  # looked up while the answer is written
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -1482,6 +1503,8 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
     if conf:
         yield "confidence", conf
     yield "state", _with_undo(prep.state_info, memory)
+    if prep.next_action:
+        yield "next_action", prep.next_action
     if places is not None:
         found = _finish_places(places)
         if found:

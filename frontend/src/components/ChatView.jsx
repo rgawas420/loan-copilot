@@ -8,6 +8,7 @@ import ChecklistPanel, { PanelTabs } from "./ChecklistPanel.jsx";
 import Composer from "./Composer.jsx";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
+import NextActionCard from "./NextActionCard.jsx";
 import PlacesMap from "./PlacesMap.jsx";
 import ResultView from "./ResultView.jsx";
 import SupportNote, { useSupportLinks } from "./SupportNote.jsx";
@@ -453,6 +454,10 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         )}
         {!m.streaming && !m.error && m.state?.more_bankers && (
           <MoreBankers search={m.state.more_bankers} loaded={m.moreBankers} onMore={() => actions.moreBankers(m.id)} />
+        )}
+        {!m.streaming && !m.error && m.nextAction && (
+          <NextActionCard n={m.nextAction} disabled={!!busy || !isLast}
+                          onAnswer={(text) => actions.suggest({ label: "", text, send: false }, m.mode)} />
         )}
         {!m.streaming && <Sources sources={sources} isAdmin={isAdmin} />}
         {!m.streaming && !m.error && isLast && m.state?.actions?.length > 0 && (

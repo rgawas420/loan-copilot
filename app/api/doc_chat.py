@@ -241,6 +241,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
     def events():
         status, wrote = "stopped", False
         seen = {"text": [], "sources": [], "unsupported": [], "mid": None, "t0": time.monotonic()}
+        from app.services import knowledge_gaps          # KNOWLEDGE_GAPS: lenders the matching could not conclude on
+        gaps = knowledge_gaps.begin()                    # (before bind: the pipeline's context holds the list)
         gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget,
                                                                    replace_last=body.replace_last))
         try:
@@ -291,6 +293,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
                                   sources=seen["sources"], unsupported=seen["unsupported"],
                                   regenerated=body.replace_last, provider=getattr(res, "billed_to", "plan"),
                                   latency_ms=int((time.monotonic() - seen["t0"]) * 1000), via=body.via)
+                # never the sources: in Document Chat they are the user's own files
+                knowledge_gaps.flush(user, gaps, "doc", doc_session_id=sid)
 
     from app.core.streaming import close_on_disconnect             # Stop / a voice interruption ends it cleanly
     return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",

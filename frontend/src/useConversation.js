@@ -281,6 +281,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
         onConfidence: (c) => updateMsg(key, msgId, () => ({ confidence: c })),
         onState: (s) => updateMsg(key, msgId, () => ({ state: s })),
         onPlaces: (p) => updateMsg(key, msgId, () => ({ places: p })),
+        onNextAction: (n) => updateMsg(key, msgId, () => ({ nextAction: n })),
         // the loan case this chat is on (subject only; the server keeps the details), shown above the composer
         onCase: (lc) => patch(key, (e) => ({ data: { ...e.data, loanCase: lc } })),
         onAd: (ad) => updateMsg(key, msgId, () => ({ ad })),

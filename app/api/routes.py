@@ -280,6 +280,8 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
         raise HTTPException(500, f"Recommendation failed: {type(e).__name__}. Check server logs.")
     _with_rms(result, case)
     _audit(body.case_id, case, result, user)
+    _note_result_gaps(user, case, result)
+    _with_next_action(user, case, result)
     return source_policy.result_for(user, result)
 
 
@@ -305,6 +307,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
                 if kind == "result":
                     _with_rms(payload, case)
                     _audit(body.case_id, case, payload, user)
+                    _with_next_action(user, case, payload)
                     status, result = "completed", payload
                     yield _sse("usage", _usage_event(res, usage.settle(res, status)))
                 if kind == "result":
@@ -322,9 +325,43 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
             usage.settle(res, status)
             if status != "stopped":
                 _monitor_result(user, body.case, result, res, t0)      # as sent: its personal fields are redacted
+                _note_result_gaps(user, case, result)
 
     return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})
+
+
+def _with_next_action(user, case: dict, result) -> None:
+    """KNOWLEDGE_GAPS: the next-action card on a questionnaire result, for accounts allowed to see it. Never breaks
+    the result."""
+    from app.intelligence import lender_status, next_action
+    if not isinstance(result, dict) or not lender_status.allowed(user):
+        return
+    try:
+        card = next_action.for_result(case, result)
+        if card:
+            result["next_action"] = card
+    except Exception:
+        log.exception("Next action failed for the recommendation; the result goes without it")
+
+
+def _note_result_gaps(user, case: dict, result: Optional[dict]):
+    """KNOWLEDGE_GAPS: the lenders a recommendation could not conclude on (from its comparison), or the whole loan
+    type when no lender has rules for it. Never affects the result; never raises."""
+    from app.services import knowledge_gaps
+    gaps = knowledge_gaps.begin()
+    if gaps is None or not result:
+        return
+    try:
+        lt, where = case.get("loan_type") or "", str(case.get("location") or case.get("city") or "")
+        if result.get("comparison"):
+            knowledge_gaps.note_program_results(result["comparison"], lt, where, items=gaps)
+        elif lt:
+            knowledge_gaps._note(knowledge_gaps.LENDER_POLICY_MISSING, "", lt, knowledge_gaps.policy_fields_for(lt),
+                                 f"No lender has verified {lt} rules in the app", (), where, items=gaps)
+        knowledge_gaps.flush(user, gaps, "recommend")
+    except Exception:
+        log.exception("Could not note the recommendation's knowledge gaps")
 
 
 def _monitor_result(user, case: dict, result: Optional[dict], res, t0: float):
@@ -450,6 +487,8 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
         # whether this account gets report blueprints (REPORT_PATTERNS_ONLY), and the one the answer followed
         pattern: dict = {"allow": report_patterns.allowed(user)}
         report_patterns.used.set(pattern)
+        from app.services import knowledge_gaps          # KNOWLEDGE_GAPS: what the answer could not conclude
+        gaps = knowledge_gaps.begin()                    # (before bind: the pipeline's context holds the list)
         gen = metering.bind(metering.Meter(res), stream(
             body.mode, body.question, case, body.result, body.loan_type or case.get("loan_type"), body.history, files,
             body.partial, user_id=user["id"]))
@@ -469,6 +508,10 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
                     seen["unsupported"] = payload.get("unsupported") or []
                 if kind == "confidence":
                     seen["confidence"] = payload
+                if kind == "next_action":                # KNOWLEDGE_GAPS: only accounts allowed to see it
+                    from app.intelligence import lender_status
+                    if not lender_status.allowed(user):
+                        continue
                 yield _sse(kind, payload)
             status = "completed"
             ad = _sponsored(user, body, "".join(answer), state)
@@ -520,6 +563,11 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
                                   provider=getattr(res, "billed_to", "plan"),
                                   latency_ms=int((time.monotonic() - seen["t0"]) * 1000),
                                   report_pattern=pattern.get("report_pattern", ""), via=body.via)
+            if gaps is not None and status != "stopped":
+                knowledge_gaps.note_answer_state(state or seen["error_state"], body.loan_type or case.get("loan_type") or "",
+                                                 seen["unsupported"], items=gaps)
+                knowledge_gaps.flush(user, gaps, "chat", conversation_id=body.conversation_id,
+                                     message_id=body.message_id, sources=seen["sources"])
 
     return StreamingResponse(close_on_disconnect(events()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

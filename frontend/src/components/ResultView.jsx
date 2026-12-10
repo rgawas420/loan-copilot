@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "../format.js";
+import NextActionCard from "./NextActionCard.jsx";
 import ScreeningView from "./ScreeningView.jsx";
 
 // The recommendation, in the same seven sections as a typed customer case (app/rag/profile.py PROFILE_RULES): case
@@ -410,6 +411,8 @@ export default function ResultView({ result: r, isAdmin = false }) {
           <Table head={["Detail", "Value"]} rows={r.profile.map((p) => [p.label, p.value])} />
         </Fold>
       )}
+
+      <NextActionCard n={r.next_action} />
 
       <h3 className="md-h">Missing information</h3>
       {missing.length ? <ul>{missing.map((x, i) => <li key={i}>{x}</li>)}</ul>

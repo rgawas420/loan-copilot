@@ -371,6 +371,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         case_documents.forget_user(user_id)                         # loan case documents (KYC, statements)
         from app.services import answer_log
         answer_log.forget_user(user_id)                             # monitored answers and notice acknowledgements
+        from app.services import knowledge_gaps
+        knowledge_gaps.forget_user(user_id)                         # knowledge gap hits (the gaps hold no user data)
         from app.services import cibil_check
         cibil_check.forget_user(user_id)                            # CIBIL reports and customer details (masked rows stay)
         from app.services import banker_applications

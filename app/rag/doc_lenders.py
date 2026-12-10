@@ -236,6 +236,8 @@ def run(typed: Dict[str, str], files: List[dict], use_llm: bool = True) -> Outco
     out.results = le.evaluate_all(fields, lenders)
     guessed = bool({b.field for b in basis if b.inferred} & {"monthly_income", "existing_emi", "annual_income", "employment"})
     out.match, out.results, out.plan = preference.for_chat(fields, out.match, out.results, guessed)
+    from app.services import knowledge_gaps              # KNOWLEDGE_GAPS: noted only, saved by the route
+    knowledge_gaps.note_lender_results(out.results, fields["loan_type"], fields["property_location"])
     try:
         from app.services import fact_search
         out.values, out.valued = fact_search.for_lenders(lenders, fields["loan_type"], fields)
