@@ -71,6 +71,8 @@ def init_db():
     verification_requests.init_db()      # the requests that answer gaps (Stage 5)
     rules_regression.init_db()           # the rules suite's runs after a policy change (decision 7)
     kg_dashboard.init_db()               # what each gap was turned into (Stage 6)
+    from app.services import kg_diagnosis
+    kg_diagnosis.init_db()               # why a lender's policy is missing (Stage 7): columns on kg_gaps
 
 
 def on() -> bool:

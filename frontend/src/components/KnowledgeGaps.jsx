@@ -250,6 +250,25 @@ export function VerificationRequests({ initial = null }) {
 
 // ------------------------------------------------------------------ Stage 6: the dashboard and the gaps (admins)
 const GAP_TONE = { open: "warn", in_progress: "warn", resolved: "ok", dismissed: "off" };
+// app/services/kg_diagnosis.py RESULTS: why a lender's policy is missing
+const DIAG = { missing: "Genuinely missing", ingestion: "Ingestion problem", retrieval: "Retrieval problem",
+               outdated: "Outdated", covered: "Covered now", not_applicable: "Not a knowledge-base gap" };
+const DIAG_TONE = { missing: "warn", ingestion: "warn", retrieval: "warn", outdated: "warn", covered: "ok", not_applicable: "off" };
+const STEP_MARK = { ok: "✓", problem: "✗", unknown: "?" };
+
+function Diagnosis({ d }) {
+  if (!d) return null;
+  return (
+    <div className="kg-diagnosis">
+      <p><b>Why it is missing:</b> <span className={`tag ${DIAG_TONE[d.result] || ""}`}>{d.label}</span>
+        <span className="small muted"> · {when(d.diagnosed_at)}</span></p>
+      <ol>{d.steps.map((s, i) => (
+        <li key={i} className={`kg-step ${s.status}`}><span aria-label={s.status}>{STEP_MARK[s.status]}</span> <b>{s.step}</b>: {s.detail}</li>
+      ))}</ol>
+      <p className="small"><b>Next:</b> {d.next}</p>
+    </div>
+  );
+}
 const fmtN = (n) => (n == null ? "–" : Number(n).toLocaleString("en-IN"));
 
 function Filters({ f, setF, types, statuses }) {
@@ -300,6 +319,10 @@ function Dashboard({ f, onLender }) {
         <Tile label="Outdated policies" value={s.outdated} sub="Not verified recently" />
         <Tile label="Conflicting facts" value={s.conflicts} sub="Approved values disagree" />
       </div>
+      {Object.keys(s.diagnosed || {}).length > 0 && (
+        <p className="hint">Open gaps checked for why they are missing: {Object.entries(s.diagnosed)
+          .map(([k, n]) => `${DIAG[k] || k} ${fmtN(n)}`).join(" · ")}.</p>
+      )}
       <section className="panel">
         <div className="panel-head"><h2>Most-met missing lender policies</h2></div>
         {s.top_missing.length === 0 ? <p className="empty">None open.</p> : (
@@ -349,6 +372,11 @@ function GapDetail({ id, conversions, onChanged, onClose, onRequest }) {
       await load();
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
+  async function diagnose() {
+    setBusy(true); setErr(""); setDone("");
+    try { const r = await api.kgGapDiagnose(id); setD({ ...d, diagnosis: r, diagnosis_result: r.result }); onChanged(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
   async function status(to) {
     setBusy(true); setErr(""); setDone("");
     try { setD(await api.kgGapStatus(id, to, note)); setNote(""); onChanged(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
@@ -385,6 +413,12 @@ function GapDetail({ id, conversions, onChanged, onClose, onRequest }) {
               {h.sources.length > 0 && ` · read: ${h.sources.join("; ")}`}</li>))}</ol>
         </details>
       )}
+      <Diagnosis d={d.diagnosis} />
+      <div className="row-gap">
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={diagnose}>
+          {busy ? "Checking…" : d.diagnosis ? "Check again" : "Why is it missing?"}</button>
+        <span className="small muted">Checks the rules, the documents, their tags, versions and indexing, then runs the search (no AI call).</span>
+      </div>
       <h3>Turn into</h3>
       <div className="row-gap kg-convert">
         {Object.entries(conversions || {}).map(([k, v]) => (
@@ -420,12 +454,13 @@ function GapList({ f, onRequest }) {
         {err && <p className="err" role="alert">{err}</p>}
         {data && (data.gaps.length === 0 ? <p className="empty">No gaps match.</p> : (
           <div className="md-table"><table>
-            <thead><tr><th>#</th><th>Lender</th><th>Loan type</th><th>Type</th><th>Fields</th><th>Met</th><th>Where</th><th>Status</th></tr></thead>
+            <thead><tr><th>#</th><th>Lender</th><th>Loan type</th><th>Type</th><th>Fields</th><th>Met</th><th>Where</th><th>Why</th><th>Status</th></tr></thead>
             <tbody>{data.gaps.map((g) => (
               <tr key={g.id} className={open === g.id ? "on" : ""}>
                 <td><button className="linkish" onClick={() => setOpen(g.id)}>{g.id}</button></td>
                 <td>{g.lender || "—"}</td><td>{g.loan_type || "—"}</td><td>{g.type_label}</td>
                 <td>{g.policy_fields.join(", ") || "—"}</td><td>{fmtN(g.hits)}</td><td>{g.locations.join(", ") || "—"}</td>
+                <td>{g.diagnosis_result ? DIAG[g.diagnosis_result] || g.diagnosis_result : <span className="muted">Not checked</span>}</td>
                 <td><span className={`tag ${GAP_TONE[g.status] || ""}`}>{g.status_label}</span></td>
               </tr>))}</tbody>
           </table></div>

@@ -15,6 +15,7 @@
     GET  /api/admin/kg/gaps/{gid}                one gap: where it was met, what it was turned into (admins)
     POST /api/admin/kg/gaps/{gid}/status         resolve, dismiss (reason) or reopen (admins)
     POST /api/admin/kg/gaps/{gid}/convert        into a KB / policy task, facts CSV, retrieval test, golden case (admins)
+    POST /api/admin/kg/gaps/{gid}/diagnose       why it is missing: ingestion / retrieval / genuinely missing (admins)
 
 Admins and Support Managers work requests (decision 9); only admins decide. With KNOWLEDGE_GAPS=admin only admins
 see any of it; every route 404s with it off.
@@ -221,6 +222,19 @@ def gap_status(gid: int, body: GapStatusIn, admin=Depends(admin_user)):
         return kg_dashboard.set_status(gid, admin, body.status, body.note)
     except kg_dashboard.ConvertError as e:
         raise HTTPException(e.status, str(e))
+
+
+@router.post("/gaps/{gid}/diagnose")
+def gap_diagnose(gid: int, admin=Depends(admin_user)):
+    """Why the policy is missing: ingestion, retrieval or genuinely missing (Stage 7). Runs the search, no model call."""
+    _on(admin)
+    from app.services import kg_diagnosis
+    try:
+        out = kg_diagnosis.diagnose(gid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    accounts.log(admin["id"], "kg_gap_diagnosed", f"gap={gid}: {out['result']}")
+    return out
 
 
 @router.post("/gaps/{gid}/convert")

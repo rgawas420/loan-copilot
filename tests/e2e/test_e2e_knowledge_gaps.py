@@ -2,6 +2,8 @@
 KNOWLEDGE_GAPS=on. A Support Manager opens a request on the Support desk, names the RM, records the reply and sends it
 for verification; the request then waits for an admin, who verifies it in Admin console > Knowledge gaps. Also at
 390 px, with no sideways scrolling."""
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -110,6 +112,11 @@ def test_the_dashboard_shows_gaps_and_turns_one_into_a_task(kg_env, kg_page, vie
     first.get_by_role("button").first.click()
     box = admin.locator(".kg-detail")
     expect(box).to_contain_text("Lender policy missing")
+    # stage 7: retrieval diagnosis (the server is shared, so an earlier viewport may have checked it already)
+    box.get_by_role("button", name=re.compile(r"^(Why is it missing\?|Check again)$")).click()
+    expect(box.locator(".kg-diagnosis")).to_contain_text("Why it is missing:")
+    expect(box.locator(".kg-diagnosis li").first).to_be_visible()
+    expect(box.get_by_role("button", name="Check again")).to_be_visible()
     box.get_by_role("button", name="Policy task").click()
     expect(box.get_by_role("status")).to_contain_text("Policy task: task #")
     expect(box).to_contain_text("Done: Policy task")

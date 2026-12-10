@@ -128,6 +128,7 @@ export const api = {
   kgGap: (id) => request(`/api/admin/kg/gaps/${id}`),
   kgGapStatus: (id, status, note = "") => request(`/api/admin/kg/gaps/${id}/status`, { body: { status, note } }),
   kgGapConvert: (id, kind) => request(`/api/admin/kg/gaps/${id}/convert`, { body: { kind } }),
+  kgGapDiagnose: (id) => request(`/api/admin/kg/gaps/${id}/diagnose`, { method: "POST" }),
   adminBankers: (status = "pending") => request(`/api/admin/bankers?status=${encodeURIComponent(status)}`),
   adminBanker: (id) => request(`/api/admin/bankers/${encodeURIComponent(id)}`),
   adminBankerFileUrl: (id) => `/api/admin/bankers/${encodeURIComponent(id)}/file`,

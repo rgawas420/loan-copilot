@@ -91,6 +91,9 @@ def summary(f: Optional[Dict[str, str]] = None) -> dict:
             f"GROUP BY g.loan_type ORDER BY lenders DESC, hits DESC LIMIT 12",
             (*args, kg.LENDER_POLICY_MISSING, kg.POLICY_OUTDATED, kg.POLICY_CONFLICT, kg.RETRIEVAL_FAILURE))]
         requests = {r["status"]: r["n"] for r in c.execute("SELECT status, COUNT(*) AS n FROM kg_requests GROUP BY status")}
+        diagnosed = {r["diagnosis_result"]: r["n"] for r in c.execute(
+            f"SELECT g.diagnosis_result, COUNT(*) AS n FROM kg_gaps g WHERE {where} AND g.status IN ('open', "
+            f"'in_progress') AND g.diagnosis_result IS NOT NULL GROUP BY g.diagnosis_result", args)}
     from app.services import verification_requests as vr
     return {
         "gaps": {"total": sum(by_status.values()), "open": by_status.get(kg.OPEN, 0),
@@ -108,6 +111,7 @@ def summary(f: Optional[Dict[str, str]] = None) -> dict:
         "conflicts": by_type.get(kg.POLICY_CONFLICT, 0),
         "top_missing": top,
         "loan_types": loan_types,
+        "diagnosed": diagnosed,                       # open gaps by "why is it missing" result (Stage 7)
     }
 
 
@@ -120,6 +124,7 @@ def gap_list(f: Optional[Dict[str, str]] = None, limit: int = 200) -> List[dict]
         out = []
         for r in rows:
             d = kg._view(r)
+            d.pop("diagnosis", None)                        # the list shows only its result
             d["locations"] = [x["location"] for x in c.execute(
                 "SELECT location, COUNT(*) AS n FROM kg_gap_hits WHERE gap_id=? AND location <> '' GROUP BY location "
                 "ORDER BY n DESC LIMIT 5", (r["id"],))]
@@ -135,6 +140,8 @@ def gap(gid: int) -> dict:
         conv = [dict(x) for x in c.execute("SELECT kind, ref, by_id, ts FROM kg_conversions WHERE gap_id=? ORDER BY id",
                                            (gid,))]
     d = kg._view(r)
+    from app.services import kg_diagnosis
+    d["diagnosis"] = kg_diagnosis.saved(d)              # the last "why is it missing" run (Stage 7), or None
     d["hits_recent"] = kg.hits(gid, 30)
     d["conversions"] = [{**x, "label": CONVERSIONS.get(x["kind"], x["kind"])} for x in conv]
     return d
