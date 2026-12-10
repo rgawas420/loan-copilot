@@ -175,8 +175,9 @@ def test_every_razorpay_event_maps(rzp, rzp_event, internal):
 
 
 def test_unknown_events_are_ignored_not_failed(rzp):
-    (e,) = rzp.parse_webhook(*webhook("order.paid", {}))
-    assert e.type == "ignored" and e.raw_type == "order.paid"
+    # (order.paid is no longer unknown: it settles a one-time order, Tools > CIBIL Check)
+    (e,) = rzp.parse_webhook(*webhook("invoice.expired", {}))
+    assert e.type == "ignored" and e.raw_type == "invoice.expired"
 
 
 def test_payment_failed_reads_the_subscription_from_the_payment(rzp):

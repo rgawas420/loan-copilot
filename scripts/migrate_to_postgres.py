@@ -58,6 +58,9 @@ def create_main_schema(url: str):
     from app.services import lender_lists, screening
     lender_lists.init_db()                       # lenders' company lists
     screening.init_db()                          # lender screening rules and lists
+    from app.services import cibil_check, tool_settings
+    cibil_check.init_db()                        # Tools > CIBIL Check pulls (personal data encrypted at rest)
+    tool_settings.init_db()                      # Admin > Tools switches and who sees each tool
 
 
 def create_doc_chat_schema(url: str):

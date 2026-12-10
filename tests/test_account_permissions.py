@@ -19,12 +19,15 @@ def types_on(monkeypatch):
 
 
 def _client(kind="partner", role=None):
-    c = TestClient(app)
-    email = f"{kind}-{uuid.uuid4().hex[:8]}@example.com"
-    r = c.post("/api/auth/register", json={"email": email, "name": kind.title(), "password": "correct-horse",
-                                           "account_type": kind})
-    assert r.status_code == 200, r.text
-    u = r.json()["user"]
+    for _ in range(2):                    # a fresh database makes its very first account an admin: take another one
+        c = TestClient(app)
+        email = f"{kind}-{uuid.uuid4().hex[:8]}@example.com"
+        r = c.post("/api/auth/register", json={"email": email, "name": kind.title(), "password": "correct-horse",
+                                               "account_type": kind})
+        assert r.status_code == 200, r.text
+        u = r.json()["user"]
+        if u["role"] != "admin":
+            break
     if role:
         u = accounts.update_user(u["id"], -1, role=role)
     return c, u
@@ -75,7 +78,7 @@ def test_switch_on_a_customer_is_refused_partner_features_with_a_clear_reason(ty
     me = c.get("/api/auth/me").json()
     assert me["account_types"] is True
     assert set(me["features"]) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "tools_calculators",
-                                  "tools_knowledge"}
+                                  "tools_knowledge", "tools_cibil"}     # CIBIL Check for themselves (Tools decision 2)
 
 
 def test_switch_on_a_partner_keeps_everything(types_on):

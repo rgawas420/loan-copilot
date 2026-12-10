@@ -46,6 +46,10 @@ BODIES = {
     ("POST", "/api/doc-chat/sessions/{sid}/messages/{mid}/feedback"): {"rating": "down"},
     ("POST", "/api/support/conversations/{cid}/messages"): {"text": "HACKED"},
     ("PATCH", "/api/team/members/{member_id}"): {"role": "admin"},
+    ("POST", "/api/tools/cibil/{pid}/consent"): {"agree": True},
+    ("POST", "/api/tools/cibil/{pid}/otp"): {"code": "000000"},
+    ("POST", "/api/tools/cibil/{pid}/pay/verify"): {"razorpay_payment_id": "pay_x"},
+    ("POST", "/api/tools/cibil/{pid}/pay/mock"): {"outcome": "success"},
 }
 
 
@@ -61,8 +65,18 @@ def _client(name):
 
 @pytest.fixture
 def owner(monkeypatch):
+    import base64
+    import os
+
+    from app.core import ratelimit
+    from app.core.config import get_settings
     from app.services import vision
     monkeypatch.setattr(vision, "read_image", lambda data: f"Salary slip {MARK}: net pay 90,000")   # no model call
+    # Tools > CIBIL Check on, with the test bureau and test payments (no network), so its checks can be tried
+    for k, v in {"tools_page": "on", "tool_cibil": "on", "cibil_provider": "mock", "payment_provider": "mock",
+                 "app_env": "development", "byok_encryption_key": base64.urlsafe_b64encode(os.urandom(32)).decode()}.items():
+        monkeypatch.setattr(get_settings(), k, v)
+    ratelimit._hits.clear()
     c, u = _client("owner")
     ids = {"user_id": u["id"]}
     r = c.post("/api/conversations", json={"title": MARK, "data": {"note": MARK}})
@@ -89,6 +103,12 @@ def owner(monkeypatch):
                files={"file": ("pan.pdf", io.BytesIO(b"%PDF-1.4\n" + MARK.encode() + b"\n%%EOF\n"), "application/pdf")})
     assert r.status_code == 200, r.text
     ids["doc"] = r.json()["id"]
+    r = c.post("/api/tools/cibil", json={"name": "Ravi Kumar Sharma", "pan": f"ABCDE{uuid.uuid4().int % 10000:04d}F",
+                                         "dob": "1988-04-12", "mobile": "9876543210"})
+    assert r.status_code == 200, r.text
+    ids["pid"] = r.json()["id"]                         # a CIBIL Check: the customer's details, encrypted
+    r = c.post(f"/api/tools/cibil/{ids['pid']}/consent", json={"agree": True})
+    assert r.status_code == 200 and r.json()["status"] == "otp_sent", r.text
     return c, ids
 
 
@@ -96,7 +116,7 @@ def _fill(path: str, ids: dict) -> str:
     support = path.startswith("/api/support/")
     values = {"cid": ids["scid"] if support else ids["conv"], "aid": ids["satt"] if support else ids["att"],
               "sid": ids["sid"], "fid": ids["fid"], "mid": "1", "case_id": ids["case"], "member_id": ids["user_id"],
-              "invoice_id": "1", "did": ids["doc"]}
+              "invoice_id": "1", "did": ids["doc"], "pid": ids["pid"]}
     for k, v in values.items():
         path = path.replace("{" + k + "}", str(v))
     return path
@@ -107,7 +127,7 @@ ID_ROUTES = [(m, p) for m, p, g in ROUTES if not g and "{" in p and p not in SKI
 
 def test_every_id_route_is_checked():
     """Every id in a user route is one the owner fixture can fill: a new kind of id needs a record here."""
-    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k", "doc": "d"}
+    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k", "doc": "d", "pid": "p"}
     assert [p for m, p in ID_ROUTES if "{" in _fill(p, o)] == []
     assert len(ID_ROUTES) >= 30
 
@@ -139,6 +159,8 @@ def test_another_users_record_is_refused(owner, method, path):
     assert oc.get(f"/api/support/attachments/{ids['satt']}/download").status_code == 200
     docs = oc.get(f"/api/case-documents?case_ref={ids['doc_ref']}").json()["documents"]
     assert [d["id"] for d in docs] == [ids["doc"]] and oc.get(f"/api/case-documents/{ids['doc']}/file").status_code == 200
+    pull = oc.get(f"/api/tools/cibil/{ids['pid']}")
+    assert pull.status_code == 200 and pull.json()["status"] == "otp_sent"           # no OTP, no payment by the intruder
 
 
 def test_a_saved_case_needs_its_token():
