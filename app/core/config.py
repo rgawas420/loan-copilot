@@ -233,6 +233,20 @@ class Settings(BaseSettings):
     # on = the sign-up offers it. Needs ACCOUNT_TYPES=on. A banker account is never treated as a partner.
     banking_partner: str = "off"
     banker_retention_days: int = 90                      # a rejected application's personal details and file
+    # Sending SMS and email (app/services/notify.py): verification codes and, later, notices. "mock" keeps the
+    # message in memory and shows the code on screen in development; it is refused in production.
+    notify_sms_provider: str = "mock"                    # mock, or the chosen Indian gateway once DLT is registered
+    sms_sender_id: str = ""                              # DLT header (6 letters), from the operator's DLT portal
+    sms_dlt_entity_id: str = ""                          # DLT principal entity id
+    sms_otp_template_id: str = ""                        # DLT template id of the verification-code SMS (text in notify.py)
+    sms_api_key: str = ""                                # the gateway's key (secret)
+    notify_email_provider: str = "mock"                  # mock / smtp (Amazon SES, ZeptoMail and most mail hosts offer SMTP)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"                      # starttls (port 587) / ssl (port 465)
+    smtp_user: str = ""
+    smtp_password: str = ""                              # secret
+    smtp_from: str = ""                                  # "9paisa <no-reply@9paisa.com>": the domain needs SPF and DKIM
     # Other sites allowed to send state-changing API requests with the login cookie (app/core/csrf.py), as full
     # origins, comma-separated (https://example.com). The app's own domains need no entry.
     trusted_origins: str = ""

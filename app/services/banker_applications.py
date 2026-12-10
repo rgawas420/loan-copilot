@@ -239,6 +239,109 @@ def history(app_id: str) -> List[dict]:
                                            "WHERE application_id=? ORDER BY id", (app_id,)).fetchall()]
 
 
+# ------------------------------------------------------------------ contacts (screen 3)
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+EDITABLE = ("draft", "changes_requested")                # the applicant may change details only in these
+CODE_PURPOSE = "banker_contact"
+
+
+def _editable(r):
+    if r["purged_at"] or r["status"] not in EDITABLE:
+        raise ApplicationError("This application cannot be changed now.", 409, "not_editable")
+
+
+def clean_mobile(m: str) -> str:
+    m = re.sub(r"\D", "", m or "")
+    if len(m) == 12 and m.startswith("91"):
+        m = m[2:]
+    if not MOBILE_RE.match(m):
+        raise ApplicationError("Enter a 10-digit Indian mobile number.", 422, "bad_mobile")
+    return m
+
+
+def clean_email(e: str, label: str = "email") -> str:
+    e = (e or "").strip().lower()
+    if len(e) > 254 or not EMAIL_RE.match(e):
+        raise ApplicationError(f"Enter a valid {label}.", 422, "bad_email")
+    return e
+
+
+def set_contacts(app_id: str, full_name: str, mobile: str, personal_email: str, work_email: str = "") -> dict:
+    """Screen 2/3: name, mobile, personal email, optional work email (format only, never sent to). A changed
+    mobile or personal email loses its verification and needs a new code. A contact on another live application
+    (or the email on any account) is refused: "already registered"."""
+    name = re.sub(r"\s+", " ", full_name or "").strip()
+    if not (2 <= len(name) <= 120):
+        raise ApplicationError("Enter your full name.", 422, "bad_name")
+    mob, em = clean_mobile(mobile), clean_email(personal_email, "personal email")
+    work = clean_email(work_email, "official email") if (work_email or "").strip() else None
+    taken = contact_taken(mobile=mob, email=em, except_id=app_id)
+    if taken:
+        raise ApplicationError(f"This {'mobile number' if taken == 'mobile' else 'email'} is already registered. "
+                               "Sign in instead.", 409, "already_registered")
+    with transaction() as c:
+        r = _row(c, app_id)
+        _editable(r)
+        mob_at = r["mobile_verified_at"] if r["mobile"] == mob else None
+        em_at = r["email_verified_at"] if (r["personal_email"] or "").lower() == em else None
+        c.execute("UPDATE ba_applications SET full_name=?, mobile=?, personal_email=?, work_email=?, "
+                  "mobile_verified_at=?, email_verified_at=?, updated=? WHERE id=?",
+                  (name, mob, em, work, mob_at, em_at, iso(now()), app_id))
+        r = _row(c, app_id)
+    return view(r)
+
+
+def _contact(r, channel: str) -> str:
+    if channel not in ("sms", "email"):
+        raise ApplicationError("Unknown channel.", 422)
+    target = r["mobile"] if channel == "sms" else r["personal_email"]
+    if not target:
+        raise ApplicationError("Enter your contact details first.", 422, "no_contact")
+    return target
+
+
+def send_contact_code(app_id: str, channel: str, ip: Optional[str] = None) -> dict:
+    """Send a code to the application's mobile (sms) or personal email (email)."""
+    from app.services import notify, verification
+    with read() as c:
+        r = _row(c, app_id)
+    _editable(r)
+    target = _contact(r, channel)
+    if (r["mobile_verified_at"] if channel == "sms" else r["email_verified_at"]):
+        return {"sent": False, "verified": True}
+    try:
+        return verification.send(channel, target, CODE_PURPOSE, app_id, ip)
+    except verification.VerificationError as e:
+        raise ApplicationError(str(e), e.status, e.code)
+    except notify.NotifyError as e:
+        raise ApplicationError(str(e), 503, "send_failed")
+
+
+def verify_contact(app_id: str, channel: str, code: str) -> dict:
+    """The code typed on screen 3: marks the mobile or the personal email verified."""
+    from app.services import verification
+    with read() as c:
+        r = _row(c, app_id)
+    _editable(r)
+    target = _contact(r, channel)
+    try:
+        verification.check(channel, target, CODE_PURPOSE, app_id, code)
+    except verification.VerificationError as e:
+        raise ApplicationError(str(e), e.status, e.code)
+    col = "mobile_verified_at" if channel == "sms" else "email_verified_at"
+    t = iso(now())
+    with transaction() as c:
+        # only if the contact is still the one the code was sent to
+        c.execute(f"UPDATE ba_applications SET {col}=?, updated=? WHERE id=? AND "
+                  f"{'mobile' if channel == 'sms' else 'personal_email'}=?", (t, t, app_id, target))
+        r = _row(c, app_id)
+    return view(r)
+
+
+def contacts_verified(r) -> bool:
+    return bool(r["mobile_verified_at"] and r["email_verified_at"])
+
+
 # ------------------------------------------------------------------ status
 def set_status(app_id: str, to: str, actor: Optional[dict], note: str = "", applicant: bool = False) -> dict:
     """Move an application to another status. applicant=True: the banker's own move (submit, resubmit); else an

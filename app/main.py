@@ -89,6 +89,9 @@ from app.services import tool_settings  # noqa: E402
 tool_settings.init_db()               # Admin > Tools settings (the table only; values are read per request)
 from app.services import banker_applications  # noqa: E402
 banker_applications.init_db()         # Banking Partner applications (BANKING_PARTNER)
+from app.services import verification  # noqa: E402
+verification.init_db()                # verification codes (hashed) for the banker's mobile and email
+verification.sweep()                  # codes older than 2 days (only the last hour matters for the limits)
 cibil_check.init_db()                 # Tools > CIBIL Check pulls (TOOL_CIBIL; personal data encrypted at rest)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)

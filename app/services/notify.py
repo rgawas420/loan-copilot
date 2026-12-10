@@ -1,0 +1,159 @@
+"""Sending SMS and email (BANKING_PARTNER_PROMPT.md stage 2; decisions 1 and 3 in BANKING_PARTNER_AUDIT.md).
+
+One interface for both channels:
+
+    send_sms(mobile, template, values)      a 10-digit Indian mobile
+    send_email(to, template, values)
+
+Messages come only from the fixed TEMPLATES below, never from free text: an Indian SMS must match its DLT-approved
+template word for word, and a fixed text keeps personal data and model output out of messages. A template's version
+changes whenever its text does (the DLT template must then be approved again).
+
+Providers (NOTIFY_SMS_PROVIDER, NOTIFY_EMAIL_PROVIDER):
+    mock   keeps each message in memory (outbox(), for development and tests). Refused in production.
+    smtp   email through any SMTP service (Amazon SES, ZeptoMail, the domain's mail host): SMTP_* settings.
+The SMS gateway is added here once it is chosen and DLT registration is done (SMS_* settings are ready for it);
+until then production cannot send SMS, and BANKING_PARTNER stays at admin (decision 3).
+
+Nothing here logs a message body, a code or a full address: logs show the template, the channel and a masked target.
+"""
+import logging
+import smtplib
+import ssl
+import threading
+from email.message import EmailMessage
+from email.utils import make_msgid
+from typing import Dict, List
+
+from app.core.config import get_settings
+
+log = logging.getLogger(__name__)
+
+# name -> {version, sms (DLT text, {#var#} = a value), email_subject, email_body}. Values: {code}, {minutes}.
+TEMPLATES: Dict[str, dict] = {
+    "verify_code": {
+        "version": 1,
+        "sms": "{code} is your 9paisa verification code. It is valid for {minutes} minutes. Do not share it with "
+               "anyone. - 9paisa",
+        "email_subject": "Your 9paisa verification code",
+        "email_body": "Your 9paisa verification code is {code}.\n\nIt is valid for {minutes} minutes. Do not share "
+                      "it with anyone, including 9paisa staff.\n\nIf you did not ask for this code, ignore this "
+                      "email.\n\n9paisa Loan Copilot",
+    },
+}
+
+_outbox: List[dict] = []
+_lock = threading.Lock()
+
+
+class NotifyError(Exception):
+    """The message could not be sent (not set up, refused, or the provider failed): the text is for the screen."""
+
+
+def _mask(target: str) -> str:
+    t = (target or "").strip()
+    if "@" in t:
+        user, domain = t.split("@", 1)
+        return f"{user[:1]}***@{domain}"
+    return f"{t[:2]}xxxxx{t[-3:]}" if len(t) >= 6 else "xxx"
+
+
+def _render(template: str, part: str, values: dict) -> str:
+    t = TEMPLATES.get(template)
+    if not t or part not in t:
+        raise NotifyError(f"Unknown message template: {template}.")
+    return t[part].format(**values)
+
+
+def providers() -> dict:
+    s = get_settings()
+    return {"sms": (s.notify_sms_provider or "mock").strip().lower(),
+            "email": (s.notify_email_provider or "mock").strip().lower()}
+
+
+def ready() -> dict:
+    """Whether each channel can send here: {"sms": bool, "email": bool, "test_mode": bool}. The mock counts as
+    ready only outside production."""
+    s, p = get_settings(), providers()
+    prod = s.app_env == "production"
+    email_ok = (p["email"] == "mock" and not prod) or (
+        p["email"] == "smtp" and bool(s.smtp_host and s.smtp_from))
+    sms_ok = p["sms"] == "mock" and not prod                  # no SMS gateway yet (decision 1)
+    return {"sms": sms_ok, "email": email_ok, "test_mode": "mock" in p.values() and not prod}
+
+
+def _refuse_mock_in_production(channel: str):
+    if get_settings().app_env == "production":
+        raise NotifyError(f"{'SMS' if channel == 'sms' else 'Email'} sending is not set up yet.")
+
+
+def _keep(channel: str, to: str, template: str, text: str, subject: str = ""):
+    with _lock:
+        _outbox.append({"channel": channel, "to": to, "template": template, "text": text, "subject": subject})
+        del _outbox[:-200]
+
+
+def outbox() -> List[dict]:
+    """The mock's messages (development and tests only)."""
+    with _lock:
+        return list(_outbox)
+
+
+def clear_outbox():
+    with _lock:
+        _outbox.clear()
+
+
+# ------------------------------------------------------------------ SMS
+def send_sms(mobile: str, template: str, values: dict) -> dict:
+    text = _render(template, "sms", values)
+    provider = providers()["sms"]
+    if provider == "mock":
+        _refuse_mock_in_production("sms")
+        _keep("sms", mobile, template, text)
+        log.info("notify: sms %s to %s (mock)", template, _mask(mobile))
+        return {"provider": "mock"}
+    # The chosen gateway goes here (DLT header SMS_SENDER_ID, entity SMS_DLT_ENTITY_ID, template SMS_OTP_TEMPLATE_ID,
+    # key SMS_API_KEY), with its own test before it is switched on.
+    raise NotifyError("SMS sending is not set up yet.")
+
+
+# ------------------------------------------------------------------ email
+def send_email(to: str, template: str, values: dict) -> dict:
+    subject = _render(template, "email_subject", values)
+    body = _render(template, "email_body", values)
+    provider = providers()["email"]
+    if provider == "mock":
+        _refuse_mock_in_production("email")
+        _keep("email", to, template, body, subject)
+        log.info("notify: email %s to %s (mock)", template, _mask(to))
+        return {"provider": "mock"}
+    if provider == "smtp":
+        return _smtp(to, subject, body, template)
+    raise NotifyError("Email sending is not set up yet.")
+
+
+def _smtp(to: str, subject: str, body: str, template: str) -> dict:
+    s = get_settings()
+    if not (s.smtp_host and s.smtp_from):
+        raise NotifyError("Email sending is not set up yet.")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = s.smtp_from, to, subject
+    msg["Message-ID"] = make_msgid(domain=s.smtp_from.rsplit("@", 1)[-1].strip(" >") or None)
+    msg.set_content(body)
+    try:
+        if (s.smtp_security or "starttls").lower() == "ssl":
+            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=15, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15)
+        with server:
+            if (s.smtp_security or "starttls").lower() != "ssl":
+                server.starttls(context=ssl.create_default_context())
+            if s.smtp_user:
+                server.login(s.smtp_user, s.smtp_password)
+            server.send_message(msg)
+    except (smtplib.SMTPException, OSError) as e:
+        log.warning("notify: email %s to %s failed: %s", template, _mask(to), type(e).__name__)
+        raise NotifyError("The email could not be sent. Try again in a minute.")
+    log.info("notify: email %s to %s (smtp)", template, _mask(to))
+    return {"provider": "smtp"}
