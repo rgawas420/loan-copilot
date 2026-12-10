@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import SESSION_COOKIE, admin_user, current_user, require_feature
 from app.core import permissions
 from app.core.config import get_settings
-from app.core.ratelimit import auth_rate_limited
+from app.core.ratelimit import auth_rate_limited, rate_limited
 from app.services import accounts, attachments, source_policy, usage
 
 router = APIRouter(prefix="/api")
@@ -191,6 +191,23 @@ def conversation_get(cid: str, user=Depends(current_user)):
     if conv is None:
         raise HTTPException(404, "Conversation not found.")
     return {**conv, "data": source_policy.conversation_for(user, conv["data"])}   # also cleans chats saved earlier
+
+
+@router.get("/conversations/{cid}/messages/{mid}/pdf", dependencies=[Depends(rate_limited)])
+def conversation_answer_pdf(cid: str, mid: str, user=Depends(require_feature("new_chat"))):
+    """One New Chat answer as a branded PDF report (app/services/chat_report.py), like Document Chat's: the question
+    before it and the answer, from the saved chat (the browser saves first). No AI call; sources per source_policy."""
+    from app.services import chat_report
+    conv = accounts.get_conversation(user["id"], cid)
+    if conv is None:
+        raise HTTPException(404, "Conversation not found.")
+    try:
+        question, msg = chat_report.locate((conv.get("data") or {}).get("messages"), mid)
+    except chat_report.NotAnAnswer:
+        raise HTTPException(404, "That answer is not in this chat.")
+    pdf, name = chat_report.build(question, msg, conv.get("title") or "", user)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/conversations/{cid}/cases")

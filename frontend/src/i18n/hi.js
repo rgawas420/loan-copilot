@@ -236,6 +236,7 @@ export default {
   "Copy did not work in this browser.": "इस ब्राउज़र में कॉपी नहीं हुआ।",
   "Download PDF": "PDF डाउनलोड करें",
   "Preparing PDF…": "PDF बन रहा है…",
+  "Download as PDF report": "PDF रिपोर्ट डाउनलोड करें",
   "Indicative only. The lender makes the final decision.": "केवल अनुमान। अंतिम फ़ैसला लेंडर का होगा।",
   "Total interest": "कुल ब्याज",
   "Total payment": "कुल भुगतान",

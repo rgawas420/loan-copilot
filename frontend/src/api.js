@@ -149,6 +149,18 @@ export const api = {
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-report.pdf";
     return { blob: await res.blob(), name };
   },
+  // a New Chat answer as a branded PDF report, from the saved chat: { blob, name }
+  chatAnswerPdf: async (cid, mid) => {
+    const res = await fetch(`/api/conversations/${encodeURIComponent(cid)}/messages/${encodeURIComponent(mid)}/pdf`,
+                            { credentials: "same-origin" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) onUnauthorized();
+      throw httpError(res.status, data.detail);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-report.pdf";
+    return { blob: await res.blob(), name };
+  },
   // Tools (TOOLS_PAGE): the tools this account can open, and the calculators (code only, no charge)
   tools: () => request("/api/tools"),
   toolCalc: (tool, data) => request(`/api/tools/calc/${encodeURIComponent(tool)}`, { body: data }),

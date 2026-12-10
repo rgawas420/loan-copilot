@@ -449,6 +449,24 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
                                                    remaining: r.remaining } }));
   }, [updateMsg]);
 
+  // One answer as a PDF report. The server builds it from the saved chat, so a save still waiting is sent first.
+  const downloadPdf = useCallback(async (msgId) => {
+    const id = resolve(currentKey.current);
+    if (!id || isDraft(id)) return;
+    if (timers.current.has(id)) {
+      clearTimeout(timers.current.get(id));
+      timers.current.delete(id);
+      const e = store.current.get(id);
+      if (e) onSaved?.(await api.updateConversation(id, { data: e.data }));
+    }
+    const { blob, name } = await api.chatAnswerPdf(id, msgId);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, [onSaved]);
+
   const rate = useCallback((msgId, rating) => {
     const key = currentKey.current;
     const m = get(key)?.data.messages.find((x) => x.id === msgId);
@@ -563,6 +581,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     canGoBack: data.stack.length > 0,
     newChat, open, forget, send, choose, confirm: (v) => choose(v, true), back, change, find, rename,
     regenerate, editQuestion, retry: regenerate, retryOnPlan, resume, stop, rate, explain, moreBankers, copyCaseToSheet,
+    downloadPdf,
     applyForm, formOn: !!view.form,
   };
 }

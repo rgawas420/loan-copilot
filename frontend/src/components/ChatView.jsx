@@ -386,6 +386,8 @@ function MoreBankers({ search, loaded, onMore }) {
 const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions, supportLink }) {
   const [copied, copy] = useCopy();
   const [askWhy, setAskWhy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [pdfError, setPdfError] = useState("");
   const rateDown = () => { setAskWhy(m.feedback !== "down"); actions.rate(m.id, "down"); };
   // Admins: each [S#] in the answer opens the passage it cites (users never see knowledge-base sources).
   const [citeSrc, setCiteSrc] = useState(null);
@@ -474,12 +476,22 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
             )}
             <button className="icon-btn subtle" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"}
                     onClick={() => copy(text)}><Icon name={copied ? "check" : "copy"} size={16} /></button>
+            {actions.downloadPdf && (
+              <button className="icon-btn subtle" aria-label={saving ? tr("Preparing PDF…") : tr("Download as PDF report")}
+                      title={saving ? tr("Preparing PDF…") : tr("Download as PDF report")} disabled={saving}
+                      onClick={async () => {
+                        setSaving(true); setPdfError("");
+                        try { await actions.downloadPdf(m.id); } catch (e) { setPdfError(e.message || "Could not prepare the PDF."); }
+                        finally { setSaving(false); }
+                      }}><Icon name="download" size={16} /></button>
+            )}
             {actions.askSupport && (
               <button className="icon-btn subtle" aria-label={tr("Ask support about this answer")} title={tr("Ask support about this answer")}
                       onClick={() => actions.askSupport(m.id)}><Icon name="chat" size={16} /></button>
             )}
           </div>
         )}
+        {pdfError && <p className="msg-flag" role="alert">{pdfError}</p>}
         {askWhy && m.feedback === "down" && (
           <FeedbackReasons onSkip={() => setAskWhy(false)}
                            onSend={(reason, comment) => { setAskWhy(false); actions.explain(m.id, reason, comment); }} />
@@ -849,9 +861,10 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
                                     rate: c.rate, explain: c.explain, moreBankers: c.moreBankers, suggest,
                                     editQuestion: c.id ? c.editQuestion : null,
                                     askSupport: c.id ? onAskSupport : null,
+                                    downloadPdf: c.id ? c.downloadPdf : null,
                                     openChecklist: checklistOn ? openChecklist : null,
                                     openTypedChecklist: checklistOn && typedCase ? openChecklist : null }),
-    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, suggest, c.id, onAskSupport,
+    [c.retry, c.retryOnPlan, c.resume, c.regenerate, c.rate, c.explain, c.moreBankers, c.downloadPdf, suggest, c.id, onAskSupport,
      checklistOn, openChecklist, !!typedCase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const voice = useVoice({ convKey: c.key, langKey: c.key, messages, busy: !!busy, send: c.send, stop: c.stop, choose: c.choose,
