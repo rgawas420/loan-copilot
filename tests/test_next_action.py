@@ -94,6 +94,63 @@ def test_a_broken_card_never_breaks_the_result(monkeypatch):
     assert "next_action" not in result
 
 
+# ------------------------------------------------------------------ Stage 8: Hindi / Marathi
+def _english_left(text: str) -> list:
+    """English words of 4+ letters left in a translated sentence, other than names, codes and loan types."""
+    import re
+    keep = {"Bank", "Pune", "Home", "Loan", "Business", "Gold", "CIBIL"}
+    return [w for w in re.findall(r"[A-Za-z]{4,}", text or "") if w not in keep]
+
+
+@pytest.mark.parametrize("lang", ["hi", "mr"])
+def test_the_card_is_translated_and_keeps_names_and_figures(lang):
+    results = [_r("A Bank", ls.POLICY_NOT_AVAILABLE), _r("B Bank", ls.POLICY_OUTDATED),
+               _r("C Bank", ls.MORE_INFORMATION_REQUIRED, ["CIBIL: not given", "Age: not given"]),
+               _r("D Bank", ls.DOES_NOT_MATCH)]
+    en = na.build(results, {}, "Business Loan", "Pune")
+    card = na.localised(en, lang)
+    for text in [card["why"], card["action"], card["question"]["question"], *card["others"],
+                 *[g["meaning"] for g in card["unverified"]]]:
+        assert not _english_left(text), (lang, text)          # every sentence the card can carry is in the catalogue
+    assert "Business Loan" in card["why"] and "2" in card["why"] and "1" in card["why"]
+    assert card["question"]["prefill"] == en["question"]["prefill"] == "CIBIL score: "   # read back in English
+    assert [g["label"] for g in card["unverified"]] == [g["label"] for g in en["unverified"]]  # the page translates
+    assert en["why"].startswith("No lender")                  # the English card is not changed
+
+
+@pytest.mark.parametrize("lang", ["hi", "mr"])
+def test_every_question_and_meaning_has_a_translation(lang):
+    from app.rag import localise
+    for q, _ in na.QUESTIONS.values():
+        assert not _english_left(localise.localise(q, lang)), q
+    for meaning in ls.MEANING.values():
+        assert not _english_left(localise.localise(meaning, lang)), meaning
+    card = na.for_result({"loan_type": "Gold Loan"}, {"comparison": []})
+    assert not _english_left(na.localised(card, lang)["why"]) and not _english_left(na.localised(card, lang)["action"])
+    lone = na.build([_r("A Bank", ls.POLICY_NOT_AVAILABLE)], {}, "Home Loan")       # singular forms
+    assert not _english_left(na.localised(lone, lang)["why"]) and not _english_left(na.localised(lone, lang)["action"])
+
+
+def test_english_and_unknown_languages_keep_the_card():
+    card = na.build([_r("A Bank", ls.MORE_INFORMATION_REQUIRED, ["CIBIL: x"])], {}, "Home Loan")
+    assert na.localised(card, None) is card and na.localised(card, "en") is card and na.localised(None, "hi") is None
+
+
+def test_the_result_card_follows_the_questionnaire_language(monkeypatch):
+    monkeypatch.setattr(get_settings(), "knowledge_gaps", "on")
+    result = {"comparison": []}
+    routes._with_next_action({"role": "user"}, {"loan_type": "Gold Loan"}, result, "mr")
+    assert "हा नकार नाही" in result["next_action"]["why"]
+
+
+def test_new_chat_translates_the_card_only_with_multilingual_on():
+    from types import SimpleNamespace
+    from app.rag import chat
+    card = na.for_result({"loan_type": "Gold Loan"}, {"comparison": []})
+    assert chat._card(card, "hi", SimpleNamespace(notes={})) is card
+    assert "यह अस्वीकृति नहीं है" in chat._card(card, "hi", SimpleNamespace(notes={"on": True}))["why"]
+
+
 def test_chat_helper_is_silent_when_off(monkeypatch):
     from app.rag import chat
     monkeypatch.setattr(get_settings(), "knowledge_gaps", "off")

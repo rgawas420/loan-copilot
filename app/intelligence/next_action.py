@@ -172,6 +172,25 @@ def for_result(case: dict, result: dict) -> Optional[dict]:
     return build(best, case, lt, city)
 
 
+def localised(card: Optional[dict], lang: Optional[str]) -> Optional[dict]:
+    """The card's sentences in the partner's language (app/assets/language/strings.json through app/rag/localise.py):
+    why, the question, the other questions, the next step and each group's meaning; the detail names through the
+    questionnaire's labels. Lender names, codes, the prefill (read back in English) and the group labels (the page
+    translates those) never change. English, or a language the catalogue does not have, returns the card as is."""
+    from app.rag import localise
+    if not card or lang not in localise.LANGS:
+        return card
+    say = lambda t: localise.localise(t, lang) if t else t
+    out = dict(card)
+    out["why"], out["action"] = say(card.get("why")), say(card.get("action"))
+    out["others"] = [say(x) for x in card.get("others") or []]
+    out["knows"] = [localise.ui(x, lang) for x in card.get("knows") or []]
+    if card.get("question"):
+        out["question"] = {**card["question"], "question": say(card["question"].get("question"))}
+    out["unverified"] = [{**g, "meaning": say(g.get("meaning"))} for g in card.get("unverified") or []]
+    return out
+
+
 def _names(xs: List[str], n: int = 3) -> str:
     return ", ".join(xs[:n]) + (f" and {len(xs) - n} more" if len(xs) > n else "")
 

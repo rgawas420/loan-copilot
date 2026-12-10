@@ -208,10 +208,13 @@ def golden_case(g: dict, ref: str = "") -> str:
     notes = (f"From knowledge gap #{g['id']} ({kg.TYPE_LABELS.get(g['gap_type'], g['gap_type'])}"
              + (f", request {ref}" if ref else "") + f"): {', '.join(g['policy_fields']) or 'no fields named'}. "
              f"Expected status code {code}. Fill the changes that reproduce the case, then confirm.")
+    expect = f"status: {status}, lender: null, lender_status: {{{json.dumps(g['lender'])}: {status}}}"
+    if code:                                             # evals/run_evals.py checks the code itself
+        expect += f", lender_status_code: {{{json.dumps(g['lender'])}: {code}}}"
     lines = [f"  - id: {case_id}",
              f"    base: {base}" if base else "    # base: (no base for this loan type: write the case in full)",
              "    changes: {}",
-             f"    expect: {{status: {status}, lender: null, lender_status: {{{json.dumps(g['lender'])}: {status}}}}}",
+             f"    expect: {{{expect}}}",
              "    pending_review: true",
              f"    notes: {json.dumps(notes)}"]
     return "\n".join(lines) + "\n"

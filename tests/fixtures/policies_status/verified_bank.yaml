@@ -1,0 +1,25 @@
+# TEST DATA - fictitious lender for the knowledge-gap status cases (evals/golden_status_cases.yaml).
+# Not a sample: a current, verified policy, so its rules can match or reject. The test keeps
+# policy_last_verified inside POLICY_STALE_DAYS whatever the date the suite runs on.
+lender: Verified Bank
+programs:
+  - id: VB-HL-SAL
+    name: Home Loan - Salaried
+    loan_type: Home Loan
+    profiles: [Salaried]
+    age_min: 23
+    age_max: 60
+    min_cibil: 725
+    cibil_deviation_floor: 700        # 700-724 allowed as a deviation
+    min_monthly_income: 40000
+    min_job_years: 1
+    amount_min: 1000000
+    amount_max: 50000000
+    ltv_slabs: [[null, 0.80]]
+    foir: 0.60
+    roi: 8.75
+    tenure_years: 20
+    legal_allowed: [NA, Municipal]
+    no_settled: true
+    policy_last_verified: 2026-12-01
+    source: verified_bank.md

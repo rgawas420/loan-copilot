@@ -1,0 +1,136 @@
+# Golden cases for the knowledge-gap lender statuses (KNOWLEDGE_GAPS_PROMPT.md phase 10; audit decision 13).
+# Run by tests/test_golden_status_cases.py: rules engine, no LLM, against tests/fixtures/policies_status
+# (fictitious lenders, one per kind of policy coverage), never the sample policies of evals/golden_cases.yaml:
+#   Verified Bank   current, verified policy: its rules can match, need a deviation, need a detail or reject
+#   Outdated Bank   hand-written policy with no verification date: never current
+#   Conflict Bank   current, but approved facts disagree on its FOIR (approved_facts_conflicts.json)
+#   Sample Bank     sample rules: never a real policy
+#   Broken Bank     its policy file cannot be read
+#   Nobody Bank     no policy in the app at all
+# Same format as evals/golden_cases.yaml; lender_status_code {lender: code} checks the 8 codes of
+# app/intelligence/lender_status.py. status and lender (today's fields) are what the engine gives now, unchanged by
+# the codes (audit decision 2).
+
+bases:
+  hl: {loan_type: Home Loan, loan_amount: 40 lakh, age: "32", profile: Salaried, cibil: "760", overdue: "No",
+       settled: "No", existing_emi: "0", pin: "411001", hl_purpose: Resale, agreement_value: 60 lakh,
+       prop_pin: "411038", possession: Ready Possession, legal_cat: NA, net_salary: "85000", current_job_years: "3"}
+
+cases:
+  # acceptance 1: missing policy is never DOES_NOT_MATCH
+  - id: ks-01-missing-policy-is-not-a-rejection
+    base: hl
+    changes: {cibil: "640"}
+    notes: CIBIL 640 fails every lender's minimum; only the verified policy may reject. Sample and absent lenders stay not available.
+    expect:
+      status: Not Suitable
+      lender: null
+      lender_status_code: {Verified Bank: DOES_NOT_MATCH, Sample Bank: POLICY_NOT_AVAILABLE,
+                           Nobody Bank: POLICY_NOT_AVAILABLE, Outdated Bank: POLICY_OUTDATED}
+  # acceptance 2: a verified mandatory rule failure is DOES_NOT_MATCH
+  - id: ks-02-verified-failure-settled-account
+    base: hl
+    changes: {settled: "Yes"}
+    notes: Verified Bank's policy says no settled accounts (no_settled true). The old top-lender pick (unchanged,
+      audit decision 2) falls to Outdated Bank, whose row carries POLICY_OUTDATED.
+    expect:
+      status: Possible - Credit Check Required
+      lender: Outdated Bank
+      lender_status_code: {Verified Bank: DOES_NOT_MATCH}
+  - id: ks-03-verified-failure-age
+    base: hl
+    changes: {age: "63"}
+    notes: Verified Bank's age_max is 60.
+    expect:
+      status: Not Suitable
+      lender: null
+      lender_status_code: {Verified Bank: DOES_NOT_MATCH, Outdated Bank: POLICY_OUTDATED}
+  # a current policy that passes, and a deviation
+  - id: ks-04-verified-strong-match
+    base: hl
+    expect:
+      status: Strong Match
+      lender: Verified Bank
+      lender_status_code: {Verified Bank: STRONG_MATCH, Conflict Bank: POLICY_CONFLICT, Outdated Bank: POLICY_OUTDATED,
+                           Sample Bank: POLICY_NOT_AVAILABLE}
+  - id: ks-05-verified-deviation
+    base: hl
+    changes: {cibil: "710"}
+    notes: 700-724 is Verified Bank's deviation band.
+    expect:
+      status: Possible - Credit Check Required
+      lender: Verified Bank
+      lender_status_code: {Verified Bank: POSSIBLE_MATCH}
+  # acceptance 3 at the status level: a missing customer detail is not a deviation and not a rejection
+  - id: ks-06-missing-job-years-needs-information
+    base: hl
+    changes: {current_job_years: null}
+    notes: Verified Bank needs 1 year in the current job; not given is a detail to ask, not a deviation or a failure.
+      The old top-lender pick (unchanged) prefers Outdated Bank's "Strong Match", which is not current.
+    expect:
+      status: Strong Match
+      lender: Outdated Bank
+      lender_status_code: {Verified Bank: MORE_INFORMATION_REQUIRED, Outdated Bank: POLICY_OUTDATED}
+  - id: ks-07-missing-mandatory-detail-checks-no-lender
+    base: hl
+    changes: {cibil: null}
+    notes: Without the CIBIL score the questionnaire asks for it before checking any lender; no lender gets a code.
+    expect:
+      status: More Information Required
+      lender: null
+      missing_fields: [cibil]
+      lender_status_code: {Verified Bank: null, Nobody Bank: POLICY_NOT_AVAILABLE}
+  # acceptance 5: an outdated policy is not treated as current
+  - id: ks-08-outdated-policy-is-not-a-match
+    base: hl
+    expect:
+      status: Strong Match
+      lender: Verified Bank
+      lender_status_code: {Outdated Bank: POLICY_OUTDATED}
+  - id: ks-09-outdated-policy-failure-is-only-to-confirm
+    base: hl
+    changes: {cibil: "700"}
+    notes: 700 is below Outdated Bank's 725, but its policy is not current, so it is not a rejection.
+    expect:
+      status: Possible - Credit Check Required
+      lender: Verified Bank
+      lender_status_code: {Outdated Bank: POLICY_OUTDATED, Verified Bank: POSSIBLE_MATCH}
+  # acceptance 6: conflicting rules need verification, unless a rule not in conflict fails
+  - id: ks-10-conflict-needs-verification
+    base: hl
+    expect:
+      status: Strong Match
+      lender: Verified Bank
+      lender_status_code: {Conflict Bank: POLICY_CONFLICT}
+  - id: ks-11-conflict-with-a-verified-failure
+    base: hl
+    changes: {cibil: "640"}
+    expect:
+      status: Not Suitable
+      lender: null
+      lender_status_code: {Conflict Bank: DOES_NOT_MATCH}
+  # acceptance 4: a read failure is told apart from missing policy
+  - id: ks-12-read-failure-is-not-missing-policy
+    base: hl
+    expect:
+      status: Strong Match
+      lender: Verified Bank
+      lender_status_code: {Broken Bank: RETRIEVAL_FAILURE, Nobody Bank: POLICY_NOT_AVAILABLE}
+  # a sample lender is never a real policy, even when its sample rule fails
+  - id: ks-13-sample-rule-never-rejects
+    base: hl
+    changes: {cibil: "740"}
+    notes: 740 is below Sample Bank's sample minimum of 750.
+    expect:
+      status: Strong Match
+      lender: Verified Bank
+      lender_status_code: {Sample Bank: POLICY_NOT_AVAILABLE, Verified Bank: STRONG_MATCH}
+  # another loan type: no lender has rules for it
+  - id: ks-14-no-lender-has-the-loan-type
+    base: hl
+    changes: {loan_type: Gold Loan}
+    notes: No fixture lender lends against gold; the questionnaire still asks for the gold details first.
+    expect:
+      status: More Information Required
+      lender: null
+      lender_status_code: {Verified Bank: POLICY_NOT_AVAILABLE, Broken Bank: POLICY_NOT_AVAILABLE}

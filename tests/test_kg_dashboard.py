@@ -98,6 +98,9 @@ def test_conversions(on):
     assert parsed["pending_review"] is True and parsed["base"] == "hl_salaried"
     assert parsed["expect"]["lender_status"] == {lender: "Possible - Credit Check Required"}
     assert "POLICY_NOT_AVAILABLE" in parsed["notes"]
+    assert parsed["expect"]["lender_status_code"] == {lender: "POLICY_NOT_AVAILABLE"}
+    from evals.run_evals import OPTIONAL                     # a field the golden checker knows
+    assert set(parsed["expect"]) <= {"status", "lender", *OPTIONAL}
 
     d = a.get(f"/api/admin/kg/gaps/{g['id']}").json()
     assert [c["kind"] for c in d["conversions"]] == ["policy_task", "facts_csv", "retrieval_test", "golden_case"]

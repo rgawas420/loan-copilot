@@ -328,7 +328,7 @@ h1,h2,h3,h4{line-height:1.3}
 .kg-convert,.kg-gap-status{flex-wrap:wrap;margin-bottom:8px}
 .kg-gap-status input{flex:1 1 200px;min-width:0}
 .kg-diagnosis{margin:10px 0;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:10px}
-.kg-diagnosis ol{margin:6px 0;padding-left:18px}
+.kg-diagnosis ul{margin:6px 0;padding-left:0;list-style:none}
 .kg-diagnosis p{margin:0 0 6px}
 .kg-step.problem{color:var(--bad,#b91c1c)}
 .kg-step.unknown{opacity:.75}

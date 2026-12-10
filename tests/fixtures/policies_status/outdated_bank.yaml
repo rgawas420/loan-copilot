@@ -1,0 +1,21 @@
+# TEST DATA - fictitious lender for the knowledge-gap status cases (evals/golden_status_cases.yaml).
+# A hand-written policy with no verification date: never treated as current (POLICY_OUTDATED), and a rule it
+# fails is only "to confirm", never DOES_NOT_MATCH (KNOWLEDGE_GAPS_AUDIT.md decision 4).
+lender: Outdated Bank
+programs:
+  - id: OB-HL-SAL
+    name: Home Loan - Salaried
+    loan_type: Home Loan
+    profiles: [Salaried]
+    age_min: 23
+    age_max: 60
+    min_cibil: 725
+    min_monthly_income: 40000
+    amount_min: 1000000
+    amount_max: 50000000
+    ltv_slabs: [[null, 0.80]]
+    foir: 0.60
+    roi: 9.0
+    tenure_years: 20
+    legal_allowed: [NA, Municipal]
+    source: outdated_bank.md

@@ -16,6 +16,9 @@ given (see check()):
   checks                 {criterion: result} on the top program (the closest one when nothing fits)
   lender_checks          {lender: {criterion: result}} on that lender's program
   lender_status          {lender: status} of that lender's program
+  lender_status_code     {lender: code}: KNOWLEDGE_GAPS status code (app/intelligence/lender_status.py) of the lender's
+                         best program; a lender with no rules for the loan type: not available / read failure / conflict;
+                         None when it has rules but the run stopped before checking lenders
   reason_contains        phrases that must appear in the top program's check details or the result's message
   missing_fields         fields that must be listed as missing (More Information Required)
   max_loan               {value, tolerance}: the top program's indicative maximum loan, in rupees
@@ -29,7 +32,7 @@ from typing import List
 import yaml
 
 CASES_FILE = Path(__file__).with_name("golden_cases.yaml")
-OPTIONAL = ("program", "rules_decision", "checks", "lender_checks", "lender_status", "reason_contains",
+OPTIONAL = ("program", "rules_decision", "checks", "lender_checks", "lender_status", "lender_status_code", "reason_contains",
             "missing_fields", "max_loan", "eligibility_warning")
 
 
@@ -65,6 +68,20 @@ def _details(program) -> List[str]:
     return [c.get("detail", "") for c in (program or {}).get("checks") or [] if isinstance(c, dict)]
 
 
+def _status_code(result: dict, lender: str):
+    """The lender's status code: its best program in the comparison, else (no rules for the loan type) what the
+    app says of a lender without a program."""
+    from app.intelligence import lender_status
+    from app.rag.policies import programs_for
+    rows = [r for r in result.get("comparison") or [] if r.get("lender") == lender]
+    if rows:
+        return (lender_status.best(rows) or {}).get("status_code")
+    lt = result.get("loan_type") or ""
+    if any(lender_status._key(p.lender) == lender_status._key(lender) for p in programs_for(lt)):
+        return None                    # it has rules, but the run stopped before checking any lender
+    return lender_status.without_program(lender, lt)["status_code"]
+
+
 def check(result: dict, expect: dict) -> List[str]:
     """What does not match the expectation ([] when the case passes); each item names the field, the expected and
     the actual value."""
@@ -91,6 +108,10 @@ def check(result: dict, expect: dict) -> List[str]:
         got = (_program(result, lender) or {}).get("status")
         if got != want:
             bad.append(f"lender_status[{lender}]: expected {want!r}, got {got!r}")
+    for lender, want in (expect.get("lender_status_code") or {}).items():
+        got = _status_code(result, lender)
+        if got != want:
+            bad.append(f"lender_status_code[{lender}]: expected {want!r}, got {got!r}")
     text = " | ".join(_details(top) + [str(result.get("message") or "")] + list(result.get("concerns_or_deviations") or []))
     for phrase in expect.get("reason_contains") or []:
         if phrase.lower() not in text.lower():

@@ -1,0 +1,5 @@
+lender: Broken Bank
+programs:
+  - id: BB-HL
+    loan_type: Home Loan
+    min_cibil: [unclosed

@@ -94,7 +94,7 @@ function Detail({ id, meta, onChanged, onClose }) {
         <div><dt>Opened</dt><dd>{when(d.created)}{d.origin === "conflict" ? " (by the app: two approved values disagree)" : ""}</dd></div>
         <div><dt>Owner</dt><dd>{owner ? owner.name : "—"}</dd></div>
         <div><dt>RM asked</dt><dd>{[d.rm_name, d.rm_contact].filter(Boolean).join(" · ") || "—"}</dd></div>
-        <div><dt>Gaps it answers</dt><dd>{d.gaps.length ? d.gaps.map((g) => `#${g.id} ${g.gap_type.toLowerCase().replace(/_/g, " ")} (${g.hits} times, ${g.status})`).join("; ") : "—"}</dd></div>
+        <div><dt>Gaps it answers</dt><dd>{d.gaps.length ? d.gaps.map((g) => `#${g.id} ${g.gap_type.toLowerCase().replace(/_/g, " ")} (${g.hits} ${g.hits === 1 ? "time" : "times"}, ${g.status})`).join("; ") : "—"}</dd></div>
         {d.reason && <div><dt>Reason</dt><dd>{d.reason}</dd></div>}
         {d.published_at && <div><dt>Published</dt><dd>{when(d.published_at)} through {d.published_via_label}: {d.published_ref}</dd></div>}
       </dl>
@@ -262,9 +262,9 @@ function Diagnosis({ d }) {
     <div className="kg-diagnosis">
       <p><b>Why it is missing:</b> <span className={`tag ${DIAG_TONE[d.result] || ""}`}>{d.label}</span>
         <span className="small muted"> · {when(d.diagnosed_at)}</span></p>
-      <ol>{d.steps.map((s, i) => (
+      <ul>{d.steps.map((s, i) => (
         <li key={i} className={`kg-step ${s.status}`}><span aria-label={s.status}>{STEP_MARK[s.status]}</span> <b>{s.step}</b>: {s.detail}</li>
-      ))}</ol>
+      ))}</ul>
       <p className="small"><b>Next:</b> {d.next}</p>
     </div>
   );
@@ -401,7 +401,7 @@ function GapDetail({ id, conversions, onChanged, onClose, onRequest }) {
         <div><dt>Type</dt><dd>{d.type_label}</dd></div>
         <div><dt>Policy fields</dt><dd>{d.policy_fields.join(", ") || "—"}</dd></div>
         <div><dt>Why</dt><dd>{d.reason || "—"}</dd></div>
-        <div><dt>Met</dt><dd>{fmtN(d.hits)} times, {when(d.first_seen)} to {when(d.last_seen)}</dd></div>
+        <div><dt>Met</dt><dd>{fmtN(d.hits)} {d.hits === 1 ? "time" : "times"}, {when(d.first_seen)} to {when(d.last_seen)}</dd></div>
         {d.resolution_note && <div><dt>Resolution</dt><dd>{d.resolution_note}</dd></div>}
       </dl>
       {d.hits_recent.length > 0 && (

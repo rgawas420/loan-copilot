@@ -1178,6 +1178,12 @@ def _next_action(profile, loan_type: str) -> Optional[dict]:
         return None
 
 
+def _card(card: dict, lang: Optional[str], turn) -> dict:
+    """The next-action card in the answer's language, as the app's other own replies (MULTILINGUAL on)."""
+    from app.intelligence import next_action
+    return next_action.localised(card, lang) if turn.notes.get("on") else card
+
+
 def _with_undo(info: Optional[dict], memory) -> Optional[dict]:
     """An answer whose message changed the case gets an Undo chip (a misread what-if is one tap to take back)."""
     act = memory.undo_action() if memory is not None else None
@@ -1453,7 +1459,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "sources", post["sources"]
         yield "state", _with_undo(prep.state_info, memory)
         if prep.next_action:
-            yield "next_action", prep.next_action
+            yield "next_action", _card(prep.next_action, lang, turn)
         return
     places = _start_places(prep)                  # looked up while the answer is written
     yield "status", {"stage": "write", "text": "Preparing answer"}
@@ -1505,7 +1511,7 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         yield "confidence", conf
     yield "state", _with_undo(prep.state_info, memory)
     if prep.next_action:
-        yield "next_action", prep.next_action
+        yield "next_action", _card(prep.next_action, lang, turn)
     if places is not None:
         found = _finish_places(places)
         if found:

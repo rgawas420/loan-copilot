@@ -300,7 +300,7 @@ def missing_details(scores: Iterable[FitScore]) -> List[dict]:
     out = sorted(need.values(), key=lambda d: (-len(d["lenders"]), -d["points"], d["detail"]))
     for d in out:
         n = len(d["lenders"])
-        d["text"] = (f"{d['detail']}: needed by {n} lender{'s' if n != 1 else ''}' rules"
+        d["text"] = (f"{d['detail']}: needed by {n} " + ("lender's" if n == 1 else "lenders'") + " rules"
                      + (f"; up to {d['points']} more points" if d["points"] else ""))
     return out
 

@@ -1066,6 +1066,252 @@
    "mr": "महत्त्वाचे:",
    "mr-latn": "Mahatvache:",
    "status": "draft"
+  },
+  {
+   "en": "No lender can be recommended yet:",
+   "hi": "अभी कोई लेंडर सुझाया नहीं जा सकता:",
+   "mr": "अजून कोणताही लेंडर सुचवता येत नाही:",
+   "status": "draft"
+  },
+  {
+   "en": "{n} lender can only be checked once more details are known",
+   "hi": "{n} लेंडर की जाँच और विवरण मिलने पर ही हो सकती है",
+   "mr": "{n} लेंडरची तपासणी अधिक तपशील मिळाल्यावरच होऊ शकते",
+   "status": "draft"
+  },
+  {
+   "en": "{n} lenders can only be checked once more details are known",
+   "hi": "{n} लेंडर्स की जाँच और विवरण मिलने पर ही हो सकती है",
+   "mr": "{n} लेंडर्सची तपासणी अधिक तपशील मिळाल्यावरच होऊ शकते",
+   "status": "draft"
+  },
+  {
+   "en": "{n} does not meet a condition in a verified policy",
+   "hi": "{n} सत्यापित पॉलिसी की एक शर्त पूरी नहीं करता",
+   "mr": "{n} सत्यापित पॉलिसीतील एक अट पूर्ण करत नाही",
+   "status": "draft"
+  },
+  {
+   "en": "{n} do not meet a condition in a verified policy",
+   "hi": "{n} सत्यापित पॉलिसी की एक शर्त पूरी नहीं करते",
+   "mr": "{n} सत्यापित पॉलिसीतील एक अट पूर्ण करत नाहीत",
+   "status": "draft"
+  },
+  {
+   "en": "{n} has no verified, current {lt} policy in the app, so nothing is concluded about them (this is not a rejection)",
+   "hi": "{n} की कोई सत्यापित, मौजूदा {lt} पॉलिसी ऐप में नहीं है, इसलिए उसके बारे में कोई निष्कर्ष नहीं निकाला गया (यह अस्वीकृति नहीं है)",
+   "mr": "{n} ची कोणतीही सत्यापित, सध्याची {lt} पॉलिसी ॲपमध्ये नाही, म्हणून त्याबद्दल कोणताही निष्कर्ष काढलेला नाही (हा नकार नाही)",
+   "status": "draft"
+  },
+  {
+   "en": "{n} have no verified, current {lt} policy in the app, so nothing is concluded about them (this is not a rejection)",
+   "hi": "{n} की कोई सत्यापित, मौजूदा {lt} पॉलिसी ऐप में नहीं है, इसलिए उनके बारे में कोई निष्कर्ष नहीं निकाला गया (यह अस्वीकृति नहीं है)",
+   "mr": "{n} ची कोणतीही सत्यापित, सध्याची {lt} पॉलिसी ॲपमध्ये नाही, म्हणून त्यांच्याबद्दल कोणताही निष्कर्ष काढलेला नाही (हा नकार नाही)",
+   "status": "draft"
+  },
+  {
+   "en": "No lender has a verified, current {lt} policy in the app yet, so no lender can be checked against this case. This is not a rejection.",
+   "hi": "ऐप में अभी किसी लेंडर की सत्यापित, मौजूदा {lt} पॉलिसी नहीं है, इसलिए इस केस पर किसी लेंडर की जाँच नहीं हो सकती। यह अस्वीकृति नहीं है।",
+   "mr": "ॲपमध्ये अजून कोणत्याही लेंडरची सत्यापित, सध्याची {lt} पॉलिसी नाही, म्हणून या केसवर कोणत्याही लेंडरची तपासणी होऊ शकत नाही. हा नकार नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "Confirm the {lt} criteria with the RM of the lender you plan to approach; the case is kept, so it can be checked again when the policy is added.",
+   "hi": "जिस लेंडर के पास जाना है, उसके RM से {lt} की शर्तें पक्की करें; केस सेव है, इसलिए पॉलिसी जुड़ने पर इसे फिर से जाँचा जा सकता है।",
+   "mr": "ज्या लेंडरकडे जायचे आहे त्याच्या RM कडून {lt} च्या अटी निश्चित करा; केस जतन आहे, त्यामुळे पॉलिसी जोडल्यावर ती पुन्हा तपासता येईल.",
+   "status": "draft"
+  },
+  {
+   "en": "Answer the question above: the lenders are checked again on the same case, nothing needs re-entering.",
+   "hi": "ऊपर के सवाल का जवाब दें: उसी केस पर लेंडर्स की फिर से जाँच होगी, कुछ भी दोबारा भरना नहीं है।",
+   "mr": "वरच्या प्रश्नाचे उत्तर द्या: त्याच केसवर लेंडर्सची पुन्हा तपासणी होईल, काहीही पुन्हा भरावे लागणार नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "Review the conditions not met (a lower amount, a co-applicant or a different lender may fit).",
+   "hi": "पूरी न हुई शर्तें देखें (कम राशि, सह-आवेदक या कोई दूसरा लेंडर सही हो सकता है)।",
+   "mr": "पूर्ण न झालेल्या अटी पाहा (कमी रक्कम, सह-अर्जदार किंवा दुसरा लेंडर योग्य ठरू शकतो).",
+   "status": "draft"
+  },
+  {
+   "en": "Confirm {names}'s {lt} criteria with their RM in {city} before login; the app does not guess them.",
+   "hi": "लॉगिन से पहले {city} में {names} के RM से {lt} की शर्तें पक्की करें; ऐप उनका अंदाज़ा नहीं लगाता।",
+   "mr": "लॉगिनपूर्वी {city} मधील {names} च्या RM कडून {lt} च्या अटी निश्चित करा; ॲप त्यांचा अंदाज लावत नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "Confirm {names}'s {lt} criteria with their RM before login; the app does not guess them.",
+   "hi": "लॉगिन से पहले {names} के RM से {lt} की शर्तें पक्की करें; ऐप उनका अंदाज़ा नहीं लगाता।",
+   "mr": "लॉगिनपूर्वी {names} च्या RM कडून {lt} च्या अटी निश्चित करा; ॲप त्यांचा अंदाज लावत नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "Every condition in this lender's current verified policy is met. Not a sanction.",
+   "hi": "इस लेंडर की मौजूदा सत्यापित पॉलिसी की हर शर्त पूरी होती है। यह मंज़ूरी नहीं है।",
+   "mr": "या लेंडरच्या सध्याच्या सत्यापित पॉलिसीतील प्रत्येक अट पूर्ण होते. ही मंजुरी नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "No condition fails, but one needs the lender's approval as a deviation.",
+   "hi": "कोई शर्त फेल नहीं होती, पर एक के लिए डेविएशन के रूप में लेंडर की मंज़ूरी चाहिए।",
+   "mr": "कोणतीही अट अपयशी ठरत नाही, पण एकासाठी डेविएशन म्हणून लेंडरची मंजुरी लागते.",
+   "status": "draft"
+  },
+  {
+   "en": "No condition fails so far, but a customer detail (or a lender condition the policy does not state) is needed to check the rest.",
+   "hi": "अब तक कोई शर्त फेल नहीं हुई, पर बाकी जाँचने के लिए ग्राहक का एक विवरण (या लेंडर की वह शर्त जो पॉलिसी में नहीं लिखी) चाहिए।",
+   "mr": "आतापर्यंत कोणतीही अट अपयशी ठरलेली नाही, पण उरलेली तपासणी करण्यासाठी ग्राहकाचा एक तपशील (किंवा पॉलिसीत न लिहिलेली लेंडरची अट) लागेल.",
+   "status": "draft"
+  },
+  {
+   "en": "The app has no verified policy for this lender and loan type, so nothing is concluded: this is not a rejection.",
+   "hi": "ऐप में इस लेंडर और लोन प्रकार की कोई सत्यापित पॉलिसी नहीं है, इसलिए कोई निष्कर्ष नहीं निकाला गया: यह अस्वीकृति नहीं है।",
+   "mr": "ॲपमध्ये या लेंडर आणि लोन प्रकारासाठी कोणतीही सत्यापित पॉलिसी नाही, म्हणून कोणताही निष्कर्ष काढलेला नाही: हा नकार नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "This lender's policy is in the app but could not be read, so nothing is concluded.",
+   "hi": "इस लेंडर की पॉलिसी ऐप में है पर पढ़ी नहीं जा सकी, इसलिए कोई निष्कर्ष नहीं निकाला गया।",
+   "mr": "या लेंडरची पॉलिसी ॲपमध्ये आहे पण वाचता आली नाही, म्हणून कोणताही निष्कर्ष काढलेला नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "This lender's policy has not been verified recently, so it is not treated as current: confirm it with the RM.",
+   "hi": "इस लेंडर की पॉलिसी हाल में सत्यापित नहीं हुई, इसलिए उसे मौजूदा नहीं माना गया: RM से पक्का करें।",
+   "mr": "या लेंडरची पॉलिसी अलीकडे सत्यापित झालेली नाही, म्हणून ती सध्याची मानली जात नाही: RM कडून निश्चित करा.",
+   "status": "draft"
+  },
+  {
+   "en": "Two verified values in this lender's policy disagree, so it needs verification before a conclusion.",
+   "hi": "इस लेंडर की पॉलिसी के दो सत्यापित आँकड़े आपस में मेल नहीं खाते, इसलिए निष्कर्ष से पहले सत्यापन ज़रूरी है।",
+   "mr": "या लेंडरच्या पॉलिसीतील दोन सत्यापित आकडे जुळत नाहीत, म्हणून निष्कर्षापूर्वी सत्यापन आवश्यक आहे.",
+   "status": "draft"
+  },
+  {
+   "en": "A condition in this lender's current verified policy is not met.",
+   "hi": "इस लेंडर की मौजूदा सत्यापित पॉलिसी की एक शर्त पूरी नहीं होती।",
+   "mr": "या लेंडरच्या सध्याच्या सत्यापित पॉलिसीतील एक अट पूर्ण होत नाही.",
+   "status": "draft"
+  },
+  {
+   "en": "What is the customer's monthly net income, and how much do they pay in existing EMIs each month?",
+   "hi": "ग्राहक की मासिक नेट आय कितनी है, और वे हर महीने मौजूदा EMI में कितना चुकाते हैं?",
+   "mr": "ग्राहकाचे मासिक निव्वळ उत्पन्न किती आहे, आणि ते दर महिन्याला चालू EMI मध्ये किती भरतात?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the customer's monthly net salary or income?",
+   "hi": "ग्राहक की मासिक नेट सैलरी या आय कितनी है?",
+   "mr": "ग्राहकाचा मासिक निव्वळ पगार किंवा उत्पन्न किती आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the customer's CIBIL score?",
+   "hi": "ग्राहक का CIBIL स्कोर कितना है?",
+   "mr": "ग्राहकाचा CIBIL स्कोर किती आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "How old is the customer?",
+   "hi": "ग्राहक की उम्र कितनी है?",
+   "mr": "ग्राहकाचे वय किती आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "How old is the customer, and what loan tenure do they want?",
+   "hi": "ग्राहक की उम्र कितनी है, और उन्हें कितनी अवधि का लोन चाहिए?",
+   "mr": "ग्राहकाचे वय किती आहे, आणि त्यांना किती कालावधीचे लोन हवे आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "How long has the customer been in their current job?",
+   "hi": "ग्राहक अपनी मौजूदा नौकरी में कितने समय से है?",
+   "mr": "ग्राहक सध्याच्या नोकरीत किती काळापासून आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the employer category (for example Government, MNC, listed company, private limited)?",
+   "hi": "नियोक्ता की कैटेगरी क्या है (जैसे सरकारी, MNC, लिस्टेड कंपनी, प्राइवेट लिमिटेड)?",
+   "mr": "नियोक्त्याची कॅटेगरी कोणती आहे (उदा. सरकारी, MNC, लिस्टेड कंपनी, प्रायव्हेट लिमिटेड)?",
+   "status": "draft"
+  },
+  {
+   "en": "Which company does the customer work for?",
+   "hi": "ग्राहक किस कंपनी में काम करते हैं?",
+   "mr": "ग्राहक कोणत्या कंपनीत काम करतात?",
+   "status": "draft"
+  },
+  {
+   "en": "How is the salary paid: bank transfer, cheque or cash?",
+   "hi": "सैलरी कैसे मिलती है: बैंक ट्रांसफ़र, चेक या कैश?",
+   "mr": "पगार कसा मिळतो: बँक ट्रान्सफर, चेक की रोख?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the property's market or agreement value?",
+   "hi": "प्रॉपर्टी का बाज़ार मूल्य या एग्रीमेंट मूल्य कितना है?",
+   "mr": "प्रॉपर्टीचे बाजारमूल्य किंवा करारमूल्य किती आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "How much loan does the customer need?",
+   "hi": "ग्राहक को कितना लोन चाहिए?",
+   "mr": "ग्राहकाला किती लोन हवे आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "What loan tenure does the customer want?",
+   "hi": "ग्राहक को कितनी अवधि का लोन चाहिए?",
+   "mr": "ग्राहकाला किती कालावधीचे लोन हवे आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the business's annual turnover?",
+   "hi": "बिज़नेस का सालाना टर्नओवर कितना है?",
+   "mr": "व्यवसायाची वार्षिक उलाढाल किती आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the property's legal category (for example NA, Gram Panchayat, Municipal)?",
+   "hi": "प्रॉपर्टी की कानूनी कैटेगरी क्या है (जैसे NA, ग्राम पंचायत, नगरपालिका)?",
+   "mr": "प्रॉपर्टीची कायदेशीर कॅटेगरी कोणती आहे (उदा. NA, ग्रामपंचायत, नगरपालिका)?",
+   "status": "draft"
+  },
+  {
+   "en": "What is the property's PIN code?",
+   "hi": "प्रॉपर्टी का पिन कोड क्या है?",
+   "mr": "प्रॉपर्टीचा पिन कोड काय आहे?",
+   "status": "draft"
+  },
+  {
+   "en": "How much does the customer pay on credit cards each month?",
+   "hi": "ग्राहक हर महीने क्रेडिट कार्ड पर कितना चुकाते हैं?",
+   "mr": "ग्राहक दर महिन्याला क्रेडिट कार्डवर किती भरतात?",
+   "status": "draft"
+  },
+  {
+   "en": "How many credit enquiries has the customer had in the last 3 months?",
+   "hi": "पिछले 3 महीनों में ग्राहक की कितनी क्रेडिट इन्क्वायरी हुई हैं?",
+   "mr": "गेल्या 3 महिन्यांत ग्राहकाच्या किती क्रेडिट इन्क्वायरी झाल्या आहेत?",
+   "status": "draft"
+  },
+  {
+   "en": "How many unsecured loans (personal or app loans) are running?",
+   "hi": "कितने अनसिक्योर्ड लोन (पर्सनल या ऐप लोन) चल रहे हैं?",
+   "mr": "किती अनसिक्युअर्ड लोन (पर्सनल किंवा ॲप लोन) चालू आहेत?",
+   "status": "draft"
+  },
+  {
+   "en": "Does the customer have ownership proof of a house (own or family)?",
+   "hi": "क्या ग्राहक के पास घर (अपना या परिवार का) का मालिकाना सबूत है?",
+   "mr": "ग्राहकाकडे घराचा (स्वतःचा किंवा कुटुंबाचा) मालकी पुरावा आहे का?",
+   "status": "draft"
+  },
+  {
+   "en": "Please share: {c}.",
+   "hi": "कृपया बताएँ: {c}।",
+   "mr": "कृपया सांगा: {c}.",
+   "status": "draft"
   }
  ]
 }

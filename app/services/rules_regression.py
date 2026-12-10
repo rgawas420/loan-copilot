@@ -1,7 +1,8 @@
 """The rules regression suite after a policy change (KNOWLEDGE_GAPS_AUDIT.md decision 7; acceptance 8).
 
 When admin-approved policy facts change the lender rules, or a verification request is published, the rules golden
-cases (tests/test_golden_cases.py) and their coverage check (tests/test_golden_coverage.py) run in the background:
+cases (tests/test_golden_cases.py), their coverage check (tests/test_golden_coverage.py) and the lender status cases
+(tests/test_golden_status_cases.py) run in the background:
 the rules engine only, no model call, no cost. A new rule that breaks a realistic case shows up on the Knowledge
 gaps screen (latest()) instead of in a partner's answer. The user gave a standing permission for this one suite;
 every other golden run (they call the model) still needs asking.
@@ -20,7 +21,7 @@ from app.services.db import iso, now, read, transaction
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
-SUITE = ["tests/test_golden_cases.py", "tests/test_golden_coverage.py"]
+SUITE = ["tests/test_golden_cases.py", "tests/test_golden_coverage.py", "tests/test_golden_status_cases.py"]
 TIMEOUT = 900
 
 SCHEMA = """

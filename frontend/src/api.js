@@ -881,7 +881,7 @@ export async function streamDocChat(sid, question, { onStatus, onToken, onReplac
 // Recommendation agent: calls onStep(line) for each agent step and resolves with the final result.
 export async function streamRecommend(caseData, caseId, onStep, signal, onUsage) {
   let result = null;
-  await readEvents("/api/recommend/stream", { case: caseData, case_id: caseId }, (kind, data) => {
+  await readEvents("/api/recommend/stream", { case: caseData, case_id: caseId, language: screenLanguage() }, (kind, data) => {
     if (kind === "step") onStep(data);
     else if (kind === "usage") onUsage?.(data);
     else if (kind === "result") result = data;

@@ -283,7 +283,7 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
     _with_rms(result, case)
     _audit(body.case_id, case, result, user)
     _note_result_gaps(user, case, result)
-    _with_next_action(user, case, result)
+    _with_next_action(user, case, result, _ui_language(user, body.language))
     return source_policy.result_for(user, result)
 
 
@@ -311,7 +311,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
                 if kind == "result":
                     _with_rms(payload, case)
                     _audit(body.case_id, case, payload, user)
-                    _with_next_action(user, case, payload)
+                    _with_next_action(user, case, payload, _ui_language(user, body.language))
                     status, result = "completed", payload
                     yield _sse("usage", _usage_event(res, usage.settle(res, status)))
                 if kind == "result":
@@ -335,7 +335,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
                              headers={"Cache-Control": "no-cache"})
 
 
-def _with_next_action(user, case: dict, result) -> None:
+def _with_next_action(user, case: dict, result, lang: Optional[str] = None) -> None:
     """KNOWLEDGE_GAPS: the next-action card on a questionnaire result, for accounts allowed to see it. Never breaks
     the result."""
     from app.intelligence import lender_status, next_action
@@ -344,7 +344,7 @@ def _with_next_action(user, case: dict, result) -> None:
     try:
         card = next_action.for_result(case, result)
         if card:
-            result["next_action"] = card
+            result["next_action"] = next_action.localised(card, lang)     # the questionnaire's language
     except Exception:
         log.exception("Next action failed for the recommendation; the result goes without it")
 
