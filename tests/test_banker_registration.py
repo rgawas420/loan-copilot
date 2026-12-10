@@ -30,6 +30,8 @@ def on(monkeypatch):
                  ("app_env", "development"), ("notify_sms_provider", "mock"), ("notify_email_provider", "mock"),
                  ("auth_rate_limit_per_min", 10000), ("rate_limit_per_min", 10000), ("google_client_id", "")):
         monkeypatch.setattr(s, k, v)
+    from app.services import verification
+    monkeypatch.setattr(verification, "IP_SENDS_PER_HOUR", 10_000)     # every test request comes from one address
     notify.clear_outbox()
     accounts.register(_email("first"), "First", "correct-horse", "partner")   # the first-account admin rule aside
     return s

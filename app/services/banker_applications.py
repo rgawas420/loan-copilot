@@ -23,6 +23,7 @@ Tables ba_applications, ba_events (main database).
 import json
 import re
 import secrets
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from typing import List, Optional
@@ -93,7 +94,9 @@ class ApplicationError(Exception):
 
 
 # Added in stage 3: the sign-in chosen on screen 2 (decision 2), kept only until the account is made at submit.
-_COLUMNS = {"pw_hash": "TEXT", "google_sub": "TEXT", "google_email": "TEXT"}
+_COLUMNS = {"pw_hash": "TEXT", "google_sub": "TEXT", "google_email": "TEXT",
+            # stage 4: the policy staged into the Knowledge Base by an admin after approval (never automatic)
+            "kb_pending_id": "TEXT", "kb_added_at": "TEXT", "kb_added_by": "TEXT"}
 
 
 def init_db():
@@ -164,7 +167,9 @@ def view(r, as_admin: bool = False) -> dict:
     d["editable"] = r["status"] in EDITABLE and not r["purged_at"]
     d["missing"] = missing(r)
     if as_admin:
-        d.update(user_id=r["user_id"], reviewer_id=r["reviewer_id"], authorised_at=r["authorised_at"])
+        d.update(user_id=r["user_id"], reviewer_id=r["reviewer_id"], authorised_at=r["authorised_at"],
+                 file_mime=r["file_mime"], file_sha256=r["file_sha256"], kb_added_at=r["kb_added_at"],
+                 kb_added_by=r["kb_added_by"], kb_pending_id=r["kb_pending_id"])
     return d
 
 
@@ -174,7 +179,16 @@ def masked(r) -> dict:
             "full_name": r["full_name"], "mobile": mask_mobile(r["mobile"]), "personal_email": mask_email(r["personal_email"]),
             "lender": r["lender"] or r["lender_other"], "designation": r["designation"] or r["designation_other"],
             "city": r["city"], "state": r["state"], "products": json.loads(r["products"] or "[]"),
-            "submitted_at": r["submitted_at"], "reviewed_at": r["reviewed_at"]}
+            "submitted_at": r["submitted_at"], "reviewed_at": r["reviewed_at"],
+            "days_waiting": _days_since(r["submitted_at"]) if r["status"] == "pending" else None}
+
+
+def _days_since(ts: Optional[str]) -> Optional[int]:
+    from app.services.db import parse
+    try:
+        return max(0, (now() - parse(ts)).days) if ts else None
+    except (TypeError, ValueError):
+        return None
 
 
 def new_draft(google: Optional[dict] = None) -> tuple:
@@ -615,6 +629,10 @@ def submit(app_id: str, authorised: bool, ip: Optional[str] = None, user: Option
     v = set_status(app_id, "pending", user or created, applicant=True)
     who = r["user_id"] or created["id"]
     accounts.log(who, "banker_application_submitted", f"application={app_id}" + (", again" if r["user_id"] else ""))
+    from app.services import admin_push                    # as Help & Support does; never waits, never raises
+    lender = r["lender_other"] if r["lender"] == "Other" else r["lender"]
+    admin_push.notify("Banking Partner application" + (" resubmitted" if r["user_id"] else ""),
+                      " · ".join(x for x in (lender, r["city"]) if x), "/#/admin/bankers", f"ba-{app_id}")
     return v, created
 
 
@@ -652,6 +670,138 @@ def set_status(app_id: str, to: str, actor: Optional[dict], note: str = "", appl
     if r["user_id"] and to != "draft":
         accounts.set_review_status(r["user_id"], to)
     return view(r, as_admin=not applicant)
+
+
+# ------------------------------------------------------------------ admin review (stage 4)
+def masked_view(r) -> dict:
+    """The full application with the contacts masked: what a Support Manager sees (decision 7: view only)."""
+    d = view(r, as_admin=True)
+    d.update(mobile=mask_mobile(r["mobile"]), personal_email=mask_email(r["personal_email"]),
+             work_email=mask_email(r["work_email"]), file_sha256=None)
+    return d
+
+
+def duplicates(app_id: str) -> List[dict]:
+    """Decision 5: what the admin should know before deciding. The same mobile or personal email on another
+    application or account, or the same bank + branch + name as another Banking Partner. Never a reason by itself."""
+    from app.services import accounts
+    with read() as c:
+        r = _row(c, app_id)
+        out = []
+        if r["mobile"]:
+            for o in c.execute("SELECT id, status FROM ba_applications WHERE mobile=? AND id<>? AND status<>'draft' "
+                               "AND purged_at IS NULL", (r["mobile"], app_id)).fetchall():
+                out.append({"kind": "mobile", "application_id": o["id"], "status": o["status"],
+                            "text": f"Same mobile as another application ({STATUSES[o['status']].lower()})."})
+        if r["personal_email"]:
+            for o in c.execute("SELECT id, status FROM ba_applications WHERE lower(personal_email)=? AND id<>? AND "
+                               "status<>'draft' AND purged_at IS NULL", (r["personal_email"].lower(), app_id)).fetchall():
+                out.append({"kind": "email", "application_id": o["id"], "status": o["status"],
+                            "text": f"Same personal email as another application ({STATUSES[o['status']].lower()})."})
+        if r["full_name"] and r["branch"] and (r["lender"] or r["lender_other"]):
+            for o in c.execute("SELECT id, status FROM ba_applications WHERE lower(full_name)=? AND lower(branch)=? AND "
+                               "lower(COALESCE(lender_other, lender))=? AND id<>? AND status<>'draft' AND purged_at IS NULL",
+                               (r["full_name"].lower(), r["branch"].lower(),
+                                (r["lender_other"] or r["lender"]).lower(), app_id)).fetchall():
+                out.append({"kind": "person", "application_id": o["id"], "status": o["status"],
+                            "text": f"Same name, bank and branch as another application "
+                                    f"({STATUSES[o['status']].lower()})."})
+    if r["personal_email"]:
+        with closing(accounts._conn()) as c:
+            u = c.execute("SELECT id, account_type FROM users WHERE email=? AND id<>?",
+                          (r["personal_email"].lower(), r["user_id"] or -1)).fetchone()
+        if u:
+            out.append({"kind": "account", "user_id": u["id"], "status": u["account_type"],
+                        "text": "This personal email already has another account."})
+    return out
+
+
+def work_email_check(r) -> dict:
+    """Decision 5: the official work email's domain against the bank's official domains (the institution registry).
+    Shown to the admin as a hint; a match is never an approval and no email is ever sent to it."""
+    email = (r["work_email"] or "").lower()
+    if "@" not in email:
+        return {"given": False}
+    domain = email.rsplit("@", 1)[1]
+    lender = r["lender"] if r["lender"] and r["lender"] != "Other" else None
+    if not lender:
+        return {"given": True, "domain": domain, "known": [], "matches": None}
+    try:
+        from app.rag import sources
+        known = sorted(sources.lender_domains().get(lender, []))
+    except Exception:
+        known = []
+    if not known:
+        return {"given": True, "domain": domain, "known": [], "matches": None}
+    ok = any(domain == d or domain.endswith("." + d) for d in known)
+    return {"given": True, "domain": domain, "known": known, "matches": ok}
+
+
+DECISION_TEMPLATES = {"approved": "banker_approved", "changes_requested": "banker_changes",
+                      "rejected": "banker_rejected"}
+
+
+def _tell(r, to: str, note: str) -> dict:
+    """Email and SMS the banker about a decision. A failure is reported to the admin, never undoes the decision."""
+    from app.services import notify
+    base = (get_settings().public_base_url or "").strip().rstrip("/")
+    values = {"name": r["full_name"] or "", "reason": note or "",
+              "link": f"\n\nSign in: {base}/" if base else ""}
+    out = {}
+    for channel, target, send in (("email", r["personal_email"], notify.send_email),
+                                  ("sms", r["mobile"], notify.send_sms)):
+        if not target:
+            out[channel] = "no contact"
+            continue
+        try:
+            send(target, DECISION_TEMPLATES[to], values)
+            out[channel] = "sent"
+        except notify.NotifyError as e:
+            out[channel] = str(e)
+    return out
+
+
+def decide(app_id: str, to: str, admin: dict, note: str = "") -> dict:
+    """An admin's decision: approve, reject (reason required) or ask for changes (message required). The account
+    follows (users.review_status), the banker is told by email and SMS, and the activity log keeps who, when and
+    why. Returns {"application", "notified"}."""
+    from app.services import accounts
+    if to not in DECISION_TEMPLATES:
+        raise ApplicationError("Choose approve, reject or ask for changes.", 422, "bad_decision")
+    v = set_status(app_id, to, admin, note)
+    with read() as c:
+        r = _row(c, app_id)
+    accounts.log(admin["id"], f"banker_application_{to}", f"application={app_id}"
+                 + (f", lender={r['lender'] if r['lender'] != 'Other' else r['lender_other']}" if r["lender"] else ""))
+    told = _tell(r, to, (note or "").strip())
+    return {"application": v, "notified": told}
+
+
+def add_to_kb(app_id: str, admin: dict, folder: str = "") -> dict:
+    """Decision 14: after approving, the admin may add the banker's policy to the Knowledge Base. It goes through the
+    normal admin upload (staged, checked, matched to an existing document or added new) in the admin's name, and
+    the Knowledge Base's own approval applies. Nothing is added at submission or without this action."""
+    from app.services import accounts, kb_admin, kb_staging
+    with read() as c:
+        r = _row(c, app_id)
+    if r["status"] != "approved":
+        raise ApplicationError("Approve the application first.", 409, "not_approved")
+    f = file_path(app_id)
+    if not f:
+        raise ApplicationError("This application has no policy file.", 404, "no_file")
+    lender = r["lender_other"] if r["lender"] == "Other" else r["lender"]
+    folder = (folder or "").strip() or f"Banking Partner Policies/{lender}"
+    try:
+        staged = kb_staging.stage(f[1], f[0].read_bytes(), folder, by=admin["email"])
+    except kb_staging.StagingError as e:
+        raise ApplicationError(str(e), e.code if isinstance(e.code, int) else 422, "kb_refused")
+    kb_admin.enqueue("stage", [staged["id"]], by=admin["email"])
+    t = iso(now())
+    with transaction() as c:
+        c.execute("UPDATE ba_applications SET kb_pending_id=?, kb_added_at=?, kb_added_by=?, updated=? WHERE id=?",
+                  (staged["id"], t, admin["email"], t, app_id))
+    accounts.log(admin["id"], "banker_policy_to_kb", f"application={app_id}, folder={folder}"[:300])
+    return {"staged": staged, "folder": folder}
 
 
 # ------------------------------------------------------------------ retention

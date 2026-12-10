@@ -95,6 +95,13 @@ export const api = {
   bankerRemoveFile: () => request("/api/banker/file", { method: "DELETE" }),
   bankerFileUrl: "/api/banker/file",
   bankerSubmit: (authorised) => request("/api/banker/submit", { body: { authorised } }),
+  // Admin > Banking Partners (stage 4): Support Managers may look, only admins decide
+  adminBankers: (status = "pending") => request(`/api/admin/bankers?status=${encodeURIComponent(status)}`),
+  adminBanker: (id) => request(`/api/admin/bankers/${encodeURIComponent(id)}`),
+  adminBankerFileUrl: (id) => `/api/admin/bankers/${encodeURIComponent(id)}/file`,
+  adminBankerDecide: (id, status, note = "") =>
+    request(`/api/admin/bankers/${encodeURIComponent(id)}/decision`, { body: { status, note } }),
+  adminBankerToKb: (id, folder = "") => request(`/api/admin/bankers/${encodeURIComponent(id)}/kb`, { body: { folder } }),
   login: (email, password) => request("/api/auth/login", { body: { email, password } }),
   // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out)
   googleLogin: (credential, accountType) =>

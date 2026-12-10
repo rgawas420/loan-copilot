@@ -60,8 +60,9 @@ def admin_user(user=Depends(current_user)):
 
 
 def support_staff(user=Depends(current_user)):
-    """Help & Support only: admins and Support Managers. Use it on /api/admin/support routes and nowhere else; a
-    signed-in person only, never ADMIN_API_KEY."""
+    """Help & Support only: admins and Support Managers. Use it on /api/admin/support routes, the answer feedback
+    queue and the Banking Partners queue (view only), and nowhere else (tests/test_support_manager.py lists them);
+    a signed-in person only, never ADMIN_API_KEY."""
     if user["role"] not in STAFF_ROLES:
         raise HTTPException(403, "Support staff only.")
     return user

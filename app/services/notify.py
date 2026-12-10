@@ -40,6 +40,32 @@ TEMPLATES: Dict[str, dict] = {
                       "it with anyone, including 9paisa staff.\n\nIf you did not ask for this code, ignore this "
                       "email.\n\n9paisa Loan Copilot",
     },
+    # Banking Partner decisions (BANKING_PARTNER_PROMPT.md stage 4). The SMS never carries the admin's words (DLT
+    # needs fixed text); the email does. Values: {name}, {reason}, {link} (the sign-in line, or empty).
+    "banker_approved": {
+        "version": 1,
+        "sms": "Your 9paisa Banking Partner account is approved. Sign in with your personal email. - 9paisa",
+        "email_subject": "Your 9paisa Banking Partner account is approved",
+        "email_body": "Dear {name},\n\nYour Banking Partner application has been approved. You can now sign in with "
+                      "your personal email.{link}\n\n9paisa Loan Copilot",
+    },
+    "banker_changes": {
+        "version": 1,
+        "sms": "The 9paisa team has asked for changes to your Banking Partner application. Sign in to see them. "
+               "- 9paisa",
+        "email_subject": "Changes needed in your 9paisa Banking Partner application",
+        "email_body": "Dear {name},\n\nThe 9paisa team checked your Banking Partner application and needs a few "
+                      "changes:\n\n{reason}\n\nSign in, edit your application and submit it again.{link}\n\n"
+                      "9paisa Loan Copilot",
+    },
+    "banker_rejected": {
+        "version": 1,
+        "sms": "Your 9paisa Banking Partner application was not approved. Sign in to see the reason. - 9paisa",
+        "email_subject": "Your 9paisa Banking Partner application",
+        "email_body": "Dear {name},\n\nYour Banking Partner application was not approved.\n\nReason: {reason}\n\n"
+                      "If you think this is a mistake, reply through Help & Support or contact the 9paisa team."
+                      "{link}\n\n9paisa Loan Copilot",
+    },
 }
 
 _outbox: List[dict] = []
@@ -62,7 +88,13 @@ def _render(template: str, part: str, values: dict) -> str:
     t = TEMPLATES.get(template)
     if not t or part not in t:
         raise NotifyError(f"Unknown message template: {template}.")
-    return t[part].format(**values)
+    return t[part].format_map(_Blank(values))
+
+
+class _Blank(dict):
+    """A template value not given is left empty (the SMS texts use fewer values than the emails)."""
+    def __missing__(self, key):
+        return ""
 
 
 def providers() -> dict:

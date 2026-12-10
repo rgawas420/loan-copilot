@@ -247,6 +247,7 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""                              # secret
     smtp_from: str = ""                                  # "9paisa <no-reply@9paisa.com>": the domain needs SPF and DKIM
+    public_base_url: str = ""                            # https://9paisa.com: the sign-in link in emails (none if empty)
     # Other sites allowed to send state-changing API requests with the login cookie (app/core/csrf.py), as full
     # origins, comma-separated (https://example.com). The app's own domains need no entry.
     trusted_origins: str = ""

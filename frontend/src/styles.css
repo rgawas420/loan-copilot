@@ -1563,3 +1563,26 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .ba-badge.changes_requested{background:var(--warn-soft);color:var(--warn)}
 .ba-badge.rejected{background:var(--danger-soft);color:var(--danger)}
 @media (max-width:440px){.ba-two{grid-template-columns:1fr;gap:0}.ba-head h1{font-size:1.2rem}}
+/* Admin > Banking Partners (BankerReview.jsx) */
+.ba-detail{display:flex;flex-direction:column;gap:12px}
+.ba-detail h2 .tag{margin-left:6px;vertical-align:middle}
+.ba-dl{margin:0;display:grid;gap:2px}
+.ba-dl div{display:grid;grid-template-columns:minmax(130px,30%) 1fr;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.ba-dl dt{color:var(--muted)}
+.ba-dl dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+.ba-flags{padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.9rem}
+.ba-flags ul{margin:4px 0 0;padding-left:18px}
+.ba-domain{margin:0;padding:8px 12px;border-radius:10px;background:var(--info-soft);color:var(--info);font-size:.88rem}
+.ba-domain.ok{background:var(--accent-soft);color:var(--accent)}
+.ba-domain.warn{background:var(--warn-soft);color:var(--warn)}
+.ba-decide{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.ba-decide p{margin:0}
+.ba-note-field{display:flex;flex-direction:column;gap:6px;font-size:.88rem}
+.ba-note-field textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit}
+.ba-kb{padding:12px;border:1px dashed var(--line);border-radius:12px}
+.ba-kb h3{margin:0 0 6px;font-size:.95rem}
+.ba-kb input{flex:1 1 220px;min-width:0;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:.86rem}
+.ba-history ol{margin:6px 0 0;padding-left:20px;font-size:.86rem;color:var(--muted)}
+.ok-msg{margin:0;color:var(--accent);font-size:.9rem}
+.table tr.on td{background:var(--accent-soft)}
+@media (max-width:640px){.ba-dl div{grid-template-columns:1fr;gap:2px}}
