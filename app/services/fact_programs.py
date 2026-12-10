@@ -321,8 +321,9 @@ def _display(spellings: Counter) -> str:
 
 
 # ------------------------------------------------------------------ building programs
-def _fields(rows: List[dict], issues: List[str], label: str) -> Dict[str, float]:
-    """Merged program fields from rows of one profile group; a field with conflicting values is dropped."""
+def _fields(rows: List[dict], issues: List[str], label: str, conflict=None) -> Dict[str, float]:
+    """Merged program fields from rows of one profile group; a field with conflicting values is dropped (and passed
+    to conflict(field), so the lender shows POLICY_CONFLICT rather than a rule-less match: lender_status)."""
     seen: Dict[str, set] = {}
     for r in rows:
         got = parse(r["fact"], r["value"])
@@ -336,6 +337,8 @@ def _fields(rows: List[dict], issues: List[str], label: str) -> Dict[str, float]
             out[k] = vals.pop()
         else:
             issues.append(f"{label}: {k} has different values {sorted(vals)}; not used")
+            if conflict:
+                conflict(k)
     return out
 
 
@@ -352,7 +355,7 @@ def _is_slab(f: dict) -> bool:
 SLAB_STEP = 1000          # "up to ₹30 lakh" then "₹30,00,001 to ₹75 lakh": slabs that meet within this join up
 
 
-def _ltv_slabs(rows: List[dict], issues: List[str], label: str) -> Optional[list]:
+def _ltv_slabs(rows: List[dict], issues: List[str], label: str, conflict=None) -> Optional[list]:
     """[[upto amount or None, LTV], ...] from LTV facts for loan-amount slabs (BANK_COMPARE=on), or None. Used only
     when the slabs start at zero and join up without a gap or an overlap, one value each: a slab table with a hole
     would leave some loan amounts with a wrong limit."""
@@ -367,6 +370,8 @@ def _ltv_slabs(rows: List[dict], issues: List[str], label: str) -> Optional[list
         return None
     if any(len(v) > 1 for v in by.values()):
         issues.append(f"{label}: LTV slabs give different values for the same slab; not used")
+        if conflict:
+            conflict("ltv_slabs")
         return None
     order = sorted(by, key=lambda s: (s[1] is None, s[1] or 0, s[0] or 0))
     prev = 0.0
@@ -381,8 +386,8 @@ def _ltv_slabs(rows: List[dict], issues: List[str], label: str) -> Optional[list
     return [[hi, by[(lo, hi)].pop()] for lo, hi in order]
 
 
-def _add_slabs(f: Dict[str, object], rows: List[dict], issues: List[str], label: str):
-    slabs = _ltv_slabs(rows, issues, label) if rows else None
+def _add_slabs(f: Dict[str, object], rows: List[dict], issues: List[str], label: str, conflict=None):
+    slabs = _ltv_slabs(rows, issues, label, conflict) if rows else None
     if slabs:
         f["ltv_slabs"] = slabs
 
@@ -413,9 +418,11 @@ def _program(lender: str, loan_type: str, fields: Dict[str, float], profiles: Op
     return p
 
 
-def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
+def build(facts: List[dict], hand_written: set, conflicts: Optional[Dict[Tuple[str, str], set]] = None
+          ) -> Tuple[List[dict], List[str]]:
     """(programs, report lines) from approved facts in force. hand_written: (lender key, loan type) pairs that
-    already have a policy file."""
+    already have a policy file. conflicts, when given, collects {(lender, loan type): {field, ...}}: the fields left
+    out because two approved values disagree for the same customers."""
     from app.intelligence import bank_case
     from app.rag.questionnaire import product_types
     from app.services import policy_facts
@@ -458,6 +465,7 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
             report.append(f"{label}: has a hand-written policy file; not built")
             continue
         issues: List[str] = []
+        clash = (lambda k, _g=(lender, product): conflicts.setdefault(_g, set()).add(k)) if conflicts is not None else None
         by_profile: Dict[str, List[dict]] = {"": [], SALARIED: [], SELF: []}
         slab_by: Dict[str, List[dict]] = {"": [], SALARIED: [], SELF: []}      # LTV slabs (BANK_COMPARE=on only)
         for r in rows:
@@ -467,8 +475,8 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
                               "add it as a hand-written rule")
                 continue
             (slab_by if _is_slab(r) else by_profile)[prof].append(r)
-        general = _fields(by_profile[""], issues, label)
-        _add_slabs(general, slab_by[""], issues, label)
+        general = _fields(by_profile[""], issues, label, clash)
+        _add_slabs(general, slab_by[""], issues, label, clash)
         verified = max((r.get("effective_from") or "" for r in rows), default="") or None
         if bank_on and not verified:              # when the admin approved them, if no fact says from when it applies
             verified = max((policy_facts.day(r.get("verified_at")) for r in rows), default="") or None
@@ -479,9 +487,9 @@ def build(facts: List[dict], hand_written: set) -> Tuple[List[dict], List[str]]:
             else:
                 issues.append(f"{label}: needs a minimum CIBIL and two more criteria (has: {', '.join(sorted(general)) or 'none'})")
         else:
-            per = {p: {**general, **_fields(by_profile[p], issues, f"{label} ({p})")} for p in (SALARIED, SELF)}
+            per = {p: {**general, **_fields(by_profile[p], issues, f"{label} ({p})", clash)} for p in (SALARIED, SELF)}
             for p in (SALARIED, SELF):
-                _add_slabs(per[p], slab_by[p], issues, f"{label} ({p})")
+                _add_slabs(per[p], slab_by[p], issues, f"{label} ({p})", clash)
             if all(_qualifies(f) for f in per.values()):
                 for p, f in per.items():
                     programs.append(_program(lender, product, f, PROFILE_LISTS[p], len(by_profile[""]) + len(by_profile[p]),
@@ -522,10 +530,13 @@ def rebuild(write: bool = True) -> dict:
         facts = [dict(r) for r in db.execute(
             "SELECT * FROM policy_facts WHERE status=? AND (effective_from IS NULL OR effective_from<=?) "
             "AND (effective_until IS NULL OR effective_until>=?)", (policy_facts.APPROVED, today, today))]
-    programs, report = build(facts, _hand_written(s.policy_dir))
-    summary = {"programs": len(programs), "lenders": len({p["lender"] for p in programs}), "report": report}
+    found: Dict[Tuple[str, str], set] = {}
+    programs, report = build(facts, _hand_written(s.policy_dir), found)
+    summary = {"programs": len(programs), "lenders": len({p["lender"] for p in programs}), "report": report,
+               "conflicts": len(found)}
     if not write:
         return {**summary, "built": [f"{p['lender']} / {p['name']}" for p in programs]}
+    _write_conflicts(s.policy_dir, found)
     path = s.policy_dir / FILE_NAME
     if programs:
         s.policy_dir.mkdir(parents=True, exist_ok=True)
@@ -537,6 +548,39 @@ def rebuild(write: bool = True) -> dict:
         path.unlink()
     policies.reload()
     return summary
+
+
+CONFLICTS_FILE = "approved_facts_conflicts.json"   # next to FILE_NAME; not a policy file (the loader reads *.yaml)
+_conflict_cache: Dict[str, tuple] = {}
+
+
+def _write_conflicts(policy_dir, found: Dict[Tuple[str, str], set]):
+    import json
+    path = policy_dir / CONFLICTS_FILE
+    rows = [{"lender": l, "loan_type": t, "fields": sorted(f)} for (l, t), f in sorted(found.items())]
+    if rows:
+        policy_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+    elif path.exists():
+        path.unlink()
+
+
+def conflicts() -> List[dict]:
+    """[{lender, loan_type, fields}] for approved facts that disagree, as of the last rebuild: read from the file
+    (every worker sees the same), re-read when it changes. A file that cannot be read gives []."""
+    import json
+    path = get_settings().policy_dir / CONFLICTS_FILE
+    try:
+        mtime = path.stat().st_mtime if path.exists() else None
+        key = str(path)
+        if key in _conflict_cache and _conflict_cache[key][0] == mtime:
+            return _conflict_cache[key][1]
+        rows = json.loads(path.read_text(encoding="utf-8")) if mtime is not None else []
+        _conflict_cache[key] = (mtime, rows)
+        return rows
+    except (OSError, ValueError):
+        log.exception("Could not read %s", path)
+        return []
 
 
 def rebuild_quietly():

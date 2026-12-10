@@ -74,10 +74,13 @@ def evaluate_lender(fields: Dict[str, str], lender: str, text: str = "") -> dict
     read for details the profile has no field for (BANK_COMPARE=on only)."""
     lt = fields.get("loan_type") or ""
     progs = [p for p in programs_for(lt) if _key(p.lender) == _key(lender)] if lt else []
+    from app.intelligence import lender_status
     if not progs:
-        return {"lender": lender, "loan_type": lt, "outcome": NO_POLICY, "label": LABELS[NO_POLICY], "programs": []}
+        return {"lender": lender, "loan_type": lt, "outcome": NO_POLICY, "label": LABELS[NO_POLICY], "programs": [],
+                **lender_status.without_program(lender, lt)}
     case = case_from_profile(fields, text)
     results = [evaluate(p, case) for p in progs]
+    status = lender_status.best(results)
     best = min(results, key=lambda r: (r["status"] == "Not Suitable",
                                        sum(c["result"] in (DEV, UNKNOWN) for c in r["checks"])))
     checks = best["checks"]
@@ -96,7 +99,12 @@ def evaluate_lender(fields: Dict[str, str], lender: str, text: str = "") -> dict
             "missing": [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] == UNKNOWN],
             "deviations": [f"{c['criterion']}: {c['detail']}" for c in checks if c["result"] == DEV],
             "checked": [c["criterion"] for c in checks], "warnings": [c["detail"] for c in checks if c["result"] == "warn"],
-            "programs": [r["program"] for r in results]}
+            "programs": [r["program"] for r in results],
+            # the best program by status code (lender_status.CODES): may differ from "program" above, which keeps
+            # today's choice; status_program names the program the code comes from
+            "coverage": status["coverage"], "evaluation": status["evaluation"], "status_code": status["status_code"],
+            "conflict_fields": status["conflict_fields"], "policy_silent": status["policy_silent"],
+            "status_program": status["program"]}
 
 
 def evaluate_all(fields: Dict[str, str], lenders: List[str], text: str = "") -> List[dict]:

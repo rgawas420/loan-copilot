@@ -233,6 +233,10 @@ class Settings(BaseSettings):
     # on = the sign-up offers it. Needs ACCOUNT_TYPES=on. A banker account is never treated as a partner.
     banking_partner: str = "off"
     banker_retention_days: int = 90                      # a rejected application's personal details and file
+    # Knowledge gaps (KNOWLEDGE_GAPS_PROMPT.md, app/intelligence/lender_status.py): one lender status model, gap
+    # records, next actions, verification requests. off = shown as before; admin = admins see the new statuses and
+    # screens; on = everyone. The status codes are worked out in every mode (data only); only display changes.
+    knowledge_gaps: str = "off"
     # Sending SMS and email (app/services/notify.py): verification codes and, later, notices. "mock" keeps the
     # message in memory and shows the code on screen in development; it is refused in production.
     notify_sms_provider: str = "mock"                    # mock, or the chosen Indian gateway once DLT is registered

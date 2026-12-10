@@ -30,6 +30,7 @@ class LenderBand:
     program: str = ""
     policy_date: str = "Unknown"
     notes: List[str] = field(default_factory=list)        # warnings that do not change the band (a stale policy)
+    status_code: str = ""                                  # lender_status code (KNOWLEDGE_GAPS), never above the band
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -52,12 +53,18 @@ def of_result(r: dict, fields: Dict[str, str]) -> LenderBand:
     """One lender's outcome (lender_eligibility.evaluate_lender) for a chat customer's details."""
     lender, band = r["lender"], _FROM_OUTCOME[r["outcome"]]
     if band == NOT_VERIFIED:
-        return LenderBand(lender, band, [f"{lender}'s {r.get('loan_type') or 'loan'} rules are not loaded"])
+        return LenderBand(lender, band, [f"{lender}'s {r.get('loan_type') or 'loan'} rules are not loaded"],
+                          status_code=r.get("status_code", ""))
     reasons = r.get("failed") or ((r.get("deviations") or []) + (r.get("missing") or []))
     silent = _silent(band, property_text(le.case_from_profile(fields)), r.get("checked") or [])
     band, reasons = _settle(band, reasons, silent)
     return LenderBand(lender, band, reasons, r.get("program") or "", r.get("policy_last_verified") or "Unknown",
-                      r.get("warnings") or [])
+                      r.get("warnings") or [], _code(r, band))
+
+
+def _code(r: dict, band: str) -> str:
+    from app.intelligence import lender_status
+    return lender_status.no_better_than(r.get("status_code", ""), band) if r.get("status_code") else ""
 
 
 def for_lender(fields: Dict[str, str], lender: str) -> LenderBand:
@@ -103,7 +110,7 @@ def for_program(result: dict, case: dict) -> LenderBand:
             band, reasons = CONDITIONAL, list(dict.fromkeys(reasons + open_points))
     band, reasons = _settle(band, reasons, _silent(band, property_text(case), [c["criterion"] for c in checks]))
     return LenderBand(result["lender"], band, reasons, result["program"], result["policy_last_verified"],
-                      [c["detail"] for c in checks if c["result"] == "warn"])
+                      [c["detail"] for c in checks if c["result"] == "warn"], _code(result, band))
 
 
 def in_order(items: List[LenderBand]) -> List[LenderBand]:

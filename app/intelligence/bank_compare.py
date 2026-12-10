@@ -76,6 +76,7 @@ class Row:
     conditions: str = ""
     rm: Optional[bool] = None        # an RM for the customer's city in the RM lists (None: not looked up)
     code: str = ""
+    status_code: str = ""            # lender_status code (KNOWLEDGE_GAPS); "code" above is the UM code
 
 
 @dataclass
@@ -338,7 +339,8 @@ def build(loan_type: str, scores: List[FitScore], case: Optional[dict] = None, p
         programs = programs_for(loan_type) if loan_type else []
     by_id = {p.id: p for p in programs}
     seen = {lender_key(s.lender) for s in scores}
-    ordered = list(scores) + [unscored(l.name, f"Policy not loaded for {loan_type}") for l in universe or []
+    ordered = list(scores) + [unscored(l.name, f"Policy not loaded for {loan_type}", loan_type=loan_type)
+                              for l in universe or []
                               if l.key not in seen]
     types = {l.key: l.type for l in universe or []}
     rm = {lender_key(l) for l in rm_lenders} if rm_lenders is not None else None
@@ -360,7 +362,8 @@ def build(loan_type: str, scores: List[FitScore], case: Optional[dict] = None, p
         why, cond = why_lines(s, loan_type)
         rows.append(Row(rank=i, lender=s.lender, band=s.band, score=s.label(), cells=cells,
                         lender_type=types.get(k, ""), why=why, conditions=cond,
-                        rm=(k in rm) if rm is not None else None, code=codes.get(k, "")))
+                        rm=(k in rm) if rm is not None else None, code=codes.get(k, ""),
+                        status_code=s.status_code))
     shown = [c for c in cols if any(r.cells[c].status for r in rows)]
     std, own = documents(case, subcategory, [r.lender for r in rows], loan_type)
     return Comparison(loan_type=loan_type, columns=shown, rows=rows, missing=missing_details(scores),

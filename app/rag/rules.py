@@ -667,7 +667,7 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
     results = {r for _, r, _ in checks}
     status = ("Not Suitable" if FAIL in results else
               "Possible - Credit Check Required" if results & {DEV, UNKNOWN} else "Strong Match")
-    return {
+    out = {
         "program_id": p.id, "lender": p.lender, "program": p.name, "status": status,
         "checks": [{"criterion": c, "result": r, "detail": d} for c, r, d in checks],
         "max_loan": mx, "eligibility": elig, "sample": p.sample,
@@ -675,6 +675,12 @@ def evaluate(p: Program, case: dict, today: Optional[date] = None, checkpoint_ru
         "policy_last_verified": str(p.policy_last_verified) if p.policy_last_verified else "Unknown",
         "source": p.source,
     }
+    from app.intelligence import lender_status       # the status code beside "status" (KNOWLEDGE_GAPS_AUDIT.md)
+    prop = property_text(case)                       # a property the rules never checked: their silence is no "yes"
+    silent = [f"This lender's rules do not cover {prop} property; confirm it is accepted"] \
+        if prop and PROPERTY_CHECK not in {c for c, _, _ in checks} else []
+    out.update(lender_status.for_program(out, p.loan_type, today, silent))
+    return out
 
 
 def _rank_key(r):

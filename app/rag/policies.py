@@ -126,16 +126,40 @@ def parse_policy(text: str) -> PolicyFile:
     return pf
 
 
+_LOAD_ERRORS: List[dict] = []         # policy files that could not be read at the last load (lender_status)
+
+
 @lru_cache
 def load_programs() -> List[Program]:
     d: Path = get_settings().policy_dir
     out: List[Program] = []
+    errors: List[dict] = []
     for f in sorted(d.glob("*.y*ml")) if d.exists() else []:
+        text = ""
         try:
-            out.extend(parse_policy(f.read_text(encoding="utf-8")).programs)
-        except ValueError:
+            text = f.read_text(encoding="utf-8")
+            out.extend(parse_policy(text).programs)
+        except (ValueError, OSError, UnicodeDecodeError) as e:
             log.exception("Skipping invalid policy file %s", f.name)
+            errors.append(_load_error(f.name, text, e))
+    _LOAD_ERRORS[:] = errors
     return out
+
+
+def _load_error(name: str, text: str, e: Exception) -> dict:
+    """What can still be read from a policy file that failed: its lender and loan types, from the raw text, so the
+    lender shows "could not be read" rather than "no policy" (KNOWLEDGE_GAPS_AUDIT.md decision 3)."""
+    import re
+    lenders = re.findall(r"(?m)^\s*-?\s*lender:\s*['\"]?([^'\"\n#]+)", text)
+    types = re.findall(r"(?m)^\s*-?\s*loan_type:\s*['\"]?([^'\"\n#]+)", text)
+    return {"file": name, "lenders": sorted({x.strip() for x in lenders if x.strip()}),
+            "loan_types": sorted({x.strip() for x in types if x.strip()}), "error": f"{type(e).__name__}"}
+
+
+def load_errors() -> List[dict]:
+    """Policy files that could not be read, as of the last load."""
+    load_programs()
+    return list(_LOAD_ERRORS)
 
 
 def programs_for(loan_type: str) -> List[Program]:

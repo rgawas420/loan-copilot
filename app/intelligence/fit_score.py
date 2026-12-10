@@ -76,6 +76,7 @@ class FitScore:
     open_items: int = 0
     findings: List[Tuple[str, str, str]] = field(default_factory=list)   # (criterion, result, detail): the reasons
     scored: List[str] = field(default_factory=list)                     # criteria that are the lender's own rules
+    status_code: str = ""                                   # lender_status code (KNOWLEDGE_GAPS), never above the band
 
     @property
     def parts_scored(self) -> int:
@@ -150,6 +151,9 @@ def score(result: dict, program=None, band: Optional[str] = None, today: Optiona
                    findings=[(c["criterion"], c["result"], c["detail"]) for c in checks
                              if c["criterion"] not in ("Policy freshness", "Sample data")],
                    scored=[c["criterion"] for c in checks if _counts(c, program)])
+    if result.get("status_code"):
+        from app.intelligence import lender_status
+        out.status_code = lender_status.no_better_than(result["status_code"], band)
     groups: Dict[str, List[dict]] = {}
     for c in checks:
         if _counts(c, program):
@@ -186,9 +190,13 @@ def score(result: dict, program=None, band: Optional[str] = None, today: Optiona
     return out
 
 
-def unscored(lender: str, reason: str = NOT_LOADED, band: str = NOT_VERIFIED) -> FitScore:
-    """A lender the app has no rules for (it is never scored or called suitable)."""
-    return FitScore(lender=lender, band=band, reason=reason)
+def unscored(lender: str, reason: str = NOT_LOADED, band: str = NOT_VERIFIED, loan_type: str = "") -> FitScore:
+    """A lender the app has no rules for (it is never scored or called suitable). loan_type: to tell a policy that
+    could not be read or has conflicting facts from one that is simply not available (lender_status)."""
+    from app.intelligence import lender_status
+    code = lender_status.without_program(lender, loan_type)["status_code"] if loan_type else \
+        lender_status.POLICY_NOT_AVAILABLE
+    return FitScore(lender=lender, band=band, reason=reason, status_code=code)
 
 
 def best_per_lender(scores: Iterable[FitScore]) -> List[FitScore]:
@@ -236,7 +244,7 @@ def for_profile(fields: Dict[str, str], lenders: Iterable[str], text: str = "",
     for name in dict.fromkeys(lenders):
         mine = [p for p in progs if le._key(p.lender) == le._key(name)]
         if not mine:
-            out.append(unscored(name, f"{NOT_LOADED} for {lt or 'this loan'}"))
+            out.append(unscored(name, f"{NOT_LOADED} for {lt or 'this loan'}", loan_type=lt))
             continue
         for p in mine:
             r = {**evaluate(p, case, today), "lender": name}
