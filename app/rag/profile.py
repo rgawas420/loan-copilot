@@ -958,15 +958,18 @@ def rules_for(prof: Optional[Profile]) -> str:
     """The answer layout for this customer case: a CE credit report, else the standard customer-case layout. A
     follow-up that only changes or explains (what-if, why not, other lenders) keeps the standard layout."""
     bank = prof is not None and prof.bank is not None          # BANK_COMPARE=on: the scored comparison's rules
+    compact = ""
+    if bank and getattr(prof.bank, "compact", False):          # KNOWLEDGE_GAPS: the compact comparison
+        from app.intelligence.bank_recommend import COMPACT_BANK_RULES as compact
     if prof is not None and prof.equipment and not (prof.hypothetical or prof.explain or prof.exclude):
         from app.rag.equipment import EQUIPMENT_RULES
         if bank:
             from app.intelligence.bank_recommend import EQUIPMENT_BANK_RULES
-            return EQUIPMENT_RULES + EQUIPMENT_BANK_RULES
+            return EQUIPMENT_RULES + EQUIPMENT_BANK_RULES + compact
         return EQUIPMENT_RULES
     if bank:
         from app.intelligence.bank_recommend import BANK_RULES
-        return PROFILE_RULES + BANK_RULES
+        return PROFILE_RULES + BANK_RULES + compact
     return PROFILE_RULES
 
 

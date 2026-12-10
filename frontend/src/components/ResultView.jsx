@@ -120,6 +120,7 @@ function Bold({ text }) {
 function BankComparison({ b }) {
   const [all, setAll] = useState(false);
   if (!b?.rows?.length) return null;
+  if (b.compact) return <CompactComparison b={b} all={all} setAll={setAll} />;
   const shown = all ? b.rows : b.rows.slice(0, b.top || 5);
   const fit = (r) => (/^\d/.test(r.score) ? `${r.band}, ${r.score.split(" (")[0]}` : r.band);
   const rows = shown.map((r) => [r.rank, <><strong>{r.lender}</strong>{r.type && <span className="muted"> ({r.type})</span>}</>,
@@ -145,6 +146,65 @@ function BankComparison({ b }) {
           <p><strong>Why and what to clear:</strong></p>
           <ul>{whys.map((r) => <li key={r.lender}><strong>{r.lender}:</strong> {r.why && `Meets: ${r.why}. `}{r.conditions && `${r.conditions}.`}</li>)}</ul>
         </>
+      )}
+    </div>
+  );
+}
+
+// KNOWLEDGE_GAPS (decision 12): one short row per lender (fit, status, next step); its policy values, the columns
+// its policy does not state (one grouped line) and why, one click away. Built by the app, shown as given.
+const STATUS_CLASS = { STRONG_MATCH: "ok", POSSIBLE_MATCH: "warn", MORE_INFORMATION_REQUIRED: "warn",
+                       DOES_NOT_MATCH: "bad" };
+function CompactComparison({ b, all, setAll }) {
+  const [open, setOpen] = useState({});
+  const shown = all ? b.rows : b.rows.slice(0, b.top || 5);
+  const withRm = b.rows.some((r) => r.rm !== null && r.rm !== undefined);
+  const fit = (r) => (/^\d/.test(r.score) ? r.score.split(" (")[0] : "Not scored");
+  return (
+    <div className="bank-compare compact">
+      {(b.recommendation || "").split("\n").filter(Boolean).map((l, i) => <p key={i} className={i === 0 ? "res-lead" : ""}><Bold text={l} /></p>)}
+      <p><strong>Lender comparison</strong></p>
+      <div className="md-table">
+        <table>
+          <thead><tr><th>#</th><th>Lender</th><th>Fit</th><th>Status</th><th>Next step</th>{withRm && <th>RM in city</th>}</tr></thead>
+          <tbody>
+            {shown.map((r) => {
+              const isOpen = !!open[r.lender];
+              const has = r.details || r.why || r.conditions;
+              return [
+                <tr key={r.lender}>
+                  <td>{r.rank}</td>
+                  <td>{has ? (
+                    <button type="button" className="linkish cc-toggle" aria-expanded={isOpen}
+                            onClick={() => setOpen({ ...open, [r.lender]: !isOpen })}>
+                      <strong>{r.lender}</strong><span aria-hidden="true">{isOpen ? " ▴" : " ▾"}</span></button>
+                  ) : <strong>{r.lender}</strong>}{r.type && <span className="muted"> ({r.type})</span>}</td>
+                  <td title={r.score}>{fit(r)}</td>
+                  <td><span className={`cc-status ${STATUS_CLASS[r.status_code] || "muted"}`}>{r.status || r.band}</span></td>
+                  <td>{r.next_step}</td>
+                  {withRm && <td>{r.rm === true ? "Yes" : r.rm === false ? "No" : ""}</td>}
+                </tr>,
+                isOpen && (
+                  <tr key={`${r.lender}-d`} className="cc-detail">
+                    <td></td>
+                    <td colSpan={withRm ? 5 : 4}>
+                      {r.details && <p>{r.details}.</p>}
+                      {r.why && <p>Meets: {r.why}.</p>}
+                      {r.conditions && <p>{r.conditions}.</p>}
+                    </td>
+                  </tr>
+                ),
+              ];
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted"><em>{b.legend}{b.unstated?.length ? ` Not stated by any lender here: ${b.unstated.join(", ")}.` : ""}
+        {(b.notes || []).map((n) => ` ${n}`)}</em></p>
+      {b.rows.length > (b.top || 5) && (
+        <button type="button" className="linkish" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show the first lenders only" : `Show all ${b.rows.length} lenders`}
+        </button>
       )}
     </div>
   );

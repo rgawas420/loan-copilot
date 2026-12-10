@@ -537,7 +537,8 @@ class Prepared:
             product = (self.profile.loan_type if self.profile else "") or plan.loan_type or next(iter(plan.products), "")
             evidence = [d.page_content for d in self.docs] + self.extra_text.splitlines()
             if self.profile and self.profile.bank:        # the app's own comparison rows: their values are the app's
-                evidence += self.profile.bank.table().splitlines()
+                evidence += self.profile.bank.full_table().splitlines()
+                evidence += [r.details for r in self.profile.bank.comparison.rows if r.details]
             known = {r["lender"]: r.get("band") for r in rows}
             scores = ({s.lender: s.score for s in self.profile.bank.scores} |
                       {r.lender: None for r in self.profile.bank.comparison.rows if not r.score[:1].isdigit()}

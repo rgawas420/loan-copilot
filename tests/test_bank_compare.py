@@ -175,3 +175,63 @@ def test_the_table(facts):
     assert lines[2].startswith("| 1 | Alpha Finance (Private Bank) | Eligible, 100/100 | 8.5%-9.5% |")
     assert "| Gamma Housing | Not verified |" in lines[4] and bcmp.NOT_IN_DATA in lines[3]
     assert bcmp.table(bcmp.Comparison("Home Loan", [], [])) == ""
+
+
+# ------------------------------------------------------------------ the compact comparison (KNOWLEDGE_GAPS decision 12)
+def test_the_compact_table_has_short_rows_and_no_per_cell_not_in_data(facts):
+    from app.intelligence import lender_status as ls
+    comp = _comparison()
+    md = bcmp.compact_table(comp, top=4)
+    lines = md.splitlines()
+    assert lines[0] == "| # | Lender | Fit | Status | Next step | RM in city | UM code |"
+    assert bcmp.NOT_IN_DATA not in md                                       # grouped in the detail lines instead
+    by = {r.lender: r for r in comp.rows}
+    assert by["Alpha Finance"].status_code == ls.STRONG_MATCH and "Strong match" in lines[2]
+    assert by["Beta Bank"].status_code == ls.DOES_NOT_MATCH and by["Beta Bank"].next_step.startswith("Not met:")
+    assert by["Gamma Housing"].status_code == ls.POLICY_NOT_AVAILABLE
+    assert "Policy not available" in lines[4] and "Ask the RM for the Home Loan criteria" in lines[4]
+    assert "not a rejection" in bcmp.COMPACT_LEGEND
+    assert bcmp.compact_table(bcmp.Comparison("Home Loan", [], [])) == ""
+
+
+def test_detail_line_states_values_then_one_grouped_unstated_line(facts):
+    by = {r.lender: r for r in _comparison().rows}
+    g = by["Gamma Housing"].details
+    assert g.startswith("Rate 8.9% onwards") and g.count(bcmp.NOT_IN_DATA) == 1
+    assert "Min CIBIL" in g.split(bcmp.NOT_IN_DATA)[1]                    # a shown column Gamma does not state
+    assert by["Alpha Finance"].details.startswith("Rate 8.5%-9.5%")
+
+
+def test_next_step_for_each_status():
+    from app.intelligence import lender_status as ls
+    s = lambda code, findings=(): fs.FitScore("L", "", status_code=code, findings=list(findings))
+    assert bcmp.next_step(s(ls.MORE_INFORMATION_REQUIRED, [("CIBIL", rules.UNKNOWN, "")]), "LAP") == "Share: CIBIL score"
+    assert bcmp.next_step(s(ls.POSSIBLE_MATCH, [("LTV", rules.DEV, "LTV 85% above 80%")])).startswith("Needs approval: LTV")
+    assert "current LAP criteria" in bcmp.next_step(s(ls.POLICY_OUTDATED), "LAP")
+    assert "disagree" in bcmp.next_step(s(ls.POLICY_CONFLICT))
+    assert "could not be read" in bcmp.next_step(s(ls.RETRIEVAL_FAILURE))
+    assert "does not state" in bcmp.next_step(s(ls.MORE_INFORMATION_REQUIRED))
+
+
+@pytest.mark.parametrize("mode,role,compact", [("off", "admin", False), ("admin", "admin", True),
+                                               ("admin", "user", False), ("on", "user", True)])
+def test_the_compact_layout_follows_the_viewer(monkeypatch, mode, role, compact):
+    import contextvars
+    from app.core.config import get_settings
+    from app.intelligence import bank_recommend, lender_status
+    monkeypatch.setattr(get_settings(), "knowledge_gaps", mode)
+
+    def run():
+        lender_status.set_viewer({"role": role})
+        adv = bank_recommend.Advice("Home Loan", "", "", _comparison_plain(), [], compact=lender_status.shown())
+        return adv
+    adv = contextvars.copy_context().run(run)                       # the viewer never leaks out of its request
+    assert adv.compact is compact and lender_status._viewer.get() is None
+    assert ("| Status | Next step |" in adv.table()) is compact
+    assert adv.record()["compact"] is compact and "status_code" in adv.record()["rows"][0]
+    rules_text = "\n".join(b for _, b in bank_recommend.sections(adv))
+    assert (bcmp.COMPACT_LEGEND in rules_text) is compact
+
+
+def _comparison_plain():
+    return bcmp.build("Home Loan", scores(), CASE, programs=[ALPHA, BETA], universe=[])

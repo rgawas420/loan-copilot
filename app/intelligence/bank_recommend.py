@@ -65,8 +65,14 @@ class Advice:
     recommendation: str = ""
     notes: List[str] = field(default_factory=list)
     order: str = "fit"                      # "fit" or "rate" (rows ordered by the lowest stated rate)
+    compact: bool = False                   # KNOWLEDGE_GAPS: short rows + a detail line per lender (decision 12)
 
     def table(self) -> str:
+        """The table the answer shows: compact rows for accounts KNOWLEDGE_GAPS allows, else every column."""
+        return (bank_compare.compact_table if self.compact else bank_compare.table)(self.comparison, self.top)
+
+    def full_table(self) -> str:
+        """Every value column (the answer checker's evidence, whichever table the answer shows)."""
         return bank_compare.table(self.comparison, self.top)
 
     def score_of(self, lender: str) -> Optional[FitScore]:
@@ -93,10 +99,13 @@ class Advice:
     def record(self) -> dict:
         """What the recommendation record keeps (recommendations.scores): enough for "why", "compare" and "show
         all" follow-ups to use what was shown, without recomputing."""
+        from app.intelligence import lender_status
         return {"loan_type": self.loan_type, "subcategory": self.subcategory, "order": self.order, "top": self.top,
-                "recommendation": self.recommendation, "notes": self.notes,
+                "recommendation": self.recommendation, "notes": self.notes, "compact": self.compact,
                 "rows": [{"rank": r.rank, "lender": r.lender, "band": r.band, "score": r.score, "type": r.lender_type,
                           "rm": r.rm, "why": r.why, "conditions": r.conditions,
+                          "status_code": r.status_code, "status": lender_status.label(r.status_code),
+                          "next_step": r.next_step, "details": r.details,
                           "cells": {c: r.cells[c].show() for c in self.comparison.columns}}
                          for r in self.comparison.rows[:ALL]],
                 "scores": [{"lender": s.lender, "band": s.band, "score": s.score, "raw": s.raw,
@@ -180,7 +189,8 @@ def build(loan_type: str, fields: Dict[str, str], question: str, rm_lenders: Lis
         comp.rows, order = _order_by_rate(comp.rows), "rate"
         notes.append("Ordered by the lowest rate stated in policy data, not by fit; lenders stating no rate are last. "
                      "The # column is each lender's fit rank.")
-    adv = Advice(loan_type, city, sub, comp, scores, top, notes=notes, order=order)
+    from app.intelligence import lender_status
+    adv = Advice(loan_type, city, sub, comp, scores, top, notes=notes, order=order, compact=lender_status.shown())
     adv.recommendation = recommendation(scores, comp.rows, loan_type, city)
     return adv
 
@@ -218,7 +228,8 @@ def for_questionnaire(case: dict, screened: Optional[List[str]] = None) -> Optio
             return None
         return {**adv.record(), "table": adv.table(), "columns": [bank_compare.COLUMNS[c][0] for c in adv.comparison.columns],
                 "unstated": adv.comparison.unstated, "documents": adv.comparison.documents,
-                "lender_documents": adv.comparison.lender_documents, "legend": bank_compare.LEGEND}
+                "lender_documents": adv.comparison.lender_documents,
+                "legend": bank_compare.COMPACT_LEGEND if adv.compact else bank_compare.LEGEND}
     except Exception:
         log.exception("Bank comparison failed for the questionnaire result")
         return None
@@ -231,13 +242,19 @@ def sections(adv: Advice) -> List[Tuple[str, str]]:
            ("LENDER COMPARISON TABLE (built by the app from lender rules and approved policy facts; copy exactly)",
             adv.table() or "(no lender to compare)"),
            ("COMPARISON NOTE (one italic line under the table)",
-            " ".join([bank_compare.LEGEND, *adv.notes]
+            " ".join([bank_compare.COMPACT_LEGEND if adv.compact else bank_compare.LEGEND, *adv.notes]
                      + ([f"Not stated by any lender here: {', '.join(c.unstated)}."] if c.unstated else [])
                      + ([f"{len(c.rows) - adv.top} more lenders: ask \"show all lenders\"."]
                         if len(c.rows) > adv.top else [])))]
-    whys = [f"**{r.lender}:** " + " ".join(x for x in [f"Meets: {r.why}." if r.why else "",
-                                                        (r.conditions + ".") if r.conditions else ""] if x)
-            for r in c.rows[:adv.top] if r.why or r.conditions]
+    if adv.compact:              # every shown lender gets a line: its stated values, grouped unstated ones, why
+        whys = [f"**{r.lender}:** " + " ".join(x for x in [(r.details + ".") if r.details else "",
+                                                            f"Meets: {r.why}." if r.why else "",
+                                                            (r.conditions + ".") if r.conditions else ""] if x)
+                for r in c.rows[:adv.top]]
+    else:
+        whys = [f"**{r.lender}:** " + " ".join(x for x in [f"Meets: {r.why}." if r.why else "",
+                                                            (r.conditions + ".") if r.conditions else ""] if x)
+                for r in c.rows[:adv.top] if r.why or r.conditions]
     if whys:
         out.append(("WHY LINES (worked out by the app from each lender's rules; copy exactly, one bullet each)",
                     "\n".join(f"- {w}" for w in whys)))
@@ -269,6 +286,12 @@ the same sections above:
 - Missing information: the MISSING FOR LENDER RULES bullets first, exactly, then the other bullets.
 - Documents required: the STANDARD DOCUMENTS items that apply, then the LENDER DOCUMENTS lines exactly.
 - The bankers table section stays as it is (the comparison does not replace the RM list)."""
+
+COMPACT_BANK_RULES = """
+- The LENDER COMPARISON TABLE here is the compact one (Status and Next step per lender); each lender's policy values
+  are in its WHY LINES bullet. Copy both exactly. Never write a value for a lender that its bullet does not give, and
+  never call "Policy not available", "Policy outdated" or "Policy conflict" a rejection: say the criteria are to be
+  confirmed with the RM."""
 
 EQUIPMENT_BANK_RULES = """
 

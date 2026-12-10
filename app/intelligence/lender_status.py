@@ -29,6 +29,7 @@ Missing policy is never a failed rule, and a missing customer detail is never a 
 (app/rag/rules.py) still decides every check; this only names the result. Today's fields (status, outcome, band) are
 unchanged: the code is added beside them, and shown only with KNOWLEDGE_GAPS on (allowed()).
 """
+from contextvars import ContextVar
 from typing import Dict, Iterable, List, Optional
 
 from app.core.config import get_settings
@@ -75,6 +76,20 @@ def allowed(user: Optional[dict]) -> bool:
     """The new statuses and screens are shown to this account: on = everyone; admin = admins only."""
     m = mode()
     return m == "on" or (m == "admin" and bool(user) and user.get("role") == "admin")
+
+
+# the account an answer is being prepared for: the chat pipeline does not know the user, so the route sets it
+# (before metering.bind, which copies the context) and code deep in the answer asks shown()
+_viewer: ContextVar[Optional[dict]] = ContextVar("lender_status_viewer", default=None)
+
+
+def set_viewer(user: Optional[dict]) -> None:
+    _viewer.set(user)
+
+
+def shown() -> bool:
+    """The new statuses are shown in the answer being prepared (its account is allowed())."""
+    return allowed(_viewer.get())
 
 
 # ------------------------------------------------------------------ helpers

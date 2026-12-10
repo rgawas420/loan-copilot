@@ -77,6 +77,8 @@ class Row:
     rm: Optional[bool] = None        # an RM for the customer's city in the RM lists (None: not looked up)
     code: str = ""
     status_code: str = ""            # lender_status code (KNOWLEDGE_GAPS); "code" above is the UM code
+    next_step: str = ""              # one line: what to do about this lender (the compact comparison)
+    details: str = ""                # the values its policy states, then one grouped "Not in policy data" line
 
 
 @dataclass
@@ -363,11 +365,79 @@ def build(loan_type: str, scores: List[FitScore], case: Optional[dict] = None, p
         rows.append(Row(rank=i, lender=s.lender, band=s.band, score=s.label(), cells=cells,
                         lender_type=types.get(k, ""), why=why, conditions=cond,
                         rm=(k in rm) if rm is not None else None, code=codes.get(k, ""),
-                        status_code=s.status_code))
+                        status_code=s.status_code, next_step=next_step(s, loan_type)))
     shown = [c for c in cols if any(r.cells[c].status for r in rows)]
+    for r in rows:
+        r.details = detail_line(r, shown)
     std, own = documents(case, subcategory, [r.lender for r in rows], loan_type)
     return Comparison(loan_type=loan_type, columns=shown, rows=rows, missing=missing_details(scores),
                       documents=std, lender_documents=own, unstated=[COLUMNS[c][0] for c in cols if c not in shown])
+
+
+# ------------------------------------------------------------------ the compact comparison (KNOWLEDGE_GAPS decision 12)
+def next_step(s: FitScore, loan_type: str = "") -> str:
+    """One line: what to do about this lender, from its status code and the rules engine's checks."""
+    from app.intelligence import lender_status as ls
+    lt = loan_type or "loan"
+    code = s.status_code
+    first = lambda res: next((d for c, r, d in s.findings if r == res and c != "Income check"), "")
+    if code == ls.DOES_NOT_MATCH:
+        return _short("Not met: " + (first(FAIL) or "a condition in its policy"), 90)
+    if code == ls.POSSIBLE_MATCH:
+        return _short("Needs approval: " + (first(DEV) or "a deviation"), 90)
+    if code == ls.MORE_INFORMATION_REQUIRED:
+        opens = [ASK.get(c, c) for c, r, _ in s.findings if r == UNKNOWN and c != "Income check"]
+        if opens:
+            return _short("Share: " + ", ".join(dict.fromkeys(opens[:2])), 90)
+        return "Confirm with the RM the condition its policy does not state"
+    if code == ls.STRONG_MATCH:
+        return "Meets every condition: confirm with the RM before login"
+    if code == ls.POLICY_OUTDATED:
+        return f"Confirm the current {lt} criteria with the RM"
+    if code == ls.POLICY_CONFLICT:
+        return "Policy values disagree: confirm with the RM"
+    if code == ls.RETRIEVAL_FAILURE:
+        return "Policy could not be read: confirm with the RM"
+    return f"Ask the RM for the {lt} criteria"
+
+
+def detail_line(r: Row, columns: List[str]) -> str:
+    """The values this lender's policy states, then the shown columns it does not state, as one grouped line."""
+    stated = [f"{COLUMNS[c][0]} {r.cells[c].show()}" for c in columns if r.cells[c].status]
+    unstated = [COLUMNS[c][0] for c in columns if not r.cells[c].status]
+    parts = ["; ".join(stated)] if stated else []
+    if unstated:
+        parts.append(f"{NOT_IN_DATA}: {', '.join(unstated)}" if stated else f"{NOT_IN_DATA} for any of: "
+                     + ", ".join(unstated))
+    return ". ".join(parts)
+
+
+COMPACT_LEGEND = ("Status and values come only from lender rules loaded in the app and admin-approved policy facts. "
+                  "\"Policy not available\" means the app has no verified policy for that lender: it is not a "
+                  "rejection, so confirm the criteria with the RM.")
+
+
+def compact_table(comp: Comparison, top: int = 5) -> str:
+    """The comparison as short rows (lender, fit, status, one next step); each lender's values go in its detail
+    line (detail_line), never one "Not in policy data" cell per column. Built by the app: the model copies it."""
+    from app.intelligence import lender_status as ls
+    if not comp.rows:
+        return ""
+    head = ["#", "Lender", "Fit", "Status", "Next step"]
+    with_rm = any(r.rm is not None for r in comp.rows)
+    with_code = any(r.code for r in comp.rows)
+    head += (["RM in city"] if with_rm else []) + (["UM code"] if with_code else [])
+    out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for r in comp.rows[:top]:
+        fit = r.score.split(" (")[0] if r.score and r.score[0].isdigit() else "Not scored"
+        cells = [str(r.rank), _md(r.lender + (f" ({r.lender_type})" if r.lender_type else "")), _md(fit),
+                 _md(ls.label(r.status_code) if r.status_code else r.band), _md(r.next_step)]
+        if with_rm:
+            cells.append("Yes" if r.rm else "No" if r.rm is False else "")
+        if with_code:
+            cells.append(_md(r.code))
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out)
 
 
 def _md(s: str) -> str:

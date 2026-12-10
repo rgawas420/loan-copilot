@@ -270,6 +270,8 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
     from app.rag.workflow import run_recommendation      # heavy imports only when needed
     case = prune_case(body.case)
     res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
+    from app.intelligence import lender_status           # the compact comparison only for accounts allowed it
+    lender_status.set_viewer(user)
     try:
         with _metered(res):
             result = run_recommendation(case)
@@ -300,6 +302,8 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
     res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
 
     def events():
+        from app.intelligence import lender_status       # the compact comparison only for accounts allowed it
+        lender_status.set_viewer(user)                   # (before bind, which copies the context)
         gen, status = metering.bind(metering.Meter(res), stream_recommendation(case)), "stopped"
         result, t0 = None, time.monotonic()
         try:
@@ -489,6 +493,8 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
         report_patterns.used.set(pattern)
         from app.services import knowledge_gaps          # KNOWLEDGE_GAPS: what the answer could not conclude
         gaps = knowledge_gaps.begin()                    # (before bind: the pipeline's context holds the list)
+        from app.intelligence import lender_status       # the compact comparison only for accounts allowed it
+        lender_status.set_viewer(user)
         gen = metering.bind(metering.Meter(res), stream(
             body.mode, body.question, case, body.result, body.loan_type or case.get("loan_type"), body.history, files,
             body.partial, user_id=user["id"]))
