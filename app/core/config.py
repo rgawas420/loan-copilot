@@ -252,6 +252,7 @@ class Settings(BaseSettings):
     # exactly as before (no menu, every /api/tools route 404).
     tools_page: str = "off"
     tool_calculators: str = "off"                        # EMI, FOIR, LTV and DSCR calculators (code only, free)
+    tool_foir_default: float = 0.50                      # the FOIR calculator's limit when none is typed (Admin > Tools can change it)
     tool_knowledge: str = "off"                          # 9paisa Knowledge Series: off / admin (admins write and preview) / on
     tool_company_category: str = "off"                   # Company Category Check (PL): off / admin (admins import lists and try it) / on
     tool_pincode: str = "off"                            # Bank-wise PIN Code List: off / admin (admins import lists and try it) / on

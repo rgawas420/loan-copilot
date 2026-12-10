@@ -18,6 +18,7 @@ import AIRules from "./AIRules.jsx";
 import ReportPatterns from "./ReportPatterns.jsx";
 import AIPlayground from "./AIPlayground.jsx";
 import KnowledgeAdmin from "./KnowledgeAdmin.jsx";
+import ToolsAdmin from "./ToolsAdmin.jsx";
 import LenderLists from "./LenderLists.jsx";
 import LenderRules from "./LenderRules.jsx";
 import Icon from "./Icon.jsx";
@@ -42,6 +43,8 @@ const GROUPS = [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
     { id: "newchat", label: "New Chat", icon: "chat", desc: "Answer length, input size, search depth and token metrics." },
     { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
+    { id: "tools", label: "Tools", icon: "calc",
+      desc: "Switch each tool off, admins-only or on; the FOIR calculator's default limit; which account types see each tool." },
     { id: "knowledge", label: "Knowledge Series", icon: "book", flag: "knowledge",
       desc: "Short loan lessons under Tools: write, translate, approve, hide and order. Readers see only approved versions." },
     { id: "lender_lists", label: "Lender lists", icon: "sheet", flag: "lists",
@@ -529,6 +532,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "newchat" && <NewChatAdmin />}
               {tab === "ai_voice" && <VoiceAdmin />}
               {tab === "docchat" && <DocChatAdmin />}
+              {tab === "tools" && <ToolsAdmin />}
               {tab === "knowledge" && <KnowledgeAdmin />}
               {tab === "lender_lists" && <LenderLists />}
               {tab === "lender_rules" && <LenderRules />}

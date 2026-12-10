@@ -2,7 +2,8 @@
 Series (Stage 2, with its admin routes), the Company Category Check (Stage 3) and the Bank-wise PIN Code List
 (Stage 4); the lender lists' admin routes are app/api/lender_lists.py.
 
-TOOLS_PAGE=off: every /api/tools route is 404 and the menu is hidden. Each tool also has its own switch
+TOOLS_PAGE=off: every /api/tools route is 404 and the menu is hidden. The switches are read through
+app/services/tool_settings.py, so a value saved in Admin > Tools (app/api/tools_admin.py) replaces the .env one. Each tool also has its own switch
 (TOOL_CALCULATORS, TOOL_KNOWLEDGE, TOOL_COMPANY_CATEGORY, TOOL_PINCODE) and an account-type permission (app/core/permissions.py). TOOL_KNOWLEDGE=admin
 shows the lessons to admins only, so they can write and approve them before everyone sees them. Nothing here
 calls a model or is charged to the plan."""
@@ -14,10 +15,9 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user, current_user, require_feature
 from app.core import permissions
-from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.rag import tools_calc
-from app.services import accounts, knowledge, lender_lists
+from app.services import accounts, knowledge, lender_lists, tool_settings
 
 router = APIRouter(prefix="/api/tools")
 admin_router = APIRouter(prefix="/api/admin/knowledge")
@@ -29,11 +29,11 @@ def _on(value: str) -> bool:
 
 
 def page_on() -> bool:
-    return _on(get_settings().tools_page)
+    return _on(tool_settings.get("tools_page"))
 
 
 def calculators_on() -> bool:
-    return page_on() and _on(get_settings().tool_calculators)
+    return page_on() and _on(tool_settings.get("tool_calculators"))
 
 
 def knowledge_visible(user) -> bool:
@@ -78,7 +78,9 @@ def tools_list(user=Depends(current_user)):
         return {"enabled": False, "tools": []}
     tools = []
     if calculators_on() and permissions.allowed(user, "tools_calculators"):
-        tools += [{"id": k, "group": "calculators", **v} for k, v in tools_calc.TOOLS.items()]
+        foir = round(tool_settings.foir_default() * 100, 2)          # the FOIR screen's "50 if blank" hint
+        tools += [{"id": k, "group": "calculators", **v, **({"foir_default": foir} if k == "foir" else {})}
+                  for k, v in tools_calc.TOOLS.items()]
     if knowledge_visible(user):
         tools.append({**KNOWLEDGE_TOOL, "preview": knowledge.mode() == "admin"})
     if company_visible(user):

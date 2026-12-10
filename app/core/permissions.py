@@ -59,13 +59,25 @@ def effective_type(user: Optional[dict]) -> str:
     return CUSTOMER if user.get("account_type") == CUSTOMER else PARTNER
 
 
+def kinds_for(feature: str) -> frozenset:
+    """The account types that may use a feature. The Tools' account types can be changed in Admin > Tools
+    (app/services/tool_settings.py); every other feature follows FEATURES."""
+    if feature.startswith("tools_"):
+        from app.services import tool_settings
+        chosen = tool_settings.access(feature)
+        if chosen is not None:
+            return chosen
+    return FEATURES[feature]
+
+
 def allowed(user: Optional[dict], feature: str) -> bool:
     if feature not in FEATURES:
         raise KeyError(f"Unknown feature: {feature}")     # a typo must fail loudly, never open a route
-    return effective_type(user) in FEATURES[feature]
+    if user and user.get("role") in STAFF_ROLES and feature.startswith("tools_"):
+        return True                                       # staff keep the tools even if partners are taken off one
+    return effective_type(user) in kinds_for(feature)
 
 
 def features(user: Optional[dict]) -> List[str]:
     """The features this account may use, for /api/auth/me (the menus and dashboards are drawn from it)."""
-    kind = effective_type(user)
-    return sorted(f for f, kinds in FEATURES.items() if kind in kinds)
+    return sorted(f for f in FEATURES if allowed(user, f))

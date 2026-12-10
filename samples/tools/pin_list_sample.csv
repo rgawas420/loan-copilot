@@ -1,0 +1,5 @@
+PIN Code,City,District,State,Status,Branch,Note
+411001,Pune,Pune,Maharashtra,Serviceable,Pune Camp,
+411002,Pune,Pune,Maharashtra,Negative,,Negative area: no new sourcing
+411003,Pune,Pune,Maharashtra,OGL,,Outside geographic limits
+400001,Mumbai,Mumbai,Maharashtra,Serviceable,Fort,

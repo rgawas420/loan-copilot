@@ -102,7 +102,7 @@ function Field({ f, values, set, withSlider }) {
     <div className={range ? `calc-field calc-field-${f.key}` : undefined}>
       <label htmlFor={id}>{tr(f.label)}
       <span className={f.unit ? "tool-unit" : undefined}>
-        <input id={id} inputMode="decimal" autoComplete="off" placeholder={tr(f.hint)} value={values[f.key] ?? ""}
+        <input id={id} inputMode="decimal" autoComplete="off" placeholder={tr(f.hint, f.hintVars)} value={values[f.key] ?? ""}
                onChange={(e) => set(f.key, e.target.value)} />
         {f.unit && (
           <select aria-label={tr("Tenure in")} value={values.tenure_unit || "years"}
@@ -217,9 +217,9 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
       </table>
       {r.sections.map((s) => (
         <section className="tool-section" key={s.title}>
-          <h3>{s.title}</h3>
+          <h3>{tr(s.title)}</h3>
           <table className="table tool-rows">
-            <tbody>{s.rows.map(([k, v]) => <tr key={k}><th scope="row">{tr(k)}</th><td className="num">{v}</td></tr>)}</tbody>
+            <tbody>{s.rows.map(([k, v]) => <tr key={k}><th scope="row">{tr(k)}</th><td className="num">{tr(String(v))}</td></tr>)}</tbody>
           </table>
         </section>
       ))}
@@ -230,7 +230,7 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
       )}
       <details className="tool-how">
         <summary>{tr("How it is worked out")}</summary>
-        <p className="tool-formula">{r.formula}</p>
+        <p className="tool-formula">{tr(r.formula)}</p>
         {r.assumptions.length > 0 && <ul>{r.assumptions.map((a) => <li key={a}>{tr(a)}</li>)}</ul>}
       </details>
       <p className="tool-disclaimer">{tr(r.disclaimer)}</p>
@@ -244,6 +244,18 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
       </div>
     </section>
   );
+}
+
+// The WhatsApp / copy text in the screen's language: the server's share_text (app/rag/tools_calc.share_text) in
+// English, the same lines translated otherwise.
+function shareText(r) {
+  if (!screenLanguage()) return r.share_text;
+  const lines = [`*${tr(r.title)}*`, `${tr(r.headline.label)}: *${r.headline.text}*`, ""];
+  r.rows.forEach(([k, v]) => lines.push(`${tr(k)}: ${tr(String(v))}`));
+  r.sections.forEach((s) => { lines.push("", `_${tr(s.title)}_`); s.rows.forEach(([k, v]) => lines.push(`${tr(k)}: ${tr(String(v))}`)); });
+  if (r.warnings.length) lines.push("", ...r.warnings.map((w) => `! ${tr(w)}`));
+  lines.push("", tr(r.disclaimer), "- 9paisa Loan Copilot");
+  return lines.join("\n");
 }
 
 function Calculator({ tool }) {
@@ -278,7 +290,7 @@ function Calculator({ tool }) {
   }
 
   async function copy() {
-    try { await navigator.clipboard.writeText(result.share_text); setNote(tr("Copied.")); }
+    try { await navigator.clipboard.writeText(shareText(result)); setNote(tr("Copied.")); }
     catch { setNote(tr("Copy did not work in this browser.")); }
   }
 
@@ -310,7 +322,8 @@ function Calculator({ tool }) {
               {g.emis && <Emis rows={values.existing_emis || []} onChange={(rows) => set("existing_emis", rows)} />}
               {!folded && g.fields && (
                 <div className={tool.id === "emi" && i === 0 ? "form-grid calc-emi-grid" : "form-grid"}>
-                  {g.fields.map((f) => <Field key={f.key} f={f} values={values} set={set} withSlider={tool.id === "emi" && i === 0} />)}
+                  {g.fields.map((f) => <Field key={f.key} values={values} set={set} withSlider={tool.id === "emi" && i === 0}
+                    f={f.key === "foir_limit" && tool.foir_default != null ? { ...f, hint: "{n} if blank", hintVars: { n: tool.foir_default } } : f} />)}
                 </div>
               )}
             </fieldset>
@@ -326,7 +339,7 @@ function Calculator({ tool }) {
         </fieldset>
       </form>
       {result ? <Result r={result} busy={pdfBusy} note={note} onCopy={copy} onPdf={pdf}
-                         onShare={() => window.open(`https://wa.me/?text=${encodeURIComponent(result.share_text)}`, "_blank", "noopener")} />
+                         onShare={() => window.open(`https://wa.me/?text=${encodeURIComponent(shareText(result))}`, "_blank", "noopener")} />
         : <div className="panel calc-empty">
             <Icon name="calc" size={24} />
             <p>{tr("Enter your details and select Calculate to see your results.")}</p>
@@ -571,7 +584,7 @@ function CibilReport({ v, canAsk, go }) {
       <h3>{tr("What lenders will notice")}</h3>
       <ul className="cb-notices">
         {s.notices.map((n) => (
-          <li key={n.text} className={`cb-n cb-${n.level}`}><Icon name={NOTICE_ICON[n.level]} size={14} /><span>{n.text}</span></li>))}
+          <li key={n.text} className={`cb-n cb-${n.level}`}><Icon name={NOTICE_ICON[n.level]} size={14} /><span>{tr(n.text)}</span></li>))}
       </ul>
       <dl className="cb-figures">
         <div><dt>{tr("Active / closed accounts")}</dt><dd>{s.accounts_active} / {s.accounts_closed}</dd></div>

@@ -165,6 +165,8 @@ export const api = {
   },
   // Admin > CIBIL checks: masked pulls, monthly figures; opening one is logged
   adminCibilStatus: () => request("/api/admin/cibil/status"),
+  adminCibilList: (limit = 100) => request(`/api/admin/cibil?limit=${limit}`),
+  adminCibilRefund: (id) => request(`/api/admin/cibil/${encodeURIComponent(id)}/refund`, { method: "POST" }),
   adminCibil: () => request("/api/admin/cibil"),
   adminCibilGet: (id) => request(`/api/admin/cibil/${encodeURIComponent(id)}`),
   adminCibilRefund: (id) => request(`/api/admin/cibil/${encodeURIComponent(id)}/refund`, { method: "POST" }),
@@ -275,6 +277,9 @@ export const api = {
   institutionVersionText: (vid) => request(`/api/admin/institutions/versions/${encodeURIComponent(vid)}/text`),
   institutionSourceDelete: (sid) => request(`/api/admin/institutions/sources/${encodeURIComponent(sid)}`, { method: "DELETE" }),
   docAdminSaveSettings: (values) => request("/api/doc-chat/admin/settings", { method: "PUT", body: values }),
+  toolsAdminSettings: () => request("/api/admin/tools/settings"),
+  toolsAdminSave: (values) => request("/api/admin/tools/settings", { method: "PUT", body: values }),
+  toolsAdminReset: () => request("/api/admin/tools/settings", { method: "DELETE" }),
   chatAdminSettings: () => request("/api/chat-admin/settings"),
   chatAdminSaveSettings: (values) => request("/api/chat-admin/settings", { method: "PUT", body: values }),
   chatAdminResetSettings: () => request("/api/chat-admin/settings", { method: "DELETE" }),

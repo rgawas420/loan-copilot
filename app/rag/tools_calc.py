@@ -31,6 +31,13 @@ MAX_RATE = 50.0                # % p.a.
 MAX_EMI_ROWS = 20              # existing loans on the FOIR screen
 
 
+def foir_default() -> float:
+    """The FOIR limit used when none is typed: TOOL_FOIR_DEFAULT (DEFAULT_FOIR unless .env says otherwise), or the
+    value saved in Admin > Tools."""
+    from app.services import tool_settings
+    return tool_settings.foir_default()
+
+
 class ToolInputError(ValueError):
     """The inputs cannot be used: problems is one plain sentence per field."""
 
@@ -225,7 +232,8 @@ def foir(data: dict) -> dict:
             while name in existing:
                 name += " (2)"
             existing[name] = v
-    limit = _percent(data.get("foir_limit"), "FOIR limit", p, DEFAULT_FOIR)
+    default_foir = foir_default()
+    limit = _percent(data.get("foir_limit"), "FOIR limit", p, default_foir)
     proposed = _amount(data.get("proposed_emi"), "Proposed EMI", p, required=False)
     loan = _amount(data.get("loan_amount"), "Proposed loan amount", p, required=False)
     roi = _rate(data.get("rate"), "Interest rate", p, required=False)
@@ -263,7 +271,7 @@ def foir(data: dict) -> dict:
         headline = ("Room for a new EMI", round(room.value), rupees(room.value))
     assumptions = []
     if _blank(data.get("foir_limit")):
-        assumptions.append(f"{name} limit {_pct(DEFAULT_FOIR)} is a common market figure, not a lender's rule "
+        assumptions.append(f"{name} limit {_pct(default_foir)} is a common market figure, not a lender's rule "
                            "(lenders use about 40% to 70%, by income)")
     else:
         assumptions.append(f"{name} limit {_pct(limit)} as entered")

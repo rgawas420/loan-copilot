@@ -70,7 +70,8 @@ class CibilError(Exception):
 
 
 def mode() -> str:
-    v = (get_settings().tool_cibil or "off").strip().lower()
+    from app.services import tool_settings
+    v = (tool_settings.get("tool_cibil") or "off").strip().lower()
     return v if v in ("off", "admin", "on") else "off"
 
 
@@ -85,6 +86,12 @@ def visible(user) -> bool:
 def init_db():
     with read() as c:
         c.executescript(SCHEMA)
+        # the consent record's IP and time: where and when the customer's OTP was typed in (added in Stage 6)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(cc_pulls)")}
+        if "consent_ip" not in cols:
+            c.execute("ALTER TABLE cc_pulls ADD COLUMN consent_ip TEXT")
+        if "consent_verified_at" not in cols:
+            c.execute("ALTER TABLE cc_pulls ADD COLUMN consent_verified_at TEXT")
 
 
 def price() -> dict:
@@ -244,8 +251,9 @@ def send_otp(user: dict, pid: str, agree: bool) -> dict:
     return out
 
 
-def verify_otp(user: dict, pid: str, code: str) -> dict:
-    """The customer's OTP: on success a one-time order is made for Rs 100 + GST."""
+def verify_otp(user: dict, pid: str, code: str, ip: Optional[str] = None) -> dict:
+    """The customer's OTP: on success the consent record gets its IP and time, and a one-time order is made for
+    Rs 100 + GST."""
     with transaction() as c:
         r = _row(c, pid, user)
         if r["status"] != "otp_sent":
@@ -260,6 +268,8 @@ def verify_otp(user: dict, pid: str, code: str) -> dict:
             left = OTP_TRIES - r["otp_attempts"] - 1
             return {**view(_row(c, pid, user)), "otp_error": f"The OTP does not match. {left} tries left."
                     if left else "The OTP does not match. Send a new one."}
+        c.execute("UPDATE cc_pulls SET consent_ip=?, consent_verified_at=?, updated=? WHERE id=?",
+                  ((ip or "")[:64] or None, iso(now()), iso(now()), pid))
     provider = payments.get_provider()
     order = provider.create_order(r["amount_minor"], f"cibil-{pid}", f"{DESCRIPTION} (incl. GST)", user)
     with transaction() as c:

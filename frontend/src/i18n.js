@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import HI from "./i18n/hi.js";
 import MR from "./i18n/mr.js";
+import { translate } from "./i18nMatch.js";
 
 const KEY = "9paisa-language";
 const DICTS = { hi: HI, mr: MR };
@@ -33,7 +34,8 @@ export function setPreference(value) {
 
 export function t(text, vars) {
   const dict = DICTS[screenLanguage()];
-  let out = (dict && dict[text]) || text;
+  // With vars the key is the template itself; without, a server message may match a {name} pattern (i18nMatch.js)
+  let out = vars ? ((dict && dict[text]) || text) : translate(dict, text);
   if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
   return out;
 }

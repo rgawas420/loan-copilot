@@ -69,7 +69,8 @@ def _conn():
 
 def mode() -> str:
     """off / admin / on (TOOL_KNOWLEDGE)."""
-    v = (get_settings().tool_knowledge or "off").strip().lower()
+    from app.services import tool_settings
+    v = (tool_settings.get("tool_knowledge") or "off").strip().lower()
     return v if v in ("off", "admin", "on") else "off"
 
 

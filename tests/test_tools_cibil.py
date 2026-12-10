@@ -141,6 +141,15 @@ def test_consent_text_and_version_are_stored(on):
     c.post(f"/api/tools/cibil/{v['id']}/consent", json={"agree": True})
     r = _raw(v["id"])
     assert r["consent_version"] == cibil_check.CONSENT_VERSION and r["consent_at"]
+    assert r["consent_ip"] is None and r["consent_verified_at"] is None       # not given until the OTP is typed in
+
+
+def test_the_consent_record_keeps_the_ip_the_otp_was_typed_from(on):
+    c, _ = _client()
+    pid = _to_payment(c, _pan())
+    r = _raw(pid)
+    assert r["consent_ip"] == "testclient" and r["consent_verified_at"]       # TestClient's address
+    assert r["consent_verified_at"] >= r["consent_at"]
 
 
 def test_wrong_otp_counts_tries(on):

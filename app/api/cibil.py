@@ -3,7 +3,7 @@ and TOOL_CIBIL is admin (admins) or on (partners and customers, permission tools
 started a check opens it; admins open any from Admin > CIBIL checks (each view is in the activity log)."""
 from typing import Any, Dict, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -85,8 +85,11 @@ def consent(pid: str, body: ConsentIn, user=Depends(_user)):
 
 
 @router.post("/{pid}/otp", dependencies=[Depends(rate_limited)])
-def otp(pid: str, body: OtpIn, user=Depends(_user)):
-    return _guard(lambda: cibil_check.verify_otp(user, pid, body.code))
+def otp(pid: str, body: OtpIn, request: Request, user=Depends(_user)):
+    """The customer's OTP. The consent record keeps the IP it was typed in from (behind the proxy: the client's,
+    as uvicorn's --forwarded-allow-ips reports it)."""
+    ip = request.client.host if request.client else None
+    return _guard(lambda: cibil_check.verify_otp(user, pid, body.code, ip=ip))
 
 
 @router.post("/{pid}/pay/verify")

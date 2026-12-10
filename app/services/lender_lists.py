@@ -123,12 +123,14 @@ def _mode(value) -> str:
 
 def company_mode() -> str:
     """off / admin / on (TOOL_COMPANY_CATEGORY)."""
-    return _mode(get_settings().tool_company_category)
+    from app.services import tool_settings
+    return _mode(tool_settings.get("tool_company_category"))
 
 
 def pin_mode() -> str:
     """off / admin / on (TOOL_PINCODE)."""
-    return _mode(get_settings().tool_pincode)
+    from app.services import tool_settings
+    return _mode(tool_settings.get("tool_pincode"))
 
 
 def mode_for(list_type: str) -> str:
