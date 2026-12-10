@@ -38,7 +38,7 @@ def mock_senders(monkeypatch):
 
 def _draft(mobile=None, email=None):
     app_id, _ = ba.new_draft()
-    ba.set_contacts(app_id, "Bina Banker", mobile or _mobile(), email or _email())
+    ba.set_contacts(app_id, "Bina Banker", mobile or _mobile(), email or _email(), password="correct-horse")
     return app_id
 
 
@@ -262,7 +262,12 @@ def test_contacts_are_checked_and_saved():
         with pytest.raises(ba.ApplicationError, match=msg):
             ba.set_contacts(app_id, *args)
     m = _mobile()
-    v = ba.set_contacts(app_id, "  Bina   Banker ", "+91 " + m, " Bina.K@Example.COM ", "bina@hdfcbank.com")
+    with pytest.raises(ba.ApplicationError, match="Set a password"):
+        ba.set_contacts(app_id, "Bina Banker", m, _email())
+    with pytest.raises(ba.ApplicationError, match="8 characters"):
+        ba.set_contacts(app_id, "Bina Banker", m, _email(), password="short")
+    v = ba.set_contacts(app_id, "  Bina   Banker ", "+91 " + m, " Bina.K@Example.COM ", "bina@hdfcbank.com",
+                        password="correct-horse")
     assert v["full_name"] == "Bina Banker" and v["mobile"] == m and v["personal_email"] == "bina.k@example.com"
     assert v["work_email"] == "bina@hdfcbank.com" and not v["mobile_verified"] and not v["email_verified"]
 

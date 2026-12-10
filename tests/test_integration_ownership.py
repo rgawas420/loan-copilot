@@ -21,6 +21,7 @@ MARK = f"private-{uuid.uuid4().hex[:6]}"
 # routes with an id that is not someone's private record
 SKIP = {
     "/api/pin/{pin}": "public PIN code lookup",
+    "/api/banker/pin/{pin}": "PIN code lookup for the registration's own draft: no record id in the path",
     "/api/ads/{ad_id}/click": "ads are shared, not owned",
     "/api/ads/{ad_id}/image": "ads are shared, not owned",
     "/api/ads/{ad_id}/hide": "hides the ad for the caller only",

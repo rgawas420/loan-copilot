@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import logo from "../assets/logo.png";
 import { isDark } from "../theme.js";
+
+const BankerRegistration = lazy(() => import("./BankerRegistration.jsx"));
+
+// Screen 1 of the Banking Partner design (BANKING_PARTNER=on): three types with the design's labels (decision 11).
+// Without it, the two options and their wording stay exactly as before.
+const KINDS_TWO = [["customer", "A customer", "Looking for a loan for myself"],
+                   ["partner", "A 9paisa partner", "DSA / channel partner handling customers' loans"]];
+const KINDS_THREE = [["customer", "Individual User", "Looking for a loan for myself"],
+                     ["partner", "Channel Partner", "DSA / connector handling customers' loans"],
+                     ["banker", "Banking Partner", "Bank or NBFC employee: share your products and policies"]];
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
 let gsiLoading = null;
@@ -52,11 +62,16 @@ export default function AuthScreen({ onAuthed }) {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [bankerOn, setBankerOn] = useState(false);       // BANKING_PARTNER=on: screen 1 offers Banking Partner
+  const [banker, setBanker] = useState(null);            // the wizard is open: { credential }
 
   useEffect(() => {
-    api.authConfig().then((c) => { setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null);
-                                   setTypesOn(!!c.account_types); })
-      .catch(() => {});
+    api.authConfig().then((c) => {
+      setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null);
+      setTypesOn(!!c.account_types); setBankerOn(!!c.banking_partner);
+      // a registration this browser started carries on after a reload (the draft is on the server)
+      if (c.banking_partner) api.bankerApplication().then(() => setBanker({ credential: null })).catch(() => {});
+    }).catch(() => {});
   }, []);
 
   // A Google sign-in that would make a new account before a type was chosen (the Google button on "Welcome back",
@@ -70,6 +85,7 @@ export default function AuthScreen({ onAuthed }) {
 
   async function google(credential, chosen = kind) {
     setError("");
+    if (chosen === "banker") { setBanker({ credential }); setPendingGoogle(null); return; }   // screens 2-6 follow
     if (typesOn && register && !chosen) {             // sign-up: the type first, then the account
       setPendingGoogle(credential);
       setError("Choose whether you are a customer or a 9paisa partner to finish signing up with Google.");
@@ -95,6 +111,19 @@ export default function AuthScreen({ onAuthed }) {
     setError("");
     if (pendingGoogle) google(pendingGoogle, id);      // finish the Google sign-in that was waiting for the type
   }
+
+  if (banker) {
+    return (
+      <main className="auth">
+        <Suspense fallback={<div className="splash"><span className="logo xl" aria-hidden="true"></span></div>}>
+          <BankerRegistration credential={banker.credential}
+                              onExit={() => { setBanker(null); setKind("banker"); setMode("register"); }}
+                              onSubmitted={(a) => onAuthed({ email: a.personal_email })} />
+        </Suspense>
+      </main>
+    );
+  }
+  const bankerPicked = register && kind === "banker";
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -126,8 +155,7 @@ export default function AuthScreen({ onAuthed }) {
         {askKind && (
           <fieldset className="kind-pick">
             <legend>I am</legend>
-            {[["customer", "A customer", "Looking for a loan for myself"],
-              ["partner", "A 9paisa partner", "DSA / channel partner handling customers' loans"]].map(([id, label, hint]) => (
+            {(bankerOn ? KINDS_THREE : KINDS_TWO).map(([id, label, hint]) => (
               <label key={id} className={`kind-option${kind === id ? " on" : ""}`}>
                 <input type="radio" name="account-kind" value={id} checked={kind === id}
                        disabled={busy} onChange={() => pickKind(id)} />
@@ -150,6 +178,13 @@ export default function AuthScreen({ onAuthed }) {
             <p className="auth-or" aria-hidden="true"><span>or</span></p>
           </>
         )}
+        {bankerPicked ? (
+          <div className="auth-banker">
+            <p className="field-hint">{googleId ? "Continue with Google above, or register with your email and a password." : "Register with your personal email and a password."} The 9paisa team checks every Banking Partner before the account can be used.</p>
+            <p className="form-error" id="auth-error" role="alert">{error}</p>
+            <button type="button" className="btn btn-primary btn-block" onClick={() => setBanker({ credential: null })}>Continue</button>
+          </div>
+        ) : (
         <form onSubmit={submit} noValidate>
           {register && (
             <label className="field">
@@ -173,6 +208,7 @@ export default function AuthScreen({ onAuthed }) {
             {busy ? "Please wait…" : register ? "Create account" : "Continue"}
           </button>
         </form>
+        )}
         {allowRegister ? (
           <p className="auth-switch">
             {register ? "Already have an account? " : "Don't have an account? "}
@@ -183,7 +219,7 @@ export default function AuthScreen({ onAuthed }) {
         ) : !register && <p className="auth-switch muted">Sign-up is closed. Ask an administrator for an account.</p>}
         </>}
       </div>
-      <p className="auth-foot">{typesOn ? "Loan guidance for customers and 9paisa partners." : "Indicative lender matching for 9paisa channel partners."} Each account's chats are private.</p>
+      <p className="auth-foot">{bankerOn ? "Loan guidance for customers, channel partners and banking partners." : typesOn ? "Loan guidance for customers and 9paisa partners." : "Indicative lender matching for 9paisa channel partners."} Each account's chats are private.</p>
     </main>
   );
 }

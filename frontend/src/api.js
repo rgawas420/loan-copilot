@@ -81,6 +81,20 @@ export const api = {
   // accounts
   me: () => request("/api/auth/me"),
   authConfig: () => request("/api/auth/config"),
+  // Banking Partner registration (BANKING_PARTNER): the draft is an httpOnly cookie, never in the URL
+  bankerConfig: () => request("/api/banker/config"),
+  bankerApplication: () => request("/api/banker/application"),
+  bankerStart: (credential) => request("/api/banker/start", { body: credential ? { credential } : {} }),
+  bankerDiscard: () => request("/api/banker/discard", { body: {} }),
+  bankerContacts: (body) => request("/api/banker/contacts", { method: "PUT", body }),
+  bankerSendCode: (channel) => request("/api/banker/code", { body: { channel } }),
+  bankerVerify: (channel, code) => request("/api/banker/verify", { body: { channel, code } }),
+  bankerPin: (pin) => request(`/api/banker/pin/${encodeURIComponent(pin)}`),
+  bankerProfessional: (body) => request("/api/banker/professional", { method: "PUT", body }),
+  bankerProducts: (products, benefits) => request("/api/banker/products", { method: "PUT", body: { products, benefits } }),
+  bankerRemoveFile: () => request("/api/banker/file", { method: "DELETE" }),
+  bankerFileUrl: "/api/banker/file",
+  bankerSubmit: (authorised) => request("/api/banker/submit", { body: { authorised } }),
   login: (email, password) => request("/api/auth/login", { body: { email, password } }),
   // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out)
   googleLogin: (credential, accountType) =>
@@ -689,7 +703,7 @@ export function uploadSupportFile(path, file, onProgress) {
       try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
       if (xhr.status === 401) onUnauthorized();
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new Error(typeof data.detail === "string" ? data.detail : `Upload failed (${xhr.status})`));
+      else reject(new Error(typeof data.detail === "string" ? data.detail : data.detail?.message || `Upload failed (${xhr.status})`));
     };
     xhr.onerror = () => reject(new Error("Upload failed: the connection was interrupted."));
     xhr.onabort = () => { const e = new Error("Upload canceled."); e.name = "AbortError"; reject(e); };

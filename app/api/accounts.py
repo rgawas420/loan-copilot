@@ -141,7 +141,9 @@ def me(user=Depends(current_user)):
 def auth_config():
     s = get_settings()
     return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None,
-            "account_types": permissions.enabled()}         # sign-up asks partner or customer only when on
+            "account_types": permissions.enabled(),         # sign-up asks partner or customer only when on
+            # BANKING_PARTNER=on: screen 1 offers Banking Partner too (app/api/banker.py)
+            "banking_partner": permissions.enabled() and permissions.banking_mode() == "on" and s.allow_registration}
 
 
 @router.post("/auth/password")

@@ -9,6 +9,8 @@ import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import { setPreference, t as tr, useLanguage } from "./i18n.js";
 
+const BankerRegistration = lazy(() => import("./components/BankerRegistration.jsx"));
+
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
 // #/support, #/support/<id> and #/support/new[?conv=<chat id>&msg=<message id> | ?doc=<doc chat id>&dmsg=<answer id>]
@@ -387,6 +389,12 @@ function Workspace({ user, access, onLogout }) {
 export default function App() {
   const [user, setUser] = useState(undefined);       // undefined = checking the session, null = logged out
   const [access, setAccess] = useState(null);        // { features, typesOn } from /api/auth/me
+  const [adminTrial, setAdminTrial] = useState(() => window.location.hash === "#/banker-apply");
+  useEffect(() => {
+    const on = () => setAdminTrial(window.location.hash === "#/banker-apply");
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
 
   const loadMe = useCallback(() => api.me().then((r) => {
     setAccess({ features: r.features || null, typesOn: !!r.account_types, kind: r.kind || "partner" });
@@ -405,7 +413,23 @@ export default function App() {
     setUser(null);
   }
 
-  if (user === undefined) return <div className="splash"><span className="logo xl" aria-hidden="true"></span></div>;
+  const splash = <div className="splash"><span className="logo xl" aria-hidden="true"></span></div>;
+  if (user === undefined) return splash;
   if (!user) return <AuthScreen onAuthed={authed} />;
+  // A Banking Partner sees only the application until an admin approves it (status, or editing when changes were
+  // asked for). An admin can try the registration at #/banker-apply (BANKING_PARTNER=admin).
+  const bankerWaiting = access?.kind === "banker" && user.review_status !== "approved";
+  if (bankerWaiting || (adminTrial && user.role === "admin")) {
+    return (
+      <main className="auth">
+        <Suspense fallback={splash}>
+          <BankerRegistration key={user.id} user={bankerWaiting ? user : null}
+                              onLogout={bankerWaiting ? logout : null}
+                              onExit={bankerWaiting ? null : () => { window.location.hash = "#/admin"; }}
+                              onSubmitted={bankerWaiting ? () => loadMe().catch(() => {}) : null} />
+        </Suspense>
+      </main>
+    );
+  }
   return <Workspace key={user.id} user={user} access={access} onLogout={logout} />;
 }

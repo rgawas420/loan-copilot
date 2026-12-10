@@ -171,19 +171,24 @@ def register(email: str, name: str, password: str, kind: str | None = None) -> d
     return public_user(row)
 
 
-def create_banker(email: str, name: str, password: str | None = None, google_sub: str | None = None) -> dict:
+def create_banker(email: str, name: str, password: str | None = None, google_sub: str | None = None,
+                  password_hash: str | None = None) -> dict:
     """A Banking Partner's account, made when the registration is submitted (app/services/banker_applications.py):
     type banker, review 'pending', never an admin (not even the first account or a listed admin email). Signs in
-    with the password, or with Google (google_sub), and sees only the application until an admin approves it."""
+    with the password, or with Google (google_sub), and sees only the application until an admin approves it.
+    password_hash: the hash made on screen 2 (the registration keeps only the hash until submit)."""
     email, name = email.strip().lower(), name.strip()
     if not EMAIL_RE.match(email) or len(email) > 200:
         raise AccountError("Enter a valid email address.")
     if not name or len(name) > 80:
         raise AccountError("Enter your name (up to 80 characters).")
-    if password is None and not google_sub:
+    if password is None and not google_sub and not password_hash:
         raise AccountError("Set a password, or sign up with Google.")
     if password is not None:
         _check_password(password)
+        password_hash = hash_password(password)
+    elif password_hash and not password_hash.startswith("scrypt$"):
+        raise AccountError("Set a password, or sign up with Google.")
     with closing(_conn()) as c:
         if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise AccountError("An account with this email already exists. Sign in instead.")
@@ -191,7 +196,7 @@ def create_banker(email: str, name: str, password: str | None = None, google_sub
             raise AccountError("This Google account already has an account here. Sign in instead.")
         uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type,review_status,"
                         "google_sub) VALUES (?,?,?,?,1,?,?,?,?) RETURNING id",
-                        (email, name, hash_password(password) if password is not None else NO_PASSWORD, "user",
+                        (email, name, password_hash or NO_PASSWORD, "user",
                          _now(), BANKER, "pending", google_sub)).fetchone()[0]
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
@@ -201,6 +206,11 @@ def create_banker(email: str, name: str, password: str | None = None, google_sub
 def email_exists(email: str) -> bool:
     with closing(_conn()) as c:
         return c.execute("SELECT 1 FROM users WHERE email=?", ((email or "").strip().lower(),)).fetchone() is not None
+
+
+def google_sub_exists(sub: str) -> bool:
+    with closing(_conn()) as c:
+        return bool(sub) and c.execute("SELECT 1 FROM users WHERE google_sub=?", (sub,)).fetchone() is not None
 
 
 def set_review_status(user_id: int, status: str) -> dict:

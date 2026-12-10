@@ -92,9 +92,17 @@ class ApplicationError(Exception):
         self.status, self.code = status, code
 
 
+# Added in stage 3: the sign-in chosen on screen 2 (decision 2), kept only until the account is made at submit.
+_COLUMNS = {"pw_hash": "TEXT", "google_sub": "TEXT", "google_email": "TEXT"}
+
+
 def init_db():
     with read() as c:
         c.executescript(SCHEMA)
+        have = {r["name"] for r in c.execute("PRAGMA table_info(ba_applications)")}
+        for col, kind in _COLUMNS.items():
+            if col not in have:
+                c.execute(f"ALTER TABLE ba_applications ADD COLUMN {col} {kind}")
 
 
 def mode() -> str:
@@ -151,6 +159,10 @@ def view(r, as_admin: bool = False) -> dict:
     d["mobile_verified"], d["email_verified"] = bool(r["mobile_verified_at"]), bool(r["email_verified_at"])
     d["authorised"] = bool(r["authorised_at"])
     d["purged"] = bool(r["purged_at"])
+    d["google"], d["has_password"] = bool(r["google_sub"]), bool(r["pw_hash"])
+    d["has_account"] = bool(r["user_id"])                  # then the personal email is the sign-in and stays
+    d["editable"] = r["status"] in EDITABLE and not r["purged_at"]
+    d["missing"] = missing(r)
     if as_admin:
         d.update(user_id=r["user_id"], reviewer_id=r["reviewer_id"], authorised_at=r["authorised_at"])
     return d
@@ -165,15 +177,21 @@ def masked(r) -> dict:
             "submitted_at": r["submitted_at"], "reviewed_at": r["reviewed_at"]}
 
 
-def new_draft() -> tuple:
+def new_draft(google: Optional[dict] = None) -> tuple:
     """A new application before any account exists. Returns (application id, draft token): the token is the
-    applicant's key to the draft (kept by the browser in an httpOnly cookie; only its hash is stored)."""
+    applicant's key to the draft (kept by the browser in an httpOnly cookie; only its hash is stored).
+    google: {sub, email, name} from a verified Google sign-in on screen 1 or 2 (decision 2): the account will sign
+    in with Google, and that email needs no code when it is the personal email."""
     import hashlib
     app_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
     t = iso(now())
+    g = google or {}
+    email = (g.get("email") or "").strip().lower() or None
     with transaction() as c:
-        c.execute("INSERT INTO ba_applications(id, draft_token_hash, status, created, updated) VALUES (?,?,?,?,?)",
-                  (app_id, hashlib.sha256(token.encode()).hexdigest(), "draft", t, t))
+        c.execute("INSERT INTO ba_applications(id, draft_token_hash, status, created, updated, google_sub, google_email, "
+                  "full_name, personal_email, email_verified_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  (app_id, hashlib.sha256(token.encode()).hexdigest(), "draft", t, t, g.get("sub"), email,
+                   (g.get("name") or "").strip()[:120] or None, email, t if email else None))
     return app_id, token
 
 
@@ -192,6 +210,13 @@ def for_user(user_id: int) -> Optional[dict]:
     with read() as c:
         r = c.execute("SELECT * FROM ba_applications WHERE user_id=? ORDER BY created DESC LIMIT 1", (user_id,)).fetchone()
     return view(r) if r else None
+
+
+def own_id(user_id: int) -> Optional[str]:
+    """The id of the banker's own (newest) application."""
+    with read() as c:
+        r = c.execute("SELECT id FROM ba_applications WHERE user_id=? ORDER BY created DESC LIMIT 1", (user_id,)).fetchone()
+    return r["id"] if r else None
 
 
 def get(app_id: str, as_admin: bool = True) -> dict:
@@ -266,27 +291,49 @@ def clean_email(e: str, label: str = "email") -> str:
     return e
 
 
-def set_contacts(app_id: str, full_name: str, mobile: str, personal_email: str, work_email: str = "") -> dict:
-    """Screen 2/3: name, mobile, personal email, optional work email (format only, never sent to). A changed
-    mobile or personal email loses its verification and needs a new code. A contact on another live application
-    (or the email on any account) is refused: "already registered"."""
+def set_contacts(app_id: str, full_name: str, mobile: str, personal_email: str, work_email: str = "",
+                 password: Optional[str] = None) -> dict:
+    """Screen 2: name, mobile, personal email (the sign-in), optional work email (format only, never sent to), and
+    a password unless the applicant came through Google (decision 2). A changed mobile or personal email loses its
+    verification and needs a new code; the Google account's own email counts as verified. A contact on another
+    live application (or the email on any account) is refused: "already registered". Once the account exists
+    (changes requested) the personal email is its sign-in and cannot change here."""
+    from app.services import accounts
     name = re.sub(r"\s+", " ", full_name or "").strip()
-    if not (2 <= len(name) <= 120):
+    if not (2 <= len(name) <= 80):
         raise ApplicationError("Enter your full name.", 422, "bad_name")
     mob, em = clean_mobile(mobile), clean_email(personal_email, "personal email")
     work = clean_email(work_email, "official email") if (work_email or "").strip() else None
-    taken = contact_taken(mobile=mob, email=em, except_id=app_id)
+    with read() as c:
+        r = _row(c, app_id)
+    _editable(r)
+    if r["user_id"] and em != (r["personal_email"] or "").lower():
+        raise ApplicationError("Your personal email is your sign-in and cannot be changed here. Ask Help & Support.",
+                               409, "email_locked")
+    taken = contact_taken(mobile=mob, email="" if r["user_id"] else em, except_id=app_id)
     if taken:
         raise ApplicationError(f"This {'mobile number' if taken == 'mobile' else 'email'} is already registered. "
                                "Sign in instead.", 409, "already_registered")
+    pw_hash = r["pw_hash"]
+    if password:
+        try:
+            accounts._check_password(password)
+        except accounts.AccountError as e:
+            raise ApplicationError(str(e), 422, "bad_password")
+        pw_hash = accounts.hash_password(password)
+    elif not (r["user_id"] or r["google_sub"] or pw_hash):
+        raise ApplicationError("Set a password (at least 8 characters).", 422, "password_needed")
+    t = iso(now())
     with transaction() as c:
         r = _row(c, app_id)
-        _editable(r)
         mob_at = r["mobile_verified_at"] if r["mobile"] == mob else None
-        em_at = r["email_verified_at"] if (r["personal_email"] or "").lower() == em else None
+        if (r["personal_email"] or "").lower() == em:
+            em_at = r["email_verified_at"]
+        else:
+            em_at = t if r["google_email"] and r["google_email"] == em else None
         c.execute("UPDATE ba_applications SET full_name=?, mobile=?, personal_email=?, work_email=?, "
-                  "mobile_verified_at=?, email_verified_at=?, updated=? WHERE id=?",
-                  (name, mob, em, work, mob_at, em_at, iso(now()), app_id))
+                  "mobile_verified_at=?, email_verified_at=?, pw_hash=?, step=?, updated=? WHERE id=?",
+                  (name, mob, em, work, mob_at, em_at, pw_hash, max(r["step"], 3), t, app_id))
         r = _row(c, app_id)
     return view(r)
 
@@ -335,11 +382,240 @@ def verify_contact(app_id: str, channel: str, code: str) -> dict:
         c.execute(f"UPDATE ba_applications SET {col}=?, updated=? WHERE id=? AND "
                   f"{'mobile' if channel == 'sms' else 'personal_email'}=?", (t, t, app_id, target))
         r = _row(c, app_id)
+        if contacts_verified(r) and r["step"] < 4:
+            c.execute("UPDATE ba_applications SET step=4 WHERE id=?", (app_id,))
+            r = _row(c, app_id)
     return view(r)
 
 
 def contacts_verified(r) -> bool:
     return bool(r["mobile_verified_at"] and r["email_verified_at"])
+
+
+# ------------------------------------------------------------------ bank and professional details (screen 4)
+def _pick(value: str, choices: List[str], other: str, label: str, max_len: int = 120):
+    """(value, other text): a value from the list, or 'Other' with the typed text."""
+    value, other = (value or "").strip(), re.sub(r"\s+", " ", other or "").strip()[:max_len]
+    if value not in choices:
+        raise ApplicationError(f"Choose your {label} from the list.", 422, "bad_choice")
+    if value == "Other":
+        if len(other) < 2:
+            raise ApplicationError(f"Type your {label}.", 422, "bad_choice")
+        return value, other
+    return value, None
+
+
+def set_professional(app_id: str, lender: str, designation: str, loan_category: str, state: str, city: str,
+                     branch: str, branch_pin: str = "", district: str = "", lender_other: str = "",
+                     designation_other: str = "") -> dict:
+    """Screen 4. The bank or NBFC comes from the app's canonical lender list (decision: never a new lender made
+    silently): a typed name that is a known lender's spelling is filed under it, any other stays 'Other' for the
+    admin to map. The branch PIN fills city, district and state on the screen (decision 13); all can be corrected."""
+    from app.rag import entities
+    from app.services.banker_directory import canonical_lender
+    lender = (lender or "").strip()
+    if lender == "Other":
+        typed = re.sub(r"\s+", " ", lender_other or "").strip()[:120]
+        if len(typed) < 2:
+            raise ApplicationError("Type the name of your bank or NBFC.", 422, "bad_choice")
+        known, ok = canonical_lender(typed)
+        lender, lender_other = (known, None) if ok and known in entities.BANKS else ("Other", typed)
+    elif lender in entities.BANKS:
+        lender_other = None
+    else:
+        raise ApplicationError("Choose your bank or NBFC from the list, or Other.", 422, "bad_choice")
+    designation, designation_other = _pick(designation, DESIGNATIONS, designation_other, "designation")
+    if loan_category not in products():
+        raise ApplicationError("Choose your loan category or department from the list.", 422, "bad_choice")
+    if state not in STATES:
+        raise ApplicationError("Choose your working state.", 422, "bad_choice")
+    pin = re.sub(r"\D", "", branch_pin or "")
+    if pin and not PIN_RE.match(pin):
+        raise ApplicationError("The branch PIN code has 6 digits.", 422, "bad_pin")
+    city, district = re.sub(r"\s+", " ", city or "").strip()[:80], re.sub(r"\s+", " ", district or "").strip()[:80]
+    branch = re.sub(r"\s+", " ", branch or "").strip()[:160]
+    if len(city) < 2:
+        raise ApplicationError("Enter your city.", 422, "bad_city")
+    if len(branch) < 2:
+        raise ApplicationError("Enter your branch or office.", 422, "bad_branch")
+    with transaction() as c:
+        r = _row(c, app_id)
+        _editable(r)
+        c.execute("UPDATE ba_applications SET lender=?, lender_other=?, designation=?, designation_other=?, "
+                  "loan_category=?, branch_pin=?, state=?, district=?, city=?, branch=?, step=?, updated=? WHERE id=?",
+                  (lender, lender_other, designation, designation_other, loan_category, pin or None, state,
+                   district or None, city, branch, max(r["step"], 5), iso(now()), app_id))
+        r = _row(c, app_id)
+    return view(r)
+
+
+# ------------------------------------------------------------------ products and policy (screen 5)
+MAX_BENEFITS = 3000
+
+
+def set_products(app_id: str, chosen: List[str], benefits: str = "") -> dict:
+    """Screen 5: one or more products (from products()) and the key benefits and eligibility (the banker's claim:
+    never read by a model, never in answers)."""
+    allowed = products()
+    picked = [p for p in allowed if p in set(chosen or [])]        # the list's order, no repeats
+    if not picked or len(picked) != len(set(chosen or [])):
+        raise ApplicationError("Choose one or more products from the list.", 422, "bad_products")
+    benefits = (benefits or "").strip()
+    if len(benefits) > MAX_BENEFITS:
+        raise ApplicationError(f"Key benefits and eligibility: up to {MAX_BENEFITS} characters.", 422, "too_long")
+    with transaction() as c:
+        r = _row(c, app_id)
+        _editable(r)
+        c.execute("UPDATE ba_applications SET products=?, benefits=?, updated=? WHERE id=?",
+                  (json.dumps(picked), benefits or None, iso(now()), app_id))
+        r = _row(c, app_id)
+    return view(r)
+
+
+_MIME = {".pdf": "application/pdf", ".doc": "application/msword", ".xls": "application/vnd.ms-excel",
+         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
+def attach_file(app_id: str, filename: str, stream) -> dict:
+    """The latest policy (decision 8): PDF, Excel or Word up to 10 MB, the type checked by its content, Office files
+    opened and macro files refused, stored under a generated name outside any public folder. A new file replaces
+    the earlier one. Only the applicant and admins can fetch it (file_path())."""
+    import hashlib
+    from app.services.doc_chat_store import DocChatError, _check_content
+    from app.services.support import SupportError, _check_office
+    with read() as c:
+        _editable(_row(c, app_id))
+    name = Path((filename or "").replace("\\", "/")).name.strip()[:160] or "policy"
+    ext = Path(name).suffix.lower()
+    if ext not in UPLOAD_TYPES:
+        raise ApplicationError(f"{name}: upload a PDF, Excel or Word file.", 415, "bad_type")
+    folder = _file_root() / app_id
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{secrets.token_hex(12)}{ext}"
+    limit = MAX_UPLOAD_MB * 1024 * 1024
+    digest, size, head = hashlib.sha256(), 0, b""
+    try:
+        with open(target, "wb") as out:
+            while True:
+                piece = stream.read(1024 * 1024)
+                if not piece:
+                    break
+                if not head:
+                    head = piece[:8192]
+                    try:
+                        _check_content(ext, head, name)
+                    except DocChatError as e:
+                        raise ApplicationError(str(e), 415, "bad_type")
+                size += len(piece)
+                if size > limit:
+                    raise ApplicationError(f"{name}: larger than {MAX_UPLOAD_MB} MB.", 413, "too_large")
+                digest.update(piece)
+                out.write(piece)
+        if size == 0:
+            raise ApplicationError(f"{name}: the file is empty.", 422, "empty")
+        try:
+            _check_office(target, ext, name)
+        except SupportError as e:
+            raise ApplicationError(str(e), 415, "bad_type")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    with transaction() as c:
+        r = _row(c, app_id)
+        old = r["file_path"]
+        c.execute("UPDATE ba_applications SET file_name=?, file_ext=?, file_mime=?, file_size=?, file_sha256=?, "
+                  "file_path=?, updated=? WHERE id=?", (name, ext, _MIME[ext], size, digest.hexdigest(),
+                                                        target.relative_to(_file_root()).as_posix(), iso(now()), app_id))
+        r = _row(c, app_id)
+    if old and old != r["file_path"]:
+        (_file_root() / old).unlink(missing_ok=True)
+    return view(r)
+
+
+def remove_file(app_id: str) -> dict:
+    with transaction() as c:
+        r = _row(c, app_id)
+        _editable(r)
+        old = r["file_path"]
+        c.execute("UPDATE ba_applications SET file_name=NULL, file_ext=NULL, file_mime=NULL, file_size=NULL, "
+                  "file_sha256=NULL, file_path=NULL, updated=? WHERE id=?", (iso(now()), app_id))
+        r = _row(c, app_id)
+    if old:
+        (_file_root() / old).unlink(missing_ok=True)
+    return view(r)
+
+
+def file_path(app_id: str) -> Optional[tuple]:
+    """(path, name, mime) of the policy file, or None. The caller checks who is asking."""
+    with read() as c:
+        r = _row(c, app_id)
+    if not r["file_path"] or r["purged_at"]:
+        return None
+    p = _file_root() / r["file_path"]
+    return (p, r["file_name"], r["file_mime"]) if p.is_file() else None
+
+
+# ------------------------------------------------------------------ completeness and submit (screen 6)
+def missing(r) -> dict:
+    """What each screen still needs: {step: [what]}; empty when the application can be submitted."""
+    out = {}
+    need = [k for k, label in (("full_name", "full name"), ("mobile", "mobile"), ("personal_email", "personal email"))
+            if not r[k]]
+    if not need and not (r["user_id"] or r["google_sub"] or r["pw_hash"]):
+        need.append("password")
+    if need:
+        out[2] = need
+    ver = [k for k, col in (("mobile", "mobile_verified_at"), ("email", "email_verified_at")) if not r[col]]
+    if ver:
+        out[3] = ver
+    pro = [k for k in ("lender", "designation", "loan_category", "state", "city", "branch") if not r[k]]
+    if pro:
+        out[4] = pro
+    prod = ([] if json.loads(r["products"] or "[]") else ["products"]) + ([] if r["file_path"] else ["policy file"])
+    if prod:
+        out[5] = prod
+    return out
+
+
+def submit(app_id: str, authorised: bool, ip: Optional[str] = None, user: Optional[dict] = None) -> tuple:
+    """Screen 6. Every screen complete, both contacts verified, the authorisation ticked. A draft becomes an
+    account (accounts.create_banker: type banker, review 'pending'; the password or Google chosen on screen 2) and
+    goes to the review queue; an application sent back for changes goes back to it. Returns (view, new account or
+    None)."""
+    from app.services import accounts
+    if authorised is not True:
+        raise ApplicationError("Tick \"I am authorised to share these details\" to submit.", 422, "not_authorised")
+    with read() as c:
+        r = _row(c, app_id)
+    _editable(r)
+    if r["user_id"] and (not user or user.get("id") != r["user_id"]):
+        raise ApplicationError("Application not found.", 404, "not_found")
+    gaps = missing(r)
+    if gaps:
+        step = min(gaps)
+        raise ApplicationError("Complete every step first." if step != 3 else
+                               "Verify your mobile number and personal email first.", 422, "incomplete")
+    created = None
+    if not r["user_id"]:
+        taken = contact_taken(mobile=r["mobile"], email=r["personal_email"], except_id=app_id)
+        if taken:
+            raise ApplicationError(f"This {'mobile number' if taken == 'mobile' else 'email'} is already registered. "
+                                   "Sign in instead.", 409, "already_registered")
+        try:
+            created = accounts.create_banker(r["personal_email"], r["full_name"], google_sub=r["google_sub"],
+                                             password_hash=r["pw_hash"])
+        except accounts.AccountError as e:
+            raise ApplicationError(str(e), 409, "already_registered")
+    t = iso(now())
+    with transaction() as c:
+        c.execute("UPDATE ba_applications SET user_id=?, authorised_at=?, authorised_ip=?, pw_hash=NULL, "
+                  "draft_token_hash=NULL, step=6, updated=? WHERE id=?",
+                  (r["user_id"] or created["id"], t, (ip or "")[:64] or None, t, app_id))
+    v = set_status(app_id, "pending", user or created, applicant=True)
+    who = r["user_id"] or created["id"]
+    accounts.log(who, "banker_application_submitted", f"application={app_id}" + (", again" if r["user_id"] else ""))
+    return v, created
 
 
 # ------------------------------------------------------------------ status
@@ -388,7 +664,8 @@ def _purge(c, r):
         (_file_root() / r["file_path"]).unlink(missing_ok=True)
     c.execute("""UPDATE ba_applications SET full_name=NULL, mobile=NULL, personal_email=NULL, work_email=NULL,
                  branch=NULL, branch_pin=NULL, benefits=NULL, file_name=NULL, file_path=NULL, file_sha256=NULL,
-                 authorised_ip=NULL, draft_token_hash=NULL, user_id=NULL, purged_at=? WHERE id=?""",
+                 authorised_ip=NULL, draft_token_hash=NULL, user_id=NULL, pw_hash=NULL, google_sub=NULL,
+                 google_email=NULL, purged_at=? WHERE id=?""",
               (iso(now()), r["id"]))
 
 

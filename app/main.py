@@ -28,6 +28,7 @@ from app.api.lender_lists import router as lender_lists_router
 from app.api.screening_admin import router as lender_rules_router
 from app.api.tools import router as tools_router
 from app.api.tools_admin import router as tools_admin_router
+from app.api.banker import router as banker_router
 from app.api.cibil import admin_router as cibil_admin_router
 from app.api.cibil import router as cibil_router
 from app.core.config import BASE_DIR, get_settings
@@ -230,6 +231,7 @@ app.include_router(tools_admin_router)                # Admin > Tools: switches,
 app.include_router(knowledge_admin_router)            # Admin > Knowledge Series (404 unless TOOL_KNOWLEDGE is admin / on)
 app.include_router(lender_lists_router)               # Admin > Lender lists (404 unless TOOL_COMPANY_CATEGORY or TOOL_PINCODE is admin / on)
 app.include_router(lender_rules_router)               # Admin > Lender rules (404 unless LENDER_RULES is shadow / admin / on)
+app.include_router(banker_router)                     # Banking Partner registration (404 unless BANKING_PARTNER is admin / on)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
