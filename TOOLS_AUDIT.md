@@ -167,6 +167,12 @@ model call if lessons are admin-written.
 | 11 | Fix the 3 calculator problems in Stage 1 (fractional tenure, DSCR validation, structured schedule) | Yes |
 | 12 | Fix the company-name matching in `rules.py` during Stage 3 | Yes (it is a real bug today, though no list is loaded yet) |
 
+**Taken 2026-12-08 (Stage 5):** 1: build on a mock provider now; the real bureau is chosen later and no real call
+is made until its keys are set on the server. 2: partners (with the customer's OTP) and customers for themselves.
+3: **Rs 100 + GST (Rs 118 charged)**, not the recommendation. 4: full automatic refund on a failure and on "no record
+found"; a retry within 24 hours is never charged twice. 5: the report is kept 30 days, then deleted; summary figures
+copied into a case stay with the case.
+
 ## 8. Suggested order
 Stage 1 (calculators) and Stage 2 (Knowledge Series) can start now. Stages 3 and 4 need decisions 7 and 8 and,
 for the files missing on this machine, a copy from the server or Drive. Stage 5 (CIBIL) needs decisions 1-5 and a

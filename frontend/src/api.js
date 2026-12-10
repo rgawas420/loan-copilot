@@ -145,6 +145,29 @@ export const api = {
   pincodeOptions: (product) => request(`/api/tools/pincode/options${product ? `?product=${encodeURIComponent(product)}` : ""}`),
   pincodeCheck: (pin, product) => request("/api/tools/pincode", { body: { pin, product } }),
   pincodeLender: (lender, product, q) => request("/api/tools/pincode/lender", { body: { lender, product, q } }),
+  // CIBIL Check (TOOL_CIBIL; Rs 100 + GST): details -> consent + OTP -> payment -> report. Nothing moves without the server.
+  cibil: () => request("/api/tools/cibil"),
+  cibilStart: (details) => request("/api/tools/cibil", { body: details }),
+  cibilGet: (id) => request(`/api/tools/cibil/${encodeURIComponent(id)}`),
+  cibilConsent: (id, agree) => request(`/api/tools/cibil/${encodeURIComponent(id)}/consent`, { body: { agree } }),
+  cibilOtp: (id, code) => request(`/api/tools/cibil/${encodeURIComponent(id)}/otp`, { body: { code } }),
+  cibilPayVerify: (id, payload) => request(`/api/tools/cibil/${encodeURIComponent(id)}/pay/verify`, { body: payload }),
+  cibilPayMock: (id, outcome) => request(`/api/tools/cibil/${encodeURIComponent(id)}/pay/mock`, { body: { outcome } }),
+  cibilPdf: async (id) => {                        // { blob, name }
+    const res = await fetch(`/api/tools/cibil/${encodeURIComponent(id)}/pdf`, { credentials: "same-origin" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 401) onUnauthorized();
+      throw httpError(res.status, body.detail);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-CIBIL-Check.pdf";
+    return { blob: await res.blob(), name };
+  },
+  // Admin > CIBIL checks: masked pulls, monthly figures; opening one is logged
+  adminCibilStatus: () => request("/api/admin/cibil/status"),
+  adminCibil: () => request("/api/admin/cibil"),
+  adminCibilGet: (id) => request(`/api/admin/cibil/${encodeURIComponent(id)}`),
+  adminCibilRefund: (id) => request(`/api/admin/cibil/${encodeURIComponent(id)}/refund`, { method: "POST" }),
   // Admin > Lender lists: import (upload or KB file), preview, draft, approve, versions
   adminListsStatus: () => request("/api/admin/lender-lists/status"),
   adminLists: (listType = "company") => request(`/api/admin/lender-lists?list_type=${listType}`),

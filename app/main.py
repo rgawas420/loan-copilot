@@ -27,6 +27,8 @@ from app.api.tools import admin_router as knowledge_admin_router
 from app.api.lender_lists import router as lender_lists_router
 from app.api.screening_admin import router as lender_rules_router
 from app.api.tools import router as tools_router
+from app.api.cibil import admin_router as cibil_admin_router
+from app.api.cibil import router as cibil_router
 from app.core.config import BASE_DIR, get_settings
 from app.core.logging import setup_logging
 from app.intelligence import rule_store
@@ -81,6 +83,8 @@ from app.services import lender_lists  # noqa: E402
 from app.services import screening  # noqa: E402
 lender_lists.init_db()                # lenders' company and PIN lists (Tools > Company Category Check, PIN Code List)
 screening.init_db()                   # lender screening rules and lists (LENDER_RULES)
+from app.services import cibil_check  # noqa: E402
+cibil_check.init_db()                 # Tools > CIBIL Check pulls (TOOL_CIBIL; personal data encrypted at rest)
 answer_log.init_db()                  # answer monitoring (off until an admin approves the partner notice)
 from app.services import byok  # noqa: E402  (own API keys: refuses to start in production without a master key)
 byok.init_db()
@@ -111,6 +115,10 @@ def _warmup():
         answer_log.ensure_sweeper()                        # monitored answers past their retention period
     except Exception:
         log.exception("Could not start the answer log purge")
+    try:
+        cibil_check.ensure_sweeper()                       # CIBIL reports past their retention period (30 days)
+    except Exception:
+        log.exception("Could not start the CIBIL Check purge")
     if get_settings().doc_chat_enabled:
         try:
             from app.services import doc_chat_store
@@ -205,6 +213,8 @@ app.include_router(ai_rules_router)
 app.include_router(report_patterns_router)
 app.include_router(voice_router)                      # 404 on every route unless VOICE_ASSISTANT=on (app/api/voice.py)
 app.include_router(multilingual_router)               # the account's language and the chat's (MULTILINGUAL)
+app.include_router(cibil_router)                      # Tools > CIBIL Check (before the Tools router; 404 unless TOOL_CIBIL)
+app.include_router(cibil_admin_router)                # Admin > CIBIL checks
 app.include_router(tools_router)                      # Tools page and calculators (404 unless TOOLS_PAGE=on)
 app.include_router(knowledge_admin_router)            # Admin > Knowledge Series (404 unless TOOL_KNOWLEDGE is admin / on)
 app.include_router(lender_lists_router)               # Admin > Lender lists (404 unless TOOL_COMPANY_CATEGORY or TOOL_PINCODE is admin / on)

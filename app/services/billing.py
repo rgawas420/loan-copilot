@@ -789,6 +789,9 @@ def _record_payment(c, provider: str, ev: payments.Event, sub: Optional[dict], s
 
 
 def _apply(c, provider: str, ev: payments.Event, after: list) -> str:
+    if ev.type == "order.paid":                         # a one-time order (Tools > CIBIL Check), not a subscription
+        from app.services import cibil_check
+        return cibil_check.on_order_paid(c, provider, ev, after)
     sub = _by_external(c, provider, ev.external_subscription_id)
     if ev.type == "subscription.activated":
         sub = _activate(c, provider, ev.external_subscription_id, paid=False, after=after)

@@ -87,6 +87,16 @@ class Provider:
         billing service also guards the charge's status, so a charge is never sent twice)."""
         raise NotImplementedError
 
+    # One-time payments (Tools > CIBIL Check): an order for a fixed amount, paid once. Its payment arrives as an
+    # "order.paid" event (webhook, or a checkout the server verified) carrying extra={"order_id": ...}.
+    def create_order(self, amount_minor: int, receipt: str, description: str, user: dict) -> dict:
+        """Returns {'external_id': order id, 'client': {...data for the browser}}."""
+        raise NotImplementedError
+
+    def verify_order(self, payload: dict, order_id: str) -> List[Event]:
+        """Server-side verification of an order the browser reports as paid."""
+        raise NotImplementedError
+
 
 # ------------------------------------------------------------------ mock (development)
 _MOCK_SECRET = secrets.token_hex(16)
@@ -122,7 +132,16 @@ class MockProvider(Provider):
         e = json.loads(body)
         return [Event(id=e["id"], type=e["type"], external_subscription_id=e.get("subscription_id"),
                       external_payment_id=e.get("payment_id"), amount_minor=e.get("amount_minor"),
-                      currency=e.get("currency"), external_plan_id=e.get("plan_id"), raw_type=e["type"])]
+                      currency=e.get("currency"), external_plan_id=e.get("plan_id"), raw_type=e["type"],
+                      extra={"order_id": e["order_id"]} if e.get("order_id") else {})]
+
+    def create_order(self, amount_minor, receipt, description, user):
+        ext = f"order_mock_{secrets.token_hex(8)}"
+        return {"external_id": ext, "client": {"provider": "mock", "order_id": ext, "amount": amount_minor / 100,
+                                               "currency": "INR", "description": description}}
+
+    def verify_order(self, payload, order_id):
+        raise PaymentError("Test payments are completed with the test checkout, not verified from the browser.")
 
     def cancel(self, external_id, at_period_end=True):
         return {"ok": True}
@@ -151,6 +170,7 @@ _RZP_EVENTS = {                       # Razorpay event -> internal event
     "payment.failed": "payment.failed",
     "refund.created": "refund.created",
     "refund.processed": "refund.created",
+    "order.paid": "order.paid",                       # one-time orders (CIBIL Check); payment.captured is not used
 }
 
 
@@ -234,11 +254,34 @@ class RazorpayProvider(Provider):
         sub = (p.get("subscription") or {}).get("entity") or {}
         pay = (p.get("payment") or {}).get("entity") or {}
         ref = (p.get("refund") or {}).get("entity") or {}
+        order = (p.get("order") or {}).get("entity") or {}
+        order_id = order.get("id") or pay.get("order_id")
         return [Event(id=event_id, type=kind, external_subscription_id=sub.get("id") or pay.get("subscription_id"),
                       external_payment_id=ref.get("payment_id") or pay.get("id"),
                       amount_minor=ref.get("amount") if ref else pay.get("amount"),
                       currency=ref.get("currency") or pay.get("currency"), external_plan_id=sub.get("plan_id"),
-                      raw_type=e.get("event", ""))]
+                      raw_type=e.get("event", ""), extra={"order_id": order_id} if order_id else {})]
+
+    def create_order(self, amount_minor, receipt, description, user):
+        order = self._call("POST", "/orders", {"amount": int(amount_minor), "currency": "INR", "receipt": receipt[:40],
+                                               "notes": {"receipt": receipt, "user_id": str(user["id"])}})
+        return {"external_id": order["id"], "client": {
+            "provider": "razorpay", "key": self.key_id, "order_id": order["id"], "amount": int(amount_minor) / 100,
+            "currency": "INR", "name": "9paisa Loan Copilot", "description": description,
+            "prefill": {"name": user.get("name", ""), "email": user.get("email", "")}}}
+
+    def verify_order(self, payload, order_id):
+        pid, oid, sig = (payload.get("razorpay_payment_id") or "", payload.get("razorpay_order_id") or "",
+                         payload.get("razorpay_signature") or "")
+        if not (pid and oid and sig) or oid != order_id:
+            raise SignatureError("Incomplete payment confirmation.")
+        if not hmac.compare_digest(sig, _hmac(self.key_secret, f"{oid}|{pid}".encode())):
+            raise SignatureError("The payment signature does not match.")
+        pay = self._call("GET", f"/payments/{pid}")         # the signature proves the ids; the API proves the money
+        if pay.get("status") != "captured" or pay.get("order_id") != oid:
+            raise PaymentError("The payment has not been confirmed by Razorpay yet.")
+        return [Event(id=f"verify:{pid}", type="order.paid", external_payment_id=pid, amount_minor=pay.get("amount"),
+                      currency=pay.get("currency"), raw_type="order.verified", extra={"order_id": oid})]
 
     def cancel(self, external_id, at_period_end=True):
         return self._call("POST", f"/subscriptions/{external_id}/cancel", {"cancel_at_cycle_end": 1 if at_period_end else 0})

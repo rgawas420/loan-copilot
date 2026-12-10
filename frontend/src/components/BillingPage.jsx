@@ -5,6 +5,7 @@
 // costs, tokens or model names, and this page shows exactly that.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { loadScript } from "../loadScript.js";
 import Icon from "./Icon.jsx";
 import { BarChart, HBars, OwnKeyUsage, PROVIDER_LABELS, UsageBar, compact, dateTime, inr, longDate, periodText, shortDate,
          tokens } from "./Usage.jsx";
@@ -12,15 +13,6 @@ import { BarChart, HBars, OwnKeyUsage, PROVIDER_LABELS, UsageBar, compact, dateT
 const RANGES = [{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }, { id: "period", label: "Current billing period" }];
 const STATUS = { active: "Active", trialing: "Trial", past_due: "Payment overdue", canceled: "Canceled", expired: "Expired" };
 const per = (p) => (p.billing_interval === "yearly" ? "year" : "month");
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
-    const s = document.createElement("script");
-    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error("Could not load the payment window."));
-    document.head.appendChild(s);
-  });
-}
 
 function MockCheckout({ checkout, onDone, onClose }) {
   const ref = useRef(null);

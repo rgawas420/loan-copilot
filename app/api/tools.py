@@ -64,6 +64,9 @@ COMPANY_TOOL = {"id": "company", "group": "personal", "title": "Company Category
                 "description": "Type an employer's name: its category with each lender and that lender's minimum salary"}
 PINCODE_TOOL = {"id": "pincode", "group": "personal", "title": "Bank-wise PIN Code List",
                 "description": "Type a PIN code: which lenders serve it, which mark it a negative area, which have no list"}
+CIBIL_TOOL = {"id": "cibil", "group": "credit", "title": "CIBIL Check",
+              "description": "Pull a credit report with the customer's OTP (Rs 100 + GST): score, late payments, "
+                             "what lenders will notice"}
 KNOWLEDGE_TOOL = {"id": "knowledge", "group": "learn", "title": "9paisa Knowledge Series",
                   "description": "Short lessons on loans: credit score, FOIR, LTV, loan types and documents"}
 
@@ -82,6 +85,9 @@ def tools_list(user=Depends(current_user)):
         tools.append({**COMPANY_TOOL, "preview": lender_lists.company_mode() == "admin"})
     if pincode_visible(user):
         tools.append({**PINCODE_TOOL, "preview": lender_lists.pin_mode() == "admin"})
+    from app.services import cibil_check
+    if cibil_check.visible(user):
+        tools.append({**CIBIL_TOOL, "preview": cibil_check.mode() == "admin"})
     return {"enabled": True, "tools": tools}
 
 

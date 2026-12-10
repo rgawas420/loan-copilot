@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
-import { setAsk } from "../askHandoff.js";
+import { setAsk, setCase } from "../askHandoff.js";
+import { loadScript } from "../loadScript.js";
 import { screenLanguage, t as tr, useLanguage } from "../i18n.js";
 
 const TENURE_UNITS = [["years", "Years"], ["months", "Months"]];
@@ -530,6 +531,233 @@ function CompanyCheck({ tool }) {
   );
 }
 
+// ------------------------------------------------------------------ CIBIL Check (Stage 5)
+// Details -> the customer's consent and OTP -> Rs 100 + GST -> the report. The server moves each step (a payment
+// only counts once the server has verified it); this screen shows where the check is and polls while it is pulled.
+// No record / bureau failure: the server refunds in full. Lists show masked values only.
+const cbsaved = { id: null };
+const CB_BLANK = { name: "", pan: "", dob: "", mobile: "", gender: "", pin: "", for_self: false };
+const NOTICE_ICON = { good: "check", watch: "alert", problem: "x" };
+const rupees = (minor) => inr(minor / 100);
+
+function CibilReport({ v, canAsk, go }) {
+  const s = v.summary;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function pdf() {
+    setBusy(true); setErr("");
+    try {
+      const { blob, name } = await api.cibilPdf(v.id);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  function useInChat() {
+    setCase(v.case_fields, tr("Filled in from the CIBIL Check of {name} ({pan}): score, overdue, late payments, settled accounts and enquiries. Check them and answer the rest.",
+                              { name: v.name_mask, pan: v.pan_mask }));
+    go("#/");
+  }
+  return (
+    <section className="panel tool-result cb-report" aria-live="polite">
+      <div className="cb-score">
+        <div className={`cb-dial cb-${s.ntc ? "ntc" : s.score >= 750 ? "good" : s.score >= 650 ? "watch" : "problem"}`}>
+          <b>{s.ntc ? tr("NTC") : s.score}</b><small>{tr(s.band)}</small></div>
+        <div>
+          <p className="tool-headline"><span>{v.name_mask} · {v.pan_mask}</span></p>
+          <p className="muted">{tr("{bureau}, report of {date}", { bureau: s.bureau || "", date: s.report_date })}</p>
+        </div>
+      </div>
+      <h3>{tr("What lenders will notice")}</h3>
+      <ul className="cb-notices">
+        {s.notices.map((n) => (
+          <li key={n.text} className={`cb-n cb-${n.level}`}><Icon name={NOTICE_ICON[n.level]} size={14} /><span>{n.text}</span></li>))}
+      </ul>
+      <dl className="cb-figures">
+        <div><dt>{tr("Active / closed accounts")}</dt><dd>{s.accounts_active} / {s.accounts_closed}</dd></div>
+        <div><dt>{tr("Balance on active accounts")}</dt><dd>{inr(s.balance)}</dd></div>
+        <div><dt>{tr("Overdue now")}</dt><dd>{inr(s.overdue_now)}</dd></div>
+        <div><dt>{tr("Highest days past due (6 / 12 / 24 months)")}</dt><dd>{s.max_dpd_6m} / {s.max_dpd_12m} / {s.max_dpd_24m}</dd></div>
+        <div><dt>{tr("Written off / settled")}</dt><dd>{s.written_off} / {s.settled}</dd></div>
+        <div><dt>{tr("Credit card use")}</dt><dd>{s.card_utilisation == null ? tr("No card") : `${s.card_utilisation}%`}</dd></div>
+        <div><dt>{tr("Enquiries (6 months)")}</dt><dd>{s.enquiries_6m}</dd></div>
+      </dl>
+      {s.accounts.length > 0 && (
+        <div className="table-wrap">
+          <table className="table cb-table">
+            <thead><tr><th>{tr("Type")}</th><th>{tr("Lender")}</th><th>{tr("Status")}</th><th className="num">{tr("Balance")}</th>
+              <th className="num">{tr("Overdue")}</th><th className="num">{tr("Worst DPD (12 m)")}</th></tr></thead>
+            <tbody>
+              {s.accounts.map((a, i) => (
+                <tr key={i}>
+                  <td data-label={tr("Type")}>{tr(a.type || "")}</td>
+                  <td data-label={tr("Lender")}>{a.lender}</td>
+                  <td data-label={tr("Status")}>{tr(a.written_off ? "Written off" : a.settled ? "Settled" : a.open ? "Active" : "Closed")}</td>
+                  <td data-label={tr("Balance")} className="num">{inr(a.balance || 0)}</td>
+                  <td data-label={tr("Overdue")} className="num">{inr(a.overdue || 0)}</td>
+                  <td data-label={tr("Worst DPD (12 m)")} className="num">{a.max_dpd_12m}</td>
+                </tr>))}
+            </tbody>
+          </table>
+        </div>)}
+      {err && <p className="err" role="alert">{err}</p>}
+      <div className="tool-actions">
+        <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={pdf}><Icon name="download" size={16} /> {tr("Download PDF")}</button>
+        {canAsk && <button type="button" className="btn btn-primary btn-sm" onClick={useInChat}><Icon name="chat" size={16} /> {tr("Use in New Chat")}</button>}
+      </div>
+      <p className="tool-disclaimer">{tr("Indicative only: each lender reads the report with its own policy. The report is deleted from 9paisa on {date}.",
+                                         { date: (v.expires || "").slice(0, 10) })}</p>
+    </section>
+  );
+}
+
+function CibilCheck({ tool, canAsk, go }) {
+  const [info, setInfo] = useState(null);                 // price, history, test mode
+  const [v, setV] = useState(null);                       // the open check
+  const [form, setForm] = useState(CB_BLANK);
+  const [agree, setAgree] = useState(false);
+  const [code, setCode] = useState("");
+  const [devCode, setDevCode] = useState("");
+  const [note, setNote] = useState("");
+  const [problems, setProblems] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const loadInfo = () => api.cibil().then(setInfo).catch((e) => setProblems([e.message]));
+  useEffect(() => {
+    loadInfo();
+    if (cbsaved.id) api.cibilGet(cbsaved.id).then(setV).catch(() => { cbsaved.id = null; });
+  }, []);                                                 // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {                                       // paid: the pull takes a few seconds
+    if (!v || !["paid", "pulling"].includes(v.status)) return undefined;
+    const t = setTimeout(() => api.cibilGet(v.id).then(show).catch(() => {}), 2000);
+    return () => clearTimeout(t);
+  }, [v]);                                                // eslint-disable-line react-hooks/exhaustive-deps
+  function show(next) {
+    setV(next); cbsaved.id = next?.id || null;
+    if (next && ["done", "no_hit", "failed"].includes(next.status)) loadInfo();
+  }
+  async function step(fn, after) {
+    setBusy(true); setProblems([]); setNote("");
+    try { const r = await fn(); show(r); after?.(r); }
+    catch (e) { setProblems(e.data?.problems || [e.message]); }
+    finally { setBusy(false); }
+  }
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const startNew = () => { show(null); setForm(CB_BLANK); setAgree(false); setCode(""); setDevCode(""); setNote(""); setProblems([]); };
+  const start = (e) => { e.preventDefault(); step(() => api.cibilStart(form), (r) => r.reused && setNote(tr("This PAN was checked in the last 24 hours: the same report is shown, with no new charge."))); };
+  const sendOtp = () => step(() => api.cibilConsent(v.id, agree), (r) => { setDevCode(r.dev_code || ""); setCode(""); });
+  const checkOtp = (e) => { e.preventDefault(); step(() => api.cibilOtp(v.id, code.trim()), (r) => { if (r.otp_error) setProblems([r.otp_error]); else cbsaved.checkout = r.checkout; }); };
+  async function pay() {
+    const ck = cbsaved.checkout;
+    if (!ck || ck.provider === "mock") return;
+    setBusy(true); setProblems([]);
+    try {
+      await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+      new window.Razorpay({
+        key: ck.key, order_id: ck.order_id, amount: Math.round(ck.amount * 100), currency: ck.currency, name: ck.name,
+        description: ck.description, prefill: ck.prefill, theme: { color: "#5b45e0" },
+        handler: (resp) => step(() => api.cibilPayVerify(v.id, resp)),
+        modal: { ondismiss: () => setBusy(false) },
+      }).open();
+    } catch (e) { setProblems([e.message]); setBusy(false); }
+  }
+  const price = info?.price;
+  const test = info?.test_mode;
+  return (
+    <div className="tool-layout cb-layout">
+      <div className="panel tool-form">
+        <PreviewNote tool={tool} text="Admin preview: partners and customers do not see the CIBIL Check yet." />
+        {test && <p className="tool-warn" role="note"><Icon name="alert" size={16} /><span>{tr("Test mode: a made-up report from the test bureau; no real payment. Test PANs: NOHIT1234X (no record), FAILS1234X (bureau fails), NTCXX1234X (new to credit).")}</span></p>}
+        {info && !info.can_store && <p className="err" role="alert">{tr("CIBIL Check is not set up on this server (no encryption key). Ask an admin.")}</p>}
+        {!v && (
+          <form onSubmit={start} noValidate>
+            <p className="hint">{tr("The customer gets an OTP on their mobile to give consent. Price: {price} ({base} + GST), refunded in full if the bureau has no record or fails.",
+                                     { price: price ? rupees(price.total_minor) : "", base: price ? rupees(price.base_minor) : "" })}</p>
+            <div className="form-grid">
+              <label htmlFor="cb-name">{tr("Full name (as on PAN)")}<input id="cb-name" autoComplete="off" maxLength={100} value={form.name} onChange={set("name")} /></label>
+              <label htmlFor="cb-pan">{tr("PAN")}<input id="cb-pan" autoComplete="off" maxLength={10} placeholder="ABCDE1234F" value={form.pan}
+                                                       onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} /></label>
+              <label htmlFor="cb-dob">{tr("Date of birth")}<input id="cb-dob" type="date" value={form.dob} onChange={set("dob")} /></label>
+              <label htmlFor="cb-mobile">{tr("Mobile (gets the OTP)")}<input id="cb-mobile" inputMode="numeric" autoComplete="off" maxLength={10} value={form.mobile} onChange={set("mobile")} /></label>
+              <label htmlFor="cb-gender">{tr("Gender (optional)")}
+                <select id="cb-gender" value={form.gender} onChange={set("gender")}>
+                  <option value="">–</option><option value="M">{tr("Male")}</option><option value="F">{tr("Female")}</option><option value="T">{tr("Transgender")}</option>
+                </select></label>
+              <label htmlFor="cb-pin">{tr("PIN code (optional)")}<input id="cb-pin" inputMode="numeric" autoComplete="off" maxLength={6} value={form.pin} onChange={set("pin")} /></label>
+            </div>
+            <label className="check-line"><input type="checkbox" checked={form.for_self} onChange={set("for_self")} /> {tr("This is my own report")}</label>
+            {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
+            <div className="tool-actions">
+              <button className="btn btn-primary" disabled={busy || !info?.can_store || !form.name.trim() || !form.pan.trim() || !form.dob || !form.mobile.trim()}>
+                {busy ? tr("Checking…") : tr("Continue")}</button>
+            </div>
+          </form>)}
+        {v && (
+          <div className="cb-step">
+            <p className="tool-headline"><span>{v.name_mask} · {v.pan_mask}</span><b>{tr(v.status_text)}</b></p>
+            {note && <p className="hint" role="status">{note}</p>}
+            {["consent", "otp_sent"].includes(v.status) && (
+              <>
+                <blockquote className="cb-consent">{v.consent_text}</blockquote>
+                <label className="check-line"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+                  {tr(v.for_self ? "I have read this and I agree." : "The customer has read this and agrees.")}</label>
+                <div className="tool-actions">
+                  <button type="button" className={`btn ${v.status === "consent" ? "btn-primary" : "btn-ghost"}`} disabled={busy || !agree} onClick={sendOtp}>
+                    {tr(v.status === "consent" ? "Send OTP" : "Send the OTP again")}</button>
+                </div>
+              </>)}
+            {v.status === "otp_sent" && (
+              <form onSubmit={checkOtp} noValidate>
+                {devCode && <p className="tool-warn" role="note"><Icon name="alert" size={16} /><span>{tr("Test OTP: {code}", { code: devCode })}</span></p>}
+                <label htmlFor="cb-otp">{tr("OTP the customer received")}
+                  <input id="cb-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} /></label>
+                <div className="tool-actions"><button className="btn btn-primary" disabled={busy || code.trim().length < 4}>{tr("Verify OTP")}</button></div>
+              </form>)}
+            {v.status === "payment" && (
+              <>
+                <table className="cb-price"><tbody>
+                  <tr><td>{tr("CIBIL Check")}</td><td className="num">{rupees(v.price.base_minor)}</td></tr>
+                  <tr><td>{tr("GST @ {rate}%", { rate: v.price.gst_rate })}</td><td className="num">{rupees(v.price.gst_minor)}</td></tr>
+                  <tr><th>{tr("Total")}</th><th className="num">{rupees(v.amount_minor)}</th></tr>
+                </tbody></table>
+                <div className="tool-actions">
+                  {test ? (
+                    <>
+                      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => step(() => api.cibilPayMock(v.id, "success"))}>{tr("Pay {amount} (test)", { amount: rupees(v.amount_minor) })}</button>
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => step(() => api.cibilPayMock(v.id, "fail"), (r) => r.payment_error && setProblems([r.payment_error]))}>{tr("Fail the payment (test)")}</button>
+                    </>
+                  ) : <button type="button" className="btn btn-primary" disabled={busy || !cbsaved.checkout} onClick={pay}>{tr("Pay {amount}", { amount: rupees(v.amount_minor) })}</button>}
+                </div>
+                {!test && !cbsaved.checkout && <p className="hint">{tr("Start a new check to pay: the payment window was closed.")}</p>}
+                <p className="tool-disclaimer">{tr("A GST invoice is issued. The report is pulled only after the payment is confirmed.")}</p>
+              </>)}
+            {["paid", "pulling"].includes(v.status) && <p className="hint" role="status">{tr("Payment confirmed. Pulling the report…")}</p>}
+            {["no_hit", "failed"].includes(v.status) && (
+              <p className="tool-warn" role="alert"><Icon name="alert" size={16} /><span>{tr(v.status === "no_hit"
+                ? "The bureau has no record for these details. Check the name, PAN and date of birth."
+                : "The bureau did not answer. Try again later.")}{" "}
+                {tr(v.refund_status === "refunded" ? "The full amount is refunded, with a credit note."
+                  : v.refund_status === "refund_failed" ? "The refund did not go through yet: 9paisa will refund it." : "The full amount is being refunded.")}</span></p>)}
+            {v.status === "done" && v.purged && <p className="hint">{tr("This report was deleted after its retention period.")}</p>}
+            {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
+            <div className="tool-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={startNew}><Icon name="plus" size={16} /> {tr("New check")}</button></div>
+          </div>)}
+        {info?.history?.length > 0 && (
+          <section className="tool-section cb-history">
+            <h3>{tr("Your checks")}</h3>
+            <ul>
+              {info.history.slice(0, 10).map((h) => (
+                <li key={h.id}><button type="button" className="link" onClick={() => api.cibilGet(h.id).then(show).catch((e) => setProblems([e.message]))}>
+                  {h.name_mask} · {h.pan_mask}</button>
+                  <small className="muted"> · {(h.created || "").slice(0, 10)} · {tr(h.status_text)}{h.purged ? ` · ${tr("deleted")}` : ""}</small></li>))}
+            </ul>
+            <p className="tool-disclaimer">{tr("Reports are kept for {days} days, then deleted.", { days: info.retention_days })}</p>
+          </section>)}
+      </div>
+      {v?.status === "done" && v.summary && <CibilReport v={v} canAsk={canAsk} go={go} />}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ Bank-wise PIN Code List (Stage 4)
 // Each lender's admin-approved PIN lists on one PIN (code only), and the reverse view: one lender's PINs for a city,
 // district or PIN prefix. Never "approved" / "not serviceable" from a missing row: a PIN missing from a list is
@@ -738,9 +966,25 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
                                               : <KnowledgeHome tool={tool} go={go} />)
            : tool?.id === "company" ? <CompanyCheck tool={tool} />
            : tool?.id === "pincode" ? <PinCheck tool={tool} />
+           : tool?.id === "cibil" ? <CibilCheck tool={tool} canAsk={canAsk} go={go} />
            : tool ? null : (
             <>
               {!tools.length && <p className="empty">{tr("No tools are available yet.")}</p>}
+              {tools.some((x) => x.group === "credit") && (
+                <section>
+                  <h2 className="tools-group">{tr("Credit report")}</h2>
+                  <div className="tool-cards">
+                    {tools.filter((x) => x.group === "credit").map((x) => (
+                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
+                        <span className="tool-card-mark" aria-hidden="true"><Icon name="gauge" size={18} /></span>
+                        <b>{tr(x.title)}</b>
+                        <small>{tr(x.description)}</small>
+                        {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
               {tools.some((x) => x.group === "personal") && (
                 <section>
                   <h2 className="tools-group">{tr("Personal loan")}</h2>

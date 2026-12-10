@@ -88,6 +88,8 @@ def issue_for_payment(c, provider: str, external_payment_id: str) -> Optional[di
                         JOIN plans p ON p.id=s.plan_id WHERE s.id=?""", (pay["subscription_id"],)).fetchone()
     desc = (f"{plan['name']} plan, {plan['current_period_start'][:10]} to {plan['current_period_end'][:10]}"
             if plan else "Subscription")
+    if pay["kind"] != "subscription":                  # a one-time payment (CIBIL Check): its own description
+        desc = pay["description"] or pay["kind"]
     c.execute("""INSERT INTO invoices(number, fy, seq, kind, user_id, subscription_id, payment_id, description,
                  taxable_minor, gst_rate, gst_minor, total_minor, currency, issued, seller, buyer)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api.js";
 import { useConversation } from "./useConversation.js";
+import { takeCase } from "./askHandoff.js";
 import AuthScreen from "./components/AuthScreen.jsx";
 import ChatView from "./components/ChatView.jsx";
 import Icon from "./components/Icon.jsx";
@@ -216,6 +217,8 @@ function Workspace({ user, access, onLogout }) {
         return;
       } catch { /* fall through to a blank chat */ }
     }
+    const handed = takeCase();                    // Tools > CIBIL Check "Use in New Chat"
+    if (handed) { newChat(handed.fields, handed.note); return; }
     newChat();
   }, [open, newChat, user.role, can, typesOn]);
 

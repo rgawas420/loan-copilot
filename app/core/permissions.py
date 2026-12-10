@@ -35,6 +35,7 @@ FEATURES = {
     "tools_knowledge": BOTH,        # Tools > 9paisa Knowledge Series (TOOLS_PAGE + TOOL_KNOWLEDGE)
     "tools_company": PARTNER_ONLY,  # Tools > Company Category Check (TOOLS_PAGE + TOOL_COMPANY_CATEGORY): lender lists
     "tools_pincode": PARTNER_ONLY,  # Tools > Bank-wise PIN Code List (TOOLS_PAGE + TOOL_PINCODE): lender lists
+    "tools_cibil": BOTH,            # Tools > CIBIL Check (TOOLS_PAGE + TOOL_CIBIL): partners for a customer (customer's OTP), customers for themselves
     "lender_screening": PARTNER_ONLY,  # lender screening options in the recommendation (LENDER_RULES=on)
 }
 

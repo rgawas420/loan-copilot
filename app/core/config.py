@@ -255,6 +255,11 @@ class Settings(BaseSettings):
     tool_knowledge: str = "off"                          # 9paisa Knowledge Series: off / admin (admins write and preview) / on
     tool_company_category: str = "off"                   # Company Category Check (PL): off / admin (admins import lists and try it) / on
     tool_pincode: str = "off"                            # Bank-wise PIN Code List: off / admin (admins import lists and try it) / on
+    # CIBIL Check (Tools stage 5): off / admin (admins only) / on (partners and customers). A paid bureau pull.
+    tool_cibil: str = "off"
+    cibil_provider: str = "mock"                         # the credit bureau (app/services/credit_bureau.py); mock refused in production
+    cibil_price_minor: int = 10000                       # Rs 100 before GST, in paise; the customer pays this + GST (decision 3)
+    cibil_retention_days: int = 30                       # the report and the customer's details are deleted after this (decision 5)
     # Lender screening rules (LENDER_RULES_PROMPT.md): off / shadow (runs and logs, nobody sees it) / admin / on
     lender_rules: str = "off"
     # A case's uploaded documents (app/services/case_documents.py): admins verify them; kept this long after upload
