@@ -221,3 +221,30 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
   Instructions, Answer quality and Data quality on desktop, Overview and Users on 390px phone, light and dark,
   switch on and off; all 12 chat reference shots still match with the switch on; unit and E2E design tests pass
   (13).
+
+## 11. Stage 5 notes (2026-12-11)
+
+- Survey: 15 pages (sign-in, Home, Tools, EMI, Billing, API keys, Help & Support list and new conversation, 7 Admin
+  console sections) x Light / Dark / System x 1440 / 768 / 390px, three runs: switch on, switch off, and the build
+  from before Stage 1 (ee8b142, built in a separate worktree and served in place of `frontend/dist`). In-page checks
+  on every shot: skin present or absent, leftover purple/magenta (today's accent and brand values in any colour,
+  border, shadow or gradient), text contrast against its real background, touch targets under 44px at 390px, and a
+  focus outline on each of the first 12 keyboard stops (1440px).
+- Switch off vs before: 133 of 136 shots identical; the 3 others differ only in the "Last login" / "Joined" times.
+- Switch on vs off: no leftover purple; contrast findings 206 -> 14 overall and none new; touch-target findings
+  357 -> 354 and none new; focus findings unchanged (8, the Billing chart's day columns, already so).
+- Fixed in this stage (all in `skin-pb.css`): avatars (`admin-console.css`, once loaded, restyles every `.avatar`,
+  the sidebar's too: now one skin style, link blue on soft blue), the selected EMI amount preset (4.49:1 -> link
+  blue; on phones the calculator's own `--accent`), the open calculator tab on a dark phone (4.31:1 -> `--accent`),
+  the new-conversation Cancel button on phones (40px -> 44px).
+- Devanagari: a Hindi and Marathi sample inside the skinned page renders in Noto Sans Devanagari with conjuncts and
+  vowel signs intact.
+- Chat check made permanent: `tests/e2e/test_e2e_chat_look.py` re-takes the 12 reference shots with the switch on and
+  compares them with `tests/e2e/baselines/chat-look`. `capture_chat_look.py` now waits for Document Chat's heading
+  (one earlier shot was taken before the lazy page was drawn).
+- Note: the first selector in `skin-pb.css` reads `[data-skin="pb"], .mp`. The `.mp` part was added by the
+  Marketplace work (it gives the Marketplace pages the light skin tokens) and was committed with Stage 3 by mistake.
+  It only reaches elements inside `.mp`, which the chats never are, so it stays.
+- Full non-golden test suite: still running when this stage was committed; at that point the first E2E tests were
+  failing because "/" now opens the Marketplace and `tests/e2e/conftest.py` signs in at "/" (not a design-refresh
+  change). Result to be added here.

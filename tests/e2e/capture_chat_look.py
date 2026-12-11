@@ -102,6 +102,8 @@ def main(out: Path, skin: bool = False):
 
                     page.goto("/#/docs")
                     page.wait_for_load_state("networkidle")
+                    # Document Chat loads lazily: a busy machine once shot the page before it was drawn (blank)
+                    expect(page.get_by_role("heading", name="Chat with your documents")).to_be_visible()
                     shoot(page, out / f"doc-chat-empty-{theme}-{size}.png")
                     ctx.close()
             browser.close()
