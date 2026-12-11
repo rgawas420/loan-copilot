@@ -245,6 +245,12 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
 - Note: the first selector in `skin-pb.css` reads `[data-skin="pb"], .mp`. The `.mp` part was added by the
   Marketplace work (it gives the Marketplace pages the light skin tokens) and was committed with Stage 3 by mistake.
   It only reaches elements inside `.mp`, which the chats never are, so it stays.
-- Full non-golden test suite: still running when this stage was committed; at that point the first E2E tests were
-  failing because "/" now opens the Marketplace and `tests/e2e/conftest.py` signs in at "/" (not a design-refresh
-  change). Result to be added here.
+- Full non-golden test suite (2026-12-11, after the Marketplace commit):
+  - E2E (`tests/e2e`): first run 6 failed / 101 passed. The Marketplace took "/", where the tests signed in; fixed by
+    signing in at `/sign-in` and reloading at `/copilot` (1a18325), and `test_e2e_chat_look.py` now captures in a
+    subprocess (Playwright's sync API cannot run inside the suite's event loop). Re-run of the changed files: 34/34
+    pass; the untouched E2E files had passed in the first run.
+  - Unit, integration and system tests (golden tests and `tests/test_voice_newchat.py`, which fails to collect, left
+    out): 4787 passed, 44 failed, 1 skipped, 1 xfailed. All 44 also fail on the code from before the design refresh
+    (ee8b142) in a clean worktree, and fail identically on today's code in a clean worktree: none is new, and none
+    comes from local data. Most are API tests now answered 401 "Log in to continue".
