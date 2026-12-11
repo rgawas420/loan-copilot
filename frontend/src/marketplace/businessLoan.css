@@ -45,3 +45,14 @@
   .bl-option-grid, .bl-checklist { grid-template-columns: 1fr; }
   .bl-benefits { grid-template-columns: minmax(0, 1.65fr) minmax(80px, 1fr); }
 }
+
+/* Topic pages: who it suits, what lenders look at, what to check (topicContent.js) */
+.bl-about h2 { margin-bottom: 8px; }
+.mp .bl-suits { max-width: 75ch; margin: 0 0 16px; font-size: 1rem; }
+.bl-about-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.bl-about-grid article { padding: 20px; border-radius: 12px; background: var(--surface-2); box-shadow: var(--shadow); }
+.bl-about-grid h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 1rem; }
+.bl-about-grid h3 span { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: .85rem; }
+.bl-about-grid ul { margin: 0; padding-left: 18px; color: var(--text-body); }
+.bl-about-grid li + li { margin-top: 6px; }
+@media (max-width: 640px) { .bl-about-grid { grid-template-columns: 1fr; } }

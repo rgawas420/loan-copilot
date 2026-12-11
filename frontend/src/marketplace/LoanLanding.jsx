@@ -1,8 +1,9 @@
-﻿import EmiCalculator from "./EmiCalculator.jsx";
+import EmiCalculator from "./EmiCalculator.jsx";
 import { calculatorPath } from "./calculators.js";
 import { businessLoanGuidance } from "./businessLoanGuidance.js";
 import { loanLandingDetails, loanTopicDetails } from "./loanLandingDetails.js";
 import { loanTopics } from "./loanNavigation.js";
+import { topicContent } from "./topicContent.js";
 import businessArt from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
 
@@ -46,6 +47,7 @@ export default function LoanLanding({ accountHref, product, topic }) {
     ["Identity and address proof", "Recent bank statements or income records"] : details.documents;
   const calculator = specificDetails?.calculator ?? (business ? "business-loan-emi" : details.calculator);
   const title = topic?.label ?? product.name;
+  const content = topicContent[slug];
   return <div className="bl">
     <section className="bl-hero">
       <div className="mp-wrap bl-hero-grid">
@@ -82,6 +84,14 @@ export default function LoanLanding({ accountHref, product, topic }) {
     </section>
 
     <div className="mp-wrap bl-content">
+      {content && <section className="bl-about" aria-labelledby="bl-about-heading">
+        <h2 id="bl-about-heading">Is this right for you?</h2>
+        <p className="bl-suits">{content.suits}</p>
+        <div className="bl-about-grid">
+          <article><h3><span aria-hidden="true">◎</span>What lenders look at</h3><ul>{content.lenders.map((item) => <li key={item}>{item}</li>)}</ul></article>
+          <article><h3><span aria-hidden="true">✓</span>What to check before you apply</h3><ul>{content.check.map((item) => <li key={item}>{item}</li>)}</ul></article>
+        </div>
+      </section>}
       {guidance && <section>
         <h2>What to prepare</h2>
         <p>{guidance[0]}</p>
@@ -114,7 +124,7 @@ export default function LoanLanding({ accountHref, product, topic }) {
       </section>
       <section id="bl-faq" className="bl-faq">
         <h2>{title} FAQs</h2>
-        {(business ? faq : [faq.at(-1)]).map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+        {[...(content?.faq ?? []), ...(business ? faq : [faq.at(-1)])].map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
       </section>
     </div>
   </div>;
