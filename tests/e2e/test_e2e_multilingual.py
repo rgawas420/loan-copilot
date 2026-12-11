@@ -84,7 +84,7 @@ def test_marathi_on_a_dark_phone_does_not_scroll_sideways(ml_env, ml_page):
     user_menu(page, "Phone Marathi")
     page.get_by_role("menuitemradio", name="मराठी").click()
     page.keyboard.press("Escape")
-    page.goto("/#/")
+    page.goto("/copilot")        # a full page load: the address after sign-in is /copilot#/, so a "#/" target would only scroll
     expect(page.get_by_role("heading", name="मी तुमची काय मदत करू शकतो?")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     page.get_by_role("button", name="Home Loan", exact=True).click()

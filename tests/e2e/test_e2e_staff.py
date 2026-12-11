@@ -18,7 +18,7 @@ def test_an_admin_disables_and_enables_a_partner(env, new_page):
     expect(row).to_contain_text("Disabled")
 
     partner = new_page()
-    partner.goto("/#/")
+    partner.goto("/sign-in")
     partner.get_by_label("Email address").fill(email)
     partner.get_by_label("Password").fill(PASSWORD)
     partner.get_by_role("button", name="Continue").click()

@@ -59,7 +59,7 @@ def _no_sideways(page, where):
 
 
 def _sign_in(page, email, password=PASSWORD):
-    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Continue").click()
@@ -70,7 +70,7 @@ def _register(page, tmp_path, name, narrow=False) -> str:
     check = (lambda where: _no_sideways(page, where)) if narrow else (lambda where: None)
     pdf = tmp_path / "policy-2026.pdf"
     pdf.write_bytes(PDF)
-    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_role("button", name="Sign up").click()
     page.get_by_text("Banking Partner", exact=True).click()
     check("screen 1")
@@ -167,7 +167,7 @@ def test_register_approve_and_portal(bp_env, bp_page, tmp_path):
     expect(page.get_by_role("heading", name="Policy in force")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("link", name="policy-2026.pdf")).to_be_visible()
     assert page.get_by_role("button", name="New chat").count() == 0
-    page.goto("/#/", wait_until="domcontentloaded")                         # no New Chat for a banker
+    page.goto("/copilot", wait_until="domcontentloaded")                         # no New Chat for a banker
     page.wait_for_function("() => location.hash === '#/home'")
 
     newer = tmp_path / "policy-2027.pdf"

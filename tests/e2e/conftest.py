@@ -141,8 +141,8 @@ def sign_in(page: Page, email: str, password: str = PASSWORD):
     # The first page of a newly launched browser (the voice tests launch their own) took up to 10 s to fire "load"
     # late in a full run, close to the 15-20 s default timeout. The fill below waits for the form anyway, so only
     # wait for the HTML here, with room to spare.
-    # "/#/" opens the app: "/" itself is the public Marketplace
-    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    # "/" itself is the public Marketplace; /sign-in is the app's sign-in (then the default page, as before)
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Continue").click()

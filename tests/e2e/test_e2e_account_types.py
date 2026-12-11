@@ -49,7 +49,7 @@ def _account(env, name, kind):
 
 
 def _sign_in_home(page, email):
-    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Continue").click()
@@ -65,7 +65,7 @@ def _menu_items(page, name):
 
 def test_a_customer_signs_up_as_one_and_gets_the_customer_home(at_page):
     page = at_page()
-    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_role("button", name="Sign up").click()
     email = f"meena-{uuid.uuid4().hex[:6]}@example.com"
     page.get_by_label("Name").fill("Meena Kulkarni")
