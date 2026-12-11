@@ -247,7 +247,7 @@ function NewConversation({ config, about, onCreated, onCancel }) {
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="row-gap">
-        <button className="btn btn-primary" disabled={!!busy}>{busy || (preview?.open && sending ? "Add to the open conversation" : "Send to support")}</button>
+        <button className="btn btn-primary btn-cta" disabled={!!busy}>{busy || (preview?.open && sending ? "Add to the open conversation" : "Send to support")}</button>
         <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -372,7 +372,7 @@ export default function SupportPage({ route, sidebarOpen, onOpenSidebar, onUnrea
               <Icon name="chat" size={28} />
               <h2>Talk to the 9paisa support team</h2>
               <p className="hint">Ask about an answer, eligibility, a lender or a document, or report a problem with the app. You can send screenshots and documents.</p>
-              <button className="btn btn-primary" onClick={() => go("#/support/new")}>Start a conversation</button>
+              <button className="btn btn-primary btn-cta" onClick={() => go("#/support/new")}>Start a conversation</button>
             </div>
           )}
         </section>

@@ -155,7 +155,7 @@ function SendPolicy({ options, policy, pending, onSent }) {
         <p className="muted small">{pending
           ? t("You have a policy waiting for review. Sending another replaces it.")
           : t("When your bank changes its policy or products, send the new one here. The 9paisa team checks it first.")}</p>
-        <button className="btn btn-primary" onClick={() => setOpen(true)}>{t("Send a newer policy")}</button>
+        <button className="btn btn-primary btn-cta" onClick={() => setOpen(true)}>{t("Send a newer policy")}</button>
       </section>
     );
   }

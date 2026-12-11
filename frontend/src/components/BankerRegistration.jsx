@@ -156,7 +156,7 @@ function Contacts({ app, busy, run, take }) {
                  value={f.password} onChange={set("password")} />
         </Field>
       )}
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? t("Please wait…") : t("Continue")}</button>
+      <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy}>{busy ? t("Please wait…") : t("Continue")}</button>
     </form>
   );
 }
@@ -224,7 +224,7 @@ function Verify({ app, cfg, busy, run, take, setStep }) {
         <button type="button" className="link" onClick={() => setStep(2)}>{t("Change mobile or email")}</button>
         {" "}{t("(a changed contact needs a new code)")}
       </p>
-      <button type="button" className="btn btn-primary btn-block" disabled={busy || !both} onClick={() => setStep(4)}>
+      <button type="button" className="btn btn-primary btn-cta btn-block" disabled={busy || !both} onClick={() => setStep(4)}>
         {t("Continue")}
       </button>
     </div>
@@ -308,7 +308,7 @@ function Professional({ app, cfg, busy, run, take }) {
       <Field label={t("Branch or office")} id="ba-branch">
         <input id="ba-branch" maxLength={160} required value={f.branch} onChange={set("branch")} />
       </Field>
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? t("Please wait…") : t("Continue")}</button>
+      <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy}>{busy ? t("Please wait…") : t("Continue")}</button>
     </form>
   );
 }
@@ -383,7 +383,7 @@ function Products({ app, cfg, busy, run, take, setError }) {
              hint={t("Seen only by the 9paisa team. Nothing reaches customers until the team checks it.")}>
         <textarea id="ba-benefits" rows={5} maxLength={3000} value={benefits} onChange={(e) => setBenefits(e.target.value)} />
       </Field>
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy || !!upload || !app.file_name || !picked.length}>
+      <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy || !!upload || !app.file_name || !picked.length}>
         {busy ? t("Please wait…") : t("Continue")}
       </button>
     </form>
@@ -428,7 +428,7 @@ function Review({ app, busy, run, take, setStep, onSubmitted }) {
         <span>{t("I am authorised to share these details and this policy with 9paisa.")}</span>
       </label>
       {missing && <p className="ba-note warn">{t("Some steps are not complete yet. Use Edit to finish them.")}</p>}
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy || !ok || missing}>
+      <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy || !ok || missing}>
         {busy ? t("Please wait…") : app.status === "changes_requested" ? t("Submit again") : t("Submit")}
       </button>
     </form>
@@ -460,7 +460,7 @@ function Status({ app, user, onEdit, onLogout }) {
         {app.submitted_at && <div><dt>{t("Submitted")}</dt><dd>{new Date(app.submitted_at).toLocaleString()}</dd></div>}
         {user && <div><dt>{t("Sign-in")}</dt><dd>{user.email}</dd></div>}
       </dl>
-      {s === "changes_requested" && <button type="button" className="btn btn-primary btn-block" onClick={onEdit}>{t("Edit application")}</button>}
+      {s === "changes_requested" && <button type="button" className="btn btn-primary btn-cta btn-block" onClick={onEdit}>{t("Edit application")}</button>}
       {onLogout && <button type="button" className="btn btn-block" onClick={onLogout}>{t("Sign out")}</button>}
     </div>
   );

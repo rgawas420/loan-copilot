@@ -180,3 +180,26 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
   scrolled areas to their end; `compare_chat_look.py` allows 0.25% of a shot's pixels. The new baselines were taken
   with the switch off (Stage 1 showed the off state equals the Stage 0 pictures); three further runs (on, off, on)
   all match them.
+
+## 9. Stage 3 notes (2026-12-11)
+
+- Patterns from Paisabazaar's home page (the user's screenshot): serif hero headings (Roboto Serif) on a light-blue
+  wash, icon tiles in round soft-shadowed badges, cards with 12-16px corners and the blue-tinted shadow.
+- Pages: page frame (white top bar with a hairline, 1200px column), sidebar (open page = blue with a left bar),
+  sign-in / sign-up / Banking Partner registration (white card on a blue wash, serif heading), Home (hero band,
+  round-badge tiles, the first tile = main action on a blue wash), Tools (tool tiles, serif group headings, chart
+  series `--pb-series-1/2` re-pointed on `.tools-page` and `.calc-area`), Billing (plan cards, serif plan name),
+  Help & Support (list, filters, empty state and new-conversation form re-point the `--wa-*` variables; the
+  conversation `.sup-thread` keeps its WhatsApp look and is the only part the Stage 2 field rule now skips).
+- `.btn-cta` (violet, decision 2) added in the JSX to each page's one main action: sign-in Continue; each Banking
+  Partner registration step's Continue / Submit; Start a conversation and Send to support; Upgrade plan; the
+  Tools' Calculate / Check / CIBIL steps / Pay; the Banking Partner portal's Send a newer policy. With the switch off
+  the class has no rules, so nothing changes.
+- Razorpay checkout colour: `checkoutColor()` (skin.js) reads `--brand` from the skinned page; today's purple
+  otherwise.
+- Not changed, on purpose: `public/offline.html` (a static page shown by the service worker on every page, chats
+  included, so it cannot follow the switch) and the splash logo (shown before the switch is known). The mobile
+  calculator keeps its own blue palette (already close to the new one); only its chart colours follow the skin.
+- Checks: light, dark and 390px mobile screenshots of sign-in, Home, Tools (list and EMI), Billing, Help & Support
+  (list and new conversation); all 12 chat reference shots still match with the switch on; E2E asserts the violet
+  main action and the 4px outline buttons.

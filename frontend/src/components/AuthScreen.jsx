@@ -185,7 +185,7 @@ export default function AuthScreen({ onAuthed }) {
           <div className="auth-banker">
             <p className="field-hint">{googleId ? "Continue with Google above, or register with your email and a password." : "Register with your personal email and a password."} The 9paisa team checks every Banking Partner before the account can be used.</p>
             <p className="form-error" id="auth-error" role="alert">{error}</p>
-            <button type="button" className="btn btn-primary btn-block" onClick={() => setBanker({ credential: null })}>Continue</button>
+            <button type="button" className="btn btn-primary btn-cta btn-block" onClick={() => setBanker({ credential: null })}>Continue</button>
           </div>
         ) : (
         <form onSubmit={submit} noValidate>
@@ -207,7 +207,7 @@ export default function AuthScreen({ onAuthed }) {
           </label>
           {register && <p className="field-hint">At least 8 characters.</p>}
           <p className="form-error" id="auth-error" role="alert">{error}</p>
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+          <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy}>
             {busy ? "Please wait…" : register ? "Create account" : "Continue"}
           </button>
         </form>

@@ -18,3 +18,12 @@ export function loadSkinFonts() {
 
 /** The data-skin value for an element: SKIN when the look is on, otherwise undefined (React then leaves it out). */
 export const skinAttr = (on) => (on ? SKIN : undefined);
+
+/** The colour a third-party checkout (Razorpay) should use: the new look's button colour while it is on for this page,
+ *  otherwise today's purple. Read from the stylesheet so it follows skin-pb.css. */
+export function checkoutColor() {
+  const el = document.querySelector('.main-slot[data-skin="pb"]');
+  let v = el ? getComputedStyle(el).getPropertyValue("--brand").trim() : "";
+  if (/^#[0-9a-f]{3}$/i.test(v)) v = "#" + [...v.slice(1)].map((c) => c + c).join("");   // the build writes #06f
+  return /^#[0-9a-f]{6}$/i.test(v) ? v : "#5b45e0";
+}

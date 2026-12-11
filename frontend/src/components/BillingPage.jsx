@@ -3,6 +3,7 @@
 // has verified the payment with the provider; this page only starts the checkout.
 // AI-allowance plans (usage.mode === "ai"): the server sends percentages and approximate answers only, never rupee
 // costs, tokens or model names, and this page shows exactly that.
+import { checkoutColor } from "../skin.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { loadScript } from "../loadScript.js";
@@ -277,7 +278,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
       await loadScript("https://checkout.razorpay.com/v1/checkout.js");
       new window.Razorpay({
         key: checkout.key, subscription_id: checkout.subscription_id, name: checkout.name,
-        description: checkout.description, prefill: checkout.prefill, theme: { color: "#5b45e0" },
+        description: checkout.description, prefill: checkout.prefill, theme: { color: checkoutColor() },
         handler: (resp) => run(() => api.verifyCheckout(checkout.checkout_id, resp),
           "Payment confirmed. Your new plan is active."),
         modal: { ondismiss: () => setBusy(false) },
@@ -340,7 +341,7 @@ export default function BillingPage({ sidebarOpen, onOpenSidebar, onUsageChanged
                   {" "}{longDate(sub.current_period_end)}, then move to the free plan. Your chats and history are kept.</p>}
                 {sub.pending_plan && <p className="hint">You move to {sub.pending_plan.name} on {longDate(sub.current_period_end)}.</p>}
                 <div className="row-gap">
-                  <button className="btn btn-primary btn-sm" onClick={() => plansRef.current?.scrollIntoView({ behavior: "smooth" })}>
+                  <button className="btn btn-primary btn-cta btn-sm" onClick={() => plansRef.current?.scrollIntoView({ behavior: "smooth" })}>
                     {sub.is_free ? "Upgrade plan" : "Manage subscription"}</button>
                   {!sub.is_free && !sub.cancel_at_period_end && !sub.is_trial && (confirmCancel ? (
                     <>

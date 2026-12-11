@@ -10,6 +10,7 @@ TODAY_ACCENT = {"light": "#5b45e0", "dark": "#a294ff"}       # styles.css :root,
 SKIN_ACCENT = {"light": "#0066ff", "dark": "#5c9dff"}        # skin-pb.css
 TODAY_BG = {"light": "#ffffff", "dark": "#212121"}
 SKIN_BG = {"light": "#ffffff", "dark": "#0e0f20"}
+CTA_BG = {"light": "rgb(122, 28, 255)", "dark": "rgb(143, 69, 255)"}            # --cta: #7a1cff / #8f45ff
 TODAY_CHIP_LINE = {"light": "rgb(227, 227, 227)", "dark": "rgb(59, 59, 59)"}   # --line in styles.css
 
 
@@ -67,9 +68,12 @@ def test_skin_on_everywhere_but_the_two_chats(skin_env, chromium, theme):
         expect(page.locator('.main-slot[data-skin="pb"]')).to_have_count(1)
         assert var(page, ".chat-main", "--accent") == SKIN_ACCENT[theme]
         assert var(page, ".chat-main", "--bg") == SKIN_BG[theme]
-        btn = page.locator(".chat-main .btn-primary").first                                  # Stage 2: 4px buttons
+        btn = page.locator(".chat-main .btn-ghost").first                                    # Stage 2: 4px buttons
         assert btn.evaluate("e => getComputedStyle(e).borderRadius") == "4px"
         assert btn.evaluate("e => getComputedStyle(e).fontFamily").startswith("Poppins")
+        cta = page.get_by_role("button", name="Start a conversation")                          # Stage 3: the main action
+        assert cta.evaluate("e => getComputedStyle(e).borderRadius") == "8px"
+        assert cta.evaluate("e => getComputedStyle(e).backgroundColor") == CTA_BG[theme]
 
         page.goto("/#/")                                                                      # and back: today's
         expect(page.get_by_role("heading", name="How can I help you?")).to_be_visible()

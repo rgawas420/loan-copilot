@@ -3,6 +3,7 @@
 // Stage 1: the EMI, FOIR, LTV and DSCR calculators. Every figure comes from the server's formula code
 // (app/rag/tools_calc.py), the same code New Chat uses; this screen only collects the inputs and lays out the result.
 // Amounts may be typed the Indian way: "10 lakh", "1.5 cr", "10,00,000".
+import { checkoutColor } from "../skin.js";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Icon from "./Icon.jsx";
@@ -333,7 +334,7 @@ function Calculator({ tool }) {
           <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>
         )}
         <div className="tool-actions">
-          <button className="btn btn-primary" disabled={busy}>{busy ? tr("Calculating…") : tr("Calculate")}</button>
+          <button className="btn btn-primary btn-cta" disabled={busy}>{busy ? tr("Calculating…") : tr("Calculate")}</button>
           <button type="button" className="btn btn-ghost" onClick={clear}>{tr("Clear")}</button>
         </div>
         </fieldset>
@@ -487,7 +488,7 @@ function CompanyCheck({ tool }) {
         </div>
         {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
         <div className="tool-actions">
-          <button className="btn btn-primary" disabled={busy || !company.trim()}>{busy ? tr("Checking…") : tr("Check")}</button>
+          <button className="btn btn-primary btn-cta" disabled={busy || !company.trim()}>{busy ? tr("Checking…") : tr("Check")}</button>
         </div>
         <p className="tool-disclaimer">{tr("Only lenders' company lists checked and approved by 9paisa are used. The salary is compared here and not stored.")}</p>
       </form>
@@ -667,7 +668,7 @@ function CibilCheck({ tool, canAsk, go }) {
       await loadScript("https://checkout.razorpay.com/v1/checkout.js");
       new window.Razorpay({
         key: ck.key, order_id: ck.order_id, amount: Math.round(ck.amount * 100), currency: ck.currency, name: ck.name,
-        description: ck.description, prefill: ck.prefill, theme: { color: "#5b45e0" },
+        description: ck.description, prefill: ck.prefill, theme: { color: checkoutColor() },
         handler: (resp) => step(() => api.cibilPayVerify(v.id, resp)),
         modal: { ondismiss: () => setBusy(false) },
       }).open();
@@ -700,7 +701,7 @@ function CibilCheck({ tool, canAsk, go }) {
             <label className="check-line"><input type="checkbox" checked={form.for_self} onChange={set("for_self")} /> {tr("This is my own report")}</label>
             {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
             <div className="tool-actions">
-              <button className="btn btn-primary" disabled={busy || !info?.can_store || !form.name.trim() || !form.pan.trim() || !form.dob || !form.mobile.trim()}>
+              <button className="btn btn-primary btn-cta" disabled={busy || !info?.can_store || !form.name.trim() || !form.pan.trim() || !form.dob || !form.mobile.trim()}>
                 {busy ? tr("Checking…") : tr("Continue")}</button>
             </div>
           </form>)}
@@ -723,7 +724,7 @@ function CibilCheck({ tool, canAsk, go }) {
                 {devCode && <p className="tool-warn" role="note"><Icon name="alert" size={16} /><span>{tr("Test OTP: {code}", { code: devCode })}</span></p>}
                 <label htmlFor="cb-otp">{tr("OTP the customer received")}
                   <input id="cb-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} /></label>
-                <div className="tool-actions"><button className="btn btn-primary" disabled={busy || code.trim().length < 4}>{tr("Verify OTP")}</button></div>
+                <div className="tool-actions"><button className="btn btn-primary btn-cta" disabled={busy || code.trim().length < 4}>{tr("Verify OTP")}</button></div>
               </form>)}
             {v.status === "payment" && (
               <>
@@ -738,7 +739,7 @@ function CibilCheck({ tool, canAsk, go }) {
                       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => step(() => api.cibilPayMock(v.id, "success"))}>{tr("Pay {amount} (test)", { amount: rupees(v.amount_minor) })}</button>
                       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => step(() => api.cibilPayMock(v.id, "fail"), (r) => r.payment_error && setProblems([r.payment_error]))}>{tr("Fail the payment (test)")}</button>
                     </>
-                  ) : <button type="button" className="btn btn-primary" disabled={busy || !cbsaved.checkout} onClick={pay}>{tr("Pay {amount}", { amount: rupees(v.amount_minor) })}</button>}
+                  ) : <button type="button" className="btn btn-primary btn-cta" disabled={busy || !cbsaved.checkout} onClick={pay}>{tr("Pay {amount}", { amount: rupees(v.amount_minor) })}</button>}
                 </div>
                 {!test && !cbsaved.checkout && <p className="hint">{tr("Start a new check to pay: the payment window was closed.")}</p>}
                 <p className="tool-disclaimer">{tr("A GST invoice is issued. The report is pulled only after the payment is confirmed.")}</p>
@@ -863,7 +864,7 @@ function PinCheck({ tool }) {
         </div>
         {problems.length > 0 && <div className="err" role="alert">{problems.map((p) => <p key={p}>{tr(p)}</p>)}</div>}
         <div className="tool-actions">
-          <button className="btn btn-primary" disabled={busy || !canRun}>{busy ? tr("Checking…") : mode === "pin" ? tr("Check") : tr("Show PIN codes")}</button>
+          <button className="btn btn-primary btn-cta" disabled={busy || !canRun}>{busy ? tr("Checking…") : mode === "pin" ? tr("Check") : tr("Show PIN codes")}</button>
         </div>
         <p className="tool-disclaimer">{tr("Only lenders' PIN lists checked and approved by 9paisa are used.")}</p>
       </form>
