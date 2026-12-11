@@ -1,49 +1,93 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import logoMark from "../assets/logo-mark.png";
 import { loadSkinFonts } from "../skin.js";
 import MarketplaceMenu from './MarketplaceMenu.jsx';
 import MarketplaceHome from './MarketplaceHome.jsx';
 import MarketplaceFooter from './MarketplaceFooter.jsx';
-import LoanLanding from "./LoanLanding.jsx";
-import LoanEligibility from "./LoanEligibility.jsx";
-import CalculatorGuide from "./CalculatorGuide.jsx";
-import FixedDepositCalculator from "./FixedDepositCalculator.jsx";
-import GstCalculator from "./GstCalculator.jsx";
-import SipCalculator from "./SipCalculator.jsx";
-import LoanEmiPage, { loanEmiProfiles } from "./LoanEmiPage.jsx";
-import LoanPrepayment from "./LoanPrepayment.jsx";
-import EmiCalculator from './EmiCalculator.jsx';
-import LoanProductPage from './LoanProductPage.jsx';
 import { productPages } from './productPages.js';
-import { CardRewardsCalculator, MutualFundCalculator, NpsCalculator, RecurringDepositCalculator } from "./PlanningCalculators.jsx";
-import BillPaymentPage, { BillPaymentsHub } from "./BillPayments.jsx";
 import { billPath, billPayments } from "./billPayments.js";
-import CreditScorePage, { CreditScoreHub } from "./CreditScore.jsx";
 import { creditPages, creditPath } from "./creditScorePages.js";
-import Article, { LearnHub } from "./Learn.jsx";
 import { articlePath, articles } from "./articles.js";
-import { calculatorGroups, calculatorPath } from "./calculators.js";
+import { calculatorGroups, calculatorPath, loanEmiProfiles } from "./calculators.js";
+import { products, productUrl } from "./marketplaceProducts.js";
+import { pageMeta, SITE_NAME, structuredData } from "./seo.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
 
-const products = [
-  { slug: "personal-loan", name: "Personal Loan", icon: "₹", category: "Loans", description: "Plan for a large expense or consolidate existing debt.", details: "Compare the annual interest rate, processing fee and repayment term. Longer terms can reduce the monthly payment while increasing total interest." },
-  { slug: "business-loan", name: "Business Loan", icon: "↗", category: "Loans", description: "Explore financing for working capital or expansion.", details: "Match the repayment schedule to your business cash flow. Lenders may review turnover, business vintage and recent bank statements." },
-  { slug: "home-loan", name: "Home Loan", icon: "⌂", category: "Loans", description: "Plan financing for buying or building a home.", details: "Budget for your down payment, registration costs and changes to floating rates. Check whether your lender finances construction in stages." },
-  { slug: "loan-against-property", name: "Loan Against Property", icon: "▤", category: "Loans", description: "Understand borrowing against an owned property.", details: "The lender values your property and checks title documents before assessing the loan amount. Review the cost and obligations of secured borrowing." },
-  { slug: "credit-score", name: "Credit Score", icon: "◎", category: "Credit", description: "Understand credit reports and how lenders use them.", details: "Review repayment history, outstanding balances and recent enquiries. If an entry looks incorrect, contact the bureau and the lender that reported it." },
-  { slug: "emi-calculator", name: "EMI Calculator", icon: "%", category: "Tools", description: "Estimate monthly payments and total interest.", details: "Enter a loan amount, annual interest rate and repayment period to estimate monthly payments." },
-  { slug: "bill-payments", name: "Bill Payments", icon: "▣", category: "Payments", description: "Guides for paying card, loan and utility bills on time.", details: "Where to pay common bills and what to check before you pay." },
-  { slug: "learn", name: "Learn & Resources", icon: "✎", category: "Resources", description: "Short guides on loans, credit, planning and safety.", details: "Practical guides on loans, credit and planning." },
-];
+// The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
+const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
+const LoanLanding = lazy(() => import("./LoanLanding.jsx"));
+const LoanEligibility = lazy(() => import("./LoanEligibility.jsx"));
+const CalculatorGuide = lazy(() => import("./CalculatorGuide.jsx"));
+const FixedDepositCalculator = lazy(() => import("./FixedDepositCalculator.jsx"));
+const GstCalculator = lazy(() => import("./GstCalculator.jsx"));
+const SipCalculator = lazy(() => import("./SipCalculator.jsx"));
+const LoanEmiPage = lazy(() => import("./LoanEmiPage.jsx"));
+const LoanPrepayment = lazy(() => import("./LoanPrepayment.jsx"));
+const EmiCalculator = lazy(() => import("./EmiCalculator.jsx"));
+const LoanProductPage = lazy(() => import("./LoanProductPage.jsx"));
+const planning = () => import("./PlanningCalculators.jsx");
+const MutualFundCalculator = named(planning, "MutualFundCalculator");
+const RecurringDepositCalculator = named(planning, "RecurringDepositCalculator");
+const NpsCalculator = named(planning, "NpsCalculator");
+const CardRewardsCalculator = named(planning, "CardRewardsCalculator");
+const bills = () => import("./BillPayments.jsx");
+const BillPaymentPage = lazy(bills);
+const BillPaymentsHub = named(bills, "BillPaymentsHub");
+const credit = () => import("./CreditScore.jsx");
+const CreditScorePage = lazy(credit);
+const CreditScoreHub = named(credit, "CreditScoreHub");
+const learn = () => import("./Learn.jsx");
+const Article = lazy(learn);
+const LearnHub = named(learn, "LearnHub");
 
 const planningCalculators = { "mutual-fund": MutualFundCalculator, recurring: RecurringDepositCalculator, nps: NpsCalculator, rewards: CardRewardsCalculator };
 const eligibilityKinds = { "personal-loan-eligibility": "personal", "business-loan-eligibility": "business", "loan-against-property-eligibility": "lap" };
 
-const url = (slug) => `/marketplace/${slug}`;
+const url = productUrl;
+
+// <head> tags for the current page; restored to the app's own on leaving the Marketplace.
+function headTag(selector, create) {
+  let element = document.head.querySelector(selector);
+  if (!element) {
+    element = create();
+    element.dataset.mp = "";
+    document.head.append(element);
+  }
+  return element;
+}
+
+function applyMeta(path) {
+  const meta = pageMeta(path) ?? { path, title: `Page not found | ${SITE_NAME}`, description: "", breadcrumbs: [], faq: [], missing: true };
+  const origin = window.location.origin;
+  const previous = { title: document.title, description: document.head.querySelector('meta[name="description"]')?.content };
+  document.title = meta.title;
+  const set = (attr, key, value) => headTag(`meta[${attr}="${key}"]`, () => {
+    const element = document.createElement("meta");
+    element.setAttribute(attr, key);
+    return element;
+  }).setAttribute("content", value);
+  if (meta.description) set("name", "description", meta.description);
+  set("name", "robots", meta.missing ? "noindex" : "index, follow");
+  set("property", "og:title", meta.title);
+  set("property", "og:description", meta.description);
+  set("property", "og:url", origin + path);
+  set("property", "og:type", meta.path.startsWith("/marketplace/learn/") ? "article" : "website");
+  set("property", "og:site_name", SITE_NAME);
+  const canonical = headTag('link[rel="canonical"]', () => Object.assign(document.createElement("link"), { rel: "canonical" }));
+  canonical.href = origin + path;
+  const ld = headTag('script[type="application/ld+json"][data-mp]', () => Object.assign(document.createElement("script"), { type: "application/ld+json" }));
+  ld.textContent = meta.missing ? "" : JSON.stringify(structuredData(meta, origin));
+  return () => {
+    document.title = previous.title;
+    if (previous.description) document.head.querySelector('meta[name="description"]')?.setAttribute("content", previous.description);
+    document.head.querySelectorAll("[data-mp]").forEach((element) => element.remove());
+  };
+}
 
 export default function Marketplace({ path, signedIn }) {
   useEffect(loadSkinFonts, []);
+  useEffect(() => applyMeta(path), [path]);
   const selected = products.find((product) => path === url(product.slug));
   const selectedCalculator = calculatorGroups.flatMap((group) => group.tools).find(({ slug }) => path === calculatorPath(slug));
   const guideCalculator = selectedCalculator ?? (selected?.slug === "emi-calculator" ? { ...selected, type: "emi" } : null);
@@ -72,6 +116,7 @@ export default function Marketplace({ path, signedIn }) {
       </div>
     </header>
     <main>
+      <Suspense fallback={<div className="mp-loading" aria-busy="true" style={{ minHeight: "70vh" }} />}>
       {home ? <MarketplaceHome products={products} productUrl={url} accountHref={accountHref} signedIn={signedIn} /> :
         selectedCalculator?.slug === "fixed-deposit" ? <FixedDepositCalculator /> :
         selectedCalculator?.slug === "gst" ? <GstCalculator /> :
@@ -99,6 +144,7 @@ export default function Marketplace({ path, signedIn }) {
           <a className="mp-button" href={url("emi-calculator")}>Estimate monthly payments</a>}</> : <a className="mp-button" href="/">Browse products</a>}
       </section>}
       {guideCalculator && guideCalculator.slug !== "personal-loan-eligibility" && <CalculatorGuide calculator={guideCalculator} />}
+      </Suspense>
     </main>
     <MarketplaceFooter accountHref={accountHref} signedIn={signedIn} />
   </div>;

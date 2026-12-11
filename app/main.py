@@ -3,7 +3,7 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -38,6 +38,7 @@ from app.core.logging import setup_logging
 from app.intelligence import rule_store
 from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, loan_cases,
                           rag_debug, recommendations, spend, support, teams, usage)
+from app.services import marketplace_seo
 from app.services.audit import init_db
 
 setup_logging()
@@ -265,14 +266,46 @@ def classic(request: Request):
     return templates.TemplateResponse(request, "index.html")
 
 
-@app.get("/")
 @app.get("/sign-in", include_in_schema=False)
 @app.get("/copilot", include_in_schema=False)
-@app.get("/marketplace/{page:path}", include_in_schema=False)
 def index(request: Request, page: str = ""):
     if (REACT_DIST / "index.html").exists():
         return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # always the current build's assets
     return templates.TemplateResponse(request, "index.html")
+
+
+@app.get("/")
+@app.get("/marketplace/{page:path}", include_in_schema=False)
+def marketplace_page(request: Request, page: str = ""):
+    """The public Marketplace: the same app, with this page's own title, description and canonical link in the HTML
+    (see app/services/marketplace_seo.py). A /marketplace path that is not a page answers 404."""
+    if not (REACT_DIST / "index.html").exists():
+        return templates.TemplateResponse(request, "index.html")
+    path = request.url.path.rstrip("/") or "/"
+    meta, listed = marketplace_seo.page_for(REACT_DIST, path)
+    if not listed:
+        return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # a build without seo-pages.json
+    origin = marketplace_seo.site_origin(get_settings().public_base_url, str(request.base_url))
+    body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path)
+    return HTMLResponse(body, status_code=200 if meta else 404, headers=NO_CACHE)
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap():
+    pages = marketplace_seo.load_pages(REACT_DIST)
+    if pages is None:
+        raise HTTPException(404)
+    origin = marketplace_seo.site_origin(get_settings().public_base_url, "")
+    if not origin:
+        raise HTTPException(404, "Set PUBLIC_BASE_URL to publish a sitemap.")
+    return Response(marketplace_seo.sitemap_xml(pages, origin), media_type="application/xml")
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots(request: Request):
+    origin = marketplace_seo.site_origin(get_settings().public_base_url, str(request.base_url))
+    has_sitemap = bool((get_settings().public_base_url or "").strip()) and marketplace_seo.load_pages(REACT_DIST) is not None
+    return PlainTextResponse(marketplace_seo.robots_txt(origin, has_sitemap))
 
 
 # Last: a catch-all path segment must not shadow the routes above (/classic, /docs, ...).

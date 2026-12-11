@@ -457,7 +457,12 @@ export default function App() {
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, [path]);
-  if ((path === "/" && !hasWorkspaceLink) || path.startsWith("/marketplace/")) {
+  const onMarketplace = (path === "/" && !hasWorkspaceLink) || path.startsWith("/marketplace/");
+  // The server gives "/" the Marketplace home's title; the workspace (/#/..., /copilot, /sign-in) uses the app's own.
+  useEffect(() => {
+    if (!onMarketplace) document.title = "9paisa Loan Copilot";
+  }, [onMarketplace]);
+  if (onMarketplace) {
     return <Suspense fallback={splash}><Marketplace path={path} signedIn={!!user} /></Suspense>;
   }
   if (user === undefined) return splash;

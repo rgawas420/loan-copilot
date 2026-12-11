@@ -28,6 +28,25 @@ export const calculatorGroups = [
 
 export const calculatorPath = (slug) => `/marketplace/calculators/${slug}`;
 
+// The EMI calculators with a full page of their own (LoanEmiPage.jsx); the others use the plain EmiCalculator.
+export const loanEmiProfiles = {
+  "personal-loan-emi": {
+    name: "Personal Loan", presets: [1, 5, 10, 15, 20],
+    amount: 500000, minAmount: 5000, maxAmount: 10000000,
+    rate: 10, minRate: 0, maxRate: 50, months: 36, maxMonths: 84,
+  },
+  "home-loan-emi": {
+    name: "Home Loan", presets: [50, 80, 100, 500, 1000],
+    amount: 10000000, minAmount: 100000, maxAmount: 100000000,
+    rate: 7.1, minRate: 6, maxRate: 30, months: 120, maxMonths: 360,
+  },
+  "business-loan-emi": {
+    name: "Business Loan", presets: [20, 40, 60, 80, 100],
+    amount: 4000000, minAmount: 100000, maxAmount: 10000000,
+    rate: 10.5, minRate: 8, maxRate: 30, months: 120, maxMonths: 240,
+  },
+};
+
 export function projectInvestment({ amount, annualRate, years, frequency, stepUp = 0 }) {
   if (frequency === 0) {
     return { invested: amount, total: amount * (1 + annualRate / 100) ** years };
