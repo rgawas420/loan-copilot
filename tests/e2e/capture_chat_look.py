@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from playwright.sync_api import expect, sync_playwright  # noqa: E402
 
-from tests.e2e.conftest import Env, sign_in  # noqa: E402
+from tests.e2e.conftest import PASSWORD, Env  # noqa: E402
 
 ANSWER = """**MAS Financial Services** and **Axis Bank** fit this Business Loan case on their approved criteria [S1].
 
@@ -36,6 +36,15 @@ SIZES = {"desktop": (1440, 900), "mobile": (390, 844)}
 THEMES = ("light", "dark")
 
 
+def sign_in(page, email):
+    # "/#/" opens the app wherever "/" itself leads (a landing page may take "/")
+    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
+    page.get_by_label("Email address").fill(email)
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Continue").click()
+    expect(page.get_by_role("heading", name="How can I help you?")).to_be_visible(timeout=30_000)
+
+
 def settle(page):
     page.mouse.move(0, 0)                          # no hover colour left over from the last click
     page.evaluate("document.fonts.ready")
@@ -52,6 +61,11 @@ def settle(page):
             break
         last = now
         page.wait_for_timeout(250)
+    # Even settled, a smooth scroll can stop on a fractional offset that differs between runs: jump every scrolled
+    # area to its very end (instantly), which is a whole-pixel position and the same every time.
+    page.evaluate("""() => { for (const e of document.querySelectorAll('*'))
+        if (e.scrollHeight > e.clientHeight && e.scrollTop > 0) e.scrollTo({top: e.scrollHeight, behavior: 'instant'}); }""")
+    page.wait_for_timeout(300)
 
 
 def shoot(page, path: Path):
@@ -68,7 +82,8 @@ def main(out: Path, skin: bool = False):
         env.fake.answer = ANSWER
         email = env.account("Baseline Partner")
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            # software rendering, fixed text smoothing: GPU glyph rasterising varied between runs
+            browser = p.chromium.launch(args=["--disable-gpu", "--font-render-hinting=none", "--disable-lcd-text"])
             for theme in THEMES:
                 for size, (w, h) in SIZES.items():
                     ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=theme,

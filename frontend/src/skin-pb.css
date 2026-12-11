@@ -22,8 +22,12 @@
   --r:8px;
   --footer-bg:#0e0f20;
   --series-1:#0066ff; --series-2:#c56a12;
+  --line-accent:#bfd9ff;                       /* Paisabazaar's blue-tinted borders (chips, selected cards) */
+  --table-line:rgba(0,102,255,.1);             /* Paisabazaar's table row lines */
+  --backdrop:rgba(14,15,32,.5);
   font-family:var(--font);
-  color:var(--text);
+  font-size:14px; line-height:1.5;             /* Poppins at 14px reads like Inter at 15px */
+  color:var(--text-body);
 }
 
 @media (prefers-color-scheme:dark){
@@ -40,6 +44,7 @@
     --menu-shadow:0 12px 24px rgba(0,0,0,.55);
     --footer-bg:#07080f;
     --series-1:#5c9dff; --series-2:#f2a24d;
+    --line-accent:#2b4a80; --table-line:rgba(92,157,255,.14); --backdrop:rgba(0,0,0,.6);
   }
 }
 :root[data-theme="dark"] [data-skin="pb"]{
@@ -55,7 +60,79 @@
   --menu-shadow:0 12px 24px rgba(0,0,0,.55);
   --footer-bg:#07080f;
   --series-1:#5c9dff; --series-2:#f2a24d;
+  --line-accent:#2b4a80; --table-line:rgba(92,157,255,.14); --backdrop:rgba(0,0,0,.6);
 }
 
 /* A wrapper that only carries data-skin (around the sidebar and the password dialog): no box of its own. */
 .skin-slot{display:contents}
+
+/* ======================================================================================================================
+   Stage 2: shared controls. Shapes from Paisabazaar (DESIGN_REFRESH_AUDIT.md §2 "Shapes"). Every rule is scoped, so the
+   base rules in styles.css (which New Chat and Document Chat use) are never edited.
+   ==================================================================================================================== */
+[data-skin="pb"] :is(h1,h2,h3,h4){color:var(--text)}
+[data-skin="pb"] :is(input[type=checkbox],input[type=radio],input[type=range],progress){accent-color:var(--accent)}
+
+/* Buttons: filled blue with 4px corners; outline = white with a blue border; the page's one main action is .btn-cta
+   (violet, 8px corners, taller: decision 2). Toolbar buttons stay 40px tall, small ones 34px. */
+[data-skin="pb"] .btn{border-radius:4px;padding:8px 18px;font-weight:500;letter-spacing:.01em}
+[data-skin="pb"] .btn-sm{padding:5px 14px;font-size:.9em}
+[data-skin="pb"] .btn-primary{background:var(--brand);color:#fff}
+[data-skin="pb"] .btn-primary:hover:not(:disabled){background:var(--brand-hover)}
+[data-skin="pb"] .btn-ghost{background:var(--surface-2);border-color:var(--accent);color:var(--link)}
+[data-skin="pb"] .btn-ghost:hover:not(:disabled),[data-skin="pb"] .btn-ghost.on{background:var(--accent-soft)}
+[data-skin="pb"] .btn-danger{border-radius:4px}
+[data-skin="pb"] .btn-cta{background:var(--cta);color:#fff;border-radius:8px;min-height:48px;padding:10px 22px;font-size:1.1em}
+[data-skin="pb"] .btn-cta:hover:not(:disabled){background:var(--cta-hover)}
+[data-skin="pb"] :is(.primary,.danger){border-radius:4px}                 /* admin buttons written without .btn */
+[data-skin="pb"] .primary:hover:not(:disabled){background:var(--brand-hover)}
+[data-skin="pb"] .icon-btn{border-radius:8px}
+[data-skin="pb"] .icon-btn:hover{color:var(--accent)}
+
+/* Links, counts, tags, badges */
+[data-skin="pb"] .link{color:var(--link)}
+[data-skin="pb"] .count{background:var(--accent-soft);color:var(--link)}
+[data-skin="pb"] .tag{border-radius:4px}
+[data-skin="pb"] .tag.ok{background:var(--ok-soft);color:var(--ok)}
+[data-skin="pb"] .ok-text{color:var(--ok)}
+[data-skin="pb"] .empty{color:var(--muted)}
+
+/* Chips (filters, picks): pills with Paisabazaar's blue-tinted border; the chosen one is filled */
+[data-skin="pb"] .chip{border-color:var(--line-accent)}
+[data-skin="pb"] .chip:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+[data-skin="pb"] :is(.chip.on,.chip[aria-pressed=true],.chip[aria-current]){background:var(--accent-soft);border-color:var(--accent);color:var(--link)}
+
+/* Form fields. Only the border's colour is set, never its width: fields drawn without a border (a composer, an
+   inline editor) stay borderless. The Help & Support conversation pane keeps its own look (decision 5). */
+[data-skin="pb"] :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),select,textarea):not(:is(.sup-page,.sup-admin-wrap) *){border-color:var(--input-line)}
+[data-skin="pb"] :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),select,textarea):not(:is(.sup-page,.sup-admin-wrap) *):focus{border-color:var(--accent)}
+[data-skin="pb"] :is(input,select,textarea)[aria-invalid=true]{border-color:var(--danger)}
+[data-skin="pb"] .field input{border-radius:8px;min-height:48px}
+[data-skin="pb"] .field span{color:var(--text-body)}
+[data-skin="pb"] :is(.form-grid input,.form-grid select,.row-detail input,.table select,.search,.upload-opts select,
+  .upload-opts input[type=text],.filters select,.row-gap select,.grow-input,.aq-field textarea,.choice select){border-radius:8px}
+
+/* Tabs: the segmented bars. The chosen tab is blue on a light-blue ground. Help & Support's own filters are restyled
+   with that page (Stage 3). */
+[data-skin="pb"] :is(.seg,.panel-tabs):not(:is(.sup-page,.sup-admin-wrap) *){border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+[data-skin="pb"] :is(.seg,.panel-tabs):not(:is(.sup-page,.sup-admin-wrap) *) button{border-radius:6px}
+[data-skin="pb"] :is(.seg,.panel-tabs):not(:is(.sup-page,.sup-admin-wrap) *) button:hover:not(.on){color:var(--text)}
+[data-skin="pb"] :is(.seg,.panel-tabs):not(:is(.sup-page,.sup-admin-wrap) *) button.on{background:var(--surface-2);color:var(--link);box-shadow:inset 0 -2px 0 var(--accent),var(--shadow)}
+
+/* Cards and panels: white, 12px corners, the soft blue-tinted shadow */
+[data-skin="pb"] .panel{border-radius:12px;border-color:var(--line);box-shadow:var(--shadow);background:var(--surface-2)}
+[data-skin="pb"] :is(.menu){border-radius:8px}
+[data-skin="pb"] .menu .theme-opts button.on{color:var(--link)}
+
+/* Tables: Paisabazaar's light blue row lines, dark 500 headers, 12px cells */
+[data-skin="pb"] :is(.cmp-wrap,.table-wrap){border-radius:8px;border-color:var(--line)}
+[data-skin="pb"] :is(.cmp,.table){font-size:.95em}
+[data-skin="pb"] :is(.cmp,.table) :is(th,td){border-top-color:var(--table-line);padding:11px 14px}
+[data-skin="pb"] :is(.cmp,.table) th{color:var(--text);font-weight:500;font-size:.93em;background:var(--surface)}
+[data-skin="pb"] .table tbody tr:hover td{background:var(--accent-soft)}
+[data-skin="pb"] .cmp tr.best td{background:var(--ok-soft)}
+
+/* Dialogs, the bottom confirm bar, menus */
+[data-skin="pb"] .dialog,[data-skin="pb"].dialog{border-radius:12px;border-color:var(--line)}
+[data-skin="pb"] .dialog::backdrop{background:var(--backdrop)}
+[data-skin="pb"] .confirm-bar{border-radius:8px;border-color:var(--line-accent)}

@@ -162,3 +162,21 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
 - Checks: with the switch on, all 12 chat shots match the baselines (`compare_chat_look.py`, tolerance 8/255), and
   with it off as well. The capture script now waits for the thread's smooth scroll to stop: a shot taken mid-scroll
   put the answer on another sub-pixel offset (max 97/255 difference over the whole answer, no visible change).
+
+## 8. Stage 2 notes (2026-12-11)
+
+- `skin-pb.css` "Stage 2" block: headings, buttons (4px filled, blue outline ghost, new `.btn-cta` violet main action
+  for Stage 3 to place), links, counts, tags, chips, form fields, tabs, panels, menus, tables, dialogs and the confirm
+  bar. Scope base: 14px Poppins, line height 1.5, body text `--text-body`. New tokens `--line-accent`,
+  `--table-line`, `--backdrop`.
+- Form fields: one rule sets only the **border colour** (`--input-line`, 3:1) on every field except checkboxes,
+  radios, ranges, files and colour pickers, so fields drawn without a border stay borderless. Help & Support's
+  conversation area (`.sup-page`, `.sup-admin-wrap`) is excluded from the field and tab rules until Stage 3.
+- The Admin console's own `.console` rules (loaded later, same specificity) still win inside the console, e.g. the
+  grey ghost buttons: Stage 4.
+- Reference shots re-taken: Chromium drew a few scattered glyphs differently from one launch to the next (up to 785
+  pixels in one shot, single letters, even with software rendering), and the thread's smooth scroll could stop on a
+  fractional offset. `capture_chat_look.py` now renders without the GPU and with fixed text smoothing, and jumps
+  scrolled areas to their end; `compare_chat_look.py` allows 0.25% of a shot's pixels. The new baselines were taken
+  with the switch off (Stage 1 showed the off state equals the Stage 0 pictures); three further runs (on, off, on)
+  all match them.
