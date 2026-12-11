@@ -18,6 +18,10 @@ import { productPages } from './productPages.js';
 import { CardRewardsCalculator, MutualFundCalculator, NpsCalculator, RecurringDepositCalculator } from "./PlanningCalculators.jsx";
 import BillPaymentPage, { BillPaymentsHub } from "./BillPayments.jsx";
 import { billPath, billPayments } from "./billPayments.js";
+import CreditScorePage, { CreditScoreHub } from "./CreditScore.jsx";
+import { creditPages, creditPath } from "./creditScorePages.js";
+import Article, { LearnHub } from "./Learn.jsx";
+import { articlePath, articles } from "./articles.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
@@ -30,6 +34,7 @@ const products = [
   { slug: "credit-score", name: "Credit Score", icon: "◎", category: "Credit", description: "Understand credit reports and how lenders use them.", details: "Review repayment history, outstanding balances and recent enquiries. If an entry looks incorrect, contact the bureau and the lender that reported it." },
   { slug: "emi-calculator", name: "EMI Calculator", icon: "%", category: "Tools", description: "Estimate monthly payments and total interest.", details: "Enter a loan amount, annual interest rate and repayment period to estimate monthly payments." },
   { slug: "bill-payments", name: "Bill Payments", icon: "▣", category: "Payments", description: "Guides for paying card, loan and utility bills on time.", details: "Where to pay common bills and what to check before you pay." },
+  { slug: "learn", name: "Learn & Resources", icon: "✎", category: "Resources", description: "Short guides on loans, credit, planning and safety.", details: "Practical guides on loans, credit and planning." },
 ];
 
 const planningCalculators = { "mutual-fund": MutualFundCalculator, recurring: RecurringDepositCalculator, nps: NpsCalculator, rewards: CardRewardsCalculator };
@@ -45,6 +50,8 @@ export default function Marketplace({ path, signedIn }) {
   const topic = loanTopics.find(({ href }) => path === href);
   const parentLoan = topic && products.find(({ slug }) => slug === topic.category);
   const bill = billPayments.find(({ slug }) => path === billPath(slug));
+  const creditPage = creditPages.find(({ slug }) => path === creditPath(slug));
+  const article = articles.find(({ slug }) => path === articlePath(slug));
   const PlanningCalculator = selectedCalculator && planningCalculators[selectedCalculator.type];
   const pageTitle = selectedCalculator?.name ?? selected?.name ?? topic?.label;
   const home = path === "/";
@@ -55,6 +62,7 @@ export default function Marketplace({ path, signedIn }) {
         <nav className="mp-header-wrap mp-utility-links" aria-label="Quick links">
           <a href="/#marketplace-help"><span aria-hidden="true">?</span>Help &amp; FAQs</a>
           <a href={url("emi-calculator")}><span aria-hidden="true">%</span>EMI tools</a>
+          <a href={articlePath()}><span aria-hidden="true">✎</span>Learn</a>
         </nav>
       </div>
       <div className="mp-header-wrap mp-nav">
@@ -75,6 +83,10 @@ export default function Marketplace({ path, signedIn }) {
         PlanningCalculator ? <PlanningCalculator key={path} /> :
         bill ? <BillPaymentPage key={path} slug={bill.slug} /> :
         selected?.slug === "bill-payments" ? <BillPaymentsHub /> :
+        creditPage ? <CreditScorePage key={path} slug={creditPage.slug} /> :
+        selected?.slug === "credit-score" ? <CreditScoreHub /> :
+        article ? <Article key={path} slug={article.slug} /> :
+        selected?.slug === "learn" ? <LearnHub /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :
         (selected && !topic && Object.hasOwn(productPages, selected.slug)) ?
           <LoanProductPage key={path} slug={selected.slug} accountHref={accountHref} /> :

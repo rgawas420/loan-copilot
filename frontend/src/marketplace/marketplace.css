@@ -207,6 +207,7 @@
   padding: 26px;
 }
 .mp-mega-columns h2 { font-size: 1rem; margin-bottom: 10px; }
+.mp-mega-group + .mp-mega-group { margin-top: 18px; }
 .mp-mega-columns a { display: block; padding: 7px 0; text-decoration: none; }
 .mp-mega-columns a:hover, .mp-mega-columns a[aria-current="page"] { color: var(--link); text-decoration: underline; }
 .mp-mega-columns p { font-size: .9rem; margin: 4px 0 0; }

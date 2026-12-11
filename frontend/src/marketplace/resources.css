@@ -1,0 +1,29 @@
+/* Credit Score and Learn & Resources pages (layout classes come from planningCalculators.css) */
+.rs-block { margin-top: 30px; }
+.rs-block > h2 { font-family: var(--font-display); font-size: clamp(18px, 3vw, 22px); margin-bottom: 8px; }
+.rs-block > p { max-width: 90ch; margin: 0 0 14px; color: var(--text-body); }
+.rs-block .hle-panel { background: var(--surface-2); }
+.rs-bands { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rs-band { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-top: 4px solid var(--rs-band); border-radius: 10px; background: var(--surface-2); }
+.rs-band strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.rs-band span { color: var(--rs-band-text, var(--rs-band)); font-weight: 650; font-size: .88rem; }
+.rs-band p { margin: 0; color: var(--text-body); font-size: .85rem; }
+.rs-band-0 { --rs-band: #1d8a4e; }
+.rs-band-1 { --rs-band: #3d7be0; --rs-band-text: var(--link); }
+.rs-band-2 { --rs-band: #f0a43a; --rs-band-text: #8a5300; }
+.rs-band-3 { --rs-band: #d14343; --rs-band-text: #b02a2a; }
+.rs-bureaus { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.rs-bureaus a { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--link); font-weight: 600; text-decoration: none; }
+.rs-bureaus a:hover { border-color: var(--accent); }
+.rs-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.rs-filters button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+.rs-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--link); font-weight: 600; }
+.rs-article-card small, .rs-article > small { color: var(--muted); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.rs-article { max-width: 76ch; }
+.rs-article h1 { margin-top: 6px; }
+.rs-article section { margin-top: 22px; }
+.rs-article h2 { font-family: var(--font-display); font-size: clamp(18px, 3vw, 22px); }
+.rs-article section p { margin: 8px 0 0; color: var(--text-body); line-height: 1.65; }
+.rs-disclaimer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
+@media (max-width: 860px) { .rs-bands { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .rs-bands { grid-template-columns: 1fr; } }

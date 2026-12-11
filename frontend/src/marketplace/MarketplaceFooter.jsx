@@ -1,20 +1,40 @@
 import logoMark from "../assets/logo-mark.png";
 import { calculatorPath } from "./calculators.js";
+import { creditPath } from "./creditScorePages.js";
+import { articlePath } from "./articles.js";
+import { billPath } from "./billPayments.js";
 import "./marketplaceFooter.css";
 
 const quickLinks = [
-  ["Credit Score", "/marketplace/credit-score"],
   ["Personal Loan", "/marketplace/personal-loan"],
   ["Business Loan", "/marketplace/business-loan"],
   ["Home Loan", "/marketplace/home-loan"],
   ["Loan Against Property", "/marketplace/loan-against-property"],
+  ["Gold Loan", "/marketplace/loans/gold-loan"],
+];
+
+const creditLinks = [
+  ["Credit Score", creditPath()],
+  ["Free CIBIL Score", creditPath("free-cibil-score")],
+  ["How to Increase CIBIL Score", creditPath("how-to-increase-cibil-score")],
+  ["Credit Report", creditPath("credit-report")],
+  ["Dispute Resolution", creditPath("credit-score-dispute-resolution")],
+];
+
+const calculatorLinks = [
+  ["Loan Eligibility", calculatorPath("personal-loan-eligibility")],
+  ["Loan Prepayment", calculatorPath("personal-loan-prepayment")],
+  ["Mutual Fund", calculatorPath("mutual-fund")],
+  ["Recurring Deposit", calculatorPath("recurring-deposit")],
+  ["NPS", calculatorPath("nps")],
 ];
 
 const resources = [
-  ["Personal Loan Eligibility", "/marketplace/personal-loan#pl-eligibility"],
-  ["Interest Rates and Charges", "/marketplace/personal-loan#pl-rates"],
-  ["Understanding Credit Reports", "/marketplace/credit-score"],
-  ["Loan Prepayment", calculatorPath("personal-loan-prepayment")],
+  ["All guides", articlePath()],
+  ["How your EMI is calculated", articlePath("how-emi-is-calculated")],
+  ["What lenders check", articlePath("what-lenders-check")],
+  ["How to spot a loan fraud", articlePath("avoid-loan-fraud")],
+  ["Bill Payments", billPath()],
 ];
 
 const tools = [
@@ -29,7 +49,9 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
     { title: "9paisa", links: [
       ["Marketplace", "/"], ["Explore Products", "/#products"], ["Help & FAQs", "/#marketplace-help"],
     ] },
-    { title: "Quick Links", links: quickLinks },
+    { title: "Loans", links: quickLinks },
+    { title: "Credit Score", links: creditLinks },
+    { title: "Calculators", links: calculatorLinks },
     { title: "Learn & Resources", links: resources },
   ];
   const accountLabel = signedIn ? "Open Copilot" : "Sign In";
@@ -68,6 +90,7 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
     <div className="mp-footer-bottom">
       <div className="mp-wrap">
         <small>© {new Date().getFullYear()} 9paisa</small>
+        <small className="mp-footer-disclaimer">Rates and offers shown are sample data for comparison, not live offers. 9paisa does not take bill payments or check credit scores. Content is general information, not financial advice.</small>
        
       </div>
     </div>

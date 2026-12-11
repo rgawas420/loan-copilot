@@ -3,6 +3,7 @@
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanCategory, loanNavigation } from "./loanNavigation.js";
 import { billPath, billPayments } from "./billPayments.js";
+import { creditGroups, creditPages, creditPath } from "./creditScorePages.js";
 
 const navigation = [
   { key: "credit-score", label: "Credit Score", products: ["credit-score"] },
@@ -19,7 +20,8 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
   const panel = useRef(null);
   const currentMenu = navigation.find((item) => item.key === open);
   const isLoans = open === "loans";
-  const isCalculators = open === "calculators";
+  const isCredit = open === "credit-score";
+  const isCalculators = open === "calculators" || isCredit;
   const menuProducts = currentMenu ? currentMenu.products.map((slug) => products.find((product) => product.slug === slug)) : [];
   const selected = menuProducts.find((product) => product.slug === activeLoan) ?? menuProducts[0];
   const otherLoans = isLoans && selected?.slug === "loan-against-property";
@@ -36,6 +38,11 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
     setOpen(item.key);
     setActiveLoan(item.key === "loans" ? loanCategory(currentPath) ??
       item.products.find((slug) => productUrl(slug) === currentPath) ?? null : null);
+  }
+
+  function creditLink({ slug, name }) {
+    const href = creditPath(slug);
+    return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
   }
 
   function pageLink(product) {
@@ -93,6 +100,21 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
               {items.map(({ label, href }) => <a key={href} href={href} aria-current={href === currentPath ? "page" : undefined}>{label}</a>)}
             </section>)}
           </div>)}
+        </div> : isCredit ? <div className="mp-mega-columns">
+          <section>
+            <h2><span className="mp-calculator-icon" aria-hidden="true">◎</span>Know your score</h2>
+            {pageLink(selected)}
+            {creditPages.filter(({ group }) => group === creditGroups[0]).map(creditLink)}
+          </section>
+          {creditGroups.slice(1).reduce((columns, group, index) => {
+            columns[index % 2].push(group);
+            return columns;
+          }, [[], []]).map((groups) => <section key={groups[0]}>
+            {groups.map((group) => <div key={group} className="mp-mega-group">
+              <h2>{group}</h2>
+              {creditPages.filter((page) => page.group === group).map(creditLink)}
+            </div>)}
+          </section>)}
         </div> : isCalculators ? <div className="mp-mega-columns">
           {calculatorGroups.map(({ title, icon, tools }) => <section key={title}>
             <h2><span className="mp-calculator-icon" aria-hidden="true">{icon}</span>{title}</h2>
