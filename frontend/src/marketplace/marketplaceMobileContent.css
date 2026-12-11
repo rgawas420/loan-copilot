@@ -56,7 +56,6 @@
   .mp .rs-filters button { min-height: 44px; padding-inline: 16px; }
   .mp main nav[aria-label="Breadcrumb"] a { display: inline-flex; align-items: center; min-height: 44px; }
   .mp .rs-bureaus a { min-height: 44px; }
-  .mp .rs-band-0 { --rs-band-text: var(--mp-badge); }  /* the band green is 4.4:1 on white; text needs 4.5:1 */
 
   /* standalone links (not inside a sentence): 44px tall */
   .mp .mph-text-link, .mp .lap-emi-body > a, .mp .tle-sidebar > a:not(.mp-button) {

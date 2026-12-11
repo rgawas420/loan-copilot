@@ -8,7 +8,7 @@
 .rs-band strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .rs-band span { color: var(--rs-band-text, var(--rs-band)); font-weight: 650; font-size: .88rem; }
 .rs-band p { margin: 0; color: var(--text-body); font-size: .85rem; }
-.rs-band-0 { --rs-band: #1d8a4e; }
+.rs-band-0 { --rs-band: #1d8a4e; --rs-band-text: #1a7f37; }  /* text a shade darker: 4.5:1 on white */
 .rs-band-1 { --rs-band: #3d7be0; --rs-band-text: var(--link); }
 .rs-band-2 { --rs-band: #f0a43a; --rs-band-text: #8a5300; }
 .rs-band-3 { --rs-band: #d14343; --rs-band-text: #b02a2a; }

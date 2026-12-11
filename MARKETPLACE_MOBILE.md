@@ -33,6 +33,8 @@ New:
 - `frontend/src/marketplace/marketplaceMobilePages.css`: product and topic pages, tab bar.
 - `frontend/src/marketplace/marketplaceMobileCalculators.css`: calculators.
 - `frontend/src/marketplace/marketplaceMobileContent.css`: content pages, FAQs, 404, footer, bottom bar, back to top.
+- `frontend/src/marketplace/calculatorSlider.css`: the slider's base styles on every screen size (moved out of
+  `loanEligibility.css`).
 - `frontend/src/marketplace/sectionTabs.jsx`: tab bar scroll-spy and arrows. It only acts at 760px and below.
 - `tests/e2e/test_e2e_marketplace_mobile.py`: menu levels, tab bar, calculators, bottom bar, footer, back to top, desktop unchanged.
 
@@ -57,11 +59,11 @@ Phone CSS rules all start with `.mp`, so the lazily loaded page CSS cannot overr
   widens `innerWidth` when content overflows, so `scrollWidth > innerWidth` misses it.
 - Even unchanged, the desktop pages sometimes render text in one of two slightly different ways. Compare screenshots
   with a fresh browser tab per page, and repeat any page that differs before treating it as a change.
-- Known issue, not fixed on desktop: the loan EMI, Fixed Deposit and SIP pages do not load the slider styles from
-  `loanEligibility.css`. On desktop their slider label and value run together and the slider is short. Phones are
-  fixed by `marketplaceMobileCalculators.css`. Fixing desktop changes how those pages look on desktop.
-- Known issue, not fixed on desktop: the green "Strong" label on the Credit Score bands (`#1d8a4e`) has a contrast of
-  4.38:1 against white, under the 4.5:1 minimum for normal text. On phones it uses `--mp-badge` (`#1a7f37`) instead.
+- Fixed after the redesign (December 2026; it changes desktop): the slider styles now live in `calculatorSlider.css`,
+  which `CalculatorSlider.jsx` loads itself. Before, they were only in `loanEligibility.css`, so on the loan EMI,
+  Fixed Deposit and SIP pages the label and value ran together and the slider was short.
+- Fixed after the redesign (December 2026; it changes desktop): the green "Strong" label on the Credit Score bands is
+  now `#1a7f37` (4.5:1 or better on white). The band's top border keeps `#1d8a4e`.
 - On phones, the FAQ +/− is drawn with `summary::before`, and the desktop chevron (`::after`) is only hidden. Do not
   change the chevron's `transform` in a phone rule. It has a transition, so the chevron would visibly rotate whenever
   the window crosses 760px wide, and that would also break screenshot comparisons.

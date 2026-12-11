@@ -1,4 +1,5 @@
 ﻿import { useState } from "react";
+import "./calculatorSlider.css";
 
 export default function CalculatorSlider({ label, value, min, max, step = 1, format, onChange, editableUnit, children }) {
   const id = `hle-${label.toLowerCase().replaceAll(" ", "-")}`;

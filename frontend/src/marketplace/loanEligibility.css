@@ -26,40 +26,8 @@
 }
 .hle-property button { min-width: 66px; min-height: 34px; }
 .hle-property button[aria-pressed="true"], .hle-units button[aria-pressed="true"] { border-color: var(--accent); color: var(--link); background: var(--accent-soft); }
-.hle-field-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.hle-field-heading label { font-weight: 600; }
-.hle-field-heading strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .hle-units { display: flex; gap: 4px; font-size: .8rem; }
 .hle-units button { border-radius: 20px; padding: 3px 8px; }
-.hle-field input[type="range"] {
-  appearance: none;
-  display: block;
-  width: 100%;
-  height: 24px;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.hle-field input::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 4px;
-  background: linear-gradient(to right, var(--accent) var(--hle-fill), var(--line) var(--hle-fill));
-}
-.hle-field input::-moz-range-track {
-  height: 4px; border-radius: 4px;
-  background: linear-gradient(to right, var(--accent) var(--hle-fill), var(--line) var(--hle-fill));
-}
-.hle-field input::-webkit-slider-thumb {
-  appearance: none;
-  width: 16px; height: 16px; margin-top: -6px;
-  border: 2px solid #fff; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 1px var(--accent);
-}
-.hle-field input::-moz-range-thumb {
-  width: 12px; height: 12px;
-  border: 2px solid #fff; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 1px var(--accent);
-}
-.hle-limits { display: flex; justify-content: space-between; color: var(--muted); font-size: .73rem; }
 .hle-summary { display: grid; align-content: center; gap: 20px; background: var(--accent-soft); border-left: 1px solid var(--line-accent); }
 .hle-result { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .hle-result h2 { font-size: 16px; }
@@ -99,7 +67,4 @@
 }
 @media (max-width: 480px) {
   .hle-personal .hle-controls { grid-template-columns: minmax(0, 1fr); }
-}
-@media (forced-colors: active) {
-  .hle-field input[type="range"] { appearance: auto; }
 }
