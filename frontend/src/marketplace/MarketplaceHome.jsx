@@ -3,6 +3,13 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import copilotArt from "./loan-copilot-feature.webp";
 import "./marketplaceHome.css";
 
+const calculatorCards = [
+  { title: "Loan EMI Calculators", icon: "%", tools: ["personal-loan-emi", "business-loan-emi", "home-loan-emi", "mudra-loan-emi"] },
+  { title: "Loan Eligibility Calculators", icon: "✓", tools: ["personal-loan-eligibility", "home-loan-eligibility", "personal-loan-prepayment", "home-loan-prepayment"] },
+  { title: "Investment Calculators", icon: "↗", tools: ["fixed-deposit", "post-office-fd", "daily-sip", "sip"] },
+];
+const calculatorNames = new Map(calculatorGroups.flatMap(({ tools }) => tools.map(({ slug, name }) => [slug, name])));
+
 const shortcuts = [
   { title: "Explore loans", items: [
     ["Personal Loan", "₹", "/marketplace/personal-loan"],
@@ -78,9 +85,9 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       <section className="mph-copilot">
         <div className="mph-copilot-art"><img src={copilotArt} alt="" loading="lazy" decoding="async" /></div>
         <div>
-          <h2>Get guidance with Loan Copilot</h2>
+          <h2>Get guidance with 9Paisa</h2>
           <ul><li>Work through questions about your loan needs</li><li>Understand what to prepare before you apply</li><li>Return to your saved conversations</li></ul>
-          <a className="mp-button" href={accountHref}>{signedIn ? "Open Copilot" : "Sign in to Copilot"}</a>
+          <a className="mp-button" href={accountHref}>{signedIn ? "Open " : "Sign in "}</a>
         </div>
       </section>
 
@@ -105,14 +112,14 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       </section>
     </div>
 
-    <section className="mph-calculators">
+    <section className="mph-calculators" aria-labelledby="mph-calculators-heading">
       <div className="mp-wrap">
-        <h2>Plan with financial calculators</h2>
-        <p>Estimate repayments, check your borrowing budget or model savings.</p>
+        <h2 id="mph-calculators-heading">Plan Smart with Calculators</h2>
+        <p>Estimate monthly repayments, check how much you could borrow, or explore how your savings might grow.</p>
         <div className="mph-calculator-grid">
-          {[calculatorGroups[1], calculatorGroups[2], calculatorGroups[0]].map(({ title, icon, tools }) => <article key={title}>
-            <h3><span aria-hidden="true">{icon}</span>{title}</h3>
-            {tools.slice(0, 4).map(({ name, slug }) => <a key={slug} href={calculatorPath(slug)}>{name}<span aria-hidden="true">→</span></a>)}
+          {calculatorCards.map(({ title, icon, tools }) => <article key={title}>
+            <h3>{title}<span className="mph-calculator-art" aria-hidden="true">{icon}</span></h3>
+            {tools.map((slug) => <a key={slug} href={calculatorPath(slug)}>{calculatorNames.get(slug)}<span className="mph-calculator-arrow" aria-hidden="true" /></a>)}
           </article>)}
         </div>
       </div>

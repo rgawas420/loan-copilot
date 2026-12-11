@@ -2,7 +2,7 @@
 
 export const calculatorGroups = [
   { title: "Investment & other calculators", icon: "↗", tools: [
-    tool("fixed-deposit", "Fixed Deposit", "deposit"), tool("gst", "GST", "gst"),
+    tool("fixed-deposit", "Fixed Deposit", "deposit"), tool("post-office-fd", "Post Office FD", "deposit"), tool("gst", "GST", "gst"),
     tool("sip", "SIP", "sip"), tool("daily-sip", "Daily SIP", "daily"),
     tool("mutual-fund", "Mutual Fund", "mutual-fund"), tool("recurring-deposit", "Recurring Deposit", "recurring"),
     tool("nps", "NPS", "nps"), tool("credit-card-rewards", "Credit Card Rewards", "rewards"),
@@ -45,6 +45,16 @@ export const loanEmiProfiles = {
     amount: 4000000, minAmount: 100000, maxAmount: 10000000,
     rate: 10.5, minRate: 8, maxRate: 30, months: 120, maxMonths: 240,
   },
+  "gold-loan-emi": {
+    name: "Gold Loan", presets: [20, 40, 60, 80, 100],
+    amount: 4000000, minAmount: 100000, maxAmount: 10000000,
+    rate: 8, minRate: 8, maxRate: 30, months: 12, maxMonths: 36,
+  },
+  "mudra-loan-emi": {
+    name: "Mudra Loan", presets: [0.5, 1, 5, 10, 20],
+    amount: 500000, minAmount: 1000, maxAmount: 2000000,
+    rate: 10.5, minRate: 0, maxRate: 50, months: 60, maxMonths: 120,
+  },
 };
 
 export function projectInvestment({ amount, annualRate, years, frequency, stepUp = 0 }) {
@@ -74,6 +84,11 @@ export function estimateGst({ amount, rate, inclusive }) {
 
 export function estimateFixedDeposit({ amount, annualRate, months, payout }) {
   const rate = annualRate / 100;
+  if (payout === "annual") {
+    const regularPayout = amount * Math.expm1(4 * Math.log1p(rate / 4));
+    const interest = regularPayout * months / 12;
+    return { interest, total: amount + interest, maturity: amount, regularPayout };
+  }
   const cumulative = payout === "cumulative";
   const interest = cumulative
     ? amount * Math.expm1((months / 3) * Math.log1p(rate / 4))

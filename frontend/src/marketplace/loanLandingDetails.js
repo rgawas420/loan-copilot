@@ -19,6 +19,8 @@ export const loanLandingDetails = {
 };
 
 export const loanTopicDetails = {
+  "term-loan": { calculator: "term-loan-emi" },
+  "mudra-loan": { calculator: "mudra-loan-emi" },
   "personal-overdraft": { note: installmentNote },
   "flexi-loan": { note: installmentNote },
   "loan-on-credit-card": { note: installmentNote },

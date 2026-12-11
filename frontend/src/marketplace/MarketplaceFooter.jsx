@@ -64,7 +64,7 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
         {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
       </nav>)}
       <section className="mp-footer-account">
-        <h2>Loan Copilot</h2>
+        <h2>9Paisa</h2>
         <a className="mp-footer-account-link" href={accountHref}>{accountLabel} <span aria-hidden="true">→</span></a>
       </section>
     </div>

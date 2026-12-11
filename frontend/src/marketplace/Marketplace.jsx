@@ -23,6 +23,8 @@ const FixedDepositCalculator = lazy(() => import("./FixedDepositCalculator.jsx")
 const GstCalculator = lazy(() => import("./GstCalculator.jsx"));
 const SipCalculator = lazy(() => import("./SipCalculator.jsx"));
 const LoanEmiPage = lazy(() => import("./LoanEmiPage.jsx"));
+const TractorLoanEmi = lazy(() => import("./TractorLoanEmi.jsx"));
+const CompactLoanEmi = lazy(() => import("./CompactLoanEmi.jsx"));
 const LoanPrepayment = lazy(() => import("./LoanPrepayment.jsx"));
 const EmiCalculator = lazy(() => import("./EmiCalculator.jsx"));
 const LoanProductPage = lazy(() => import("./LoanProductPage.jsx"));
@@ -118,8 +120,11 @@ export default function Marketplace({ path, signedIn }) {
     <main>
       <Suspense fallback={<div className="mp-loading" aria-busy="true" style={{ minHeight: "70vh" }} />}>
       {home ? <MarketplaceHome products={products} productUrl={url} accountHref={accountHref} signedIn={signedIn} /> :
-        selectedCalculator?.slug === "fixed-deposit" ? <FixedDepositCalculator /> :
+        selectedCalculator?.type === "deposit" ? <FixedDepositCalculator key={path} postOffice={selectedCalculator.slug === "post-office-fd"} /> :
         selectedCalculator?.slug === "gst" ? <GstCalculator /> :
+        selectedCalculator?.slug === "tractor-loan-emi" ? <TractorLoanEmi accountHref={accountHref} /> :
+        (selectedCalculator?.slug === "loan-against-property-emi" || selectedCalculator?.slug === "term-loan-emi") ?
+          <CompactLoanEmi key={path} termLoan={selectedCalculator.slug === "term-loan-emi"} /> :
         (selectedCalculator && Object.hasOwn(loanEmiProfiles, selectedCalculator.slug)) ?
           <LoanEmiPage key={path} accountHref={accountHref} calculator={selectedCalculator.slug} /> :
         (selectedCalculator?.type === "sip" || selectedCalculator?.type === "daily") ?

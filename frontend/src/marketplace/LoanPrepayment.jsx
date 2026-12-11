@@ -1,5 +1,5 @@
 ﻿import { useState } from "react";
-import { estimatePrepayment } from "./calculators.js";
+import { calculatorPath, estimatePrepayment } from "./calculators.js";
 import illustration from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
 import "./loanPrepayment.css";
@@ -43,20 +43,25 @@ export default function LoanPrepayment({ accountHref, personal }) {
           <nav className="bl-hero-links" aria-label={`${loanName} resources`}>
             <a href="#hlp-results">View comparison</a>
             <a href={loanHref}>{loanName} guide</a>
+            {personal && <a href={calculatorPath("personal-loan-eligibility")}>Check loan eligibility</a>}
           </nav>
         </div>
         <section className="hlp-panel" aria-labelledby="hlp-details">
-          <h2 id="hlp-details">Enter your loan details</h2>
+          <h2 id="hlp-details">{personal ? "Personal loan prepayment planner" : "Enter your loan details"}</h2>
           <div className="hlp-panel-body">
-          <p>Use the remaining principal and tenure from your latest loan statement.</p>
-          <div className="mp-fields">
-            {fields.map(({ key, label, min, max, step, initial }) => <label key={key}>{label}
-              <input type="number" min={min} max={max} step={step} placeholder={personal ? personalDefaults[key] : initial} value={inputs[key]}
-                aria-invalid={!valid({ key, min, max, step }) || (key === "payment" && invalidPayment)}
-                onChange={(event) => setInputs({ ...inputs, [key]: event.target.value })} />
-            </label>)}
-          </div>
-          <a className="mp-button" href="#hlp-results">Compare prepayment options <span aria-hidden="true">→</span></a>
+            {personal && <div className="hlp-preview" aria-live="polite">
+              <span>Estimated EMI before prepayment</span>
+              <strong>{result ? currency.format(result.existingEmi) : "—"}</strong>
+            </div>}
+            <p>Use the remaining principal and tenure from your latest loan statement.</p>
+            <div className="mp-fields">
+              {fields.map(({ key, label, min, max, step, initial }) => <label key={key}>{label}
+                <input type="number" min={min} max={max} step={step} placeholder={personal ? personalDefaults[key] : initial} value={inputs[key]}
+                  aria-invalid={!valid({ key, min, max, step }) || (key === "payment" && invalidPayment)}
+                  onChange={(event) => setInputs({ ...inputs, [key]: event.target.value })} />
+              </label>)}
+            </div>
+            <a className="mp-button" href="#hlp-results">Compare prepayment options <span aria-hidden="true">→</span></a>
           </div>
         </section>
       </div>

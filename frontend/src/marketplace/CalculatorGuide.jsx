@@ -79,6 +79,18 @@ const guides = {
       ["Is the interest shown after tax?", "No. The displayed maturity amount and interest are before tax."],
     ],
   },
+  "post-office-fd": {
+    definition: "This calculator estimates interest and total receipts for a Post Office Time Deposit.",
+    result: "It separates the principal returned at maturity from annual interest payouts.",
+    steps: ["Enter the amount you plan to deposit.", "Choose a 1-, 2-, 3-, or 5-year term.", "Enter the annual rate published for that term."],
+    method: "Interest compounds quarterly within each year and is paid out annually. The calculator assumes each payout is withdrawn.",
+    example: "At an illustrative 8%, a ₹1,00,000 deposit produces roughly ₹8,243 in interest per year, before taxes.",
+    limits: "The estimate assumes you hold for the full term and excludes taxes. Check the published rates and account rules before opening a deposit.",
+    faq: [
+      ["Is the example rate a current India Post rate?", "Use the published rate for your term. The rate in the example is illustrative."],
+      ["Does the total include the original deposit?", "Yes. Total receipts combine the principal returned at maturity and the interest paid during the term."],
+    ],
+  },
   gst: {
     definition: "A GST calculator adds tax to a price or separates the tax from a total that already includes it.",
     result: "It shows the pre-tax amount, GST amount, and tax-inclusive total.",

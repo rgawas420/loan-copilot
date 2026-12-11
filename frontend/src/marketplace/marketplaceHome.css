@@ -73,13 +73,21 @@
 .mph-product-art { display: grid; width: clamp(42px, 8vw, 86px); aspect-ratio: 1.12; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: clamp(1.2rem, 3vw, 2.2rem); }
 .mph-featured-grid article p { margin: 7px 0; font-size: .88rem; }
 .mph-featured-grid article a { font-size: .85rem; }
-.mph-calculators { background: var(--accent-soft); padding: 40px 0; }
-.mph-calculator-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.mph-calculator-grid article { overflow: hidden; border: 1px solid transparent; border-radius: 12px; background: var(--surface-2); box-shadow: var(--shadow); }
-.mph-calculator-grid h3 { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid var(--line); font-size: .98rem; }
-.mph-calculator-grid h3 span { color: var(--link); }
-.mph-calculator-grid a { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 13px; border-top: 1px solid var(--table-line); font-size: .85rem; text-decoration: none; }
-.mph-calculator-grid a:hover { color: var(--link); text-decoration: underline; }
+.mph-calculators { background: var(--accent-soft); padding: clamp(24px, 4vw, 42px) 0; }
+.mph-calculators h2 { font-family: var(--font-display); }
+.mph-calculators > div > p { margin: 8px 0 20px; }
+.mph-calculator-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 2.4vw, 26px); }
+.mph-calculator-grid article { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.mph-calculator-grid h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 82px; margin: 8px 8px 10px; padding: 12px; border-radius: 8px; background: #f5eefc; font-size: 1.12rem; }
+.mph-calculator-grid article:nth-child(2) h3 { background: var(--ok-soft); }
+.mph-calculator-grid article:nth-child(3) h3 { background: #eaf2ff; }
+.mph-calculator-art { display: grid; flex: 0 0 44px; aspect-ratio: 1; place-items: center; border-radius: 9px; background: #fff; color: var(--link); box-shadow: var(--shadow); font-size: 1.35rem; }
+.mph-calculator-grid article:first-child .mph-calculator-art { color: var(--cta); }
+.mph-calculator-grid article:nth-child(2) .mph-calculator-art { color: var(--ok); }
+.mph-calculator-grid a { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; padding: 10px 14px; font-weight: 500; text-decoration: none; }
+.mph-calculator-grid a + a { border-top: 1px solid var(--line); }
+.mph-calculator-grid a:hover { color: var(--link); background: var(--accent-soft); }
+.mph-calculator-arrow { flex: 0 0 7px; height: 7px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: rotate(45deg); margin-right: 4px; }
 @media (max-width: 700px) {
   .mph-hero { grid-template-columns: 1fr; gap: 20px; }
   .mph-copilot-art { min-height: 170px; }

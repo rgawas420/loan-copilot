@@ -27,7 +27,13 @@
 .ple-summary { display: grid; align-content: center; gap: 14px; background: var(--surface); border-left: 1px solid var(--line-accent); }
 .ple-result { border: 1px solid var(--line-accent); border-radius: 14px; padding: 16px; background: var(--surface-2); box-shadow: var(--shadow); text-align: center; }
 .ple-result h2 { font-size: 16px; }
-.ple-result > strong { display: block; font-size: clamp(27px, 4vw, 38px); font-variant-numeric: tabular-nums; }
+.ple-emi-heading > strong { display: block; font-size: clamp(27px, 4vw, 38px); font-variant-numeric: tabular-nums; }
+.ple-editable .ple-controls { display: grid; align-content: center; }
+.ple-editable .ple-emi-heading { border-radius: 8px; padding: 12px; background: var(--accent-soft); }
+.ple-editable .ple-result dl { background: var(--surface); }
+.ple-number { display: flex; align-items: baseline; gap: 5px; max-width: 157px; color: var(--muted); font-size: .8rem; }
+.mp .ple-number input { border-radius: 0; border-width: 0 0 1px; padding: 3px; color: var(--text); font-weight: 600; }
+.mp .ple-number input:invalid { border-color: var(--mp-error); }
 .ple-result dl { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); text-align: start; }
 .ple-result dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .ple-result dl > div:last-child { border-top: 1px solid var(--line-accent); font-weight: 700; }
