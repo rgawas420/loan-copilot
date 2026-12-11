@@ -1,5 +1,5 @@
 /* Document Chat: the main chat's layout and colours, plus attached files (chips and the Files panel), expiry and
-   the privacy note. Phones (<=600px) get a one-line composer, a "..." header menu and bottom sheets. */
+   the privacy note. Phones get a compact composer, an options menu and bottom sheets. */
 .doc-chat .doc-intro{max-width:560px;text-align:center;color:var(--muted);margin:-.25rem auto 1rem;line-height:1.6}
 .doc-chat .doc-privacy{display:flex;gap:6px;align-items:flex-start;max-width:640px;margin:.75rem auto 0;font-size:.8rem;color:var(--muted);line-height:1.5}
 .doc-chat .doc-privacy svg{flex:none;margin-top:3px}
@@ -99,44 +99,53 @@
   .doc-chip-x{width:34px;height:34px;right:2px}
 }
 
-/* tablets and small laptops: room for fewer, narrower chips */
+.doc-composer .composer-tools{margin-left:0;flex-wrap:wrap;min-width:0}
+.doc-composer .composer-bar{gap:8px}
+.doc-composer .composer-send{flex:none}
+.doc-composer .doc-case,.doc-composer .doc-version,.doc-composer .doc-hint{overflow-wrap:anywhere}
+.doc-composer .doc-version-acts{flex-wrap:wrap}
+.doc-chat .suggestions{grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+.doc-chat .suggestion:nth-child(n+3){display:flex}
+.doc-chat .suggestion{min-width:0;overflow-wrap:anywhere}
 
 /* phones */
-@media (max-width:600px){
+@media (max-width:640px){
   .doc-top-acts{display:none}
   .doc-more{display:block}
   .doc-wide-only{display:none!important}
   .doc-expiry{font-size:.7rem}
 
-  /* one line: "+" | text | send, with the chips (and any note) above */
-  .doc-chat .doc-composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
-    grid-template-areas:"toast toast toast" "chips chips chips" "hint hint hint" "add input send";align-items:end;column-gap:6px;
-    padding:6px;border-radius:24px}
-  .doc-composer .composer-bar,.doc-composer .composer-tools{display:contents}
-  .doc-composer .doc-chips{grid-area:chips;margin:0 -6px 6px;padding:0 6px 2px}
-  .doc-composer .doc-hint{grid-area:hint;padding:0 6px}
-  .doc-composer .doc-add{grid-area:add}
-  .doc-composer textarea{grid-area:input;align-self:center;padding:8px 2px;max-height:160px}
-  .doc-composer .send-btn{grid-area:send}
+  /* Give the prompt the full width, with all actions on one row below it. */
+  .doc-chat .doc-composer{padding:8px;border-radius:24px}
+  .doc-composer .doc-chips{margin:0 -8px 6px;padding:0 8px 2px}
+  .doc-composer .doc-hint{padding:0 4px}
+  .doc-chat .doc-composer textarea{padding:4px;max-height:min(160px,30dvh);font-size:16px}
+  .doc-chat .doc-composer .tool-btn,
+  .doc-chat .doc-composer .mic-btn,
+  .doc-chat .doc-composer .send-btn{min-width:44px;min-height:44px}
   .doc-chip-main{max-width:190px;gap:7px}
   .doc-chip-text b{font-size:.78rem}
   .doc-type{width:28px;height:28px}
 
   /* dialogs become bottom sheets */
   .dialog.doc-sheet{width:100%;max-width:100%;margin:auto 0 0;border-radius:18px 18px 0 0;border-bottom:0;
-    padding-bottom:env(safe-area-inset-bottom,0px)}
+    padding-bottom:env(safe-area-inset-bottom,0px);max-height:calc(100dvh - env(safe-area-inset-top,0px))}
   .dialog.doc-sheet .dialog-body{padding:10px 16px 18px}
   .dialog.doc-sheet .dialog-body::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
   .doc-row{padding:8px 4px 8px 8px}
   .doc-row-acts{gap:0}
 
-  /* the empty chat: all four suggestions, two by two */
-  .doc-chat .suggestion:nth-child(n+3){display:flex}
-  .doc-chat .suggestion span{-webkit-line-clamp:1}
+  .doc-chat .hero{padding-inline:max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-right,0px))}
+  .doc-chat .hero h2{font-size:clamp(1.4rem,6vw,1.8rem);line-height:1.15}
+  .doc-chat .hero-composer{margin-top:16px}
   .doc-chat .doc-privacy{font-size:.74rem}
+  .doc-chat .suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:300px){
+  .doc-chat .suggestions{grid-template-columns:minmax(0,1fr)}
 }
 @supports (height:100dvh){
-  @media (max-width:600px){ .dialog.doc-sheet .dialog-body{max-height:88dvh} }
+  @media (max-width:640px){ .dialog.doc-sheet .dialog-body{max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 1px)} }
 }
 /* the chat's customer case (above the document chips) and the files an answer used (under it) */
 .doc-case{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px;font-size:.82rem;color:var(--text)}

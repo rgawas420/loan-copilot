@@ -40,7 +40,7 @@ function PassageDialog({ src, sid, onClose }) {
   const [page, setPage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
   const canOpen = sid && src.file_id && Number.isInteger(src.order);
   async function load(order) {
     setLoading(true); setErr("");
@@ -278,7 +278,7 @@ function FileRow({ f, expires, canSave, focused, onRemove, onRetain, onRetry, on
 
 function FilesDialog({ files, focus, expires, canSave, canAdd, max, onClose, onAdd, onSaved, ...acts }) {
   const ref = useRef(null);
-  useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
   const temporary = files.some((f) => f.id && f.mode !== "retained");
   return (
     <dialog ref={ref} className="dialog wide doc-sheet" onClose={onClose} onCancel={onClose} aria-labelledby="dfiles-title">
@@ -328,7 +328,10 @@ function SavedDialog({ onClose, onAttach, attachedIds }) {
   const [lib, setLib] = useState(null);
   const [error, setError] = useState("");
   const load = () => api.docLibrary().then(setLib).catch((e) => setError(e.message));
-  useEffect(() => { const d = ref.current; d?.showModal(); load(); return () => d?.close(); }, []);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+    load();
+  }, []);
   async function remove(f) {
     if (!window.confirm(`Delete "${f.name}" from your saved documents? It is removed from every chat.`)) return;
     try { await api.docDeleteSaved(f.id); load(); } catch (e) { setError(e.message); }

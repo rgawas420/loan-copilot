@@ -206,7 +206,7 @@ function ActivityChart({ rows }) {
                  onClick={() => setHover(hover === i ? null : i)}>
               <div className="bar" style={{ height: `${(x.n / top) * 100}%` }} />
               {hover === i && (
-                <div className={`bar-tip${i > DAYS - 4 ? " left" : ""}`} role="tooltip">
+                <div className={`bar-tip${i > DAYS - 4 ? " left" : i < 3 ? " right" : ""}`} role="tooltip">
                   <span className="muted">{label(x.d, true)}</span><b>{fmt(x.n)} {x.n === 1 ? "event" : "events"}</b>
                 </div>
               )}
@@ -214,7 +214,7 @@ function ActivityChart({ rows }) {
           ))}
         </div>
         <div className="bars-x" aria-hidden="true">
-          {days.map((x, i) => <span key={i}>{i % 2 === (DAYS - 1) % 2 ? label(x.d) : ""}</span>)}
+          {days.map((x, i) => <span key={i}><time>{label(x.d)}</time></span>)}
         </div>
       </div>
       {clipped && <p className="hint">Counted from the latest 500 events, so days before {label(oldest)} are incomplete.</p>}
@@ -462,7 +462,9 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   useEffect(() => { if (supportId) setTab("support"); }, [supportId]);
   const [activityUser, setActivityUser] = useState(null);
   const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
-  const [picker, setPicker] = useState(false);          // phones: the section list opens as a bottom sheet
+  const [picker, setPicker] = useState(false);
+  const [sectionQuery, setSectionQuery] = useState("");
+  const pickerRef = useRef(null);
   // sections behind a switch (flag) are listed only while it is on: Knowledge Series with TOOL_KNOWLEDGE admin / on
   const [flags, setFlags] = useState({});
   useEffect(() => {
@@ -474,31 +476,40 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   }, []);
   const scroller = useRef(null);
   useEffect(() => {
-    if (!picker) return;
-    const esc = (e) => e.key === "Escape" && setPicker(false);
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [picker]);
+    const desktop = window.matchMedia("(min-width:901px)");
+    const closeOnDesktop = (event) => { if (event.matches) pickerRef.current?.close(); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
   function open(id) {
-    setTab(id); setPicker(false); scroller.current?.scrollTo({ top: 0 });
+    setTab(id); pickerRef.current?.close(); scroller.current?.scrollTo({ top: 0 });
     // the address follows the section (#/admin/ai_response), so it can be linked, bookmarked and kept on refresh;
     // replaceState: no hashchange, so the console does not reload, and Back leaves the console as before
     window.history.replaceState(null, "", id === "overview" ? "#/admin" : `#/admin/${id}`);
   }
   const cur = TABS.find((t) => t.id === tab) || TABS[0];
-  const navList = (
-    GROUPS.map((g) => (
-      <div key={g.label} className="nav-group" role="group" aria-label={g.label}>
-        <p className="nav-label" aria-hidden="true">{g.label}</p>
-        {g.tabs.filter((t) => !t.flag || flags[t.flag] || tab === t.id).map((t) => (
-          <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
-                  onClick={() => open(t.id)}><Icon name={t.icon} size={16} /><span className="nav-text">{t.label}</span>
-            {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}
-            {t.id === "rag" && feedbackDue > 0 && <span className="sup-count" aria-label={`${feedbackDue} answer feedback to review or overdue`}>{feedbackDue}</span>}</button>
-        ))}
-      </div>
-    ))
-  );
+  function sectionList(query = "") {
+    const term = query.trim().toLowerCase();
+    return GROUPS.flatMap((g) => {
+      const sections = g.tabs.filter((t) => (!t.flag || flags[t.flag] || tab === t.id)
+        && [g.label, t.label, t.title].some((label) => label?.toLowerCase().includes(term)));
+      if (!sections.length) return [];
+      return (
+        <div key={g.label} className="nav-group" role="group" aria-label={g.label}>
+          <p className="nav-label" aria-hidden="true">{g.label}</p>
+          {sections.map((t) => (
+            <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined}
+                    onClick={() => open(t.id)}>
+              <Icon name={t.icon} size={16} /><span className="nav-text">{t.label}</span>
+              {t.id === "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread`}>{supportUnread}</span>}
+              {t.id === "rag" && feedbackDue > 0 && <span className="sup-count" aria-label={`${feedbackDue} answer feedback to review or overdue`}>{feedbackDue}</span>}
+            </button>
+          ))}
+        </div>
+      );
+    });
+  }
+  const pickerSections = picker ? sectionList(sectionQuery) : [];
   const title = tab === "activity" && activityUser ? `Activity: ${activityUser.name}` : cur.title || cur.label;
   return (
     <div className="chat-main admin-main console">
@@ -509,19 +520,20 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
         <h1 className="top-title">Admin console</h1>
         <span className="crumb" aria-hidden="true">/</span>
         <span className="crumb-cur">{title}</span>
+        <button className="section-pick" aria-haspopup="dialog" aria-controls="admin-section-picker" aria-expanded={picker}
+                onClick={() => { pickerRef.current?.showModal(); setPicker(true); }}>
+          Sections
+          {supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread in Support`}>{supportUnread}</span>}
+          <Icon name="chevron" size={16} />
+        </button>
       </header>
       <div className="console-shell">
-        <nav className="console-nav" aria-label="Admin sections">{navList}</nav>
+        <nav className="console-nav" aria-label="Admin sections">{sectionList()}</nav>
         <div className="admin-scroll" ref={scroller}>
           <div className={`admin-wrap${tab === "support" ? " wide-wrap" : ""}`}>
             <div className="page-head">
               <div className="page-title">
-                <button className="section-pick" aria-haspopup="dialog" aria-expanded={picker} onClick={() => setPicker(true)}>
-                  <Icon name={cur.icon} size={18} /><span>{title}</span>
-                  {tab !== "support" && supportUnread > 0 && <span className="sup-count" aria-label={`${supportUnread} unread in Support`}>{supportUnread}</span>}
-                  <Icon name="chevron" size={18} className="pick-chev" />
-                </button>
-                <h2>{title}</h2>
+                <h2><Icon name={cur.icon} size={18} />{title}</h2>
                 <p>{cur.desc}</p>
               </div>
               <button className="btn btn-ghost btn-sm refresh-btn" aria-label="Refresh" onClick={() => setReload((n) => n + 1)}>
@@ -560,18 +572,24 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
           </div>
         </div>
       </div>
-      {picker && (
-        <div className="pick-scrim" onClick={() => setPicker(false)}>
-          <nav className="pick-sheet console-nav" aria-label="Admin sections" role="dialog" aria-modal="true"
-               onClick={(e) => e.stopPropagation()}>
-            <div className="pick-head">
-              <b>Go to</b>
-              <button className="icon-btn" aria-label="Close" onClick={() => setPicker(false)} autoFocus><Icon name="x" size={18} /></button>
-            </div>
-            {navList}
-          </nav>
+      <dialog ref={pickerRef} id="admin-section-picker" className="pick-sheet" aria-labelledby="admin-section-title"
+              onClose={() => { setPicker(false); setSectionQuery(""); }}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.currentTarget.close(); } }}
+              onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
+        <div className="pick-head">
+          <h2 id="admin-section-title">Admin sections</h2>
+          <button className="icon-btn" aria-label="Close sections" onClick={() => pickerRef.current?.close()} autoFocus>
+            <Icon name="x" size={18} />
+          </button>
         </div>
-      )}
+        <div className="pick-search">
+          <input className="search" type="search" aria-label="Find a section" placeholder="Find a section"
+                 value={sectionQuery} onChange={(e) => setSectionQuery(e.target.value)} />
+        </div>
+        <nav className="console-nav" aria-labelledby="admin-section-title">
+          {pickerSections.length ? pickerSections : <p className="hint" role="status">No matching sections.</p>}
+        </nav>
+      </dialog>
     </div>
   );
 }
