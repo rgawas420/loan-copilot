@@ -129,7 +129,7 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       <h2>Frequently asked questions</h2>
       <details><summary>Can I use the calculators without signing in?</summary><p>Yes. You can browse the marketplace and access public calculators as a guest.</p></details>
       <details><summary>What should I compare before taking a loan?</summary><p>Compare the interest rate, processing fees, repayment term and total cost. Check how the monthly payment fits your budget.</p></details>
-      <details><summary>Where can I access Loan Copilot?</summary><p>Use <a href={accountHref}>{signedIn ? "Open Copilot" : "Sign In"}</a> to access your workspace.</p></details>
+      <details><summary>Where can I access Loan Copilot?</summary><p>Use <a href={accountHref}>{signedIn ? "Sign Out" : "Sign In"}</a> to access your workspace.</p></details>
     </section>
   </>;
 }

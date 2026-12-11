@@ -1,0 +1,117 @@
+/* Marketplace menu on phones (760px and below): MarketplaceMobileMenu.jsx. The header becomes one row (brand, Sign In,
+   ☰); the desktop mega menu and the quick-links bar are hidden, their links live in the ☰ panel.
+   Loaded after marketplace.css; every rule starts with .mp so the page stylesheets cannot override it. */
+
+.mp .mpm-toggle, .mp .mpm-panel, .mp .mpm-backdrop { display: none; }
+
+@media (max-width: 760px) {
+  .mp .mp-utility, .mp .mp-mega { display: none; }
+  .mp .mp-nav { flex-wrap: nowrap; gap: 8px; min-height: 60px; padding-block: 8px; }
+  .mp .mp-brand { margin-right: auto; }
+  .mp .mp-sign-in { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; }
+
+  /* ☰ button */
+  .mp .mpm-toggle {
+    display: grid;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line-accent);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .mp .mpm-toggle span, .mp .mpm-toggle span::before, .mp .mpm-toggle span::after {
+    display: block;
+    width: 18px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+  .mp .mpm-toggle span { position: relative; }
+  .mp .mpm-toggle span::before, .mp .mpm-toggle span::after { content: ""; position: absolute; left: 0; }
+  .mp .mpm-toggle span::before { top: -6px; }
+  .mp .mpm-toggle span::after { top: 6px; }
+
+  /* the panel: full height from the right, above the page's sticky bars */
+  .mp .mp-header:has(.mpm-panel:not([hidden])) { z-index: 60; }
+  .mp .mpm-backdrop { display: block; position: fixed; inset: 0; z-index: 40; background: var(--backdrop, rgba(14, 15, 32, .45)); }
+  .mp .mpm-panel:not([hidden]) {
+    position: fixed;
+    z-index: 41;
+    inset: 0 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: min(360px, 88vw);
+    background: #fff;
+    box-shadow: var(--menu-shadow);
+    animation: mpm-in .18s ease-out;
+  }
+  @keyframes mpm-in { from { transform: translateX(24px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .mp .mpm-panel:not([hidden]) { animation: none; } }
+
+  .mp .mpm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 60px;
+    padding: 8px 8px 8px 16px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .mp .mpm-close {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+  .mp .mpm-close:hover { background: var(--accent-soft); }
+  .mp .mpm-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 16px; }
+
+  /* groups */
+  .mp .mpm-group { border-bottom: 1px solid var(--line); }
+  .mp .mpm-group > summary, .mp .mpm-sub > summary {
+    min-height: 52px;
+    padding: 12px 20px 12px 16px;
+    font-weight: 600;
+  }
+  .mp .mpm-group[open] > summary { color: var(--link); }
+  .mp .mpm-items { display: grid; padding: 0 16px 12px; }
+  .mp .mpm-sub { border-top: 1px solid var(--line); margin-inline: -16px; }
+  .mp .mpm-sub > summary { justify-content: flex-start; gap: 10px; padding-left: 16px; font-weight: 500; }
+  .mp .mpm-sub > summary::after { margin-left: auto; }
+  .mp .mpm-sub > summary span { width: 20px; color: var(--link); text-align: center; }
+  .mp .mpm-sub > .mpm-items { padding: 0 16px 12px 46px; }
+  .mp .mpm-items section { display: grid; }
+  .mp .mpm-items h3 {
+    margin: 12px 0 2px;
+    color: var(--muted);
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .mp .mpm-items a, .mp .mpm-quick a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .mp .mpm-items a:hover, .mp .mpm-quick a:hover { color: var(--link); }
+  .mp .mpm-items a[aria-current="page"] { color: var(--link); font-weight: 600; }
+
+  .mp .mpm-quick { display: grid; padding: 8px 16px 0; }
+  .mp .mpm-quick a { color: var(--link); font-weight: 500; }
+  .mp .mpm-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .mp .mpm-foot .mp-button { justify-content: center; width: 100%; }
+}

@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
 import logoMark from "../assets/logo-mark.png";
 import { loadSkinFonts } from "../skin.js";
+import { api } from "../api.js";
 import MarketplaceMenu from './MarketplaceMenu.jsx';
+import MarketplaceMobileMenu from './MarketplaceMobileMenu.jsx';
 import MarketplaceHome from './MarketplaceHome.jsx';
 import MarketplaceFooter from './MarketplaceFooter.jsx';
 import { productPages } from './productPages.js';
@@ -13,6 +15,7 @@ import { products, productUrl } from "./marketplaceProducts.js";
 import { pageMeta, SITE_NAME, structuredData } from "./seo.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
+import './marketplaceMobile.css';
 
 // The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
 const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
@@ -101,7 +104,16 @@ export default function Marketplace({ path, signedIn }) {
   const PlanningCalculator = selectedCalculator && planningCalculators[selectedCalculator.type];
   const pageTitle = selectedCalculator?.name ?? selected?.name ?? topic?.label;
   const home = path === "/";
-  const accountHref = signedIn ? "/copilot" : "/sign-in";
+  const accountHref = signedIn ? "/copilot" : "/sign-in";       // page buttons: continue in Loan Copilot
+  const authHref = signedIn ? "/" : "/sign-in";                // the header / menu / footer account button
+  const accountLabel = signedIn ? "Sign Out" : "Sign In";
+  // Signed in: the account button signs out, then reloads the Marketplace home signed out
+  async function signOut(event) {
+    event.preventDefault();
+    try { await api.logout(); } catch { /* the session is gone either way */ }
+    window.location.assign("/");
+  }
+  const onAccount = signedIn ? signOut : undefined;
   return <div className="mp">
     <header className="mp-header">
       <div className="mp-utility">
@@ -114,7 +126,11 @@ export default function Marketplace({ path, signedIn }) {
       <div className="mp-header-wrap mp-nav">
         <a href="/" className="mp-brand mp-wordmark"><img src={logoMark} alt="" width="32" height="32" />9paisa</a>
         <MarketplaceMenu products={products} productUrl={url} currentPath={path} />
-        <a className="mp-sign-in" href={accountHref}>{signedIn ? "Open Copilot" : "Sign In"}</a>
+        <a className="mp-sign-in" href={authHref} onClick={onAccount}>{accountLabel}</a>
+        <MarketplaceMobileMenu products={products} productUrl={url} currentPath={path}
+          quickLinks={[{ href: "/#marketplace-help", label: "Help & FAQs" }, { href: url("emi-calculator"), label: "EMI tools" },
+            { href: articlePath(), label: "Learn" }]}
+          account={{ href: authHref, label: accountLabel, onClick: onAccount }} />
       </div>
     </header>
     <main>
@@ -151,6 +167,6 @@ export default function Marketplace({ path, signedIn }) {
       {guideCalculator && guideCalculator.slug !== "personal-loan-eligibility" && <CalculatorGuide calculator={guideCalculator} />}
       </Suspense>
     </main>
-    <MarketplaceFooter accountHref={accountHref} signedIn={signedIn} />
+    <MarketplaceFooter accountHref={authHref} signedIn={signedIn} onAccount={onAccount} />
   </div>;
 }

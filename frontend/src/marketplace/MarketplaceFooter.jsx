@@ -44,7 +44,7 @@ const tools = [
   ["FD", "Fixed Deposit", calculatorPath("fixed-deposit")],
 ];
 
-export default function MarketplaceFooter({ accountHref, signedIn }) {
+export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) {
   const columns = [
     { title: "9paisa", links: [
       ["Marketplace", "/"], ["Explore Products", "/#products"], ["Help & FAQs", "/#marketplace-help"],
@@ -54,7 +54,7 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
     { title: "Calculators", links: calculatorLinks },
     { title: "Learn & Resources", links: resources },
   ];
-  const accountLabel = signedIn ? "Open Copilot" : "Sign In";
+  const accountLabel = signedIn ? "Sign Out" : "Sign In";
 
   return <footer className="mp-footer">
     <div className="mp-wrap mp-footer-columns">
@@ -65,7 +65,7 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
       </nav>)}
       <section className="mp-footer-account">
         <h2>9Paisa</h2>
-        <a className="mp-footer-account-link" href={accountHref}>{accountLabel} <span aria-hidden="true">→</span></a>
+        <a className="mp-footer-account-link" href={accountHref} onClick={onAccount}>{accountLabel} <span aria-hidden="true">→</span></a>
       </section>
     </div>
     <div className="mp-footer-strip">
