@@ -1,0 +1,93 @@
+.mph-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  gap: clamp(24px, 7vw, 96px);
+  align-items: center;
+  padding: clamp(24px, 5vw, 62px) 0 14px;
+}
+.mph-hero .mph-hero-intro { margin: 0 0 6px; font-size: .95rem; font-weight: 600; color: var(--link); }
+.mph-hero h1 { max-width: 580px; }
+.mph-hero p { max-width: 46ch; margin-bottom: 14px; }
+.mp .mph-text-link { color: var(--link); font-weight: 700; text-decoration: none; }
+.mp .mph-text-link:hover { text-decoration: underline; }
+.mph-slide {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 205px;
+  display: grid;
+  align-items: center;
+  padding: 26px;
+  border-radius: 16px 16px 36px 16px;
+  background: #172d58;
+  color: #fff;
+}
+.mph-slide-emi { background: #174f66; }
+.mph-slide-home { background: #1d3f8f; }
+.mph-slide > div { max-width: 68%; }
+.mph-slide h2 { font-size: clamp(1.25rem, 2.25vw, 1.85rem); }
+.mph-slide p { color: #e2ecfc; margin: 8px 0 15px; font-size: .9rem; }
+.mph-slide a { display: inline-block; padding: 9px 16px; border-radius: 4px; background: #fff; color: var(--link); font-size: .85rem; font-weight: 600; text-decoration: none; }
+.mph-slide a:hover { background: var(--accent-soft); }
+.mph-slide-symbol {
+  position: absolute;
+  z-index: -1;
+  right: -10px;
+  bottom: -25px;
+  display: grid;
+  width: clamp(120px, 17vw, 210px);
+  aspect-ratio: 1;
+  place-items: center;
+  border: 16px solid #ffffff2d;
+  border-radius: 50%;
+  background: #ffffff16;
+  color: #a2f0df;
+  font: 700 clamp(3rem, 8vw, 7rem)/1 system-ui, sans-serif;
+}
+.mph-slide-buttons { display: flex; justify-content: center; gap: 4px; padding-top: 3px; }
+.mph-slide-buttons button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.mph-slide-buttons button::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #aab9cc; }
+.mph-slide-buttons button[aria-pressed="true"]::after { background: var(--link); }
+.mph-shortcuts { scroll-margin-top: 132px; display: grid; gap: 22px; padding-bottom: 32px; }
+.mph-shortcuts h2 { font-size: .95rem; margin: 0 0 12px; }
+.mph-shortcut-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.mph-shortcut-grid a { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px; font-size: .82rem; font-weight: 600; text-decoration: none; }
+.mph-shortcut-grid a span { display: grid; place-items: center; width: clamp(41px, 6vw, 62px); aspect-ratio: 1; border: 1px solid var(--line-accent); border-radius: 50%; background: var(--surface-2); color: var(--link); box-shadow: var(--shadow); font-size: clamp(1.1rem, 2.2vw, 1.6rem); transition: background .15s; }
+.mph-shortcut-grid a:hover span { background: var(--accent-soft); }
+.mph-shortcut-grid a:hover { color: var(--link); text-decoration: underline; }
+.mph-copilot { display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; overflow: hidden; border: 1px solid var(--line-accent); border-radius: 16px; background: var(--accent-soft); }
+.mph-copilot > div:last-child { padding: clamp(18px, 4vw, 44px); }
+.mph-copilot ul { padding-left: 18px; margin: 14px 0 18px; color: var(--text-body); }
+.mph-copilot-art { min-height: 240px; height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--accent-soft); overflow: hidden; }
+.mph-copilot-art img { width: 100%; height: 100%; max-height: 340px; object-fit: cover; display: block; }
+.mph-search { max-width: 650px; margin: 28px auto 42px; }
+.mph-search label { display: block; margin-bottom: 6px; font-size: .9rem; font-weight: 700; }
+.mph-search-results { margin-top: 8px; background: var(--surface-2); border: 1px solid var(--line-accent); border-radius: 8px; padding: 8px 14px; box-shadow: var(--menu-shadow); }
+.mph-search-results a { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+.mph-search-results p { margin: 4px 0; }
+.mph-featured { padding-bottom: 42px; }
+.mph-featured h2 { text-align: center; margin-bottom: 20px; }
+.mph-featured-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.mph-featured-grid article { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; padding: clamp(14px, 2.8vw, 26px); border-radius: 12px; background: var(--surface-2); border: 1px solid transparent; box-shadow: var(--shadow); transition: border-color .15s; }
+.mph-featured-grid article:hover { border-color: var(--line-accent); }
+.mph-product-art { display: grid; width: clamp(42px, 8vw, 86px); aspect-ratio: 1.12; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: clamp(1.2rem, 3vw, 2.2rem); }
+.mph-featured-grid article p { margin: 7px 0; font-size: .88rem; }
+.mph-featured-grid article a { font-size: .85rem; }
+.mph-calculators { background: var(--accent-soft); padding: 40px 0; }
+.mph-calculator-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.mph-calculator-grid article { overflow: hidden; border: 1px solid transparent; border-radius: 12px; background: var(--surface-2); box-shadow: var(--shadow); }
+.mph-calculator-grid h3 { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid var(--line); font-size: .98rem; }
+.mph-calculator-grid h3 span { color: var(--link); }
+.mph-calculator-grid a { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 13px; border-top: 1px solid var(--table-line); font-size: .85rem; text-decoration: none; }
+.mph-calculator-grid a:hover { color: var(--link); text-decoration: underline; }
+@media (max-width: 700px) {
+  .mph-hero { grid-template-columns: 1fr; gap: 20px; }
+  .mph-copilot-art { min-height: 170px; }
+  .mph-calculator-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 490px) {
+  .mph-shortcut-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mph-shortcut-grid a { font-size: .73rem; }
+  .mph-copilot, .mph-featured-grid { grid-template-columns: 1fr; }
+  .mph-featured-grid article { gap: 12px; }
+}

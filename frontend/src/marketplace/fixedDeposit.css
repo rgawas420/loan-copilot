@@ -1,0 +1,54 @@
+﻿.fd-page { padding-block: 26px 10px; }
+.fd-page > h1 { margin-bottom: 20px; }
+.fd-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+.fd-controls, .fd-summary { padding: clamp(16px, 3vw, 28px); }
+.fd-controls h2 { font-family: var(--font-display); font-size: 20px; margin-bottom: 15px; }
+.fd-field-card { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.fd-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block: 12px; }
+.fd-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0; border: 0; margin: 8px 0 0; min-width: 0; }
+.fd-options button {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.fd-options button[aria-pressed="true"], .fd-scenarios button[aria-pressed="true"] { border-color: var(--accent); color: var(--link); background: var(--accent-soft); }
+.fd-settings { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 18px; }
+.fd-settings label, .fd-settings legend { font-weight: 600; font-size: .86rem; }
+.fd-settings select { display: block; margin-top: 4px; }
+.fd-settings fieldset { margin-top: 0; }
+.fd-note { font-size: .78rem; color: var(--muted); margin: 10px 0 0; }
+.fd-summary { background: var(--accent-soft); border-left: 1px solid var(--line-accent); }
+.fd-result { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(72px, 1fr); align-items: center; gap: 10px; padding: 14px; border-radius: 12px; background: var(--surface-2); }
+.fd-result h2 { font-size: 15px; }
+.fd-total { display: block; font-size: clamp(22px, 3vw, 32px); overflow-wrap: anywhere; }
+.fd-result dl { margin: 9px 0 0; display: flex; flex-wrap: wrap; gap: 6px 13px; }
+.fd-result dt { color: var(--muted); font-size: .75rem; }
+.fd-result dd { margin: 0; font-weight: 600; }
+.fd-chart { display: flex; align-items: flex-end; justify-content: center; height: 112px; gap: 7px; padding: 12px; background: var(--surface); border-radius: var(--r); }
+.fd-chart > div { width: min(45%, 42px); border-radius: 5px 5px 0 0; }
+.fd-chart-deposit { height: var(--fd-principal-share); background: #85ce9a; }
+.fd-chart-total { height: 100%; background: linear-gradient(to top, #85ce9a var(--fd-principal-share), #247c3d var(--fd-principal-share)); }
+.fd-summary > h3 { margin-top: 14px; font-size: 16px; }
+.fd-scenarios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+.fd-scenarios button { display: grid; gap: 2px; justify-items: start; padding: 9px; border: 1px solid var(--line-accent); border-radius: 9px; background: #fff; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.fd-scenarios button strong { font-size: 15px; }
+.fd-scenarios button span { font-size: .72rem; }
+@media (max-width: 780px) {
+  .fd-layout { grid-template-columns: 1fr; }
+  .fd-summary { border-left: 0; border-top: 1px solid var(--line-accent); }
+}
+@media (max-width: 465px) {
+  .fd-fields { grid-template-columns: 1fr; }
+}

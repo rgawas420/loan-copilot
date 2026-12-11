@@ -266,7 +266,10 @@ def classic(request: Request):
 
 
 @app.get("/")
-def index(request: Request):
+@app.get("/sign-in", include_in_schema=False)
+@app.get("/copilot", include_in_schema=False)
+@app.get("/marketplace/{page:path}", include_in_schema=False)
+def index(request: Request, page: str = ""):
     if (REACT_DIST / "index.html").exists():
         return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # always the current build's assets
     return templates.TemplateResponse(request, "index.html")

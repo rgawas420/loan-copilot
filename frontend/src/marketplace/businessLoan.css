@@ -1,0 +1,47 @@
+.bl { background: #fff; }
+.bl-hero { background: linear-gradient(#fff, #edf4fc); padding: clamp(22px, 4vw, 44px) 0; }
+.bl-hero-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: clamp(18px, 4vw, 45px); align-items: start; }
+.bl-intro nav[aria-label="Breadcrumb"] { color: #465a73; font-size: .82rem; margin-bottom: 8px; }
+.bl-intro nav[aria-label="Breadcrumb"] a { color: var(--link); }
+.bl h1, .bl-content h2 { font-family: var(--font-display); }
+.bl-intro > p { max-width: 58ch; }
+.bl-benefits { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 10px; }
+.bl-benefits ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bl-benefits li { display: flex; align-items: flex-start; gap: 9px; font-size: .91rem; }
+.bl-benefits li > span { display: grid; flex: 0 0 32px; height: 32px; place-items: center; border: 1px solid #d9e6f4; border-radius: 7px; background: #fff; color: var(--link); font-weight: 700; }
+.bl-benefits li p { margin: 1px 0 0; font-size: .81rem; }
+.bl-benefits img { display: block; width: 100%; border-radius: 12px; }
+.bl-hero-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; padding: 12px 14px; border: 1px solid var(--line-accent); border-radius: 8px; background: #fff; }
+.bl-hero-links a { color: var(--link); font-size: .84rem; font-weight: 650; text-underline-offset: 3px; }
+.bl-planner { overflow: hidden; border: 1px solid var(--line-accent); border-radius: 16px; background: var(--surface-2); box-shadow: var(--menu-shadow); }
+.bl-planner-heading { text-align: center; padding: 16px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--line-accent); }
+.bl-planner-heading h2 { color: var(--text); font-family: var(--font-display); font-size: clamp(1.15rem, 2vw, 1.55rem); }
+.bl-planner-body { padding: clamp(13px, 2.3vw, 22px); background: var(--surface-2); }
+.bl-planner-body .mp-calculator { grid-template-columns: 1fr; gap: 12px; }
+.bl-planner-body .mp-fields { gap: 8px; }
+.bl-planner-body .mp-fields label { font-size: .86rem; }
+.bl-planner-body .mp-fields input { padding-block: 7px; margin-top: 3px; }
+.bl-planner-body .mp-calculator output { gap: 3px; padding: 10px; text-align: center; font-size: .82rem; }
+.bl-planner-body .mp-calculator strong { font-size: 1.5rem; line-height: 1.15; }
+.mp .bl-action { display: block; margin-top: 12px; min-height: 48px; padding: 12px; border-radius: var(--r); text-align: center; text-decoration: none; font-weight: 600; background: var(--cta); color: #fff; }
+.mp .bl-action:hover { background: var(--cta-hover); }
+.mp .bl-planner-body > p { margin: 8px 0 0; text-align: center; font-size: .75rem; }
+.bl-content { padding-block: 34px; display: grid; gap: 32px; }
+.bl-content section[id] { scroll-margin-top: 135px; }
+.bl-option-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.bl-option-grid article, .bl-checklist aside { border: 1px solid transparent; border-radius: 12px; padding: 18px; background: var(--surface-2); box-shadow: var(--shadow); }
+.bl-content a { color: var(--link); font-weight: 600; text-decoration: none; }
+.bl-content a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.bl-checklist { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; gap: 18px; }
+.bl-checklist ul { padding-left: 20px; }
+.bl-faq details { border-bottom: 1px solid var(--line); padding-block: 9px; }
+.bl-faq h2 { margin-bottom: 9px; }
+.bl-faq details p { margin: 4px 0 0; }
+@media (max-width: 780px) {
+  .bl-hero-grid { grid-template-columns: 1fr; }
+  .bl-content section[id] { scroll-margin-top: 16px; }
+}
+@media (max-width: 530px) {
+  .bl-option-grid, .bl-checklist { grid-template-columns: 1fr; }
+  .bl-benefits { grid-template-columns: minmax(0, 1.65fr) minmax(80px, 1fr); }
+}

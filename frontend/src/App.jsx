@@ -11,6 +11,7 @@ import { setPreference, t as tr, useLanguage } from "./i18n.js";
 import { loadSkinFonts, skinAttr } from "./skin.js";
 
 const BankerRegistration = lazy(() => import("./components/BankerRegistration.jsx"));
+const Marketplace = lazy(() => import("./marketplace/Marketplace.jsx"));
 
 // Routes live in the hash: #/ (new chat), #/c/<id> (a saved chat), #/docs and #/docs/<id> (Document Chat),
 // #/billing (usage & billing), #/keys (own AI provider keys), #/admin (admin console; #/admin/support its inbox),
@@ -431,15 +432,34 @@ export default function App() {
     loadMe().catch(() => setUser(null));
   }, [loadMe]);
   // After logging in: the features come with /me (the login reply has only the account)
-  const authed = useCallback((u) => { loadMe().catch(() => setUser(u)); }, [loadMe]);
+  const authed = useCallback((u) => {
+    if (window.location.pathname === "/sign-in") {
+      window.history.replaceState(null, "", "/copilot");
+    }
+    loadMe().catch(() => setUser(u));
+  }, [loadMe]);
 
   async function logout() {
     try { await api.logout(); } catch { /* the session is gone either way */ }
     window.history.replaceState(null, "", "/");
+    setHasWorkspaceLink(false);
     setUser(null);
   }
 
   const splash = <div className="splash"><span className="logo xl" aria-hidden="true"></span></div>;
+  const path = window.location.pathname.replace(/\/$/, "") || "/";
+  const workspaceLink = path === "/" && (window.location.hash.startsWith("#/") || window.location.hash === "#admin" || readLegacyLink());
+  const [hasWorkspaceLink, setHasWorkspaceLink] = useState(workspaceLink);
+  useEffect(() => {
+    const update = () => setHasWorkspaceLink(path === "/" && (
+      window.location.hash.startsWith("#/") || window.location.hash === "#admin" || !!readLegacyLink()
+    ));
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, [path]);
+  if ((path === "/" && !hasWorkspaceLink) || path.startsWith("/marketplace/")) {
+    return <Suspense fallback={splash}><Marketplace path={path} signedIn={!!user} /></Suspense>;
+  }
   if (user === undefined) return splash;
   if (!user) return <AuthScreen onAuthed={authed} />;
   // A Banking Partner sees only the application until an admin approves it (status, or editing when changes were

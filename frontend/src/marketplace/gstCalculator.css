@@ -1,0 +1,23 @@
+﻿.gst-page { padding-block: clamp(28px, 6vw, 65px) 10px; }
+.gst-layout { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); align-items: start; gap: clamp(20px, 7vw, 90px); }
+.gst-form { display: grid; gap: 16px; max-width: 455px; }
+.gst-form > label { display: grid; gap: 5px; font-weight: 600; }
+.gst-mode { display: flex; flex-wrap: wrap; gap: 6px 15px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.gst-mode legend { padding: 0; margin-bottom: 5px; font-weight: 600; }
+.gst-mode label { display: inline-flex; align-items: center; gap: 5px; }
+.gst-mode input { margin: 0; }
+.gst-submit { min-height: 43px; padding: 8px 14px; border: 0; border-radius: 6px; background: #f1a629; color: #1c1d1f; font: inherit; font-weight: 650; cursor: pointer; }
+.gst-submit:hover { background: #e9a120; }
+.gst-visual img { display: block; width: 100%; max-height: 345px; object-fit: contain; border-radius: 16px; }
+.gst-results { padding: 14px 18px; margin-top: 12px; border: 1px solid var(--line-accent); border-radius: 12px; background: var(--accent-soft); }
+.gst-results h2 { font-size: 17px; }
+.gst-results dl { margin: 7px 0 0; }
+.gst-results dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; }
+.gst-results dl > div:last-child { border-top: 1px solid var(--line-accent); font-weight: 700; }
+.gst-results dd { margin: 0; font-weight: 600; text-align: right; }
+@media (max-width: 700px) {
+  .gst-layout { grid-template-columns: 1fr; }
+  .gst-form { max-width: none; }
+  .gst-visual { display: flex; flex-direction: column-reverse; }
+  .gst-visual img { max-height: 190px; }
+}
