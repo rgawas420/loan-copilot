@@ -13,7 +13,8 @@ import SipCalculator from "./SipCalculator.jsx";
 import LoanEmiPage, { loanEmiProfiles } from "./LoanEmiPage.jsx";
 import LoanPrepayment from "./LoanPrepayment.jsx";
 import EmiCalculator from './EmiCalculator.jsx';
-import PersonalLoan from './PersonalLoan.jsx';
+import LoanProductPage from './LoanProductPage.jsx';
+import { productPages } from './productPages.js';
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
@@ -63,7 +64,8 @@ export default function Marketplace({ path, signedIn }) {
           <SipCalculator key={path} daily={selectedCalculator.type === "daily"} /> :
         selectedCalculator?.type === "eligibility" ? <LoanEligibility key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-eligibility"} /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :
-        selected?.slug === "personal-loan" ? <PersonalLoan accountHref={accountHref} /> :
+        (selected && !topic && Object.hasOwn(productPages, selected.slug)) ?
+          <LoanProductPage key={path} slug={selected.slug} accountHref={accountHref} /> :
         parentLoan || selected?.category === "Loans" ?
           <LoanLanding key={path} accountHref={accountHref} product={parentLoan ?? selected} topic={topic} /> : <section className="mp-wrap mp-section mp-detail">
         <nav aria-label="Breadcrumb"><a href="/">Home</a>{pageTitle && <span> / {pageTitle}</span>}</nav>

@@ -1,15 +1,17 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { annuityFactor } from './calculators.js';
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
-export default function EmiCalculator({ presets = false }) {
+// presets: true (₹1L-15L) or a list of amounts in lakh; start: the starting { amount, rate, months } for a product.
+export default function EmiCalculator({ presets = false, start = {} }) {
+  const presetList = presets === true ? [1, 3, 5, 10, 15] : presets || [];
   const [amount, setAmount] = useState(() => {
     const preset = new URLSearchParams(window.location.search).get("amount");
-    return /^[1-9][0-9]{0,8}$/.test(preset ?? "") ? preset : "500000";
+    return /^[1-9][0-9]{0,8}$/.test(preset ?? "") ? preset : String(start.amount ?? 500000);
   });
-  const [rate, setRate] = useState("10");
-  const [months, setMonths] = useState("36");
+  const [rate, setRate] = useState(String(start.rate ?? 10));
+  const [months, setMonths] = useState(String(start.months ?? 36));
   const monthlyRate = Number(rate) / 1200;
   const valid = amount !== "" && rate !== "" && months !== "" &&
     Number(amount) > 0 && Number(amount) <= 1000000000 &&
@@ -18,9 +20,9 @@ export default function EmiCalculator({ presets = false }) {
   const emi = Number(amount) / annuityFactor(monthlyRate, Number(months));
   return <section className="mp-calculator">
     <div className="mp-fields">
-      {presets && <div className="pl-presets" aria-label="Loan amount presets">
-        {[1, 3, 5, 10, 15].map((lakhs) => <button key={lakhs} type="button"
-          aria-pressed={Number(amount) === lakhs * 100000} onClick={() => setAmount(String(lakhs * 100000))}>₹{lakhs}L</button>)}
+      {presetList.length > 0 && <div className="pl-presets" aria-label="Loan amount presets">
+        {presetList.map((lakhs) => <button key={lakhs} type="button"
+          aria-pressed={Number(amount) === lakhs * 100000} onClick={() => setAmount(String(lakhs * 100000))}>₹{lakhs >= 100 ? `${lakhs / 100}Cr` : `${lakhs}L`}</button>)}
       </div>}
       <label>Loan amount (₹)<input type="number" min="1" max="1000000000" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
       <label>Annual interest (%)<input type="number" min="0" max="50" step="any" value={rate} onChange={(event) => setRate(event.target.value)} /></label>

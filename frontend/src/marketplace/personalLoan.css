@@ -95,3 +95,16 @@
   .pl-filters fieldset:last-child { padding-bottom: 0; }
   .pl-guide-layout { margin-bottom: 25px; }
 }
+
+/* Main loan pages without a photo: an example-EMI card in the hero */
+.pl-hero-side { display: grid; align-items: center; padding-block: clamp(20px, 4vw, 48px); }
+.pl-hero-example { position: relative; padding: clamp(20px, 3vw, 32px); border: 1px solid var(--line-accent); border-radius: 16px; background: var(--surface-2); box-shadow: var(--menu-shadow); }
+.pl-hero-example-label { display: inline-block; padding: 3px 10px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); font-size: .75rem; font-weight: 600; }
+.pl-hero-example > p { margin: 12px 0 4px; color: var(--text-body); }
+.pl-hero-example strong { display: block; color: var(--text); font-size: clamp(1.9rem, 3.4vw, 2.6rem); line-height: 1.2; }
+.pl-hero-example strong small { font-size: .95rem; font-weight: 500; color: var(--muted); }
+.pl-hero-example dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.pl-hero-example dt { color: var(--muted); font-size: .8rem; }
+.pl-hero-example dd { margin: 2px 0 0; color: var(--text); font-weight: 600; }
+.mp .pl-hero-example-note { margin: 14px 0 0; color: var(--muted); font-size: .78rem; }
+@media (max-width: 640px) { .pl-hero-side { padding-top: 0; } }
