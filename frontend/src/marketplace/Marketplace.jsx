@@ -15,6 +15,9 @@ import LoanPrepayment from "./LoanPrepayment.jsx";
 import EmiCalculator from './EmiCalculator.jsx';
 import LoanProductPage from './LoanProductPage.jsx';
 import { productPages } from './productPages.js';
+import { CardRewardsCalculator, MutualFundCalculator, NpsCalculator, RecurringDepositCalculator } from "./PlanningCalculators.jsx";
+import BillPaymentPage, { BillPaymentsHub } from "./BillPayments.jsx";
+import { billPath, billPayments } from "./billPayments.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
@@ -26,7 +29,11 @@ const products = [
   { slug: "loan-against-property", name: "Loan Against Property", icon: "▤", category: "Loans", description: "Understand borrowing against an owned property.", details: "The lender values your property and checks title documents before assessing the loan amount. Review the cost and obligations of secured borrowing." },
   { slug: "credit-score", name: "Credit Score", icon: "◎", category: "Credit", description: "Understand credit reports and how lenders use them.", details: "Review repayment history, outstanding balances and recent enquiries. If an entry looks incorrect, contact the bureau and the lender that reported it." },
   { slug: "emi-calculator", name: "EMI Calculator", icon: "%", category: "Tools", description: "Estimate monthly payments and total interest.", details: "Enter a loan amount, annual interest rate and repayment period to estimate monthly payments." },
+  { slug: "bill-payments", name: "Bill Payments", icon: "▣", category: "Payments", description: "Guides for paying card, loan and utility bills on time.", details: "Where to pay common bills and what to check before you pay." },
 ];
+
+const planningCalculators = { "mutual-fund": MutualFundCalculator, recurring: RecurringDepositCalculator, nps: NpsCalculator, rewards: CardRewardsCalculator };
+const eligibilityKinds = { "personal-loan-eligibility": "personal", "business-loan-eligibility": "business", "loan-against-property-eligibility": "lap" };
 
 const url = (slug) => `/marketplace/${slug}`;
 
@@ -37,6 +44,8 @@ export default function Marketplace({ path, signedIn }) {
   const guideCalculator = selectedCalculator ?? (selected?.slug === "emi-calculator" ? { ...selected, type: "emi" } : null);
   const topic = loanTopics.find(({ href }) => path === href);
   const parentLoan = topic && products.find(({ slug }) => slug === topic.category);
+  const bill = billPayments.find(({ slug }) => path === billPath(slug));
+  const PlanningCalculator = selectedCalculator && planningCalculators[selectedCalculator.type];
   const pageTitle = selectedCalculator?.name ?? selected?.name ?? topic?.label;
   const home = path === "/";
   const accountHref = signedIn ? "/copilot" : "/sign-in";
@@ -62,7 +71,10 @@ export default function Marketplace({ path, signedIn }) {
           <LoanEmiPage key={path} accountHref={accountHref} calculator={selectedCalculator.slug} /> :
         (selectedCalculator?.type === "sip" || selectedCalculator?.type === "daily") ?
           <SipCalculator key={path} daily={selectedCalculator.type === "daily"} /> :
-        selectedCalculator?.type === "eligibility" ? <LoanEligibility key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-eligibility"} /> :
+        selectedCalculator?.type === "eligibility" ? <LoanEligibility key={path} accountHref={accountHref} kind={eligibilityKinds[selectedCalculator.slug] ?? "home"} /> :
+        PlanningCalculator ? <PlanningCalculator key={path} /> :
+        bill ? <BillPaymentPage key={path} slug={bill.slug} /> :
+        selected?.slug === "bill-payments" ? <BillPaymentsHub /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :
         (selected && !topic && Object.hasOwn(productPages, selected.slug)) ?
           <LoanProductPage key={path} slug={selected.slug} accountHref={accountHref} /> :

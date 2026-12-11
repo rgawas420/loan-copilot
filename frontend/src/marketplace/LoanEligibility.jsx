@@ -26,6 +26,34 @@ const personalFields = [
   homeFields[3],
 ];
 
+// Business and LAP reuse the income model; LAP always caps the loan at a share of the property value.
+const businessInitial = { age: 35, desired: 1500000, income: 120000, existingEmi: 15000, annualRate: 16, tenure: 48 };
+const lapInitial = { age: 40, desired: 4000000, income: 150000, existingEmi: 20000, annualRate: 10.5, tenure: 120, propertyValue: 8000000 };
+const lapShare = 0.6;
+const businessFields = [
+  { ...homeFields[0], min: 21, max: 65 },
+  { ...homeFields[1], min: 100000, max: 50000000, step: 50000 },
+  { ...homeFields[2], label: "Monthly business income", min: 20000, max: 2000000, step: 5000 },
+  homeFields[3],
+  { ...homeFields[4], min: 10, max: 30 },
+  { key: "tenure", label: "Loan tenure", min: 12, max: 84 },
+];
+const lapFields = [
+  { key: "propertyValue", label: "Market value of the property", min: 1000000, max: 200000000, step: 100000, format: money },
+  { ...homeFields[0], min: 21, max: 69 },
+  { ...homeFields[1], min: 500000, max: 100000000, step: 100000 },
+  homeFields[2],
+  homeFields[3],
+  { ...homeFields[4], min: 8, max: 20 },
+  { key: "tenure", label: "Loan tenure", min: 12, max: 180 },
+];
+const kinds = {
+  business: { name: "Business Loan", href: "/marketplace/business-loan", initial: businessInitial, fields: businessFields,
+    intro: "Estimate how much a lender could fund from your monthly business income, existing repayments and chosen term." },
+  lap: { name: "Loan Against Property", href: "/marketplace/loan-against-property", initial: lapInitial, fields: lapFields,
+    intro: "Estimate a loan against a property you own, limited by both your repayment capacity and the property's value." },
+};
+
 function homeValuesFromQuery(search) {
   const params = new URLSearchParams(search);
   const desired = Number(params.get("amount"));
@@ -39,21 +67,26 @@ function homeValuesFromQuery(search) {
   };
 }
 
-export default function LoanEligibility({ accountHref, personal }) {
-  const [initialValues] = useState(() => personal ? personalInitial : homeValuesFromQuery(window.location.search));
+export default function LoanEligibility({ accountHref, kind = "home" }) {
+  const personal = kind === "personal";
+  const other = kinds[kind];
+  const [initialValues] = useState(() => personal ? personalInitial : other ? other.initial : homeValuesFromQuery(window.location.search));
   const [values, setValues] = useState(initialValues);
   const [finalised, setFinalised] = useState(false);
   const [years, setYears] = useState(true);
-  const estimate = estimateLoanEligibility({ ...values, propertyValue: !personal && finalised ? values.propertyValue : null });
+  const lap = kind === "lap";
+  const estimate = estimateLoanEligibility({ ...values,
+    propertyValue: lap || (kind === "home" && finalised) ? values.propertyValue : null,
+    ...(lap ? { propertyShare: lapShare } : {}) });
   const covered = estimate.principal / values.desired * 100;
   const { debtShare, maxAgeAtRepayment, propertyShare } = loanEligibilityAssumptions;
-  const loanName = personal ? "Personal Loan" : "Home Loan";
-  const loanHref = personal ? "/marketplace/personal-loan" : "/marketplace/home-loan";
+  const loanName = personal ? "Personal Loan" : other ? other.name : "Home Loan";
+  const loanHref = personal ? "/marketplace/personal-loan" : other ? other.href : "/marketplace/home-loan";
   const period = (months) => {
     if (!years) return `${months} months`;
     const wholeYears = Math.floor(months / 12);
     const remaining = months % 12;
-    if (!remaining) return `${wholeYears} years`;
+    if (!remaining) return `${wholeYears} ${wholeYears === 1 ? "year" : "years"}`;
     return wholeYears ? `${wholeYears} yr ${remaining} mo` : `${remaining} mo`;
   };
   const setValue = (key, value) => setValues((current) => ({ ...current, [key]: value }));
@@ -61,7 +94,7 @@ export default function LoanEligibility({ accountHref, personal }) {
     <button type="button" aria-label="Months" aria-pressed={!years} onClick={() => setYears(false)}>Mo</button>
     <button type="button" aria-label="Years" aria-pressed={years} onClick={() => setYears(true)}>Yr</button>
   </div>;
-  const fields = personal ? personalFields : [
+  const fields = personal ? personalFields : other ? other.fields : [
     ...homeFields.map((field) => field.key === "desired" ? {
       ...field,
       min: Math.min(field.min, initialValues.desired),
@@ -74,17 +107,17 @@ export default function LoanEligibility({ accountHref, personal }) {
   return <section className={personal ? "mp-wrap hle hle-personal" : "mp-wrap hle"}>
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={loanHref}>{loanName}</a></nav>
     <h1>{loanName} Eligibility Calculator</h1>
-    <p>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</p>
+    <p>{other ? other.intro : <>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</>}</p>
 
     <div className="hle-panel">
       <section className="hle-controls" aria-labelledby="hle-input-heading">
         <h2 id="hle-input-heading">Your loan details</h2>
-        {!personal && <fieldset className="hle-property">
+        {kind === "home" && <fieldset className="hle-property">
           <legend>Property finalised</legend>
           {[true, false].map((value) => <button key={String(value)} type="button" aria-pressed={finalised === value}
             onClick={() => setFinalised(value)}>{value ? "Yes" : "No"}</button>)}
         </fieldset>}
-        {!personal && finalised && <CalculatorSlider label="Property value" value={values.propertyValue} min={100000} max={150000000}
+        {kind === "home" && finalised && <CalculatorSlider label="Property value" value={values.propertyValue} min={100000} max={150000000}
           step={100000} format={money} onChange={(value) => setValue("propertyValue", value)} />}
         {fields.map(({ key, format, ...field }) => <CalculatorSlider key={key} {...field} value={values[key]}
           format={key === "tenure" ? period : format} onChange={(value) => setValue(key, value)}>
@@ -105,13 +138,14 @@ export default function LoanEligibility({ accountHref, personal }) {
           <div><dt>Estimated monthly EMI</dt><dd>{money(estimate.emi)}</dd></div>
           {personal && <div><dt>Number of payments</dt><dd>{estimate.principal > 0 ? estimate.months : 0}</dd></div>}
           <div><dt>Tenure used</dt><dd>{estimate.principal > 0 ? period(estimate.months) : "—"}</dd></div>
+          {lap && <div><dt>Property value limit ({percent(lapShare * 100)})</dt><dd>{money(values.propertyValue * lapShare)}</dd></div>}
           {!personal && <>
             <div><dt>Estimated interest</dt><dd>{money(estimate.interest)}</dd></div>
             <div><dt>Total repayment</dt><dd>{money(estimate.total)}</dd></div>
           </>}
         </dl>
         <a className="mp-button" href={accountHref}>Continue to Loan Copilot <span aria-hidden="true">→</span></a>
-        <p className="hle-assumptions"><strong>Estimate assumptions.</strong> Total monthly EMIs are capped at {percent(debtShare * 100)} of take-home income. The term ends by age {maxAgeAtRepayment}.{!personal && ` When a property value is provided, financing is also capped at ${percent(propertyShare * 100)} of that value.`} The estimate excludes fees and uses a fixed rate. Lenders apply their own criteria.</p>
+        <p className="hle-assumptions"><strong>Estimate assumptions.</strong> Total monthly EMIs are capped at {percent(debtShare * 100)} of {kind === "business" ? "monthly business income" : "take-home income"}. The term ends by age {maxAgeAtRepayment}.{kind === "home" && ` When a property value is provided, financing is also capped at ${percent(propertyShare * 100)} of that value.`}{lap && ` The loan is also capped at ${percent(lapShare * 100)} of the property's market value; lenders set their own limit after valuation.`} The estimate excludes fees and uses a fixed rate. Lenders apply their own criteria.</p>
       </section>
     </div>
     {personal && <PersonalLoanEligibilityGuide example={personalInitial} />}

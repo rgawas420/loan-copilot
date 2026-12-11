@@ -1,9 +1,11 @@
 ﻿const tool = (slug, name, type) => ({ slug, name: name + " Calculator", type });
 
 export const calculatorGroups = [
-  { title: "Investment calculators", icon: "↗", tools: [
+  { title: "Investment & other calculators", icon: "↗", tools: [
     tool("fixed-deposit", "Fixed Deposit", "deposit"), tool("gst", "GST", "gst"),
     tool("sip", "SIP", "sip"), tool("daily-sip", "Daily SIP", "daily"),
+    tool("mutual-fund", "Mutual Fund", "mutual-fund"), tool("recurring-deposit", "Recurring Deposit", "recurring"),
+    tool("nps", "NPS", "nps"), tool("credit-card-rewards", "Credit Card Rewards", "rewards"),
   ] },
   { title: "Loan EMI calculators", icon: "%", tools: [
     ...[
@@ -17,6 +19,8 @@ export const calculatorGroups = [
   { title: "Loan eligibility & prepayment", icon: "≡", tools: [
     tool("personal-loan-eligibility", "Personal Loan Eligibility", "eligibility"),
     tool("home-loan-eligibility", "Home Loan Eligibility", "eligibility"),
+    tool("business-loan-eligibility", "Business Loan Eligibility", "eligibility"),
+    tool("loan-against-property-eligibility", "Loan Against Property Eligibility", "eligibility"),
     tool("home-loan-prepayment", "Home Loan Prepayment", "prepayment"),
     tool("personal-loan-prepayment", "Personal Loan Prepayment", "prepayment"),
   ] },
@@ -85,8 +89,9 @@ export const loanEligibilityAssumptions = {
   propertyShare: 0.8,
 };
 
-export function estimateLoanEligibility({ age, desired, income, existingEmi, annualRate, tenure, propertyValue = null }) {
-  const { debtShare, maxAgeAtRepayment, propertyShare } = loanEligibilityAssumptions;
+export function estimateLoanEligibility({ age, desired, income, existingEmi, annualRate, tenure, propertyValue = null,
+  propertyShare = loanEligibilityAssumptions.propertyShare }) {
+  const { debtShare, maxAgeAtRepayment } = loanEligibilityAssumptions;
   const months = Math.min(tenure, Math.max(0, (maxAgeAtRepayment - age) * 12));
   const budget = Math.max(0, income * debtShare - existingEmi);
   const factor = annuityFactor(annualRate / 1200, months);
@@ -121,4 +126,70 @@ export function estimatePrepayment({ balance, payment, annualRate, months }) {
     emiInterestSaved: Math.max(0, baseInterest - reducedInterest),
     tenureInterestSaved: Math.max(0, baseInterest - interest),
   };
+}
+
+// Mutual fund: the same projection run at the gross return and at the return
+// left after the scheme's annual expense ratio.
+export function estimateMutualFund({ amount, annualRate, years, expenseRatio, sip }) {
+  const settings = { amount, years, frequency: sip ? 12 : 0 };
+  const gross = projectInvestment({ ...settings, annualRate });
+  const net = projectInvestment({ ...settings, annualRate: Math.max(0, annualRate - expenseRatio) });
+  return { invested: net.invested, grossValue: gross.total, netValue: net.total, cost: Math.max(0, gross.total - net.total) };
+}
+
+// Recurring deposit: one instalment at the start of each month, every
+// instalment compounded quarterly for the months it stays deposited.
+export function estimateRecurringDeposit({ monthly, annualRate, months }) {
+  const quarterly = Math.log1p(annualRate / 400);
+  let maturity = 0;
+  for (let left = months; left > 0; left -= 1) maturity += monthly * Math.exp(left / 3 * quarterly);
+  const invested = monthly * months;
+  return { invested, interest: maturity - invested, maturity };
+}
+
+// NPS: monthly contributions (raised each year by stepUp %) until the
+// retirement age, then part of the corpus buys an annuity.
+export function estimateNps({ monthly, age, retireAt = 60, annualRate, stepUp = 0, annuityShare, annuityRate }) {
+  const rate = annualRate / 1200;
+  let contribution = monthly;
+  let invested = 0;
+  let corpus = 0;
+  for (let year = age; year < retireAt; year += 1) {
+    for (let month = 0; month < 12; month += 1) {
+      corpus = corpus * (1 + rate) + contribution;
+      invested += contribution;
+    }
+    contribution *= 1 + stepUp / 100;
+  }
+  const annuity = corpus * annuityShare / 100;
+  return { invested, corpus, annuity, lumpSum: corpus - annuity, pension: annuity * annuityRate / 1200 };
+}
+
+// Credit card rewards: points earned per ₹100 in each spend category,
+// valued at a rupee value per point, less the annual fee.
+export function estimateCardRewards({ categories, pointValue, annualFee }) {
+  const points = categories.reduce((sum, { spend, rate }) => sum + spend * 12 / 100 * rate, 0);
+  const spend = categories.reduce((sum, { spend: monthly }) => sum + monthly * 12, 0);
+  const value = points * pointValue;
+  const net = value - annualFee;
+  return { points, spend, value, net, effectiveRate: spend ? net / spend * 100 : 0 };
+}
+
+// Credit card bill: paying only the minimum due each month with no new spend.
+// Interest is charged on the balance carried forward, with GST on that interest.
+export function estimateCardRepayment({ balance, monthlyRate, minPercent, minFloor = 200, gst = 18 }) {
+  const charge = monthlyRate / 100 * (1 + gst / 100);
+  const minimumDue = (owed) => Math.min(owed, Math.max(owed * minPercent / 100, minFloor));
+  const firstMinimum = minimumDue(balance);
+  let owed = balance;
+  let months = 0;
+  let interest = 0;
+  while (owed > 0.5 && months < 600) {
+    owed -= minimumDue(owed);
+    const added = owed * charge;
+    interest += added;
+    owed += added;
+    months += 1;
+  }
+  return { firstMinimum, oneCycleInterest: (balance - firstMinimum) * charge, months, interest, paid: balance + interest, finished: owed <= 0.5 };
 }

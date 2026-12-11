@@ -2,11 +2,13 @@
 
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanCategory, loanNavigation } from "./loanNavigation.js";
+import { billPath, billPayments } from "./billPayments.js";
 
 const navigation = [
   { key: "credit-score", label: "Credit Score", products: ["credit-score"] },
   { key: "loans", label: "Loans", products: ["personal-loan", "business-loan", "home-loan", "loan-against-property"] },
   { key: "calculators", label: "Calculators", products: ["emi-calculator"] },
+  { key: "bill-payments", label: "Bill Payments", products: ["bill-payments"] },
 ];
 
 export default function MarketplaceMenu({ products, productUrl, currentPath }) {
@@ -99,6 +101,14 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
               return <a key={slug} href={href} aria-current={currentPath === href ? "page" : undefined}>{name}</a>;
             })}
           </section>)}
+        </div> : open === "bill-payments" ? <div className="mp-mega-columns">
+          <section><h2>Overview</h2>{pageLink(selected)}</section>
+          <section><h2>Payment guides</h2>
+            {billPayments.map(({ slug, name }) => {
+              const href = billPath(slug);
+              return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
+            })}
+          </section>
         </div> : <div className="mp-mega-columns">
           <section><h2>{open === "credit-score" ? "Know your score" : "Overview"}</h2>{pageLink(selected)}</section>
           <section><h2>Explore more</h2>

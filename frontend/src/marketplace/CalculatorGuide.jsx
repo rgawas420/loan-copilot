@@ -1,4 +1,5 @@
-﻿import { annuityFactor, estimateLoanEligibility, estimatePrepayment, loanEligibilityAssumptions } from "./calculators.js";
+﻿import { annuityFactor, estimateCardRewards, estimateLoanEligibility, estimateMutualFund, estimateNps, estimatePrepayment,
+  estimateRecurringDeposit, loanEligibilityAssumptions } from "./calculators.js";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -22,6 +23,13 @@ const emiExample = 500000 / annuityFactor(0.1 / 12, 36);
 const eligibilityExample = estimateLoanEligibility({ age: 30, desired: 3000000, income: 80000, existingEmi: 10000, annualRate: 8, tenure: 240, propertyValue: 4000000 });
 const prepaymentExample = estimatePrepayment({ balance: 500000, payment: 50000, annualRate: 10, months: 36 });
 const homePrepaymentExample = estimatePrepayment({ balance: 5000000, payment: 500000, annualRate: 8.5, months: 240 });
+const mfExample = estimateMutualFund({ amount: 10000, annualRate: 12, years: 15, expenseRatio: 1, sip: true });
+const rdExample = estimateRecurringDeposit({ monthly: 5000, annualRate: 7, months: 36 });
+const npsExample = estimateNps({ monthly: 5000, age: 30, annualRate: 10, stepUp: 5, annuityShare: 40, annuityRate: 6 });
+const rewardsExample = estimateCardRewards({ categories: [{ spend: 15000, rate: 1 }, { spend: 8000, rate: 2 }, { spend: 5000, rate: 4 }], pointValue: 0.25, annualFee: 500 });
+const businessExample = estimateLoanEligibility({ age: 35, desired: 1500000, income: 120000, existingEmi: 15000, annualRate: 16, tenure: 48 });
+const lapExample = estimateLoanEligibility({ age: 40, desired: 4000000, income: 150000, existingEmi: 20000, annualRate: 10.5, tenure: 120, propertyValue: 8000000, propertyShare: 0.6 });
+const count = new Intl.NumberFormat("en-IN");
 
 const guides = {
   emi: {
@@ -85,6 +93,78 @@ const guides = {
   },
   sip: sipGuide(false),
   daily: sipGuide(true),
+  "mutual-fund": {
+    definition: "A mutual fund calculator projects a monthly SIP or a lump sum at an assumed return and shows how the scheme's expense ratio reduces the final value.",
+    result: "It shows the amount invested, the value after costs, and the value you would have at the full return with no expense ratio.",
+    steps: ["Choose Monthly SIP or Lump sum and enter the amount.", "Set the investment period and the expected annual return.", "Enter the scheme's total expense ratio from its factsheet and compare the two values."],
+    method: "The calculator runs the same projection twice: once at the return you enter and once at that return minus the expense ratio. The gap between the two is the estimated cost of the expense ratio.",
+    example: `₹10,000 a month for 15 years at 12% projects to about ${money(mfExample.grossValue)}. With a 1% expense ratio it projects to about ${money(mfExample.netValue)}, a difference of ${money(mfExample.cost)}.`,
+    limits: "Returns change from year to year and are not guaranteed. Exit loads, taxes and the fund's actual performance are not included.",
+    faq: [
+      ["Where do I find a fund's expense ratio?", "It is published in the scheme's factsheet and on the fund house's website. Direct plans usually have a lower expense ratio than regular plans of the same scheme."],
+      ["How is this different from the SIP calculator?", "The SIP calculator focuses on contribution step-ups and goals. This one shows the effect of fund costs on the same investment."],
+    ],
+  },
+  recurring: {
+    definition: "A recurring deposit calculator estimates the maturity value of a fixed amount saved every month at a bank or post office.",
+    result: "It shows the total deposited, the estimated interest and the maturity value.",
+    steps: ["Enter the monthly deposit.", "Enter the annual interest rate offered for your tenure.", "Choose the tenure in months and compare the maturity value."],
+    method: "Each monthly deposit earns interest compounded every quarter for the months it remains invested. The first deposit earns for the full tenure and the last for one month.",
+    example: `₹5,000 a month for 36 months at 7% gives an estimated maturity value of ${money(rdExample.maturity)}, including about ${money(rdExample.interest)} of interest.`,
+    limits: "Providers may round differently or credit interest on other schedules. Tax on interest and penalties for missed instalments are not included.",
+    faq: [
+      ["What happens if I miss an instalment?", "Many banks charge a penalty for a missed instalment and may close the deposit after several missed months. Check your bank's terms."],
+      ["Is RD interest taxable?", "Yes. Interest is added to your income for tax, and banks may deduct TDS above the threshold."],
+    ],
+  },
+  nps: {
+    definition: "An NPS calculator estimates the National Pension System corpus at age 60 and splits it into a lump sum and an annuity that pays a monthly pension.",
+    result: "It shows the total contributed, the corpus at 60, the lump sum, the annuity amount and an estimated monthly pension.",
+    steps: ["Enter your monthly contribution and current age.", "Set the expected return and any yearly increase in contributions.", "Choose the share of the corpus used for an annuity and an annuity rate, then compare the pension."],
+    method: "Monthly contributions compound at a constant return until age 60. The annuity share of the corpus is multiplied by the annuity rate and divided by 12 to estimate the monthly pension.",
+    example: `₹5,000 a month from age 30, rising 5% a year at a 10% return, builds an estimated corpus of ${money(npsExample.corpus)}. Using 40% for an annuity at 6% gives a pension of about ${money(npsExample.pension)} a month.`,
+    limits: "Withdrawal and annuity rules are set by PFRDA and can change. Actual returns depend on your scheme choices and markets, and annuity rates vary by provider.",
+    faq: [
+      ["Can I withdraw the whole corpus at 60?", "Part of the corpus must normally be used to buy an annuity. The minimum share is set by PFRDA rules, so check the current rule for your account type."],
+      ["Is the pension taxable?", "Annuity income is taxed as income in the year you receive it."],
+    ],
+  },
+  rewards: {
+    definition: "A credit card rewards calculator estimates how much your reward points are worth over a year, after the card's annual fee.",
+    result: "It shows the points earned, their rupee value, the annual fee and the net value as a share of your spend.",
+    steps: ["Enter your monthly spend in each category.", "Enter the points the card gives per ₹100 in each category.", "Enter what one point is worth when redeemed and the annual fee."],
+    method: "Monthly spend in each category is multiplied by 12, divided by 100 and multiplied by that category's earn rate. The points are valued at the rupee value you enter, and the annual fee is subtracted.",
+    example: `₹15,000 a month at 1 point, ₹8,000 at 2 points and ₹5,000 at 4 points per ₹100 earns ${count.format(rewardsExample.points)} points a year. At ₹0.25 a point that is worth ${money(rewardsExample.value)}, or ${money(rewardsExample.net)} after a ₹500 fee.`,
+    limits: "Cards cap rewards, exclude some categories and value points differently for flights, vouchers or statement credit. Check the card's reward terms.",
+    faq: [
+      ["Should I pick a card only on rewards?", "Rewards matter only if you pay the full bill each month. Interest on a carried balance costs far more than the points are worth."],
+      ["Why is my point value different?", "The same points can be worth more on one redemption, such as air miles, than on another, such as vouchers. Use the value of the option you will actually use."],
+    ],
+  },
+  "business-loan-eligibility": {
+    definition: "A business loan eligibility calculator estimates how much a lender could fund from your monthly business income, existing EMIs and chosen term.",
+    result: "It shows an estimated loan amount, EMI, tenure, interest and total repayment.",
+    steps: ["Enter your age, monthly business income and existing EMIs.", "Set the loan amount you need, the annual rate and the tenure.", "Compare how a longer tenure or a lower rate changes the amount."],
+    method: `The estimate allows ${loanEligibilityAssumptions.debtShare * 100}% of monthly business income for all EMIs, including the new loan, and ends the term by age ${loanEligibilityAssumptions.maxAgeAtRepayment}.`,
+    example: `With ₹1,20,000 of monthly business income and ₹15,000 in existing EMIs, a ₹15,00,000 request at 16% over 48 months is estimated at ${money(businessExample.principal)}.`,
+    limits: "Lenders assess income from ITRs, bank statements and GST returns, and also check business vintage, turnover and credit history.",
+    faq: [
+      ["What income should I enter?", "Use the monthly income your business shows in its returns and bank statements after expenses, not sales or turnover."],
+      ["Will a lender give exactly this amount?", "No. Treat it as a starting point; the lender decides after reviewing documents and your credit report."],
+    ],
+  },
+  "loan-against-property-eligibility": {
+    definition: "A loan against property eligibility calculator estimates how much you can borrow against a property you own.",
+    result: "It shows the smaller of what your income can repay and the property value limit, with the EMI, interest and total repayment.",
+    steps: ["Enter the market value of the property.", "Enter your age, monthly income and existing EMIs.", "Set the loan amount, rate and tenure, and see which limit applies."],
+    method: `The estimate allows ${loanEligibilityAssumptions.debtShare * 100}% of monthly income for all EMIs and caps the loan at 60% of the property's market value.`,
+    example: `For an ₹80,00,000 property, ₹1,50,000 monthly income and ₹20,000 existing EMIs, a ₹40,00,000 request at 10.5% over 10 years is estimated at ${money(lapExample.principal)}.`,
+    limits: "Lenders value the property themselves and set their own limit by property type, use and title. Residential, commercial and industrial properties are often treated differently.",
+    faq: [
+      ["Which value does the lender use?", "The lender's own valuation, which can be lower than the price you expect. The loan limit is set on that value."],
+      ["Can I use a property that is jointly owned?", "Usually all owners must join the loan as co-borrowers or guarantors. Ask the lender for its rule."],
+    ],
+  },
 };
 
 function sipGuide(daily) {
@@ -111,7 +191,7 @@ function sipGuide(daily) {
 
 export default function CalculatorGuide({ calculator }) {
   const { name, slug, type } = calculator;
-  const guide = guides[type];
+  const guide = guides[slug] ?? guides[type];
   return <div className="mp-wrap hle-guide-wrap">
     <article className="hle-guide" aria-label={`${name} guide`}>
       <section><h2>What is the {name}?</h2><p>{guide.definition}</p></section>
