@@ -1,0 +1,173 @@
+/* Marketplace home on phones (760px and below), MARKETPLACE_MOBILE_PROMPT.md stage 2: full-width highlight banners,
+   product tiles on white cards over the grey page, sideways-scrolling calculator cards. Same rules as
+   marketplaceMobile.css: every rule starts with .mp, everything except the hiding line sits inside the 760px query. */
+
+.mp .mph-badge, .mp .mph-calc-progress { display: none; }
+
+@media (max-width: 760px) {
+  /* the grey page behind the cards */
+  .mp .mp-wrap:has(> .mph-hero) {
+    width: auto;
+    padding: 0 var(--mp-gutter) 32px;
+    background: var(--mp-page-bg);
+  }
+
+  /* ---- intro + banner ---- */
+  .mp .mph-hero { display: block; padding: 20px 0 0; }
+  .mp .mph-hero h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; }
+  .mp .mph-hero p { margin: 8px 0 10px; font-size: .95rem; }
+  .mp .mph-hero .mph-hero-intro { margin: 0 0 4px; font-size: .85rem; }
+  .mp .mph-hero .mph-text-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+  .mp .mph-promotion { margin: 16px calc(-1 * var(--mp-gutter)) 0; }
+  .mp .mph-slide {
+    min-height: 232px;
+    padding: 28px 20px 24px;
+    border-radius: 0;
+    text-align: center;
+    touch-action: pan-y;
+  }
+  .mp .mph-slide-credit { background: linear-gradient(150deg, #13235c 0%, #2a2380 60%, #4b2496 100%); }
+  .mp .mph-slide-emi { background: linear-gradient(150deg, #0c3b4d 0%, #135e74 60%, #1b7b8c 100%); }
+  .mp .mph-slide-home { background: linear-gradient(150deg, #12306f 0%, #1d4fb3 60%, #2f6fe0 100%); }
+  .mp .mph-slide > div { max-width: none; }
+  .mp .mph-slide h2 { margin: 0; font: 700 1.6rem/1.25 var(--font-display); color: #fff; }
+  .mp .mph-slide p { margin: 10px auto 20px; max-width: 30ch; font-size: .95rem; }
+  .mp .mph-slide a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 8px;
+    color: #1c1d1f;                        /* on the white button in both themes */
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .mp .mph-slide a:hover { background: #f2f7ff; }
+  .mp .mph-slide-symbol { top: -70px; right: -60px; bottom: auto; width: 170px; opacity: .45; font-size: 4.5rem; }   /* clear of the button */
+  .mp .mph-slide-buttons { gap: 0; padding: 4px 0 0; }
+  .mp .mph-slide-buttons button { width: 44px; height: 44px; }       /* 44px targets, dots drawn small */
+  .mp .mph-slide-buttons button::after { width: 7px; height: 7px; background: #b6bdc8; }
+  .mp .mph-slide-buttons button[aria-pressed="true"]::after { width: 18px; border-radius: 4px; background: var(--text); }
+
+  /* ---- white cards on the grey page ---- */
+  .mp .mph-shortcuts { gap: 16px; padding: 8px 0 16px; }
+  .mp .mph-shortcuts > section,
+  .mp .mph-copilot,
+  .mp .mph-search,
+  .mp .mph-featured {
+    margin: 0;
+    padding: 20px 16px;
+    border: 0;
+    border-radius: var(--mp-card-radius);
+    background: var(--bg);
+  }
+  .mp .mph-shortcuts h2, .mp .mph-featured h2 {
+    margin: 0 0 16px;
+    font: 500 1rem/1.3 var(--font);
+    letter-spacing: .02em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  /* round icon tiles, four to a row */
+  .mp .mph-shortcut-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 4px; }
+  .mp .mph-shortcut-grid a {
+    position: relative;
+    gap: 8px;
+    color: var(--text);
+    font-size: .8rem;
+    font-weight: 400;
+    line-height: 1.3;
+  }
+  .mp .mph-shortcut-grid a > span {
+    width: 64px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 5px var(--bg);
+    color: var(--link);
+    font-size: 1.5rem;
+  }
+  .mp .mph-shortcut-grid a:hover { text-decoration: none; }
+  .mp .mph-shortcut-grid a:has(.mph-badge) > span { margin-bottom: 4px; }
+  .mp .mph-badge {
+    position: absolute;
+    top: 54px;
+    left: 50%;
+    display: block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--mp-badge);
+    color: #fff;
+    font: 700 .66rem/1.4 var(--font);
+    font-style: normal;
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+  .mp .mph-badge .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* Loan Copilot card */
+  .mp .mph-copilot { display: block; margin-top: 16px; padding: 0; overflow: hidden; }
+  .mp .mph-copilot-art { min-height: 0; height: 150px; }
+  .mp .mph-copilot-art img { height: 150px; }
+  .mp .mph-copilot > div:last-child { padding: 18px 16px 20px; }
+  .mp .mph-copilot h2 { margin: 0; font: 700 1.35rem/1.3 var(--font-display); }
+  .mp .mph-copilot ul { margin: 12px 0 18px; }
+  .mp .mph-copilot .mp-button { justify-content: center; width: 100%; min-height: 48px; border-radius: 8px; }
+
+  /* search */
+  .mp .mph-search { max-width: none; margin-top: 16px; }
+  .mp .mph-search label { margin-bottom: 10px; font-size: 1rem; font-weight: 600; }
+  .mp .mph-search input { min-height: 48px; border-radius: 8px; font-size: 1rem; }
+
+  /* products: one card, a row per product */
+  .mp .mph-featured { margin-top: 16px; }
+  .mp .mph-featured-grid { grid-template-columns: 1fr; gap: 0; }
+  .mp .mph-featured-grid article {
+    grid-template-columns: 48px 1fr;
+    gap: 14px;
+    align-items: start;
+    padding: 14px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .mp .mph-featured-grid article:first-child { padding-top: 0; border-top: 0; }
+  .mp .mph-product-art { width: 48px; aspect-ratio: 1; border: 1px solid var(--line); background: var(--surface); font-size: 1.25rem; }
+  .mp .mph-featured-grid h3 { margin: 0; font-size: 1rem; }
+  .mp .mph-featured-grid article p { margin: 4px 0 6px; font-size: .875rem; }
+  .mp .mph-featured-grid article a { display: inline-flex; align-items: center; min-height: 44px; font-size: .9rem; }
+
+  /* ---- calculators: light blue band, cards scroll sideways ---- */
+  .mp .mph-calculators { padding: 28px 0 24px; }
+  .mp .mph-calculators > .mp-wrap { width: auto; padding-inline: var(--mp-gutter); }
+  .mp .mph-calculators h2 { font-size: 1.5rem; line-height: 1.3; }
+  .mp .mph-calculators > div > p { margin: 8px 0 16px; font-size: .95rem; }
+  .mp .mph-calculator-grid {
+    display: flex;
+    gap: 12px;
+    margin-inline: calc(-1 * var(--mp-gutter));
+    padding: 2px var(--mp-gutter) 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--mp-gutter);
+    scrollbar-width: none;                 /* not ::-webkit-scrollbar: any such rule changes text rendering on desktop pages */
+  }
+  .mp .mph-calculator-grid article { flex: 0 0 80%; scroll-snap-align: start; border-radius: 12px; }
+  .mp .mph-calculator-grid h3 { min-height: 76px; font-size: 1.1rem; line-height: 1.3; }
+  .mp .mph-calculator-grid a { min-height: 52px; font-size: .95rem; }
+  .mp .mph-calc-progress {
+    display: block;
+    height: 4px;
+    margin-top: 16px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--line-accent);
+  }
+  .mp .mph-calc-progress span { display: block; height: 100%; border-radius: 2px; background: var(--link); transition: margin-left .1s linear; }
+  @media (prefers-reduced-motion: reduce) { .mp .mph-calc-progress span { transition: none; } }
+}

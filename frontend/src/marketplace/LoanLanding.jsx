@@ -1,9 +1,11 @@
+import { useRef } from "react";
 import EmiCalculator from "./EmiCalculator.jsx";
 import { calculatorPath } from "./calculators.js";
 import { businessLoanGuidance } from "./businessLoanGuidance.js";
 import { loanLandingDetails, loanTopicDetails } from "./loanLandingDetails.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
+import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import businessArt from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
 
@@ -48,6 +50,9 @@ export default function LoanLanding({ accountHref, product, topic }) {
   const calculator = specificDetails?.calculator ?? (business ? "business-loan-emi" : details.calculator);
   const title = topic?.label ?? product.name;
   const content = topicContent[slug];
+  const tabs = useRef(null);
+  useSectionTabs(tabs);
+  const sectionLinks = [["bl-options", "Funding options"], ["bl-documents", "Documents checklist"], ["bl-faq", "FAQs"]];
   return <div className="bl">
     <section className="bl-hero">
       <div className="mp-wrap bl-hero-grid">
@@ -67,9 +72,7 @@ export default function LoanLanding({ accountHref, product, topic }) {
             <img src={businessArt} alt="" decoding="async" />
           </div>
           <nav className="bl-hero-links" aria-label="Loan resources">
-            <a href="#bl-options">Funding options</a>
-            <a href="#bl-documents">Documents checklist</a>
-            <a href="#bl-faq">FAQs</a>
+            {sectionLinks.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
           </nav>
         </div>
         <section id="bl-planner" className="bl-planner">
@@ -82,6 +85,11 @@ export default function LoanLanding({ accountHref, product, topic }) {
         </section>
       </div>
     </section>
+    {/* phones only: the same links as a sticky tab bar below the hero (hidden above 760px) */}
+    <nav className="bl-tabs" aria-label="On this page" ref={tabs}>
+      <div data-tabs>{sectionLinks.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</div>
+      <TabArrows />
+    </nav>
 
     <div className="mp-wrap bl-content">
       {content && <section className="bl-about" aria-labelledby="bl-about-heading">

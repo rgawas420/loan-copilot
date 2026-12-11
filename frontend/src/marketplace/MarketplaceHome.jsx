@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import copilotArt from "./loan-copilot-feature.webp";
 import "./marketplaceHome.css";
@@ -18,8 +18,9 @@ const shortcuts = [
     ["Loan Against Property", "▤", "/marketplace/loan-against-property"],
   ] },
   { title: "Credit health and loan planning", items: [
-    ["Credit Score", "◉", "/marketplace/credit-score"],
-    ["Personal Loan EMI", "%", calculatorPath("personal-loan-emi")],
+    // 4th value: a small badge shown on phones only (honest labels, never offers)
+    ["Credit Score", "◉", "/marketplace/credit-score", "Guide"],
+    ["Personal Loan EMI", "%", calculatorPath("personal-loan-emi"), "Free tool"],
     ["Home Loan Eligibility", "✓", calculatorPath("home-loan-eligibility")],
     ["Loan Prepayment", "↘", calculatorPath("home-loan-prepayment")],
   ] },
@@ -46,6 +47,31 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
     `${name} ${description}`.toLowerCase().includes(query)) : [];
   const feature = features[slide];
 
+  // phones: swipe the highlight banner left / right
+  const touchX = useRef(null);
+  const swipeStart = (event) => { touchX.current = event.touches[0].clientX; };
+  function swipeEnd(event) {
+    if (touchX.current === null) return;
+    const dx = event.changedTouches[0].clientX - touchX.current;
+    touchX.current = null;
+    if (Math.abs(dx) < 40) return;
+    setSlide((s) => (s + (dx < 0 ? 1 : -1) + features.length) % features.length);
+  }
+
+  // phones: the share of the calculator cards in view, and where it starts, for the progress bar
+  const [cardsShown, setCardsShown] = useState(1 / calculatorCards.length);
+  const [cardsStart, setCardsStart] = useState(0);
+  function onCardsScroll(event) {
+    const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+    if (!scrollWidth) return;
+    setCardsShown(Math.min(1, clientWidth / scrollWidth));
+    setCardsStart(Math.min(1 - clientWidth / scrollWidth, scrollLeft / scrollWidth));
+  }
+  useEffect(() => {
+    const grid = document.querySelector(".mph-calculator-grid");
+    if (grid) onCardsScroll({ currentTarget: grid });
+  }, []);
+
   return <>
     <div className="mp-wrap">
       <section className="mph-hero">
@@ -56,7 +82,7 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
           <a className="mph-text-link" href="#products">Browse products <span aria-hidden="true">→</span></a>
         </div>
         <div className="mph-promotion">
-          <div className={`mph-slide mph-slide-${feature.color}`} aria-live="polite">
+          <div className={`mph-slide mph-slide-${feature.color}`} aria-live="polite" onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
             <div>
               <h2>{feature.title}</h2>
               <p>{feature.copy}</p>
@@ -75,8 +101,8 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
         {shortcuts.map(({ title, items }) => <section key={title}>
           <h2>{title}</h2>
           <div className="mph-shortcut-grid">
-            {items.map(([label, icon, href]) => <a key={label} href={href}>
-              <span aria-hidden="true">{icon}</span>{label}
+            {items.map(([label, icon, href, badge]) => <a key={label} href={href}>
+              <span aria-hidden="true">{icon}</span>{label}{badge && <em className="mph-badge"><i className="sr-only">, </i>{badge}</em>}
             </a>)}
           </div>
         </section>)}
@@ -116,12 +142,14 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       <div className="mp-wrap">
         <h2 id="mph-calculators-heading">Plan Smart with Calculators</h2>
         <p>Estimate monthly repayments, check how much you could borrow, or explore how your savings might grow.</p>
-        <div className="mph-calculator-grid">
+        <div className="mph-calculator-grid" onScroll={onCardsScroll}>
           {calculatorCards.map(({ title, icon, tools }) => <article key={title}>
             <h3>{title}<span className="mph-calculator-art" aria-hidden="true">{icon}</span></h3>
             {tools.map((slug) => <a key={slug} href={calculatorPath(slug)}>{calculatorNames.get(slug)}<span className="mph-calculator-arrow" aria-hidden="true" /></a>)}
           </article>)}
         </div>
+        {/* phones: the cards scroll sideways; this bar shows how far (hidden above 760px) */}
+        <div className="mph-calc-progress" aria-hidden="true"><span style={{ width: `${cardsShown * 100}%`, marginLeft: `${cardsStart * 100}%` }} /></div>
       </div>
     </section>
 

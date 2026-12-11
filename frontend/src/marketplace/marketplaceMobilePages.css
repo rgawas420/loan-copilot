@@ -1,0 +1,238 @@
+/* Loan product pages (LoanProductPage.jsx, .pl) and loan topic pages (LoanLanding.jsx, .bl) on phones (760px and
+   below), MARKETPLACE_MOBILE_PROMPT.md stage 3: feature row, sticky tab bar (sectionTabs.jsx), breadcrumb, check-mark
+   lists, cards. Same rules as marketplaceMobile.css: every rule starts with .mp, everything except the hiding line
+   sits inside the 760px query. Calculators are stage 4, FAQs and the bottom bar stage 5. */
+
+.mp .mp-tab-arrow, .mp .bl-tabs { display: none; }
+
+@media (max-width: 760px) {
+  .mp .pl, .mp .bl { --mp-tabs-h: 48px; }
+  .mp .pl .mp-wrap, .mp .bl .mp-wrap { width: calc(100% - 2 * var(--mp-gutter)); }
+
+  /* ---- sticky tab bar ---- */
+  .mp .bl-hero-links { display: none; }
+  .mp .pl-jump, .mp .bl-tabs {
+    position: sticky;
+    top: calc(var(--mp-header-h) + 1px);
+    z-index: 20;
+    display: block;
+    height: var(--mp-tabs-h);
+    border: 0;
+    border-bottom: 1px solid var(--line-accent);
+    background: var(--accent-soft);
+    box-shadow: 0 4px 10px rgba(5, 47, 95, .07);
+  }
+  .mp .pl-jump > [data-tabs], .mp .bl-tabs > [data-tabs] {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: auto;
+    height: 100%;
+    margin: 0;
+    padding-inline: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;                 /* not ::-webkit-scrollbar (changes desktop text rendering) */
+  }
+  .mp .pl-jump a, .mp .bl-tabs a {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 100%;
+    padding: 0 12px;
+    color: var(--text);
+    font: 400 .95rem/1 var(--font);
+    white-space: nowrap;
+    text-decoration: none;
+    box-shadow: none;
+  }
+  .mp .pl-jump a:hover, .mp .bl-tabs a:hover { color: var(--link); box-shadow: none; }
+  .mp .pl-jump a[aria-current], .mp .bl-tabs a[aria-current] { color: var(--link); font-weight: 500; box-shadow: inset 0 -3px var(--link); }
+  .mp .mp-tab-arrow {
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    display: grid;
+    width: 36px;
+    place-items: center;
+    padding: 0 0 3px;
+    border: 0;
+    background: var(--accent-soft);
+    color: var(--link);
+    font: 400 1.6rem/1 var(--font);
+    cursor: pointer;
+  }
+  .mp .mp-tab-arrow[data-tab-scroll="-1"] { left: 0; box-shadow: 6px 0 8px -4px rgba(5, 47, 95, .18); }
+  .mp .mp-tab-arrow[data-tab-scroll="1"] { right: 0; box-shadow: -6px 0 8px -4px rgba(5, 47, 95, .18); }
+  .mp [data-at-start="true"] > .mp-tab-arrow[data-tab-scroll="-1"],
+  .mp [data-at-end="true"] > .mp-tab-arrow[data-tab-scroll="1"] { display: none; }
+
+  /* ---- breadcrumb: blue links, current page grey ---- */
+  .mp .pl-breadcrumb, .mp .bl-intro nav[aria-label="Breadcrumb"] { padding: 6px 0; margin: 0 0 4px; color: var(--muted); font-size: .875rem; }
+  .mp .pl-breadcrumb a, .mp .bl-intro nav[aria-label="Breadcrumb"] a { display: inline-block; padding-block: 12px; color: var(--link); text-decoration: none; }
+
+  /* ---- headings ---- */
+  .mp .pl-hero h1, .mp .bl h1 { max-width: none; margin: 0; font-size: 1.75rem; line-height: 1.25; }
+  .mp .pl-section h2, .mp .pl-next h2, .mp .bl-content h2 { font-size: 1.5rem; line-height: 1.3; }
+  .mp .pl-section h3 { font-size: 1.05rem; }
+
+  /* ---- product page hero: intro, feature row, one button ---- */
+  .mp .pl-hero-copy { padding: 20px 0 0; }
+  .mp .pl-hero p { margin: 10px 0 0; font-size: .95rem; }
+  .mp .pl-hero ul {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 0;
+    margin: 20px 0;
+  }
+  .mp .pl-hero li {
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 6px;
+    color: var(--text);
+    font-size: .8rem;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .mp .pl-hero li + li { border-left: 1px solid var(--line); }
+  .mp .pl-hero li span { width: 40px; height: 40px; border: 1px solid var(--line-accent); border-radius: 50%; background: var(--bg); box-shadow: none; font-size: 1.1rem; }
+  .mp .pl-hero .mp-button { display: flex; justify-content: center; width: 100%; border-radius: 8px; }
+  .mp .pl-hero-art { min-height: 180px; margin: 20px 0 0; border-radius: 16px; }
+  .mp .pl-hero-side { padding: 20px 0 24px; }
+
+  .mp .pl-body { padding-top: 4px; }
+  .mp .pl-section { margin-bottom: 36px; }
+
+  /* ---- content lists: blue round check marks; steps: numbered circles ---- */
+  .mp .pl-section > ul, .mp .bl-checklist ul, .mp .bl-about-grid ul {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mp .pl-section > ul > li, .mp .bl-checklist li, .mp .bl-about-grid li {
+    position: relative;
+    margin: 0;
+    padding-left: 32px;
+    color: var(--text-body);
+    line-height: 1.5;
+  }
+  .mp .pl-section > ul > li::before, .mp .bl-checklist li::before, .mp .bl-about-grid li::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  /* the tick, drawn with borders: a data: image here (even inside this query) makes desktop text render differently */
+  .mp .pl-section > ul > li::after, .mp .bl-checklist li::after, .mp .bl-about-grid li::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 7px;
+    width: 5px;
+    height: 9px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .mp .pl-section > ol { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; counter-reset: mp-step; }
+  .mp .pl-section > ol > li { position: relative; padding-left: 36px; color: var(--text-body); line-height: 1.5; counter-increment: mp-step; }
+  .mp .pl-section > ol > li::before {
+    content: counter(mp-step);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line-accent);
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--link);
+    font: 600 .8rem/22px var(--font);
+    text-align: center;
+  }
+
+  /* ---- sample offers: filters as pill rows, offers as cards ---- */
+  .mp .pl-comparison { grid-template-columns: minmax(0, 1fr); gap: 8px; }   /* minmax(0): the pill rows must not widen the page */
+  .mp .pl-comparison > * { min-width: 0; }
+  .mp .pl-filters { padding: 0; border: 0; background: none; }
+  .mp .pl-filter-title { margin-bottom: 0; }
+  .mp .pl-filter-title h3 { font-size: 1rem; }
+  .mp .pl-filter-title button { min-height: 44px; padding: 0 4px; font-size: .9rem; }
+  .mp .pl-filters fieldset {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--mp-gutter));
+    padding: 0 var(--mp-gutter) 12px;
+    border: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mp .pl-filters legend { padding: 0 0 6px; color: var(--muted); font-size: .8rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+  .mp .pl-filters label {
+    position: relative;
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg);
+    font-size: .875rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mp .pl-filters label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--link); font-weight: 500; }
+  .mp .pl-filters label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mp .pl-filters input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+  .mp .pl-offer { gap: 12px; padding: 16px; border-color: var(--line); border-radius: 12px; }
+  .mp .pl-offer h3 { margin: 0; font-size: 1rem; }
+  .mp .pl-offer dl { gap: 12px; }
+  .mp .pl-offer > a { display: inline-flex; align-items: center; justify-self: stretch; justify-content: center; min-height: 44px; border-radius: 8px; font-size: .9rem; }
+  .mp .pl-outline { min-height: 44px; padding: 0 20px; border-radius: 999px; }
+
+  /* ---- tables: the cost table becomes cards; the EMI table stays a table ---- */
+  .mp #pl-rates table:first-of-type thead { display: none; }
+  .mp #pl-rates table:first-of-type, .mp #pl-rates table:first-of-type :is(tbody, tr, th, td) { display: block; border: 0; }
+  .mp #pl-rates table:first-of-type tr { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .mp #pl-rates table:first-of-type :is(th, td) { padding: 0; }
+  .mp #pl-rates table:first-of-type th { margin-bottom: 4px; color: var(--text); }
+  .mp #pl-rates table:first-of-type td { color: var(--text-body); }
+  .mp .pl table { font-size: .875rem; }
+  .mp .pl table :is(th, td) { padding: 8px 10px; }
+
+  /* ---- next step card, guide cards ---- */
+  .mp .pl-guide-layout { gap: 0; margin-bottom: 36px; }
+  .mp .pl-next { padding: 20px 16px; border-radius: 16px; }
+  .mp .pl-next .mp-button { display: flex; justify-content: center; width: 100%; min-height: 48px; border-radius: 8px; font-size: 1rem; }
+  .mp .pl-guides { gap: 10px; }
+  .mp .pl-guides a { display: grid; grid-template-columns: 40px 1fr; gap: 2px 12px; padding: 16px; border: 1px solid var(--line); box-shadow: none; }
+  .mp .pl-guides a span { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 50%; }
+  .mp .pl-guides a h3 { margin: 0; font-size: 1rem; }
+  .mp .pl-guides a p { margin: 0; font-size: .875rem; }
+
+  /* ---- topic pages ---- */
+  .mp .bl-hero { padding: 8px 0 24px; }
+  .mp .bl-intro > p { margin: 10px 0 0; font-size: .95rem; }
+  .mp .bl-benefits { display: block; margin-top: 20px; }
+  .mp .bl-benefits img { display: none; }
+  .mp .bl-benefits ul { gap: 14px; }
+  .mp .bl-benefits li { gap: 12px; font-size: .95rem; }
+  .mp .bl-benefits li > span { flex-basis: 40px; height: 40px; border-color: var(--line-accent); border-radius: 50%; }
+  .mp .bl-benefits li p { font-size: .875rem; }
+  .mp .bl-hero-grid { gap: 24px; }
+  .mp .bl-content { gap: 36px; padding-block: 28px; }
+  .mp .bl-option-grid { gap: 10px; }
+  .mp .bl-option-grid article, .mp .bl-checklist aside, .mp .bl-about-grid article { padding: 16px; border: 1px solid var(--line); border-radius: 12px; box-shadow: none; }
+  .mp .bl-option-grid h3, .mp .bl-checklist aside h3 { margin: 0 0 4px; font-size: 1.05rem; }
+  .mp .bl-option-grid p, .mp .bl-checklist aside p { margin: 0 0 8px; font-size: .9rem; }
+  .mp .bl-content a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+  .mp .bl-about-grid { gap: 10px; }
+}

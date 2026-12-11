@@ -1,0 +1,211 @@
+/* Content pages, FAQ cards, 404, footer, sticky bottom bar and back-to-top on phones (760px and below),
+   MARKETPLACE_MOBILE_PROMPT.md stage 5. Same rules as marketplaceMobile.css: every rule starts with .mp and sits inside
+   the 760px query, except the hiding lines below. No data: images and no ::-webkit-scrollbar rules here: both change
+   desktop text rendering. */
+
+/* phone-only controls (MarketplaceFooter.jsx, LoanProductPage.jsx) */
+.mp .mp-footer-toggle, .mp .mp-to-top, .mp .pl-bottom-handle { display: none; }
+/* the footer link wrapper takes no box of its own, so desktop keeps its flex column exactly as before */
+.mp .mp-footer-links { display: contents; }
+
+@media (max-width: 760px) {
+  /* ---- content lists on credit score, bill payment and guide pages: check marks and numbered steps ---- */
+  .mp .bp-sections ul { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+  .mp .bp-sections ul > li { position: relative; margin: 0; padding-left: 32px; color: var(--text-body); line-height: 1.5; }
+  .mp .bp-sections ul > li::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .mp .bp-sections ul > li::after {        /* the tick, drawn with borders (see the note at the top) */
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 7px;
+    width: 5px;
+    height: 9px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .mp .bp-sections ol { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; counter-reset: mp-step; }
+  .mp .bp-sections ol > li { position: relative; margin: 0; padding-left: 36px; color: var(--text-body); line-height: 1.5; counter-increment: mp-step; }
+  .mp .bp-sections ol > li::before {
+    content: counter(mp-step);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line-accent);
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--link);
+    font: 600 .8rem/22px var(--font);
+    text-align: center;
+  }
+  .mp .bp-sections { gap: 16px; }
+  .mp .bp-sections section { padding: 16px; border-radius: var(--mp-card-radius); }
+  .mp .bp-card { border-radius: var(--mp-card-radius); box-shadow: none; }
+  .mp .bp-notice { border-radius: 12px; }
+  .mp .rs-filters button { min-height: 44px; padding-inline: 16px; }
+  .mp main nav[aria-label="Breadcrumb"] a { display: inline-flex; align-items: center; min-height: 44px; }
+  .mp .rs-bureaus a { min-height: 44px; }
+  .mp .rs-band-0 { --rs-band-text: var(--mp-badge); }  /* the band green is 4.4:1 on white; text needs 4.5:1 */
+
+  /* standalone links (not inside a sentence): 44px tall */
+  .mp .mph-text-link, .mp .lap-emi-body > a, .mp .tle-sidebar > a:not(.mp-button) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .mp .mp-footer-brand { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* ---- FAQ: one white card per question, blue + that turns into − ---- */
+  .mp :is(.mp-faq, .hle-guide-faq, .bp-faq, .bl-faq, .pl-faq) {
+    display: grid;
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .mp :is(.mp-faq, .hle-guide-faq, .bp-faq, .bl-faq, .pl-faq) > h2 { margin: 0 0 4px; }
+  .mp main details:not(.ple-schedule) {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
+  .mp main details:not(.ple-schedule) > summary {
+    min-height: 56px;
+    padding: 14px 16px;
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+  /* + / − drawn with ::before; the desktop chevron (::after, which rotates with a transition) is only hidden, never
+     changed, so crossing 760px cannot start its rotation animation */
+  .mp main details:not(.ple-schedule) > summary::after { display: none; }
+  .mp main details:not(.ple-schedule) > summary::before {
+    content: "+";
+    order: 2;
+    flex: none;
+    margin-left: auto;
+    color: var(--link);
+    font: 400 1.6rem/1 var(--font);
+  }
+  .mp main details[open]:not(.ple-schedule) > summary::before { content: "\2212"; }
+  .mp main details:not(.ple-schedule) > :not(summary) { margin: 0; padding: 0 16px 16px; color: var(--text-body); }
+
+  /* ---- 404 ---- */
+  .mp .mp-detail > a.mp-button[href="/"] { display: flex; justify-content: center; width: 100%; min-height: 48px; margin-top: 8px; border-radius: 8px; }
+
+  /* ---- footer: stacked +/− accordions, a lighter navy band with two columns of links, the disclaimer last ---- */
+  .mp .mp-footer { --footer-band: #1c1d2e; }
+  .mp .mp-footer-columns { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 24px 20px; }
+  .mp .mp-footer-columns > .mp-footer-brand { grid-column: auto; margin-bottom: 12px; }
+  .mp .mp-footer-columns nav { display: block; border-bottom: 1px solid var(--footer-border); }
+  .mp .mp-footer-columns nav:first-of-type { border-top: 1px solid var(--footer-border); }
+  .mp .mp-footer-columns nav > h2 { display: none; }
+  .mp .mp-footer-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    min-height: 52px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font: 750 .8rem/1.2 var(--font);
+    letter-spacing: .055em;
+    text-align: left;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .mp .mp-footer-toggle::after { content: "+"; color: #8fb8ff; font-size: 1.5rem; font-weight: 400; letter-spacing: 0; }
+  .mp .mp-footer-toggle[aria-expanded="true"]::after { content: "\2212"; }
+  .mp .mp-footer-toggle:focus-visible { outline: 2px solid #8fb8ff; outline-offset: 2px; }
+  .mp .mp-footer-links { display: none; }
+  .mp .mp-footer-columns nav[data-open] .mp-footer-links { display: grid; padding-bottom: 10px; }
+  .mp .mp-footer-links a { display: flex; align-items: center; min-height: 44px; font-size: .9rem; }
+  .mp .mp-footer-account { grid-column: auto; margin-top: 20px; }
+  .mp .mp-footer-account-link { min-height: 44px; padding-inline: 16px; border-radius: 8px; }
+  .mp .mp-footer-strip-inner { display: block; padding-block: 8px; }
+  .mp .mp-footer-strip nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .mp .mp-footer-strip nav a { display: flex; align-items: center; min-height: 44px; }
+  .mp .mp-footer-strip .mp-footer-top { display: none; }  /* the round button below replaces it on phones */
+  .mp .mp-footer-tools nav > div { gap: 8px; margin-top: 4px; }
+  .mp .mp-footer-tools nav a { min-height: 44px; padding: 6px 12px; border-radius: 8px; font-size: .8rem; }
+  .mp .mp-footer-bottom { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }  /* room for the round button */
+
+  /* ---- round back-to-top button: dark, bottom right, under the header and the menu drawer ---- */
+  .mp .mp-to-top:not([hidden]) {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 25;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-radius: 50%;
+    background: var(--footer-bg);
+    color: #fff;
+    font: 600 1.15rem/1 var(--font);
+    box-shadow: 0 4px 12px rgba(14, 15, 32, .3);
+    cursor: pointer;
+  }
+  .mp .mp-to-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  /* sit above the open bottom bar on product pages */
+  .mp:has(.pl-bottom:not([data-folded])) .mp-to-top { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .mp:has(.pl-bottom[data-folded]) .mp-to-top { bottom: calc(40px + env(safe-area-inset-bottom)); }
+
+  /* ---- sticky bottom bar (product pages): rounded top, a handle that folds it away for the session ---- */
+  .mp .pl-bottom {
+    margin-top: 24px;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mp .pl-bottom > .mp-wrap { flex-wrap: nowrap; gap: 12px; min-height: 64px; padding-block: 10px; font-size: .9rem; line-height: 1.3; }
+  .mp .pl-bottom > .mp-wrap > span { min-width: 0; }
+  .mp .pl-bottom a { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; border-radius: 8px; }
+  .mp .pl-bottom-handle {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    width: 64px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px 12px 0 0;
+    background: var(--footer-bg);
+    transform: translateX(-50%);
+    cursor: pointer;
+  }
+  .mp .pl-bottom-handle::before { content: ""; position: absolute; inset: -12px -6px -8px; }  /* 44px tall target */
+  .mp .pl-bottom-handle > span {
+    width: 9px;
+    height: 9px;
+    margin-top: -4px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .mp .pl-bottom-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mp .pl-bottom[data-folded] { min-height: 0; background: transparent; box-shadow: none; }
+  .mp .pl-bottom[data-folded] > .mp-wrap { display: none; }
+  .mp .pl-bottom[data-folded] .pl-bottom-handle { top: auto; bottom: env(safe-area-inset-bottom); }
+  .mp .pl-bottom[data-folded] .pl-bottom-handle > span { margin-top: 4px; transform: rotate(-135deg); }
+}

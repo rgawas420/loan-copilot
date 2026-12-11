@@ -1,0 +1,1484 @@
+{
+ "facts": {
+  "home@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4180,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "25.6px",
+    "lineHeight": "32px",
+    "fontWeight": "700",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Sign In"
+   ]
+  },
+  "product-personal-loan@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 7491,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 13,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "product-home-loan@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 7785,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 10,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "topic-msme-loan@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4562,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 3,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home",
+    "\u203a"
+   ]
+  },
+  "calc-emi@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3311,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-eligibility@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 6513,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 12,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-fd@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3510,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "credit-score@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4649,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18px",
+    "lineHeight": "24.3px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "learn@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2943,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "bill-payments@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2343,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "not-found@360": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 1418,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "footer@360": {
+   "height": 940.28125
+  },
+  "home@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4007,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "25.6px",
+    "lineHeight": "32px",
+    "fontWeight": "700",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Sign In"
+   ]
+  },
+  "product-personal-loan@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 7107,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 13,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "product-home-loan@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 7492,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 10,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "topic-msme-loan@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4316,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 3,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home",
+    "\u203a"
+   ]
+  },
+  "calc-emi@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3136,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-eligibility@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 6129,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 12,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-fd@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3382,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "credit-score@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4535,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18px",
+    "lineHeight": "24.3px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "learn@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2828,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "bill-payments@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2232,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "not-found@390": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 1349,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "footer@390": {
+   "height": 871.296875
+  },
+  "home@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3868,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "25.6px",
+    "lineHeight": "32px",
+    "fontWeight": "700",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Sign In"
+   ]
+  },
+  "product-personal-loan@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 6997,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 13,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "product-home-loan@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 7327,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "24px",
+    "lineHeight": "31.2px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(122, 28, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 10,
+   "smallTargetSamples": [
+    "9paisa",
+    "\u203a",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "topic-msme-loan@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4172,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "28px",
+    "lineHeight": "35px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "calc-emi@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3074,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-eligibility@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 5969,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "600",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 12,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home",
+    "INPUT",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "calc-fd@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 3274,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18.4px",
+    "lineHeight": "24.84px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 4,
+   "smallTargetSamples": [
+    "9paisa",
+    "INPUT",
+    "INPUT",
+    "INPUT"
+   ]
+  },
+  "credit-score@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 4479,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "18px",
+    "lineHeight": "24.3px",
+    "fontWeight": "600",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "learn@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2815,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "bill-payments@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 2243,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": null,
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "not-found@412": {
+   "overflowX": 0,
+   "h1Count": 1,
+   "pageHeight": 1360,
+   "headerHeight": 57,
+   "body": {
+    "fontFamily": "Inter, \"Noto Sans Devanagari\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "fontSize": "15px",
+    "lineHeight": "24px",
+    "fontWeight": "400",
+    "color": "rgb(13, 13, 13)",
+    "backgroundColor": "rgb(255, 255, 255)"
+   },
+   "h1": {
+    "fontFamily": "\"Roboto Serif\", \"Noto Sans Devanagari\", Georgia, \"Times New Roman\", serif",
+    "fontSize": "30px",
+    "lineHeight": "40.5px",
+    "fontWeight": "700",
+    "color": "rgb(28, 29, 31)",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+   },
+   "h2": null,
+   "button": {
+    "fontFamily": "Poppins, \"Noto Sans Devanagari\", system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+    "fontSize": "14px",
+    "lineHeight": "21px",
+    "fontWeight": "500",
+    "color": "rgb(255, 255, 255)",
+    "backgroundColor": "rgb(0, 102, 255)",
+    "borderRadius": "8px",
+    "height": "48px"
+   },
+   "smallTargets": 2,
+   "smallTargetSamples": [
+    "9paisa",
+    "Home"
+   ]
+  },
+  "footer@412": {
+   "height": 882.296875
+  }
+ },
+ "consoleErrors": {
+  "home@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-personal-loan@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-home-loan@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "topic-msme-loan@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-emi@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-eligibility@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-fd@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "credit-score@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "learn@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "bill-payments@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "not-found@360": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "home@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-personal-loan@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-home-loan@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "topic-msme-loan@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-emi@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-eligibility@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-fd@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "credit-score@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "learn@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "bill-payments@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "not-found@390": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "home@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-personal-loan@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "product-home-loan@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "topic-msme-loan@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-emi@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-eligibility@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "calc-fd@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "credit-score@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "learn@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "bill-payments@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "not-found@412": [
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+   "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+ }
+}

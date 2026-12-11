@@ -1,0 +1,242 @@
+/* Calculator cards on phones (760px and below), MARKETPLACE_MOBILE_PROMPT.md stage 4. Covers the slider calculators
+   (CalculatorSlider: EMI pages, compact EMI, FD, SIP, eligibility, planning), the number-input EMI calculator on
+   product and topic pages, tractor EMI, GST and prepayment. Same rules as marketplaceMobile.css: every rule starts
+   with .mp and sits inside the 760px query, so desktop is untouched. Calculator maths and markup are unchanged.
+   No data: images and no ::-webkit-scrollbar rules here: both change desktop text rendering. */
+
+@media (max-width: 760px) {
+  /* ---- the card: white, rounded, a light border instead of the desktop shadow ---- */
+  .mp :is(.ple-layout, .fd-layout, .sip-layout, .hle-panel, .lap-emi-panel, .tle-calculator, .hlp-panel) {
+    border: 1px solid var(--line);
+    border-radius: var(--mp-card-radius);
+    background: var(--surface-2);
+    box-shadow: 0 2px 10px rgba(5, 47, 95, .06);
+  }
+  .mp :is(.ple-controls, .fd-controls, .sip-controls, .hle-controls, .tle-inputs) { padding: 16px; background: var(--surface-2); }
+  .mp :is(.ple-controls, .fd-controls, .hle-controls) h2, .mp .tle-inputs h2 { font-size: 1.15rem; margin-bottom: 4px; }
+  .mp .ple-controls h2 { margin-bottom: 12px; }
+
+  /* one light grey box per field */
+  .mp :is(.ple-field, .fd-field-card) { padding: 14px 12px; border: 0; border-radius: 12px; background: var(--surface); }
+  .mp :is(.ple-fields, .fd-fields) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mp :is(.hle-controls, .sip-controls) > .hle-field,
+  .mp .lap-emi-fields > .hle-field { padding: 14px 12px; border-radius: 12px; background: var(--surface); }
+  .mp .hle-controls, .mp .sip-controls { gap: 12px; }
+  .mp .lap-emi-panel { gap: 0; padding: 0; overflow: hidden; }
+  .mp .lap-emi-fields { gap: 12px; padding: 16px; }
+  .mp .pc-category { padding: 12px; border: 0; border-radius: 12px; background: var(--surface); }
+  .mp .pc-category .hle-field { padding: 0; background: none; }
+
+  /* ---- slider field: label left, value right on an underline, thick track, white thumb with a blue ring ---- */
+  .mp .hle-field { display: grid; gap: 6px; }
+  .mp .hle-field-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 32px; }
+  .mp .hle-field-heading label { flex: 1 1 auto; min-width: 0; color: var(--text-body); font-weight: 600; font-size: .92rem; }
+  .mp .hle-field-heading strong {
+    margin-inline-start: auto;
+    padding: 2px 2px 3px;
+    border-bottom: 1.5px solid var(--text);
+    color: var(--text);
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .mp .hle-field .ple-number { justify-self: end; max-width: 180px; color: var(--muted); }
+  .mp .hle-field .ple-number input { min-height: 44px; background: transparent; text-align: right; }
+  .mp .hle-field input[type="range"] {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .mp .hle-field input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--accent) var(--hle-fill), var(--line) var(--hle-fill));
+  }
+  .mp .hle-field input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--accent) var(--hle-fill), var(--line) var(--hle-fill));
+  }
+  .mp .hle-field input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(5, 47, 95, .25);
+  }
+  .mp .hle-field input[type="range"]::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(5, 47, 95, .25);
+  }
+  .mp .hle-field input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .mp .hle-limits { display: flex; justify-content: space-between; margin-top: -4px; color: var(--muted); font-size: .75rem; }
+
+  /* ---- preset and toggle pills: 44px targets ---- */
+  .mp :is(.ple-options, .fd-options, .sip-options, .pl-presets) { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .mp .sip-options { margin-top: 0; }
+  .mp :is(.ple-options, .fd-options, .sip-options, .pl-presets) button,
+  .mp :is(.hle-property, .hle-units) button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 14px;
+    border: 1px solid var(--line-accent);
+    border-radius: 22px;
+    background: var(--surface-2);
+    color: var(--link);
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 600;
+  }
+  .mp :is(.ple-options, .fd-options, .sip-options, .pl-presets) button[aria-pressed="true"],
+  .mp :is(.hle-property, .hle-units) button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .mp .hle-property { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .mp .hle-property legend { float: none; width: 100%; margin: 0 0 6px; }
+  .mp .hle-units { gap: 6px; }
+  .mp .fd-settings { display: grid; gap: 12px; }
+  .mp .fd-settings select { min-height: 44px; }
+  .mp .fd-options legend { width: 100%; margin-bottom: 2px; }
+  .mp .sip-tabs button { min-height: 52px; }
+
+  /* ---- result band: light blue, the big number first, then the breakdown ---- */
+  .mp :is(.ple-summary, .fd-summary, .sip-results, .hle-summary) {
+    gap: 14px;
+    padding: 16px;
+    border: 0;
+    border-top: 1px solid var(--line-accent);
+    background: var(--accent-soft);
+  }
+  .mp .ple-result { padding: 16px; border: 0; box-shadow: none; background: var(--surface-2); text-align: start; }
+  .mp .ple-emi-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+  .mp .ple-editable .ple-emi-heading { padding: 0; background: none; }
+  .mp .ple-emi-heading h2, .mp .hle-result h2, .mp .fd-result h2 { color: var(--text-body); font-size: .95rem; font-weight: 600; }
+  .mp .ple-emi-heading > strong { color: var(--link); font-size: 1.75rem; }
+  .mp .ple-result dl, .mp .ple-editable .ple-result dl { padding: 4px 0 0; margin-top: 12px; border-top: 1px solid var(--line); background: none; }
+  .mp .hle-result { flex-wrap: nowrap; gap: 14px; }
+  .mp .hle-result > div:last-child { min-width: 0; }
+  .mp .hle-result output { color: var(--link); font-size: 1.75rem; }
+  .mp .hle-chart { flex-basis: 84px; }
+  .mp .hle-breakdown { padding: 12px 14px; border-color: var(--line-accent); border-radius: 12px; }
+  .mp .fd-result { grid-template-columns: minmax(0, 1fr) 84px; padding: 16px; }
+  .mp .fd-total { color: var(--link); font-size: 1.75rem; }
+  .mp .fd-scenarios button { min-height: 56px; }
+  .mp .sip-breakdown { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px 12px; }
+  .mp .sip-breakdown > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 0; }
+  .mp .sip-breakdown > div + div { border-top: 1px solid var(--line); }
+  .mp .sip-breakdown > div:last-child { padding-inline: 10px; margin-inline: -10px; border-top: 0; }
+  .mp .sip-breakdown dt { font-size: .88rem; }
+  .mp .sip-breakdown dd { font-size: 1.05rem; text-align: right; }
+  .mp .lap-emi-results { gap: 12px; padding: 16px; border-top: 1px solid var(--line-accent); border-radius: 0; }
+  .mp .lap-emi-results > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .mp .lap-emi-results dd { text-align: right; }
+  .mp .lap-emi-results > div:first-child dd { font-size: 1.6rem; }
+  .mp .tle-results { padding: 16px; border-top: 1px solid var(--line-accent); }
+  .mp .tle-results dl { gap: 14px 12px; margin-top: 12px; }
+
+  /* ---- buttons: full width, blue ---- */
+  .mp :is(.ple-summary, .hle-summary, .tle-sidebar) > a.mp-button,
+  .mp .tle-calculate, .mp .gst-submit, .mp .hlp-panel-body > a.mp-button {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .mp :is(.ple-summary, .hle-summary, .tle-sidebar) > a.mp-button:hover,
+  .mp .tle-calculate:hover, .mp .gst-submit:hover, .mp .hlp-panel-body > a.mp-button:hover { background: var(--accent-hover); }
+  .mp .ple-schedule summary { min-height: 44px; padding: 10px 16px; }
+
+  /* ---- disclaimers: small, grey, italic ---- */
+  .mp :is(.ple-note, .fd-note, .sip-note, .hle-assumptions, .lap-emi-note) { color: var(--muted); font-size: .78rem; font-style: italic; }
+  .mp .lap-emi-note { padding: 0; background: none; }
+  .mp .hle-assumptions strong { font-style: normal; }
+
+  /* ---- number-input calculators (product/topic pages, tractor, prepayment, GST): label left, value right on an
+     underline ---- */
+  .mp .pl-emi { padding: 16px; border-radius: var(--mp-card-radius); background: var(--surface-2); }
+  .mp .mp-calculator { grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: none; }
+  .mp .mp-detail > .mp-calculator {
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--mp-card-radius);
+    background: var(--surface-2);
+    box-shadow: 0 2px 10px rgba(5, 47, 95, .06);
+  }
+  .mp .mp-calculator .mp-fields { gap: 10px; }
+  .mp .mp-calculator .mp-fields > label,
+  .mp .tle-inputs label, .mp .hlp-panel .mp-fields > label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-body);
+    font-size: .9rem;
+    font-weight: 600;
+  }
+  .mp .mp-calculator .mp-fields > label input,
+  .mp .tle-inputs label input, .mp .hlp-panel .mp-fields > label input {
+    min-height: 44px;
+    padding: 4px 2px;
+    margin: 0;
+    border: 0;
+    border-bottom: 1.5px solid var(--text);
+    border-radius: 0;
+    background: transparent;
+    font-weight: 700;
+    text-align: right;
+  }
+  .mp .mp-calculator .mp-fields > label input:invalid,
+  .mp .hlp-panel .mp-fields > label input[aria-invalid="true"] { border-bottom-color: var(--mp-error); }
+  .mp .tle-input-row, .mp .hlp-personal .mp-fields, .mp .hlp .mp-fields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .mp .mp-calculator output { padding: 16px; border: 0; border-radius: 12px; background: var(--accent-soft); text-align: start; }
+  .mp .pl-emi .mp-calculator output { border: 0; background: var(--accent-soft); text-align: start; }
+  .mp .mp-calculator output strong { color: var(--link); font-size: 1.75rem; line-height: 1.2; }
+  .mp .bl-planner-body .mp-calculator output { text-align: start; font-size: .88rem; }
+  .mp .bl-planner-body .mp-calculator strong { font-size: 1.6rem; }
+  .mp .bl-planner-body > p { color: var(--muted); font-style: italic; }
+  .mp .pl-presets { margin: 0 0 2px; }
+  .mp .pl-emi > p { margin: 12px 0 0; }
+  .mp .pl-emi > p > a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--link); font-weight: 600; }
+
+  /* GST: the same field boxes; the radio pair as pills */
+  .mp .gst-form { gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--mp-card-radius); background: var(--surface-2); }
+  .mp .gst-form > label { padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+  .mp .gst-form > label :is(input, select) { min-height: 44px; }
+  .mp .gst-mode { gap: 8px; }
+  .mp .gst-mode label {
+    min-height: 44px;
+    padding: 6px 14px;
+    border: 1px solid var(--line-accent);
+    border-radius: 22px;
+    color: var(--link);
+    font-weight: 600;
+  }
+  .mp .gst-mode label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .mp .gst-results { border-radius: 12px; }
+
+  /* prepayment panel: plain white card (the personal variant keeps its dark frame) */
+  .mp .hlp-panel { padding: 16px; }
+  .mp .hlp-personal .hlp-panel { padding: 4px; }
+  .mp .hlp-result-grid article { border-radius: 12px; }
+}

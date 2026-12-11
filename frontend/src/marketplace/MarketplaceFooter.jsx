@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import logoMark from "../assets/logo-mark.png";
 import { calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
@@ -55,13 +56,26 @@ export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) 
     { title: "Learn & Resources", links: resources },
   ];
   const accountLabel = signedIn ? "Sign Out" : "Sign In";
+  // phones only: each link column is a +/- accordion, and a round back-to-top button appears after one screen
+  const [openColumn, setOpenColumn] = useState(null);
+  const [showTop, setShowTop] = useState(false);
+  useEffect(() => {
+    const update = () => setShowTop(window.scrollY > window.innerHeight);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
 
   return <footer className="mp-footer">
     <div className="mp-wrap mp-footer-columns">
       <a href="/" className="mp-brand mp-footer-brand"><img src={logoMark} alt="" width="30" height="30" />9paisa</a>
-      {columns.map(({ title, links }) => <nav key={title} aria-label={title}>
+      {columns.map(({ title, links }, index) => <nav key={title} aria-label={title} data-open={openColumn === title ? "" : undefined}>
+        <button type="button" className="mp-footer-toggle" aria-expanded={openColumn === title} aria-controls={`mp-footer-links-${index}`}
+          onClick={() => setOpenColumn(openColumn === title ? null : title)}>{title}</button>
         <h2>{title}</h2>
-        {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+        <div className="mp-footer-links" id={`mp-footer-links-${index}`}>
+          {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+        </div>
       </nav>)}
       <section className="mp-footer-account">
         <h2>9Paisa</h2>
@@ -94,5 +108,8 @@ export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) 
        
       </div>
     </div>
+    <button type="button" className="mp-to-top" aria-label="Back to top" hidden={!showTop} onClick={() => window.scrollTo({ top: 0 })}>
+      <span aria-hidden="true">↑</span>
+    </button>
   </footer>;
 }

@@ -16,6 +16,10 @@ import { pageMeta, SITE_NAME, structuredData } from "./seo.js";
 import { loanTopics } from "./loanNavigation.js";
 import './marketplace.css';
 import './marketplaceMobile.css';
+import './marketplaceMobileHome.css';
+import './marketplaceMobilePages.css';
+import './marketplaceMobileCalculators.css';
+import './marketplaceMobileContent.css';
 
 // The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
 const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
@@ -124,13 +128,13 @@ export default function Marketplace({ path, signedIn }) {
         </nav>
       </div>
       <div className="mp-header-wrap mp-nav">
+        {/* phones only (hidden above 760px): ☰ sits left of the logo */}
+        <MarketplaceMobileMenu products={products} productUrl={url} currentPath={path}
+          quickLinks={[{ href: "/#marketplace-help", label: "Help & FAQs" }]}
+          account={{ href: authHref, label: accountLabel, onClick: onAccount }} />
         <a href="/" className="mp-brand mp-wordmark"><img src={logoMark} alt="" width="32" height="32" />9paisa</a>
         <MarketplaceMenu products={products} productUrl={url} currentPath={path} />
         <a className="mp-sign-in" href={authHref} onClick={onAccount}>{accountLabel}</a>
-        <MarketplaceMobileMenu products={products} productUrl={url} currentPath={path}
-          quickLinks={[{ href: "/#marketplace-help", label: "Help & FAQs" }, { href: url("emi-calculator"), label: "EMI tools" },
-            { href: articlePath(), label: "Learn" }]}
-          account={{ href: authHref, label: accountLabel, onClick: onAccount }} />
       </div>
     </header>
     <main>

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import EmiCalculator from "./EmiCalculator.jsx";
 import { annuityFactor } from "./calculators.js";
 import { productPages } from "./productPages.js";
+import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import personalHero from "./personal-loan-hero.webp";
 import "./personalLoan.css";
 
@@ -95,6 +96,16 @@ export default function LoanProductPage({ slug, accountHref }) {
   const page = productPages[slug];
   const { name, hero, calculator, how, rates, eligibility } = page;
   const example = rates.example;
+  const tabs = useRef(null);
+  // phones only: the bottom bar can be folded down to its handle for the rest of the session
+  const [barFolded, setBarFolded] = useState(() => {
+    try { return sessionStorage.getItem("mp-bottom-bar") === "folded"; } catch { return false; }
+  });
+  const foldBar = () => {
+    setBarFolded(!barFolded);
+    try { sessionStorage.setItem("mp-bottom-bar", barFolded ? "open" : "folded"); } catch { /* storage blocked: fold for this page only */ }
+  };
+  useSectionTabs(tabs);
   return <div className="pl">
     <section className="pl-hero">
       <div className="mp-wrap pl-hero-grid">
@@ -110,8 +121,9 @@ export default function LoanProductPage({ slug, accountHref }) {
           : <div className="pl-hero-side"><HeroExample example={hero.example} /></div>}
       </div>
     </section>
-    <nav className="pl-jump" aria-label="On this page">
-      <div className="mp-wrap">{sectionLinks.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</div>
+    <nav className="pl-jump" aria-label="On this page" ref={tabs}>
+      <div className="mp-wrap" data-tabs>{sectionLinks.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</div>
+      <TabArrows />
     </nav>
     <div className="mp-wrap pl-body">
       <nav className="pl-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span> / {name.replace(/\b\w/g, (c) => c.toUpperCase())}</span></nav>
@@ -171,8 +183,10 @@ export default function LoanProductPage({ slug, accountHref }) {
         </a>)}</div>
       </section>
     </div>
-    <div className="pl-bottom">
-      <div className="mp-wrap"><span>{page.bottom[0]}</span><a href="#pl-emi">{page.bottom[1]} <span aria-hidden="true">→</span></a></div>
+    <div className="pl-bottom" data-folded={barFolded ? "" : undefined}>
+      <button type="button" className="pl-bottom-handle" aria-expanded={!barFolded} aria-controls="pl-bottom-content"
+        aria-label={barFolded ? "Show the EMI shortcut" : "Hide the EMI shortcut"} onClick={foldBar}><span aria-hidden="true" /></button>
+      <div className="mp-wrap" id="pl-bottom-content"><span>{page.bottom[0]}</span><a href="#pl-emi">{page.bottom[1]} <span aria-hidden="true">→</span></a></div>
     </div>
   </div>;
 }
