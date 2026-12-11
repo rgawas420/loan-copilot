@@ -1,0 +1,61 @@
+/* DESIGN_SKIN: the Paisabazaar-style look (DESIGN_REFRESH_PROMPT.md; values and contrast in DESIGN_REFRESH_AUDIT.md §2-3).
+   Everything is scoped to [data-skin="pb"], which App.jsx sets on every page except New Chat and Document Chat (and
+   on the sidebar, the password dialog and the sign-in screens). Those two chats never carry the attribute, so they
+   keep the :root values in styles.css untouched. With DESIGN_SKIN=off no element carries it and nothing here applies.
+
+   Dark mode is written the same three ways as styles.css: System (prefers-color-scheme without data-theme="light"),
+   and data-theme="dark". The dark selectors are more specific than the light one, so they win on the same element. */
+
+[data-skin="pb"]{
+  --font:"Poppins","Noto Sans Devanagari",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --font-display:"Roboto Serif","Noto Sans Devanagari",Georgia,"Times New Roman",serif;
+  --bg:#ffffff; --bg-side:#f7f8fa; --surface:#f7f8fa; --surface-2:#ffffff; --hover:#f2f7ff; --line:#e4e4e3;
+  --input-line:#8f9194;
+  --text:#1c1d1f; --text-body:#373a3e; --muted:#6a6d71; --faint:#707377;
+  --accent:#0066ff; --accent-hover:#0052cc; --accent-soft:#f2f7ff; --accent-ink:#ffffff; --link:#005ce6;
+  --brand:#0066ff; --brand-hover:#0052cc;
+  --cta:#7a1cff; --cta-hover:#6610e0;
+  --ok:#0e471e; --ok-soft:#def3e4;
+  --info:#005ce6; --info-soft:#f2f7ff;
+  --shadow:0 2px 10px rgba(52,105,203,.12);
+  --menu-shadow:0 2px 4px rgba(5,47,95,.04),0 12px 16px rgba(52,105,203,.12);
+  --r:8px;
+  --footer-bg:#0e0f20;
+  --series-1:#0066ff; --series-2:#c56a12;
+  font-family:var(--font);
+  color:var(--text);
+}
+
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) [data-skin="pb"]{
+    --bg:#0e0f20; --bg-side:#0a0b18; --surface:#171a2e; --surface-2:#14162a; --hover:#1c2140; --line:#2a2d45;
+    --input-line:#5a5f7a;
+    --text:#eef0f6; --text-body:#d6d9e3; --muted:#a9adbd; --faint:#8a8fa3;
+    --accent:#5c9dff; --accent-hover:#70a9ff; --accent-soft:#14274d; --accent-ink:#04122e; --link:#5c9dff;
+    --brand:#0f62f0; --brand-hover:#0a56d6;
+    --cta:#8f45ff; --cta-hover:#7a2cf0;
+    --ok:#7fd9a0; --ok-soft:#12301f;
+    --info:#5c9dff; --info-soft:#14274d;
+    --shadow:0 2px 10px rgba(0,0,0,.45);
+    --menu-shadow:0 12px 24px rgba(0,0,0,.55);
+    --footer-bg:#07080f;
+    --series-1:#5c9dff; --series-2:#f2a24d;
+  }
+}
+:root[data-theme="dark"] [data-skin="pb"]{
+  --bg:#0e0f20; --bg-side:#0a0b18; --surface:#171a2e; --surface-2:#14162a; --hover:#1c2140; --line:#2a2d45;
+  --input-line:#5a5f7a;
+  --text:#eef0f6; --text-body:#d6d9e3; --muted:#a9adbd; --faint:#8a8fa3;
+  --accent:#5c9dff; --accent-hover:#70a9ff; --accent-soft:#14274d; --accent-ink:#04122e; --link:#5c9dff;
+  --brand:#0f62f0; --brand-hover:#0a56d6;
+  --cta:#8f45ff; --cta-hover:#7a2cf0;
+  --ok:#7fd9a0; --ok-soft:#12301f;
+  --info:#5c9dff; --info-soft:#14274d;
+  --shadow:0 2px 10px rgba(0,0,0,.45);
+  --menu-shadow:0 12px 24px rgba(0,0,0,.55);
+  --footer-bg:#07080f;
+  --series-1:#5c9dff; --series-2:#f2a24d;
+}
+
+/* A wrapper that only carries data-skin (around the sidebar and the password dialog): no box of its own. */
+.skin-slot{display:contents}

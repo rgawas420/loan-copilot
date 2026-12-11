@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import logo from "../assets/logo.png";
 import { isDark } from "../theme.js";
+import { loadSkinFonts, skinAttr } from "../skin.js";
 
 const BankerRegistration = lazy(() => import("./BankerRegistration.jsx"));
 
@@ -64,11 +65,13 @@ export default function AuthScreen({ onAuthed }) {
   const [busy, setBusy] = useState(false);
   const [bankerOn, setBankerOn] = useState(false);       // BANKING_PARTNER=on: screen 1 offers Banking Partner
   const [banker, setBanker] = useState(null);            // the wizard is open: { credential }
+  const [skin, setSkin] = useState(false);               // DESIGN_SKIN=on: the sign-in page has the new look
 
   useEffect(() => {
     api.authConfig().then((c) => {
       setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null);
       setTypesOn(!!c.account_types); setBankerOn(!!c.banking_partner);
+      if (c.design_skin) { loadSkinFonts(); setSkin(true); }
       // a registration this browser started carries on after a reload (the draft is on the server)
       if (c.banking_partner) api.bankerApplication().then(() => setBanker({ credential: null })).catch(() => {});
     }).catch(() => {});
@@ -114,7 +117,7 @@ export default function AuthScreen({ onAuthed }) {
 
   if (banker) {
     return (
-      <main className="auth">
+      <main className="auth" data-skin={skinAttr(skin)}>
         <Suspense fallback={<div className="splash"><span className="logo xl" aria-hidden="true"></span></div>}>
           <BankerRegistration credential={banker.credential}
                               onExit={() => { setBanker(null); setKind("banker"); setMode("register"); }}
@@ -147,7 +150,7 @@ export default function AuthScreen({ onAuthed }) {
   const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? true;
 
   return (
-    <main className="auth">
+    <main className="auth" data-skin={skinAttr(skin)}>
       <div className="auth-card">
         <img className="auth-logo" src={logo} alt="9paisa" width="120" height="120" />
         <h1>{register || pendingGoogle ? "Create your account" : "Welcome back"}</h1>

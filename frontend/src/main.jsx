@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { registerServiceWorker } from "./pwa.js";
 import "./styles.css";
+import "./skin-pb.css";
 
 registerServiceWorker();
 

@@ -8,6 +8,7 @@ import Icon from "./components/Icon.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import { setPreference, t as tr, useLanguage } from "./i18n.js";
+import { loadSkinFonts, skinAttr } from "./skin.js";
 
 const BankerRegistration = lazy(() => import("./components/BankerRegistration.jsx"));
 
@@ -110,6 +111,7 @@ function Workspace({ user, access, onLogout }) {
   const banker = kind === "banker";                   // an approved Banking Partner: the portal is the home page
   const homeOn = typesOn || banker;
   const chatsOn = can("new_chat");
+  const skinOn = !!access?.designSkin;                // DESIGN_SKIN: the new look, except on New Chat / Document Chat
   useLanguage();                                      // every screen re-renders when the language changes
   useEffect(() => {                                   // the account's preference (another device may have set it)
     api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
@@ -328,33 +330,7 @@ function Workspace({ user, access, onLogout }) {
   const title = active?.title || (conv.id ? "Chat" : "New chat");
   const currentSummary = conv.id ? active || { id: conv.id, title, pinned: false } : null;
 
-  return (
-    <div className={`app${sidebarOpen ? " side-open" : ""}`}>
-      {sidebarOpen && (
-        <>
-          <div className="scrim side-scrim" onClick={() => setSidebarOpen(false)} />
-          <Sidebar user={user} page={route.page} conversations={conversations} loading={listLoading} activeId={conv.id}
-                   query={query} onQuery={setQuery} onNew={() => go("#/")} onOpen={(id) => go(`#/c/${id}`)}
-                   onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
-                   archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
-                   voiceOnly={voiceOnly} onVoiceOnly={setVoiceOnly}
-                   onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
-                   onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
-                   onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
-                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
-                   onTools={tools?.length ? () => go("#/tools") : null}
-                   onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
-                   feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
-                   onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
-                   activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
-                   onPassword={() => setPwOpen(true)}
-                   onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
-        </>
-      )}
-      <div className="main-slot" inert={drawer || undefined}>
-      <MonitoringNotice />
-      <Suspense fallback={<PageLoading />}>
-      {route.page === "admin" && user.role === "admin"
+  const page = route.page === "admin" && user.role === "admin"
         ? <AdminConsole me={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                         initialTab={route.tab || "overview"} supportUnread={inboxUnread} feedbackDue={feedbackDue}
                         supportId={route.supportId} />
@@ -390,10 +366,46 @@ function Workspace({ user, access, onLogout }) {
                     onRename={(t) => rename(conv.id, t)} onPin={(p) => pin(conv.id, p)}
                     onArchive={(a) => archive(conv.id, a)} onDelete={() => remove(conv.id)}
                     onVoiceHistory={(id, v) => v && setConversations((list) =>
-                      list.map((x) => (x.id === id ? { ...x, voice: v } : x)))} />}
+                      list.map((x) => (x.id === id ? { ...x, voice: v } : x)))} />;
+  // DESIGN_SKIN: New Chat and Document Chat keep today's look (DESIGN_REFRESH_PROMPT.md), decided from the page that
+  // is actually shown, so a route that falls back to a new chat is never skinned. The sidebar and the password
+  // dialog take the new look on every page (DESIGN_REFRESH_AUDIT.md decision 1).
+  const chatLook = page.type === ChatView || page.type === DocumentChat;
+
+  return (
+    <div className={`app${sidebarOpen ? " side-open" : ""}`}>
+      {sidebarOpen && (
+        <div className="skin-slot" data-skin={skinAttr(skinOn)}>
+          <div className="scrim side-scrim" onClick={() => setSidebarOpen(false)} />
+          <Sidebar user={user} page={route.page} conversations={conversations} loading={listLoading} activeId={conv.id}
+                   query={query} onQuery={setQuery} onNew={() => go("#/")} onOpen={(id) => go(`#/c/${id}`)}
+                   onRename={rename} onDelete={remove} onPin={pin} onArchive={archive}
+                   archivedView={archivedView} onArchivedView={(v) => { setArchivedView(v); setQuery(""); }}
+                   voiceOnly={voiceOnly} onVoiceOnly={setVoiceOnly}
+                   onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
+                   onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
+                   onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
+                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
+                   onTools={tools?.length ? () => go("#/tools") : null}
+                   onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
+                   feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
+                   onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}
+                   activeDocId={route.page === "docs" ? route.id : null} onOpenDoc={(id) => go(`#/docs/${id}`)}
+                   onPassword={() => setPwOpen(true)}
+                   onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
+        </div>
+      )}
+      <div className="main-slot" inert={drawer || undefined} data-skin={skinAttr(skinOn && !chatLook)}>
+      <MonitoringNotice />
+      <Suspense fallback={<PageLoading />}>
+      {page}
       </Suspense>
       </div>
-      {pwOpen && <PasswordDialog onClose={() => setPwOpen(false)} />}
+      {pwOpen && (
+        <div className="skin-slot" data-skin={skinAttr(skinOn)}>
+          <PasswordDialog onClose={() => setPwOpen(false)} />
+        </div>
+      )}
     </div>
   );
 }
@@ -409,7 +421,9 @@ export default function App() {
   }, []);
 
   const loadMe = useCallback(() => api.me().then((r) => {
-    setAccess({ features: r.features || null, typesOn: !!r.account_types, kind: r.kind || "partner" });
+    setAccess({ features: r.features || null, typesOn: !!r.account_types, kind: r.kind || "partner",
+                designSkin: !!r.design_skin });
+    if (r.design_skin) loadSkinFonts();
     setUser(r.user);
   }), []);
   useEffect(() => {
@@ -433,7 +447,7 @@ export default function App() {
   const bankerWaiting = access?.kind === "banker" && user.review_status !== "approved";
   if (bankerWaiting || (adminTrial && user.role === "admin")) {
     return (
-      <main className="auth">
+      <main className="auth" data-skin={skinAttr(access?.designSkin)}>
         <Suspense fallback={splash}>
           <BankerRegistration key={user.id} user={bankerWaiting ? user : null}
                               onLogout={bankerWaiting ? logout : null}

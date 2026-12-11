@@ -237,6 +237,10 @@ class Settings(BaseSettings):
     # records, next actions, verification requests. off = shown as before; admin = admins see the new statuses and
     # screens; on = everyone. The status codes are worked out in every mode (data only); only display changes.
     knowledge_gaps: str = "off"
+    # Design refresh (DESIGN_REFRESH_PROMPT.md, frontend/src/skin-pb.css): the Paisabazaar-style look on every page
+    # except New Chat and Document Chat. off = today's look; admin = admins see it once signed in; on = everyone,
+    # the sign-in page included. Visual only: nothing else changes in any mode.
+    design_skin: str = "off"
     # Sending SMS and email (app/services/notify.py): verification codes and, later, notices. "mock" keeps the
     # message in memory and shows the code on screen in development; it is refused in production.
     notify_sms_provider: str = "mock"                    # mock, or the chosen Indian gateway once DLT is registered

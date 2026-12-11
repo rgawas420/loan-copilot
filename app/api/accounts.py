@@ -132,15 +132,19 @@ def logout(response: Response, um_session: str | None = Cookie(default=None)):
 def me(user=Depends(current_user)):
     """The account, and what it may use (app/core/permissions.py): the menus and dashboards are drawn from
     "features", never from a list of their own."""
+    from app.services import design_skin
     return {"user": user, "allow_registration": get_settings().allow_registration,
             "account_types": permissions.enabled(), "features": permissions.features(user),
-            "kind": permissions.effective_type(user)}       # partner / customer / banker: the menus' label and home
+            "kind": permissions.effective_type(user),       # partner / customer / banker: the menus' label and home
+            "design_skin": design_skin.allowed(user)}       # DESIGN_SKIN: the new look outside New Chat / Doc Chat
 
 
 @router.get("/auth/config")
 def auth_config():
+    from app.services import design_skin
     s = get_settings()
     return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None,
+            "design_skin": design_skin.for_everyone(),      # DESIGN_SKIN=on: the sign-in page has the new look too
             "account_types": permissions.enabled(),         # sign-up asks partner or customer only when on
             # BANKING_PARTNER=on: screen 1 offers Banking Partner too (app/api/banker.py)
             "banking_partner": permissions.enabled() and permissions.banking_mode() == "on" and s.allow_registration}

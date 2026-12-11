@@ -146,3 +146,19 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
 3. Dark mode: not asked separately; building it with the §2 dark values per the recommendation. Say so if that is wrong.
 4. Answer boxes on non-chat pages: **new look**.
 5. Help & Support: **keep the WhatsApp-style conversation pane**; restyle the page around it.
+
+## 7. Stage 1 notes (2026-12-11)
+
+- Switch: `DESIGN_SKIN=off|admin|on` (`app/services/design_skin.py`), sent as `design_skin` in `/api/auth/me` (this
+  account) and `/api/auth/config` (the sign-in page: `on` only, since no account is known there).
+- Where `data-skin="pb"` is set (`App.jsx`, `AuthScreen.jsx`): `.main-slot` unless the page actually shown is
+  `ChatView` or `DocumentChat` (decided from the rendered element, so a route that falls back to a new chat is never
+  skinned); a `.skin-slot` wrapper (`display:contents`) around the sidebar and around the password dialog; the
+  sign-in and Banking Partner registration `<main className="auth">`.
+- Fonts: **changed from the prompt.** Poppins and Roboto Serif are not added to `index.html`; `skin.js` adds the
+  Google Fonts link only when the switch is on, so with it off the app fetches exactly what it did before.
+- With the switch on, only the variables change so far (colours, `--r`, font family). Shapes, sizes and the
+  hard-coded colours in §4 come in Stages 2-4; the Admin console keeps its own `.console` tokens until Stage 4.
+- Checks: with the switch on, all 12 chat shots match the baselines (`compare_chat_look.py`, tolerance 8/255), and
+  with it off as well. The capture script now waits for the thread's smooth scroll to stop: a shot taken mid-scroll
+  put the answer on another sub-pixel offset (max 97/255 difference over the whole answer, no visible change).

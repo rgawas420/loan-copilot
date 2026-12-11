@@ -2,8 +2,9 @@
 unchanged. Stage 0 saves them as the reference; Stage 5 takes them again with the new look switched on and compares.
 
 Run from the project root, after `npm run build` in frontend/:
-    python tests/e2e/capture_chat_look.py [out_dir]
-Default out_dir: tests/e2e/baselines/chat-look. Takes about a minute (most of it the server's start-up).
+    python tests/e2e/capture_chat_look.py [--skin] [out_dir]
+Default out_dir: tests/e2e/baselines/chat-look. --skin runs the server with DESIGN_SKIN=on: the shots must still
+match the baselines (compare_chat_look.py). Takes about a minute (most of it the server's start-up).
 
 Each shot is the whole viewport with the sidebar painted over (magenta), so the sidebar's account e-mail (random per
 run) and the conversation list do not count; the sidebar's own look is decision 1 of the prompt. The New Chat answer is a fixed fake-model reply."""
@@ -39,6 +40,18 @@ def settle(page):
     page.mouse.move(0, 0)                          # no hover colour left over from the last click
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(1500)                    # the answer's fade-in and any late layout
+    # The thread scrolls smoothly to the newest answer; a shot taken mid-scroll lands the text on another sub-pixel
+    # offset (anti-aliasing then differs all over the answer). Wait until every scroll position and the answer's
+    # place hold still.
+    probe = """() => JSON.stringify([[...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight)
+                 .map(e => e.scrollTop), document.querySelector('.msg.assistant:last-of-type')?.getBoundingClientRect()])"""
+    last = None
+    for _ in range(40):
+        now = page.evaluate(probe)
+        if now == last:
+            break
+        last = now
+        page.wait_for_timeout(250)
 
 
 def shoot(page, path: Path):
@@ -48,9 +61,9 @@ def shoot(page, path: Path):
     print(path)
 
 
-def main(out: Path):
+def main(out: Path, skin: bool = False):
     out.mkdir(parents=True, exist_ok=True)
-    env = Env()
+    env = Env(**({"DESIGN_SKIN": "on"} if skin else {}))
     try:
         env.fake.answer = ANSWER
         email = env.account("Baseline Partner")
@@ -82,4 +95,5 @@ def main(out: Path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tests" / "e2e" / "baselines" / "chat-look")
+    args = [a for a in sys.argv[1:] if a != "--skin"]
+    main(Path(args[0]) if args else ROOT / "tests" / "e2e" / "baselines" / "chat-look", skin="--skin" in sys.argv)
