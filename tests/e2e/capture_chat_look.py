@@ -1,0 +1,85 @@
+"""Screenshots of New Chat and Document Chat, the two screens the design refresh (DESIGN_REFRESH_PROMPT.md) must leave
+unchanged. Stage 0 saves them as the reference; Stage 5 takes them again with the new look switched on and compares.
+
+Run from the project root, after `npm run build` in frontend/:
+    python tests/e2e/capture_chat_look.py [out_dir]
+Default out_dir: tests/e2e/baselines/chat-look. Takes about a minute (most of it the server's start-up).
+
+Each shot is the whole viewport with the sidebar painted over (magenta), so the sidebar's account e-mail (random per
+run) and the conversation list do not count; the sidebar's own look is decision 1 of the prompt. The New Chat answer is a fixed fake-model reply."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
+
+from tests.e2e.conftest import Env, sign_in  # noqa: E402
+
+ANSWER = """**MAS Financial Services** and **Axis Bank** fit this Business Loan case on their approved criteria [S1].
+
+### Shortlist
+Lender | Product | Key criteria | Customer meets?
+|-|-|-|-|
+MAS Financial Services [S1] | Business Loan | Minimum CIBIL 650 | **Yes**
+Axis Bank [S1] | Business Loan | Minimum income ₹3 lakh a year | **Yes**
+
+### Next steps
+1. Confirm the property type with each lender.
+2. Share the city to get the RM contacts.
+
+> **Note:** Final approval rests with the lender's underwriting."""
+
+SIZES = {"desktop": (1440, 900), "mobile": (390, 844)}
+THEMES = ("light", "dark")
+
+
+def settle(page):
+    page.mouse.move(0, 0)                          # no hover colour left over from the last click
+    page.evaluate("document.fonts.ready")
+    page.wait_for_timeout(1500)                    # the answer's fade-in and any late layout
+
+
+def shoot(page, path: Path):
+    settle(page)
+    page.screenshot(path=str(path), animations="disabled", caret="hide", mask=[page.locator("nav.sidebar")],
+                    mask_color="#ff00ff")
+    print(path)
+
+
+def main(out: Path):
+    out.mkdir(parents=True, exist_ok=True)
+    env = Env()
+    try:
+        env.fake.answer = ANSWER
+        email = env.account("Baseline Partner")
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            for theme in THEMES:
+                for size, (w, h) in SIZES.items():
+                    ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=theme,
+                                              base_url=env.base)
+                    ctx.set_default_timeout(30_000)
+                    page = ctx.new_page()
+                    sign_in(page, email)
+                    shoot(page, out / f"new-chat-empty-{theme}-{size}.png")
+
+                    box = page.get_by_role("textbox", name="Ask anything")
+                    box.fill("Which Sample Lender A business loan criteria apply?")
+                    box.press("Enter")
+                    answer = page.locator(".msg.assistant").last
+                    expect(answer.get_by_role("heading", name="Shortlist")).to_be_visible(timeout=60_000)
+                    shoot(page, out / f"new-chat-answer-{theme}-{size}.png")
+
+                    page.goto("/#/docs")
+                    page.wait_for_load_state("networkidle")
+                    shoot(page, out / f"doc-chat-empty-{theme}-{size}.png")
+                    ctx.close()
+            browser.close()
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tests" / "e2e" / "baselines" / "chat-look")
