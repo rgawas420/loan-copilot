@@ -194,7 +194,7 @@ def test_foir_in_hindi(env, pages, switched_on):
 def sign_in_hi(page, email):
     """sign_in() waits for the English home heading; the Hindi screens show their own."""
     from tests.e2e.conftest import PASSWORD
-    page.goto("/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
     page.locator("input[type=email]").fill(email)
     page.locator("input[type=password]").fill(PASSWORD)
     page.locator("form button[type=submit]").first.click()

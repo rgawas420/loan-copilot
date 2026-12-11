@@ -59,7 +59,7 @@ def _no_sideways(page, where):
 
 
 def _sign_in(page, email, password=PASSWORD):
-    page.goto("/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(password)
     page.get_by_role("button", name="Continue").click()
@@ -70,7 +70,7 @@ def _register(page, tmp_path, name, narrow=False) -> str:
     check = (lambda where: _no_sideways(page, where)) if narrow else (lambda where: None)
     pdf = tmp_path / "policy-2026.pdf"
     pdf.write_bytes(PDF)
-    page.goto("/", wait_until="domcontentloaded", timeout=60_000)
+    page.goto("/#/", wait_until="domcontentloaded", timeout=60_000)
     page.get_by_role("button", name="Sign up").click()
     page.get_by_text("Banking Partner", exact=True).click()
     check("screen 1")

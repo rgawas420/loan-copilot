@@ -16,12 +16,6 @@ const shortcuts = [
     ["Home Loan Eligibility", "✓", calculatorPath("home-loan-eligibility")],
     ["Loan Prepayment", "↘", calculatorPath("home-loan-prepayment")],
   ] },
-  { title: "Savings and investment tools", items: [
-    ["Fixed Deposit", "₹", calculatorPath("fixed-deposit")],
-    ["SIP", "↗", calculatorPath("sip")],
-    ["Daily SIP", "◷", calculatorPath("daily-sip")],
-    ["GST", "▤", calculatorPath("gst")],
-  ] },
 ];
 
 const features = [

@@ -68,7 +68,7 @@ export default function MarketplaceFooter({ accountHref, signedIn }) {
     <div className="mp-footer-bottom">
       <div className="mp-wrap">
         <small>© {new Date().getFullYear()} 9paisa</small>
-        <small>Loan Copilot &amp; Financial Marketplace</small>
+       
       </div>
     </div>
   </footer>;

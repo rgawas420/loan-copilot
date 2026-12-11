@@ -13,7 +13,7 @@ SANCTION = ("SANCTION LETTER (TEST)\nBorrower: Rahul Test\nLender: Sample Lender
 
 def test_sign_in_page(env, new_page):
     page = new_page()
-    page.goto("/")
+    page.goto("/#/")
     expect(page.get_by_text("Sign-up is closed. Ask an administrator for an account.")).to_be_visible()
     page.get_by_label("Email address").fill(env.account("Wrong Password"))
     page.get_by_label("Password").fill("not-the-password")
