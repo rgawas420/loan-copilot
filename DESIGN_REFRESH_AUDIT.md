@@ -140,4 +140,9 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
 | 4 | Answer boxes (`.md`) on non-chat pages (Tools, Support, admin previews): chat look or new look? | New look on those pages, so each page is consistent. The chats are not affected either way. |
 | 5 | Help & Support's WhatsApp-style chat (green bubbles, wallpaper): keep it or restyle? | Keep the conversation pane as it is (people know it); restyle the page around it (header, list, buttons, empty state) with the skin. |
 
-Stage 1 starts after these answers.
+### Answers (user, 2026-12-11)
+1. Sidebar: **new look everywhere** (with `PasswordDialog`).
+2. Buttons: **blue #0066ff for ordinary filled buttons, violet #7a1cff for the one main action per page**; logo unchanged.
+3. Dark mode: not asked separately; building it with the §2 dark values per the recommendation. Say so if that is wrong.
+4. Answer boxes on non-chat pages: **new look**.
+5. Help & Support: **keep the WhatsApp-style conversation pane**; restyle the page around it.
