@@ -224,3 +224,70 @@
 /* The violet main action inside a small toolbar keeps the toolbar's height */
 [data-skin="pb"] .btn-cta.btn-sm{min-height:36px;padding:6px 16px;font-size:.95em}
 [data-skin="pb"] .btn-cta.btn-block{width:100%}
+
+/* ======================================================================================================================
+   Stage 4: the Admin console (admin-console.css). Its stylesheet arrives later (with the console's code), so every
+   rule here is one step more specific than the one it replaces: `html:root` for the console's own variables (theirs
+   are written as `:root[data-theme="dark"] .console`), and `[data-skin="pb"] .console …` for the rest.
+   ==================================================================================================================== */
+
+/* The console's own variables, re-pointed at the skin's (which already follow light and dark) */
+html:root [data-skin="pb"] .console{
+  --canvas:var(--bg-side); --card:var(--surface-2); --card-line:var(--line); --card-shadow:var(--shadow);
+  --nav-on:var(--accent-soft); --head-bg:var(--surface); --row-hover:var(--accent-soft);
+  --ink-2:var(--text-body); --ink-3:var(--muted)}
+
+/* Side navigation: like the sidebar, the open section is blue with a bar on the left */
+[data-skin="pb"] .console .console-nav button{border-radius:8px}
+[data-skin="pb"] .console .console-nav button:hover{background:var(--hover);color:var(--link)}
+[data-skin="pb"] .console .console-nav button.on{background:var(--accent-soft);color:var(--link);box-shadow:inset 3px 0 0 var(--accent)}
+[data-skin="pb"] .console .nav-label{color:var(--muted)}
+[data-skin="pb"] .console .console-top .crumb-cur{color:var(--muted)}
+
+/* Page heading in the serif, like the other pages' headings */
+[data-skin="pb"] .console .page-head h2{font-family:var(--font-display);font-weight:700;font-size:1.6rem;letter-spacing:0;color:var(--text)}
+[data-skin="pb"] .console .section-pick{font-family:var(--font-display);font-weight:700}
+
+/* Cards: KPI tiles with the round icon badge; panels and stats from the variables above */
+[data-skin="pb"] .console .kpi{border-color:transparent}
+[data-skin="pb"] .console .kpi-icon{width:34px;height:34px;border-radius:50%;background:var(--surface-2);color:var(--accent);
+  box-shadow:0 2px 10px rgba(52,105,203,.18)}
+[data-skin="pb"] .console .kpi-value{color:var(--text)}
+[data-skin="pb"] .console :is(.panel,.stat){border-color:transparent}
+[data-skin="pb"] .console .panel .panel{border-color:var(--line)}
+[data-skin="pb"] .console :is(.sub-panel,.ai-rule,.ai-engine){border-radius:12px}
+
+/* Buttons: the same shapes as everywhere else in the new look */
+[data-skin="pb"] .console .btn{border-radius:4px}
+[data-skin="pb"] .console .btn-cta{border-radius:8px}
+[data-skin="pb"] .console .btn-ghost{border-color:var(--accent);background:var(--surface-2);color:var(--link);box-shadow:none}
+[data-skin="pb"] .console .btn-ghost:hover:not(:disabled){background:var(--accent-soft);color:var(--link)}
+[data-skin="pb"] .console .page-head .btn-ghost{background:var(--surface-2)}
+[data-skin="pb"] .console .primary{border-radius:4px}
+
+/* Fields: unstyled selects and inputs in the console get the new field look (low specificity: the console's own
+   field rules keep their sizes); every field's border colour comes from the Stage 2 rule */
+[data-skin="pb"] .console :where(select,input[type=text],input[type=search],input[type=email],input[type=number],input[type=date],textarea){
+  border:1px solid var(--input-line);border-radius:8px;background:var(--surface-2);color:var(--text);padding:7px 10px}
+[data-skin="pb"] .console :is(.search,.form-grid input,.form-grid select,.table select,.row-detail input){border-radius:8px}
+[data-skin="pb"] .console :is(input,select,textarea):focus-visible{outline:3px solid var(--accent-soft);border-color:var(--accent)}
+
+/* Tables: Paisabazaar's plain headers (no capitals), light blue row lines, blue row hover */
+[data-skin="pb"] .console .table thead th{text-transform:none;letter-spacing:0;font-size:.9em;font-weight:500;color:var(--text);
+  background:var(--surface)}
+[data-skin="pb"] .console .table td{border-top-color:var(--table-line)}
+[data-skin="pb"] .console :is(.table-wrap,.cmp-wrap){border-color:var(--line);border-radius:8px}
+
+/* Badges and chips: Active-type badges green like Paisabazaar's "Highest Approval" tag */
+[data-skin="pb"] .console .badge{border-radius:4px}
+[data-skin="pb"] .console .badge.ok{background:var(--ok-soft);color:var(--ok)}
+[data-skin="pb"] .console .tag{border-radius:4px}
+[data-skin="pb"] .console .ai-chip.published{background:var(--accent);color:#fff}
+
+/* Phones: the section picker sheet */
+[data-skin="pb"] .pick-scrim{background:var(--backdrop)}
+[data-skin="pb"] .pick-sheet button:not(.icon-btn){border-radius:8px}
+[data-skin="pb"] .pick-sheet button.on{box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* Plain links inside console text (e.g. "try it in the Playground") use the skin's link blue */
+[data-skin="pb"] .console :where(a:not([class])){color:var(--link);text-underline-offset:2px}

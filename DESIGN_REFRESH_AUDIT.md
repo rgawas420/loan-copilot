@@ -203,3 +203,21 @@ at most 2/255 (font anti-aliasing on the answer screens). Stage 5 compares with 
 - Checks: light, dark and 390px mobile screenshots of sign-in, Home, Tools (list and EMI), Billing, Help & Support
   (list and new conversation); all 12 chat reference shots still match with the switch on; E2E asserts the violet
   main action and the 4px outline buttons.
+
+## 10. Stage 4 notes (2026-12-11)
+
+- Admin console (`admin-console.css`, lazy-loaded after `skin-pb.css`): the skin's rules are one step more specific
+  than the console's, so they win whatever the load order. The console's own variables (`--canvas`, `--card`,
+  `--card-line`, `--card-shadow`, `--nav-on`, `--head-bg`, `--row-hover`, `--ink-2`, `--ink-3`) are re-pointed at
+  the skin's tokens under `html:root [data-skin="pb"] .console`, so light and dark follow without a second copy.
+- Section navigation like the sidebar (open section blue with a left bar); serif page headings; KPI tiles with the
+  round soft-shadowed icon badge; panels without hairlines (the blue-tinted shadow carries them); buttons 4px, the
+  outline button blue; console fields 8px with the darker field border; tables with plain (not capitalised) headers,
+  light-blue row lines and blue row hover; "Active"-type badges green; the phone section picker uses the skin's
+  backdrop; plain text links in the console use the link blue.
+- Unchanged and already so with the switch off (not regressions): the two phone selects in a user card have
+  different widths.
+- Checks: Overview, Users, Activity, Billing, Support, Knowledge base, New Chat and Document Chat settings,
+  Instructions, Answer quality and Data quality on desktop, Overview and Users on 390px phone, light and dark,
+  switch on and off; all 12 chat reference shots still match with the switch on; unit and E2E design tests pass
+  (13).
