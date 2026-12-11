@@ -300,3 +300,49 @@ html:root [data-skin="pb"] .console{
   [data-skin="pb"] .sup-new .btn{min-height:var(--touch)}                              /* Cancel was 40px on phones */
   [data-skin="pb"] .calc-area .calc-presets button[aria-pressed="true"]{color:var(--accent)}  /* the phone calculator's own blues */
 }
+
+/* ======================================================================================================================
+   Stage 6: New Chat and Document Chat. They now carry data-skin too, so the tokens and the shared controls above apply
+   (blue accent, Poppins, chips, top bar, buttons). These rules add what is specific to the two chats, in the same
+   Paisabazaar style: a serif welcome heading on a light-blue wash, a composer with 12px corners and the soft blue
+   shadow, the violet main action for Send, white starter cards, a light-blue question bubble and answer tables drawn
+   like the other pages' tables. Colours only through tokens, so dark mode follows.
+   ==================================================================================================================== */
+[data-skin="pb"]{--send:var(--cta);--send-ink:#ffffff}
+
+/* Empty state: the welcome screen */
+[data-skin="pb"] .chat-main:has(.hero){background:linear-gradient(180deg,var(--accent-soft) 0,var(--bg) 62%)}
+[data-skin="pb"] .hero h2{font-family:var(--font-display);font-weight:600;letter-spacing:-.01em;color:var(--text)}
+[data-skin="pb"] .hero > p{color:var(--text-body)}
+[data-skin="pb"] .case-start p{color:var(--text-body)}
+[data-skin="pb"] :is(.case-start,.suggestions) .chip{background:var(--surface-2)}
+
+/* Starter and suggestion cards: white, 12px corners, the blue-tinted shadow; the title in the text colour */
+[data-skin="pb"] :is(.starter,.suggestion){background:var(--surface-2);border-color:var(--line);border-radius:12px;box-shadow:var(--shadow)}
+[data-skin="pb"] :is(.starter,.suggestion):hover:not(:disabled){background:var(--surface-2);border-color:var(--accent)}
+[data-skin="pb"] :is(.starter,.suggestion) b{color:var(--text);font-weight:600}
+[data-skin="pb"] :is(.starter,.suggestion) span{color:var(--muted)}
+
+/* Composer: 12px corners, a blue-tinted border and shadow, blue on focus; Send is the violet main action */
+[data-skin="pb"] .composer{border-radius:12px;border-color:var(--line-accent);box-shadow:var(--menu-shadow)}
+[data-skin="pb"] .composer:focus-within{border-color:var(--accent)}
+[data-skin="pb"] .composer textarea::placeholder{color:var(--muted)}
+[data-skin="pb"] .send-btn{border-radius:8px}
+[data-skin="pb"] .send-btn:hover:not(:disabled){background:var(--cta-hover)}
+[data-skin="pb"] .send-btn:disabled{opacity:1;background:var(--line);color:var(--muted)}
+[data-skin="pb"] .att-remove{background:var(--text);color:var(--bg)}
+[data-skin="pb"] .mode-btn{border-color:var(--line-accent);color:var(--link);border-radius:8px;background:var(--surface-2)}
+[data-skin="pb"] .mode-btn:hover:not(:disabled){background:var(--accent-soft);color:var(--link)}
+
+/* The thread: the question in a light-blue bubble; answer headings in the serif; tables like the other pages */
+[data-skin="pb"] .bubble{background:var(--accent-soft);color:var(--text);border-radius:16px 16px 4px 16px;border:1px solid var(--line-accent)}
+[data-skin="pb"] .md :is(h2.md-h,h3.md-h),[data-skin="pb"] .md .md-sec-h{font-family:var(--font-display);font-weight:600;color:var(--text)}
+[data-skin="pb"] .md-table{border-color:var(--line);border-radius:8px;box-shadow:var(--shadow)}
+[data-skin="pb"] .md-table th{background:var(--surface);color:var(--text);font-weight:500;border-bottom:1px solid var(--line)}
+[data-skin="pb"] .md-table td{border-bottom-color:var(--table-line)}
+[data-skin="pb"] .md-table tbody tr:nth-child(even) td{background:transparent}
+[data-skin="pb"] .md-table tbody tr:hover td{background:var(--accent-soft)}
+[data-skin="pb"] :is(.md-wide.md-lead-0 th:nth-child(1),.md-wide.md-lead-1 th:nth-child(2)){background:var(--surface)}
+[data-skin="pb"] .md blockquote{border-radius:0 8px 8px 0}
+[data-skin="pb"] .md p.md-key{border-radius:8px}
+[data-skin="pb"] .md-num{background:linear-gradient(transparent 62%,var(--accent-soft) 62%)}

@@ -1,10 +1,10 @@
-"""Screenshots of New Chat and Document Chat, the two screens the design refresh (DESIGN_REFRESH_PROMPT.md) must leave
-unchanged. Stage 0 saves them as the reference; Stage 5 takes them again with the new look switched on and compares.
+"""Screenshots of New Chat and Document Chat, for tests/e2e/test_e2e_chat_look.py.
 
 Run from the project root, after `npm run build` in frontend/:
     python tests/e2e/capture_chat_look.py [--skin] [out_dir]
-Default out_dir: tests/e2e/baselines/chat-look. --skin runs the server with DESIGN_SKIN=on: the shots must still
-match the baselines (compare_chat_look.py). Takes about a minute (most of it the server's start-up).
+Default out_dir: tests/e2e/baselines/chat-look (the original look, DESIGN_SKIN=off). --skin runs the server with
+DESIGN_SKIN=on: the new look, whose references are tests/e2e/baselines/chat-look-skin (pass that as out_dir to re-take
+them). Takes about a minute (most of it the server's start-up).
 
 Each shot is the whole viewport with the sidebar painted over (magenta), so the sidebar's account e-mail (random per
 run) and the conversation list do not count; the sidebar's own look is decision 1 of the prompt. The New Chat answer is a fixed fake-model reply."""

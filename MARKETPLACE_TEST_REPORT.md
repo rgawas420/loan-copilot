@@ -55,7 +55,9 @@ Screens were also reviewed by eye on desktop and phone for each new page type (c
 | `tests/test_marketplace_seo.py` (new, 9 tests): head tags, escaping, 404, app paths unchanged, no page list, sitemap, robots, canonical, unique pages | 9 passed |
 | E2E suite `tests/e2e` | see below |
 
-E2E: _filled in after the run_.
+E2E (2026-12-11): 103 passed, 2 skipped, 2 failed. Both failures came from rebuilding `frontend/dist` while the
+suite was running (one test was served a half-written build). On a clean build both pass:
+`test_e2e_staff.py` support manager test, and `test_e2e_chat_look.py` + `test_e2e_design_skin.py` (5 passed).
 
 ## Before go-live
 

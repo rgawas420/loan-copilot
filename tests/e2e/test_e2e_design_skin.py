@@ -1,5 +1,5 @@
 """E2E: the design refresh's switch (DESIGN_REFRESH_PROMPT.md Stage 1). With DESIGN_SKIN=on the new colours apply on
-the sign-in page, the sidebar and the other pages, and never on New Chat or Document Chat; with it off (the default)
+the sign-in page, the sidebar and every page, New Chat and Document Chat included (Stage 6); with it off (the default)
 no element carries the skin and the new fonts are not even fetched."""
 import pytest
 from playwright.sync_api import expect
@@ -8,10 +8,8 @@ from tests.e2e.conftest import PASSWORD, Env
 
 TODAY_ACCENT = {"light": "#5b45e0", "dark": "#a294ff"}       # styles.css :root, the chats' look
 SKIN_ACCENT = {"light": "#0066ff", "dark": "#5c9dff"}        # skin-pb.css
-TODAY_BG = {"light": "#ffffff", "dark": "#212121"}
 SKIN_BG = {"light": "#ffffff", "dark": "#0e0f20"}
 CTA_BG = {"light": "rgb(122, 28, 255)", "dark": "rgb(143, 69, 255)"}            # --cta: #7a1cff / #8f45ff
-TODAY_CHIP_LINE = {"light": "rgb(227, 227, 227)", "dark": "rgb(59, 59, 59)"}   # --line in styles.css
 
 
 def var(page, selector, name):
@@ -37,7 +35,7 @@ def skin_env():
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_skin_on_everywhere_but_the_two_chats(skin_env, chromium, theme):
+def test_skin_on_everywhere(skin_env, chromium, theme):
     ctx = chromium.new_context(viewport={"width": 1280, "height": 800}, color_scheme=theme, base_url=skin_env.base)
     ctx.set_default_timeout(15_000)
     page = ctx.new_page()
@@ -48,21 +46,23 @@ def test_skin_on_everywhere_but_the_two_chats(skin_env, chromium, theme):
         sign_in(page, skin_env.account(f"Skin {theme}"))
         expect(page.locator("#skin-pb-fonts")).to_have_count(1)                             # Poppins + Roboto Serif
 
-        # New Chat: today's values on the page, the new look on the sidebar
-        expect(page.locator(".main-slot")).not_to_have_attribute("data-skin", "pb")
-        assert var(page, ".chat-main", "--accent") == TODAY_ACCENT[theme]
-        assert var(page, ".chat-main", "--bg") == TODAY_BG[theme]
+        # New Chat: the new look on the page (Stage 6) and on the sidebar
+        expect(page.locator('.main-slot[data-skin="pb"]')).to_have_count(1)
+        assert var(page, ".chat-main", "--accent") == SKIN_ACCENT[theme]
+        assert var(page, ".chat-main", "--bg") == SKIN_BG[theme]
         assert var(page, "nav.sidebar", "--accent") == SKIN_ACCENT[theme]
         assert "Poppins" in page.locator("nav.sidebar").evaluate("e => getComputedStyle(e).fontFamily")
-        assert "Poppins" not in page.locator(".chat-main").first.evaluate("e => getComputedStyle(e).fontFamily")
-        chip = page.locator(".chat-main .chip").first                                       # Stage 2 controls: not here
-        assert chip.evaluate("e => getComputedStyle(e).borderTopColor") == TODAY_CHIP_LINE[theme]
-        assert chip.evaluate("e => getComputedStyle(e).borderRadius") == "99px"
+        assert "Poppins" in page.locator(".chat-main").first.evaluate("e => getComputedStyle(e).fontFamily")
+        assert "Roboto Serif" in page.get_by_role("heading", name="How can I help you?").evaluate(
+            "e => getComputedStyle(e).fontFamily")
+        assert page.locator(".composer").evaluate("e => getComputedStyle(e).borderRadius") == "12px"
 
-        page.goto("/#/docs")                                                                  # Document Chat: today's
+        page.goto("/#/docs")                                                                  # Document Chat: new too
         expect(page.get_by_role("heading", name="Chat with your documents")).to_be_visible()
-        expect(page.locator(".main-slot")).not_to_have_attribute("data-skin", "pb")
-        assert var(page, ".chat-main", "--accent") == TODAY_ACCENT[theme]
+        expect(page.locator('.main-slot[data-skin="pb"]')).to_have_count(1)
+        assert var(page, ".chat-main", "--accent") == SKIN_ACCENT[theme]
+        card = page.locator(".suggestion").first
+        assert card.evaluate("e => getComputedStyle(e).borderRadius") == "12px"
 
         page.goto("/#/support")                                                               # any other page: new
         expect(page.locator('.main-slot[data-skin="pb"]')).to_have_count(1)
@@ -75,9 +75,9 @@ def test_skin_on_everywhere_but_the_two_chats(skin_env, chromium, theme):
         assert cta.evaluate("e => getComputedStyle(e).borderRadius") == "8px"
         assert cta.evaluate("e => getComputedStyle(e).backgroundColor") == CTA_BG[theme]
 
-        page.goto("/#/")                                                                      # and back: today's
+        page.goto("/#/")                                                                      # and back
         expect(page.get_by_role("heading", name="How can I help you?")).to_be_visible()
-        expect(page.locator(".main-slot")).not_to_have_attribute("data-skin", "pb")
+        expect(page.locator('.main-slot[data-skin="pb"]')).to_have_count(1)
     finally:
         ctx.close()
 

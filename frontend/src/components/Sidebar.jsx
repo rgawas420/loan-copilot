@@ -214,14 +214,14 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
         {chats && <button className="icon-btn" aria-label={tr("New chat")} title={tr("New chat")} onClick={onNew}><Icon name="compose" size={20} /></button>}
       </div>
 
+      {onHome && (                                   // ACCOUNT_TYPES=on: each account type's dashboard, first in the list
+        <button className={`side-link${page === "home" ? " active" : ""}`} onClick={onHome}>
+          <Icon name="gauge" /><span>{tr("Home")}</span>
+        </button>
+      )}
       {chats && (
         <button className="side-new" onClick={onNew}>
           <span className="logo" aria-hidden="true"></span><span>{tr("New chat")}</span><Icon name="compose" />
-        </button>
-      )}
-      {onHome && (                                   // ACCOUNT_TYPES=on: each account type's dashboard
-        <button className={`side-link${page === "home" ? " active" : ""}`} onClick={onHome}>
-          <Icon name="gauge" /><span>{tr("Home")}</span>
         </button>
       )}
       {onDocs && (

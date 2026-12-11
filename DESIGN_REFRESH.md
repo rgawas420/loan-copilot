@@ -1,6 +1,6 @@
 # Design refresh: the Paisabazaar-style look
 
-Every screen except **New Chat** and **Document Chat** can switch to a look modelled on the Paisabazaar website: its
+Every screen, **New Chat** and **Document Chat** included (since Stage 6), can switch to a look modelled on the Paisabazaar website: its
 colours, fonts (Poppins, with Roboto Serif for page titles), corners, shadows and table style. The product stays
 **9PAISA**: same logo, name, icons and text. Only the style was copied, none of Paisabazaar's assets.
 
@@ -14,7 +14,7 @@ Plan and decisions: `DESIGN_REFRESH_PROMPT.md`. Measured values, contrast checks
 | `.env` key | Value | Who sees the new look |
 |---|---|---|
 | `DESIGN_SKIN` | `off` (default) | Nobody. No element carries the skin and the new fonts are not even downloaded. |
-| | `admin` | Admins, once signed in (every page except the two chats). The sign-in page keeps today's look, because the server does not know who is signing in yet. |
+| | `admin` | Admins, once signed in (every page, the two chats included). The sign-in page keeps today's look, because the server does not know who is signing in yet. |
 | | `on` | Everyone, the sign-in and sign-up pages included. |
 
 The browser reads it on each page load (`/api/auth/me` per account, `/api/auth/config` for the sign-in page). A
@@ -25,7 +25,7 @@ change takes effect after a restart and a page reload; no rebuild is needed.
 1. **Deploy** the build as usual. With `DESIGN_SKIN` unset nothing changes for anyone.
 2. **Admins first.** Set `DESIGN_SKIN=admin` in the server's `.env` and restart (`docker compose restart app`). Sign
    in as an admin and go through Home, Tools, Billing, Help & Support and the Admin console, in Light and Dark (user
-   menu > Theme) and on a phone. Open New Chat and Document Chat: they must look as before.
+   menu > Theme) and on a phone. Open New Chat and Document Chat: they carry the new look too (cards, composer, bubbles, tables).
 3. **Everyone.** Set `DESIGN_SKIN=on` and restart. Partners, customers and Banking Partners see it from their next
    page load, the sign-in page included.
 
@@ -73,12 +73,11 @@ is involved, so there is nothing to migrate or undo.
 ## How it works (for developers)
 
 - All styling is in `frontend/src/skin-pb.css`, every rule under `[data-skin="pb"]`. `App.jsx` puts that attribute
-  on the page area, the sidebar and the password dialog, and leaves it off when the page is New Chat or Document
-  Chat. `AuthScreen.jsx` and the Banking Partner registration put it on the sign-in screens.
+  on the page area (New Chat and Document Chat included), the sidebar and the password dialog. `AuthScreen.jsx` and the Banking Partner registration put it on the sign-in screens.
 - `frontend/src/skin.js` loads the two fonts only when the switch is on and gives Razorpay its colour.
 - `app/services/design_skin.py` reads the switch; `app/api/accounts.py` reports it.
-- New CSS for any page other than the two chats: write it in `skin-pb.css` under `[data-skin="pb"]`. Never put skin
-  values on `:root`: the chats read `:root`.
+- New CSS for any page: write it in `skin-pb.css` under `[data-skin="pb"]`. Never put skin values on `:root`, or
+  they leak into the look with the switch off. The chats' rules are the "Stage 6" block at the end of the file.
 - The violet main-action style is the `btn-cta` class. With the switch off it has no rules.
 
 ## Tests
@@ -86,12 +85,12 @@ is involved, so there is nothing to migrate or undo.
 | What | Where |
 |---|---|
 | Switch parsing, who sees it, `/me` and `/config` | `tests/test_design_skin.py` |
-| Skin on: sign-in, sidebar and pages skinned, chat variables unchanged, main action violet; skin off: nothing skinned, no fonts fetched | `tests/e2e/test_e2e_design_skin.py` |
-| New Chat and Document Chat pixel-identical to the reference shots with the switch on (12 shots: light/dark, desktop/phone) | `tests/e2e/test_e2e_chat_look.py` |
+| Skin on: sign-in, sidebar, pages and both chats skinned, main action violet; skin off: nothing skinned, no fonts fetched | `tests/e2e/test_e2e_design_skin.py` |
+| New Chat and Document Chat match their reference shots, switch off (`baselines/chat-look`) and switch on (`baselines/chat-look-skin`); 12 shots each: light/dark, desktop/phone | `tests/e2e/test_e2e_chat_look.py` |
 
-If a later change to New Chat or Document Chat is meant to change how they look, re-take the reference shots with the
-switch **off** (`python tests/e2e/capture_chat_look.py`, which writes into `tests/e2e/baselines/chat-look`) and commit
-them with that change. Never re-take them with the switch on.
+If a later change to New Chat or Document Chat is meant to change how they look, re-take the reference shots and
+commit them with that change: switch off with `python tests/e2e/capture_chat_look.py` (writes
+`tests/e2e/baselines/chat-look`), switch on with `python tests/e2e/capture_chat_look.py tests/e2e/baselines/chat-look-skin --skin`.
 
 ## Final check (Stage 5, 2026-12-11)
 

@@ -112,7 +112,7 @@ function Workspace({ user, access, onLogout }) {
   const banker = kind === "banker";                   // an approved Banking Partner: the portal is the home page
   const homeOn = typesOn || banker;
   const chatsOn = can("new_chat");
-  const skinOn = !!access?.designSkin;                // DESIGN_SKIN: the new look, except on New Chat / Document Chat
+  const skinOn = !!access?.designSkin;                // DESIGN_SKIN: the new look, on every page
   useLanguage();                                      // every screen re-renders when the language changes
   useEffect(() => {                                   // the account's preference (another device may have set it)
     api.language().then((r) => { if (r?.available) setPreference(r.preference); else setPreference("auto"); })
@@ -368,10 +368,9 @@ function Workspace({ user, access, onLogout }) {
                     onArchive={(a) => archive(conv.id, a)} onDelete={() => remove(conv.id)}
                     onVoiceHistory={(id, v) => v && setConversations((list) =>
                       list.map((x) => (x.id === id ? { ...x, voice: v } : x)))} />;
-  // DESIGN_SKIN: New Chat and Document Chat keep today's look (DESIGN_REFRESH_PROMPT.md), decided from the page that
-  // is actually shown, so a route that falls back to a new chat is never skinned. The sidebar and the password
-  // dialog take the new look on every page (DESIGN_REFRESH_AUDIT.md decision 1).
-  const chatLook = page.type === ChatView || page.type === DocumentChat;
+  // DESIGN_SKIN: every page takes the new look when it is on, New Chat and Document Chat included (their own rules
+  // are the "Stage 6" block of skin-pb.css). The sidebar and the password dialog take it too (DESIGN_REFRESH_AUDIT.md
+  // decision 1). With the switch off nothing carries data-skin and every screen keeps its original look.
 
   return (
     <div className={`app${sidebarOpen ? " side-open" : ""}`}>
@@ -396,7 +395,7 @@ function Workspace({ user, access, onLogout }) {
                    onLogout={onLogout} onCollapse={() => setSidebarOpen(false)} />
         </div>
       )}
-      <div className="main-slot" inert={drawer || undefined} data-skin={skinAttr(skinOn && !chatLook)}>
+      <div className="main-slot" inert={drawer || undefined} data-skin={skinAttr(skinOn)}>
       <MonitoringNotice />
       <Suspense fallback={<PageLoading />}>
       {page}
