@@ -97,6 +97,9 @@ from app.services import banker_applications  # noqa: E402
 banker_applications.init_db()         # Banking Partner applications (BANKING_PARTNER)
 from app.services import partner_review  # noqa: E402
 partner_review.init_db()              # Channel Partner applicants' details (PARTNER_APPROVAL)
+from app.services import otp_auth  # noqa: E402
+otp_auth.init_db()                    # sign-up proofs that an email / mobile was checked (OTP_AUTH)
+otp_auth.sweep()
 from app.services import verification  # noqa: E402
 verification.init_db()                # verification codes (hashed) for the banker's mobile and email
 from app.services import banker_portal  # noqa: E402
@@ -247,6 +250,8 @@ app.include_router(banker_router)                     # Banking Partner registra
 app.include_router(banker_admin_router)               # Admin > Banking Partners: the review queue and decisions
 app.include_router(partner_admin_router)              # Admin > Channel Partners: the applicants and decisions
 app.include_router(partner_router)                    # a Channel Partner applicant's status page; an account's mobile
+from app.api.otp import router as otp_router  # noqa: E402
+app.include_router(otp_router)                        # OTP sign-up proofs and OTP sign-in (OTP_AUTH)
 app.include_router(banker_updates_router)             # ... and approved bankers' newer policies (stage 5)
 from app.api.kg_admin import router as kg_admin_router  # noqa: E402
 app.include_router(kg_admin_router)                   # Admin > Knowledge gaps: verification requests (404 unless KNOWLEDGE_GAPS)

@@ -65,6 +65,8 @@ def create_main_schema(url: str):
     banker_applications.init_db()                # Banking Partner applications and their decisions
     from app.services import partner_review
     partner_review.init_db()                     # Channel Partner applicants' details and the review history
+    from app.services import otp_auth
+    otp_auth.init_db()                           # OTP sign-up proofs (OTP_AUTH)
     from app.services import verification
     verification.init_db()                       # verification codes (hashed) and their send limits
     from app.services import banker_portal

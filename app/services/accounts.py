@@ -88,6 +88,11 @@ def init_db():
         # ('pending' after sign-up with PARTNER_APPROVAL=on; NULL = approved, every existing partner: decision D2).
         if "mobile" not in user_cols:           # 10 digits (app/services/contacts.py); one account per mobile
             c.execute("ALTER TABLE users ADD COLUMN mobile TEXT")
+        # OTP_AUTH.md: when the email and the mobile were last proved with a one-time code (Google proves the email)
+        if "email_verified" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN email_verified TEXT")
+        if "mobile_verified" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN mobile_verified TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_mobile ON users(mobile) WHERE mobile IS NOT NULL")
         c.commit()
@@ -156,6 +161,8 @@ def public_user(row) -> dict:
             "mobile": row["mobile"] if "mobile" in keys else None,
             "active": bool(row["active"]), "created": row["created"], "last_login": row["last_login"],
             "google": bool("google_sub" in keys and row["google_sub"]),
+            "email_verified": bool(("email_verified" in keys and row["email_verified"]) or ("google_sub" in keys and row["google_sub"])),
+            "mobile_verified": bool("mobile_verified" in keys and row["mobile_verified"]),
             "has_password": row["password_hash"] != NO_PASSWORD}
 
 
@@ -303,6 +310,35 @@ def authenticate(email: str, password: str) -> dict:
     if not row["active"]:
         raise AccountError("This account is deactivated. Contact the 9paisa team for help.")
     return public_user(row)
+
+
+def find_by_contact(channel: str, target: str):
+    """The account with this email (channel "email") or mobile ("sms"), already cleaned, or None (OTP sign-in)."""
+    col = "email" if channel == "email" else "mobile"
+    with closing(_conn()) as c:
+        row = c.execute(f"SELECT * FROM users WHERE {col}=?", (target,)).fetchone()
+    return row
+
+
+def email_taken(email: str) -> bool:
+    with closing(_conn()) as c:
+        return c.execute("SELECT 1 FROM users WHERE email=?", (email.strip().lower(),)).fetchone() is not None
+
+
+def google_known(sub: str, email: str) -> bool:
+    """A Google sign-in for this identity would reach an existing account (by its Google id or its email)."""
+    with closing(_conn()) as c:
+        return c.execute("SELECT 1 FROM users WHERE google_sub=? OR email=?", (sub, email.strip().lower())).fetchone() is not None
+
+
+def mark_verified(user_id: int, email: bool = False, mobile: bool = False):
+    """The email and / or the mobile was just proved with a one-time code (OTP_AUTH.md)."""
+    sets = [f"{k}_verified=?" for k, on in (("email", email), ("mobile", mobile)) if on]
+    if not sets:
+        return
+    with closing(_conn()) as c:
+        c.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", (*([_now()] * len(sets)), user_id))
+        c.commit()
 
 
 def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None,

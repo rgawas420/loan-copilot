@@ -43,7 +43,7 @@ function Detail({ id, onChanged, onClose }) {
   const a = d.application;
   const rows = [
     ["Name", a.name], ["Mobile", a.mobile && `+91 ${a.mobile}`],
-    ["Email (sign-in)", <>{a.email} <span className="muted small">{a.email_verified ? "· checked by Google" : "· not verified"}</span></>],
+    ["Email (sign-in)", <>{a.email} <span className="muted small">{a.email_verified ? (a.google ? "· checked by Google" : "· verified by code") : "· not verified"}</span></>],
     ["Firm or business", a.firm_name || "—"], ["Referred by", a.referred_by || "—"],
     ["Place", [a.city, a.district, a.state, a.pin].filter(Boolean).join(", ")],
     ["Applied", when(a.applied)], ["Account", a.active ? "Active" : "Deactivated"],

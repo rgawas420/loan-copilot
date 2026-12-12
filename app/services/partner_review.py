@@ -249,7 +249,7 @@ def detail(user_id: int, as_admin: bool) -> dict:
     if r is None:
         raise ReviewError("Channel Partner application not found.", 404, "not_found")
     d = _summary(r, masked=not as_admin)
-    d.update(pin=r["pin"], district=r["district"], referred_by=r["referred_by"], email_verified=bool(r["google_sub"]),
+    d.update(pin=r["pin"], district=r["district"], referred_by=r["referred_by"], email_verified=bool(r["google_sub"] or ("email_verified" in r.keys() and r["email_verified"])),
              note=latest_note(user_id))
     return {"application": d, "history": history(user_id), "duplicates": duplicates(user_id)}
 

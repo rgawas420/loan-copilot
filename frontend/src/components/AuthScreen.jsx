@@ -4,6 +4,7 @@ import logo from "../assets/logo.png";
 import { isDark } from "../theme.js";
 import { loadSkinFonts, skinAttr } from "../skin.js";
 import SignUpDetails, { cleanMobile, EMPTY, MOBILE_RE, PARTNER_FIELDS } from "./SignUpDetails.jsx";
+import OtpField from "./OtpField.jsx";
 
 const BankerRegistration = lazy(() => import("./BankerRegistration.jsx"));
 
@@ -54,6 +55,16 @@ function GoogleButton({ clientId, register, disabled, onCredential, onError }) {
   return <div ref={box} className={`google-btn${disabled ? " busy" : ""}`} aria-busy={disabled || undefined} />;
 }
 
+/** "1 Verify email & mobile number — 2 Enter details" over the OTP sign-up (OTP_AUTH.md). */
+function OtpSteps({ step }) {
+  return (
+    <ol className="otp-steps" aria-label="Sign-up steps">
+      <li className={step === "verify" ? "on" : "done"} aria-current={step === "verify" ? "step" : undefined}>Verify email &amp; mobile number</li>
+      <li className={step === "details" ? "on" : ""} aria-current={step === "details" ? "step" : undefined}>Enter details</li>
+    </ol>
+  );
+}
+
 export default function AuthScreen({ onAuthed }) {
   const [mode, setMode] = useState("login");
   const [allowRegister, setAllowRegister] = useState(true);
@@ -67,11 +78,21 @@ export default function AuthScreen({ onAuthed }) {
   const [bankerOn, setBankerOn] = useState(false);       // BANKING_PARTNER=on: screen 1 offers Banking Partner
   const [banker, setBanker] = useState(null);            // the wizard is open: { credential }
   const [skin, setSkin] = useState(false);               // DESIGN_SKIN=on: the sign-in page has the new look
+  // OTP_AUTH=on (OTP_AUTH.md): sign-up first verifies the email and the mobile with codes, then asks the details;
+  // sign-in can use a code instead of the password.
+  const [otpOn, setOtpOn] = useState(false);
+  const [step, setStep] = useState("verify");            // sign-up with OTP: "verify" | "details"
+  const [emailToken, setEmailToken] = useState(null);
+  const [mobileToken, setMobileToken] = useState(null);
+  const [otpLogin, setOtpLogin] = useState(false);        // sign-in with a code
+  const [loginChannel, setLoginChannel] = useState("sms");
+  const [loginTarget, setLoginTarget] = useState("");
 
   useEffect(() => {
     api.authConfig().then((c) => {
       setAllowRegister(c.allow_registration); setGoogleId(c.google_client_id || null);
       setTypesOn(!!c.account_types); setBankerOn(!!c.banking_partner); setApprovalOn(!!c.partner_approval);
+      setOtpOn(!!c.otp_auth);
       if (c.design_skin) { loadSkinFonts(); setSkin(true); }
       // a registration this browser started carries on after a reload (the draft is on the server)
       if (c.banking_partner) api.bankerApplication().then(() => setBanker({ credential: null })).catch(() => {});
@@ -94,11 +115,13 @@ export default function AuthScreen({ onAuthed }) {
   function details() {
     const d = { mobile: cleanMobile(form.mobile) };
     if (applicant) PARTNER_FIELDS.forEach((k) => { if (form[k].trim()) d[k] = form[k].trim(); });
+    if (otpOn) { if (emailToken) d.email_token = emailToken; if (mobileToken) d.mobile_token = mobileToken; }
     return d;
   }
   /** The details are complete and well formed, else the error to show (and false). */
   function detailsOk() {
     if (!MOBILE_RE.test(cleanMobile(form.mobile))) { setError("Enter your 10-digit mobile number."); return false; }
+    if (otpOn && !mobileToken) { setError("Verify your mobile number with the code we send to it."); return false; }
     if (applicant && !/^[1-9]\d{5}$/.test(form.pin)) { setError("Enter your 6-digit PIN code."); return false; }
     return true;
   }
@@ -113,7 +136,7 @@ export default function AuthScreen({ onAuthed }) {
     if (chosen === "banker") { setBanker({ credential }); setPendingGoogle(null); return; }   // screens 2-6 follow
     // The sign-up screen with everything already filled sends it along; otherwise a new account comes back with
     // a 409 naming what is missing, and the details step asks for it.
-    const filled = withDetails || (register && MOBILE_RE.test(cleanMobile(form.mobile))
+    const filled = withDetails || (register && MOBILE_RE.test(cleanMobile(form.mobile)) && (!otpOn || mobileToken)
                                    && (!applicant || /^[1-9]\d{5}$/.test(form.pin)) ? details() : {});
     setBusy(true);
     try {
@@ -165,6 +188,7 @@ export default function AuthScreen({ onAuthed }) {
     setError("");
     if (needKind()) return;
     if (register && !detailsOk()) return;
+    if (register && otpOn && !emailToken) { setError("Verify your email with the code we send to it."); setStep("verify"); return; }
     if (register && form.password.length < 8) { setError("Use at least 8 characters for the password."); return; }
     setBusy(true);
     try {
@@ -175,7 +199,16 @@ export default function AuthScreen({ onAuthed }) {
     finally { setBusy(false); }
   }
 
-  function switchMode(m) { setMode(m); setError(""); setPendingGoogle(null); }
+  function switchMode(m) { setMode(m); setError(""); setPendingGoogle(null); setStep("verify"); setOtpLogin(false); }
+
+  async function loginWithCode(code) {
+    setError(""); setBusy(true);
+    try { onAuthed((await api.otpLogin(loginChannel, loginChannel === "sms" ? cleanMobile(loginTarget) : loginTarget.trim().toLowerCase(), code)).user); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  const setField = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  const otpSignup = otpOn && register && !bankerPicked;
   // The error below the form describes the fields; focusing on load would open a phone's keyboard over the page.
   const invalid = error ? { "aria-invalid": true, "aria-describedby": "auth-error" } : {};
   const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? true;
@@ -201,7 +234,11 @@ export default function AuthScreen({ onAuthed }) {
         {applicant && <p className="field-hint auth-check">The 9paisa team checks every Channel Partner before partner features open. We will email you when your account is approved.</p>}
         {pendingGoogle ? (                                 // a new Google account: the type, the mobile, an applicant's details
           <form onSubmit={finishGoogle} noValidate>
-            {kind !== "banker" && <SignUpDetails form={form} set={set} setForm={setForm} applicant={applicant} invalid={invalid} idPrefix="gd" />}
+            {kind !== "banker" && (otpOn ? <>
+              <OtpField channel="sms" id="gd-mobile" label="Verify mobile number" value={form.mobile} onChange={setField("mobile")}
+                        verified={!!mobileToken} onVerified={(t) => setMobileToken(t)} disabled={busy} />
+              <SignUpDetails form={form} set={set} setForm={setForm} applicant={applicant} invalid={invalid} idPrefix="gd" part="partner" />
+            </> : <SignUpDetails form={form} set={set} setForm={setForm} applicant={applicant} invalid={invalid} idPrefix="gd" />)}
             <p className="form-error" id="auth-error" role="alert">{error}</p>
             <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy}>
               {busy ? "Please wait…" : "Create account"}
@@ -223,20 +260,56 @@ export default function AuthScreen({ onAuthed }) {
             <p className="form-error" id="auth-error" role="alert">{error}</p>
             <button type="button" className="btn btn-primary btn-cta btn-block" onClick={() => setBanker({ credential: null })}>Continue</button>
           </div>
+        ) : otpSignup && step === "verify" ? (
+          <div className="otp-signup">
+            <OtpSteps step="verify" />
+            <OtpField channel="email" id="su-email" label="Verify email" value={form.email} onChange={setField("email")}
+                      verified={!!emailToken} onVerified={(t) => setEmailToken(t)} disabled={busy}
+                      hint="Use an email you check: we send your account notices there." />
+            <OtpField channel="sms" id="su-mobile" label="Verify mobile number" value={form.mobile} onChange={setField("mobile")}
+                      verified={!!mobileToken} onVerified={(t) => setMobileToken(t)} disabled={busy} />
+            <p className="form-error" id="auth-error" role="alert">{error}</p>
+            <button type="button" className="btn btn-primary btn-cta btn-block" disabled={!emailToken || !mobileToken}
+                    onClick={() => { setError(""); if (!needKind()) setStep("details"); }}>Continue</button>
+          </div>
+        ) : !register && otpLogin ? (
+          <div className="otp-login">
+            <div className="seg" role="group" aria-label="Send the code to">
+              {[["sms", "Mobile"], ["email", "Email"]].map(([c, l]) => (
+                <button key={c} type="button" className={`seg-btn${loginChannel === c ? " on" : ""}`} aria-pressed={loginChannel === c}
+                        onClick={() => { setLoginChannel(c); setLoginTarget(""); setError(""); }}>{l}</button>
+              ))}
+            </div>
+            <OtpField key={loginChannel} channel={loginChannel} id="li-otp" purpose="login"
+                      label={loginChannel === "sms" ? "Mobile number" : "Email address"}
+                      value={loginTarget} onChange={setLoginTarget} onCode={loginWithCode} disabled={busy} />
+            <p className="form-error" id="auth-error" role="alert">{error}</p>
+            <p className="auth-switch"><button type="button" className="link" onClick={() => { setOtpLogin(false); setError(""); }}>Log in with your password instead</button></p>
+          </div>
         ) : (
         <form onSubmit={submit} noValidate>
+          {otpSignup && <>
+            <OtpSteps step="details" />
+            <p className="otp-summary">
+              <span>{form.email.trim().toLowerCase()} <span className="tag ok">Verified</span></span>
+              <span>+91 {cleanMobile(form.mobile)} <span className="tag ok">Verified</span></span>
+              <button type="button" className="link small" onClick={() => setStep("verify")}>Change</button>
+            </p>
+          </>}
           {register && (
             <label className="field">
               <span>Name</span>
               <input type="text" autoComplete="name" required maxLength={80} value={form.name} onChange={set("name")} {...invalid} />
             </label>
           )}
-          {register && <SignUpDetails form={form} set={set} setForm={setForm} applicant={applicant} invalid={invalid} part="mobile" />}
+          {register && !otpSignup && <SignUpDetails form={form} set={set} setForm={setForm} applicant={applicant} invalid={invalid} part="mobile" />}
+          {!otpSignup && (
           <label className="field">
             <span>Email address</span>
             <input type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required maxLength={200}
                    value={form.email} onChange={set("email")} autoFocus={finePointer} {...invalid} />
           </label>
+          )}
           <label className="field">
             <span>Password</span>
             <input type="password" autoComplete={register ? "new-password" : "current-password"} required
@@ -248,6 +321,9 @@ export default function AuthScreen({ onAuthed }) {
           <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy}>
             {busy ? "Please wait…" : register ? "Create account" : "Continue"}
           </button>
+          {otpOn && !register && (
+            <p className="auth-switch"><button type="button" className="link" onClick={() => { setOtpLogin(true); setError(""); }}>Log in with a one-time code instead</button></p>
+          )}
         </form>
         )}
         {allowRegister ? (

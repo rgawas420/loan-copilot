@@ -157,6 +157,10 @@ export const api = {
     request("/api/auth/google", { body: { credential, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
   register: (email, name, password, accountType, details = {}) =>
     request("/api/auth/register", { body: { email, name, password, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
+  // OTP_AUTH=on (OTP_AUTH.md): channel "email" | "sms"; purpose "signup" | "login"
+  otpSend: (channel, target, purpose) => request("/api/auth/otp/send", { body: { channel, target, purpose } }),
+  otpVerify: (channel, target, code) => request("/api/auth/otp/verify", { body: { channel, target, code } }),
+  otpLogin: (channel, target, code) => request("/api/auth/otp/login", { body: { channel, target, code } }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   changePassword: (current, next) => request("/api/auth/password", { body: { current, new: next } }),
 

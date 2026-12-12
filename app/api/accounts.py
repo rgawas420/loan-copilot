@@ -24,6 +24,9 @@ class SignUpDetails(BaseModel):
     state: Optional[str] = Field(default=None, max_length=60)
     firm_name: Optional[str] = Field(default=None, max_length=120)
     referred_by: Optional[str] = Field(default=None, max_length=120)
+    # OTP_AUTH=on (OTP_AUTH.md): the proofs from /api/auth/otp/verify that the email and the mobile were checked
+    email_token: Optional[str] = Field(default=None, max_length=100)
+    mobile_token: Optional[str] = Field(default=None, max_length=100)
 
 
 class RegisterIn(SignUpDetails):
@@ -103,6 +106,30 @@ def _partner_details(body: SignUpDetails, required: bool) -> Optional[dict]:
         raise HTTPException(422, {"code": e.code, "message": str(e)})
 
 
+def _check_otp(body: SignUpDetails, email: Optional[str], need_email: bool = True):
+    """OTP_AUTH=on: a new account needs proofs that its mobile (and, unless Google proved it, its email) were
+    checked with a code. 422 naming what to verify; an older app that sends none is told to update."""
+    from app.services import otp_auth
+    if not otp_auth.enabled():
+        return
+    try:
+        otp_auth.check_proofs(body.mobile or "", body.mobile_token, email, body.email_token, need_email=need_email)
+    except otp_auth.OtpError as e:
+        msg = str(e) + (UPDATE_APP if not (body.mobile_token or body.email_token) else "")
+        raise HTTPException(422, {"code": e.code, "message": msg})
+
+
+def _otp_done(user: dict, body: SignUpDetails, email_too: bool = True) -> dict:
+    """The account was made: its proofs are spent, and what they proved is marked verified (Google's email is
+    verified by Google: public_user counts it)."""
+    from app.services import otp_auth
+    if otp_auth.enabled():
+        otp_auth.use_proofs(body.email_token, body.mobile_token)
+        accounts.mark_verified(user["id"], email=email_too and bool(body.email_token), mobile=bool(body.mobile_token))
+        return accounts.get_user(user["id"])
+    return user
+
+
 def _keep_details(user: dict, details: Optional[dict]):
     """A Channel Partner applicant's sign-up: their details are kept, the review history starts and the admins are
     alerted. Nothing for anyone else (the first account and listed admin emails are never pending)."""
@@ -125,11 +152,13 @@ def register(body: RegisterIn, response: Response):
     if not (body.mobile or "").strip():               # both forms ask for it; an older app does not send it
         raise HTTPException(422, {"code": "mobile_needed", "message": "Enter your mobile number." + UPDATE_APP})
     details = _partner_details(body, required=True)
+    _check_otp(body, body.email)
     try:
         user = accounts.register(body.email, body.name, body.password, body.account_type, mobile=body.mobile,
                                  self_signup=True)
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
+    user = _otp_done(user, body)
     _keep_details(user, details)
     _set_session(response, user["id"])
     accounts.log(user["id"], "register", f"role={user['role']}, type={user['account_type']}")
@@ -157,6 +186,8 @@ def google_login(body: GoogleIn, response: Response):
     details = _partner_details(body, required=False)  # checked now; required only if this makes an account
     try:
         g = google_auth.verify(body.credential)
+        if body.mobile and not accounts.google_known(g.sub, g.email):
+            _check_otp(body, g.email, need_email=False)   # a new account's mobile (Google proves the email)
         user, created = accounts.google_login(g.sub, g.email, g.name, get_settings().allow_registration,
                                               body.account_type, ask_type=permissions.enabled(),
                                               mobile=body.mobile, ask_mobile=True, partner_details=details is not None)
@@ -167,6 +198,7 @@ def google_login(body: GoogleIn, response: Response):
     except accounts.AccountError as e:
         raise HTTPException(403, str(e))
     if created:
+        user = _otp_done(user, body, email_too=False)
         _keep_details(user, details)
     _set_session(response, user["id"])
     accounts.log(user["id"], "register" if created else "login", "google" + (f", role={user['role']}, type={user['account_type']}" if created else ""))
@@ -211,13 +243,14 @@ def me(user=Depends(current_user)):
 
 @router.get("/auth/config")
 def auth_config():
-    from app.services import design_skin
+    from app.services import design_skin, otp_auth
     s = get_settings()
     return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None,
             "design_skin": design_skin.for_everyone(),      # DESIGN_SKIN=on: the sign-in page has the new look too
             "account_types": permissions.enabled(),         # sign-up asks partner or customer only when on
             # PARTNER_APPROVAL=on: the Channel Partner form asks the PIN, firm and "referred by", and says it is checked
             "partner_approval": permissions.partner_approval_on(),
+            "otp_auth": otp_auth.enabled(),                 # OTP_AUTH=on: sign-up verifies email + mobile; OTP sign-in
             # BANKING_PARTNER=on: screen 1 offers Banking Partner too (app/api/banker.py)
             "banking_partner": permissions.enabled() and permissions.banking_mode() == "on" and s.allow_registration}
 

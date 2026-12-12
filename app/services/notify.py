@@ -12,8 +12,10 @@ changes whenever its text does (the DLT template must then be approved again).
 Providers (NOTIFY_SMS_PROVIDER, NOTIFY_EMAIL_PROVIDER):
     mock   keeps each message in memory (outbox(), for development and tests). Refused in production.
     smtp   email through any SMTP service (Amazon SES, ZeptoMail, the domain's mail host): SMTP_* settings.
-The SMS gateway is added here once it is chosen and DLT registration is done (SMS_* settings are ready for it);
-until then production cannot send SMS, and BANKING_PARTNER stays at admin (decision 3).
+    msg91  SMS through MSG91's Flow API (OTP_AUTH.md). Needs DLT registration done on MSG91: the OTP template's text
+           (TEMPLATES["verify_code"]["sms"], with the code as MSG91 variable SMS_OTP_VAR) approved, its flow id in
+           SMS_OTP_TEMPLATE_ID and the auth key in SMS_API_KEY. Only the verification-code SMS is registered; other
+           SMS templates are refused (their emails still go).
 
 Nothing here logs a message body, a code or a full address: logs show the template, the channel and a masked target.
 """
@@ -148,7 +150,8 @@ def ready() -> dict:
     prod = s.app_env == "production"
     email_ok = (p["email"] == "mock" and not prod) or (
         p["email"] == "smtp" and bool(s.smtp_host and s.smtp_from))
-    sms_ok = p["sms"] == "mock" and not prod                  # no SMS gateway yet (decision 1)
+    sms_ok = (p["sms"] == "mock" and not prod) or (
+        p["sms"] == "msg91" and bool(s.sms_api_key and s.sms_otp_template_id))
     return {"sms": sms_ok, "email": email_ok, "test_mode": "mock" in p.values() and not prod}
 
 
@@ -183,9 +186,38 @@ def send_sms(mobile: str, template: str, values: dict) -> dict:
         _keep("sms", mobile, template, text)
         log.info("notify: sms %s to %s (mock)", template, _mask(mobile))
         return {"provider": "mock"}
-    # The chosen gateway goes here (DLT header SMS_SENDER_ID, entity SMS_DLT_ENTITY_ID, template SMS_OTP_TEMPLATE_ID,
-    # key SMS_API_KEY), with its own test before it is switched on.
+    if provider == "msg91":
+        return _msg91(mobile, template, values)
     raise NotifyError("SMS sending is not set up yet.")
+
+
+MSG91_FLOW_URL = "https://control.msg91.com/api/v5/flow"
+
+
+def _msg91(mobile: str, template: str, values: dict) -> dict:
+    """One SMS through MSG91's Flow API. The text itself is the DLT-approved template held by MSG91: only the values
+    travel (the code and its minutes). Raises NotifyError; never logs the code or the full number."""
+    import httpx
+    s = get_settings()
+    flow = s.sms_otp_template_id if template == "verify_code" else ""
+    if not (s.sms_api_key and flow):
+        raise NotifyError("SMS sending is not set up yet.")
+    digits = "".join(ch for ch in str(mobile) if ch.isdigit())[-10:]
+    body = {"template_id": flow, "short_url": "0",
+            "recipients": [{"mobiles": "91" + digits, (s.sms_otp_var or "otp"): str(values.get("code", "")),
+                            "minutes": str(values.get("minutes", ""))}]}
+    try:
+        r = httpx.post(MSG91_FLOW_URL, json=body, timeout=15,
+                       headers={"authkey": s.sms_api_key, "accept": "application/json", "content-type": "application/json"})
+        ok = r.status_code < 300 and (r.json() or {}).get("type") == "success"
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("notify: sms %s to %s failed: %s", template, _mask(digits), type(e).__name__)
+        raise NotifyError("The SMS could not be sent. Try again in a minute.")
+    if not ok:
+        log.warning("notify: sms %s to %s refused by msg91 (HTTP %s)", template, _mask(digits), r.status_code)
+        raise NotifyError("The SMS could not be sent. Try again in a minute.")
+    log.info("notify: sms %s to %s (msg91)", template, _mask(digits))
+    return {"provider": "msg91"}
 
 
 # ------------------------------------------------------------------ email

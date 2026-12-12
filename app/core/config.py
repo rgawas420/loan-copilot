@@ -249,11 +249,16 @@ class Settings(BaseSettings):
     design_skin: str = "off"
     # Sending SMS and email (app/services/notify.py): verification codes and, later, notices. "mock" keeps the
     # message in memory and shows the code on screen in development; it is refused in production.
-    notify_sms_provider: str = "mock"                    # mock, or the chosen Indian gateway once DLT is registered
+    notify_sms_provider: str = "mock"                    # mock / msg91 (MSG91 Flow API; needs DLT registration done)
     sms_sender_id: str = ""                              # DLT header (6 letters), from the operator's DLT portal
     sms_dlt_entity_id: str = ""                          # DLT principal entity id
     sms_otp_template_id: str = ""                        # DLT template id of the verification-code SMS (text in notify.py)
-    sms_api_key: str = ""                                # the gateway's key (secret)
+    sms_api_key: str = ""                                # the gateway's key (secret): MSG91's auth key
+    sms_otp_var: str = "otp"                             # MSG91: the variable name of the code in the OTP flow template
+    # OTP sign-up and sign-in (OTP_AUTH.md): "on" = sign-up verifies the email and the mobile with a one-time code
+    # before the details, and sign-in can use a code sent to the email or mobile (password and Google stay). Switch on
+    # only once SMS (MSG91) and email (SMTP) are seen to send in production.
+    otp_auth: str = "off"
     notify_email_provider: str = "mock"                  # mock / smtp (Amazon SES, ZeptoMail and most mail hosts offer SMTP)
     smtp_host: str = ""
     smtp_port: int = 587
