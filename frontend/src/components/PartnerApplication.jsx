@@ -39,8 +39,8 @@ function Details({ app, apply, busy, onSave, error, setError }) {
   const invalid = error ? { "aria-invalid": true, "aria-describedby": "cp-error" } : {};
   return (
     <form onSubmit={submit} noValidate className="cp-form">
-      {needMobile && <SignUpDetails form={form} set={set} setForm={setForm} applicant invalid={invalid} idPrefix="cp" part="mobile" />}
-      <SignUpDetails form={form} set={set} setForm={setForm} applicant invalid={invalid} idPrefix="cp" part="partner" />
+      {needMobile && <SignUpDetails form={form} set={set} setForm={setForm} applicant invalid={invalid} idPrefix="cp" part="mobile" tr={t} />}
+      <SignUpDetails form={form} set={set} setForm={setForm} applicant invalid={invalid} idPrefix="cp" part="partner" tr={t} />
       <p className="form-error" id="cp-error" role="alert">{error}</p>
       <button type="submit" className="btn btn-primary btn-cta" disabled={busy}>
         {busy ? t("Please wait…") : apply ? t("Apply to be a Channel Partner") : t("Save details")}
@@ -97,13 +97,18 @@ export default function PartnerApplication({ user, mode = "status", sidebarOpen,
             <>
               <section className="panel cp-status" aria-labelledby="cp-status-h">
                 <h3 id="cp-status-h">{t("Status")}: <span className={`tag ${TONE[app.status] || ""}`}>{t(app.status_label)}</span></h3>
-                <p className="small muted">{t("Applied")} {when(app.applied)}</p>
+                <p className="small muted">{t("Applied on {date}", { date: when(app.applied) })}</p>
                 <p>{t(NEXT[app.status] || "")}</p>
                 {app.note && (
                   <p className="ba-note warn"><b>{app.status === "rejected" ? t("Reason") : t("What to change")}:</b> {app.note}</p>
                 )}
+                {app.status === "rejected" && app.expires_on && (
+                  <p className="small muted">{app.back_to_general_user
+                    ? t("If you do not apply again, this account goes back to a General User account on {date}.", { date: when(app.expires_on) })
+                    : t("If you do not apply again, this account and its details are deleted on {date}.", { date: when(app.expires_on) })}</p>
+                )}
                 {app.status === "rejected" && app.reapply_on && !app.can_reapply && (
-                  <p className="small">{t("You can apply again from")} {when(app.reapply_on)}.</p>
+                  <p className="small">{t("You can apply again from {date}.", { date: when(app.reapply_on) })}</p>
                 )}
                 <div className="row-gap">
                   {app.can_resubmit && (

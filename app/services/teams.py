@@ -127,8 +127,10 @@ def add_member(actor_id: int, email: str, role: str = "member") -> dict:
         if u is None or not u["active"]:
             raise TeamError("No active account with that email. Ask them to sign up first.", 404)
         from app.core import permissions
+        if permissions.effective_type(dict(u)) == permissions.PARTNER_PENDING:   # decision D6: never past the review
+            raise TeamError("That Channel Partner account is waiting for 9paisa approval. Add them once it is approved.")
         if not permissions.allowed(dict(u), "team"):      # a borrower's account is never a partner team's seat
-            raise TeamError("That account is a customer (User) account. Only partner accounts can join a team.")
+            raise TeamError("That account is a General User account. Only Channel Partner accounts can join a team.")
         if u["id"] == actor_id:
             raise TeamError("You are already in this team.")
         theirs = membership(c, u["id"])

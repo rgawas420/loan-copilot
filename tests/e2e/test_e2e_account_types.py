@@ -223,8 +223,10 @@ def test_an_applicant_home_is_the_status_of_their_application(at_env, at_page, w
     expect(status).to_contain_text("We will email you when your account is approved")
     expect(page.get_by_text("Shree Finserv")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
-    page.goto("/#/rm-contacts")                                       # a partner page: back to the application
-    expect(status.locator(".tag")).to_have_text("Under review")
+    for partner_page in ("/#/billing", "/#/docs"):                     # partner pages: back to the application
+        page.goto(partner_page)
+        expect(status.locator(".tag")).to_have_text("Under review")
+        expect(page.get_by_role("heading", name="Usage & billing")).to_have_count(0)
     expect(page.get_by_text("Your Channel Partner account is active.")).to_have_count(0)
 
 

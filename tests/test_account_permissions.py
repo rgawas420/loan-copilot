@@ -167,5 +167,5 @@ def test_retrieval_drops_partner_documents_for_a_customer_only(types_on, monkeyp
 def test_a_customer_cannot_be_added_to_a_partner_team(types_on):
     _, owner = _client("partner")
     _, customer = _client("customer")
-    with pytest.raises(teams.TeamError, match="customer"):
+    with pytest.raises(teams.TeamError, match="General User account"):
         teams.add_member(owner["id"], customer["email"])

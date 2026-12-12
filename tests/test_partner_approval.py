@@ -238,7 +238,7 @@ def test_a_team_cannot_seat_an_applicant(approval_on):
     _ordinary()
     owner = accounts.register(_email("own"), "Owner", "correct-horse", "partner")
     applicant = accounts.register(_email(), "Waiting", "correct-horse", "partner", self_signup=True)
-    with pytest.raises(teams.TeamError):
+    with pytest.raises(teams.TeamError, match="waiting for 9paisa approval"):
         teams.add_member(owner["id"], applicant["email"])
 
 

@@ -233,6 +233,8 @@ class Settings(BaseSettings):
     # on = the sign-up offers it. Needs ACCOUNT_TYPES=on. A banker account is never treated as a partner.
     banking_partner: str = "off"
     banker_retention_days: int = 90                      # a rejected application's personal details and file
+    partner_retention_days: int = 90                     # decision D11: a rejected Channel Partner applicant who has not
+                                                         # applied again is deleted (or, if they were a General User, made one again)
     # Channel Partner approval (CHANNEL_PARTNER_APPROVAL_PROMPT.md): on = a Channel Partner who signs up starts as
     # 'pending' and gets no partner feature until an admin approves. off = approved at sign-up, as before. Needs
     # ACCOUNT_TYPES=on. Applicants already pending, sent back or rejected stay restricted in every mode (D13).

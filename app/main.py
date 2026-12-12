@@ -112,6 +112,7 @@ rule_store.init_db()                  # admin AI rules (app/intelligence)
 byok.check_startup()
 # after every table exists: a rejected banker's account is deleted with everything it holds (accounts.delete_user)
 banker_applications.sweep()           # rejected Banking Partner applications and old drafts past BANKER_RETENTION_DAYS
+partner_review.sweep()                # rejected Channel Partner applicants past PARTNER_RETENTION_DAYS (decision D11)
 log = logging.getLogger(__name__)
 
 

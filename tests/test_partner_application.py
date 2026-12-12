@@ -190,3 +190,62 @@ def test_a_deactivated_account_is_told_to_contact_the_team(admin):
     pr.set_active(u["id"], False, admin, "Duplicate account")
     r = TestClient(app).post("/api/auth/login", json={"email": u["email"], "password": PASSWORD})
     assert r.status_code in (401, 403) and "Contact the 9paisa team" in r.text
+
+
+# ------------------------------------------------------------------ decision D11: rejected applicants expire
+def test_the_status_page_says_when_a_rejected_account_is_deleted(admin):
+    c, u = _signup()
+    pr.decide(u["id"], "rejected", admin, "We could not verify your firm.")
+    v = c.get("/api/partner/application").json()
+    assert v["expires_on"] and v["expires_on"] > v["reapply_on"] and v["back_to_general_user"] is False
+
+
+def test_a_rejected_applicant_is_deleted_after_90_days_and_the_record_stays(admin):
+    _, old = _signup()
+    _, recent = _signup()
+    for u in (old, recent):
+        pr.decide(u["id"], "rejected", admin, "We could not verify your firm.")
+    _backdate_rejection(old["id"], pr.get_settings().partner_retention_days + 1)
+    _backdate_rejection(recent["id"], pr.get_settings().partner_retention_days - 1)
+    done = pr.sweep()
+    assert done["deleted"] >= 1
+    assert accounts.get_user(old["id"]) is None and pr.profile(old["id"]) is None
+    hist = pr.history(old["id"])
+    assert [h["to"] for h in hist] == ["pending", "rejected"] and all(h["note"] is None for h in hist)
+    assert accounts.get_user(recent["id"]) is not None                    # not yet 90 days
+    pr.sweep()
+    assert accounts.get_user(recent["id"]) is not None                    # running again changes nothing
+
+
+def test_an_applicant_who_applied_again_is_never_swept(admin):
+    c, u = _signup()
+    pr.decide(u["id"], "rejected", admin, "We could not verify your firm.")
+    _backdate_rejection(u["id"], pr.REAPPLY_DAYS + 1)
+    assert c.post("/api/partner/application/submit").status_code == 200
+    _backdate_rejection(u["id"], 365)
+    pr.sweep()
+    assert accounts.get_user(u["id"])["review_status"] == "pending"
+
+
+def test_a_general_user_who_applied_and_was_rejected_becomes_a_general_user_again(admin):
+    c, u = _signup("customer")
+    assert c.post("/api/partner/apply", json=DETAILS).status_code == 200
+    pr.decide(u["id"], "rejected", admin, "Not a DSA.")
+    assert c.get("/api/partner/application").json()["back_to_general_user"] is True
+    _backdate_rejection(u["id"], pr.get_settings().partner_retention_days + 1)
+    pr.sweep()
+    got = accounts.get_user(u["id"])
+    assert got is not None and got["account_type"] == "customer" and got.get("review_status") is None
+    assert pr.profile(u["id"]) is None
+    me = c.get("/api/auth/me").json()                                     # still signed in, General User again
+    assert me["kind"] == "customer" and me["partner_apply"] is True
+
+
+def test_approved_and_waiting_applicants_are_never_swept(admin):
+    _, ok = _signup()
+    _, waiting = _signup()
+    pr.decide(ok["id"], "approved", admin)
+    with transaction() as c:
+        c.execute("UPDATE account_reviews SET ts='2020-01-01T00:00:00+00:00' WHERE user_id IN (?,?)", (ok["id"], waiting["id"]))
+    pr.sweep()
+    assert accounts.get_user(ok["id"]) and accounts.get_user(waiting["id"])

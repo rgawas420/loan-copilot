@@ -13,8 +13,10 @@ export const EMPTY = { name: "", email: "", password: "", mobile: "", pin: "", c
 export const PARTNER_FIELDS = ["pin", "city", "district", "state", "firm_name", "referred_by"];
 
 /** The mobile on every sign-up, and a Channel Partner applicant's PIN, place, firm and referrer (PARTNER_APPROVAL=on).
- *  Used by the sign-up form and by the step a new Google account goes through. */
-export default function SignUpDetails({ form, set, setForm, applicant, invalid, idPrefix = "su", part = "all" }) {
+ *  Used by the sign-up form and by the step a new Google account goes through (English, like the rest of sign-in),
+ *  and by the signed-in partner screens, which pass tr (i18n t) so the labels follow the screen language. */
+const same = (s) => s;
+export default function SignUpDetails({ form, set, setForm, applicant, invalid, idPrefix = "su", part = "all", tr = same }) {
   const [pinNote, setPinNote] = useState("");
   async function pin(e) {
     const v = e.target.value.replace(/\D/g, "").slice(0, 6);
@@ -24,41 +26,41 @@ export default function SignUpDetails({ form, set, setForm, applicant, invalid, 
     try {
       const p = await api.pin(v);
       setForm((f) => ({ ...f, city: p.city || f.city, district: p.district || f.district, state: p.state || f.state }));
-      setPinNote("Filled from the PIN code. Correct it if needed.");
-    } catch { setPinNote("PIN code not found: type your city and state."); }
+      setPinNote(tr("Filled from the PIN code. Correct it if needed."));
+    } catch { setPinNote(tr("PIN code not found: type your city and state.")); }
   }
   return (
     <>
       {part !== "partner" && (
       <label className="field" htmlFor={`${idPrefix}-mobile`}>
-        <span>Mobile number</span>
+        <span>{tr("Mobile number")}</span>
         <div className="ba-prefix"><span aria-hidden="true">+91</span>
           <input id={`${idPrefix}-mobile`} type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={14}
-                 value={form.mobile} onChange={set("mobile")} aria-label="10-digit mobile number" {...invalid} />
+                 value={form.mobile} onChange={set("mobile")} aria-label={tr("10-digit mobile number")} {...invalid} />
         </div>
       </label>
       )}
       {applicant && part !== "mobile" && (
         <>
           <label className="field">
-            <span>PIN code</span>
+            <span>{tr("PIN code")}</span>
             <input inputMode="numeric" autoComplete="postal-code" required maxLength={6} value={form.pin} onChange={pin} {...invalid} />
           </label>
           {pinNote && <p className="field-hint">{pinNote}</p>}
           {(form.pin.length === 6 || form.city || form.state) && (
             <div className="ba-two">
-              <label className="field"><span>City</span>
+              <label className="field"><span>{tr("City")}</span>
                 <input autoComplete="address-level2" maxLength={80} value={form.city} onChange={set("city")} /></label>
-              <label className="field"><span>State</span>
+              <label className="field"><span>{tr("State")}</span>
                 <input autoComplete="address-level1" maxLength={60} value={form.state} onChange={set("state")} /></label>
             </div>
           )}
           <label className="field">
-            <span>Firm or business name <small className="muted">(optional)</small></span>
+            <span>{tr("Firm or business name")} <small className="muted">({tr("optional")})</small></span>
             <input autoComplete="organization" maxLength={120} value={form.firm_name} onChange={set("firm_name")} />
           </label>
           <label className="field">
-            <span>Referred by <small className="muted">(optional)</small></span>
+            <span>{tr("Referred by")} <small className="muted">({tr("optional")})</small></span>
             <input maxLength={120} value={form.referred_by} onChange={set("referred_by")} />
           </label>
         </>

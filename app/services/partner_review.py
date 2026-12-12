@@ -327,6 +327,63 @@ def _reapply_on(c, user_id: int) -> Optional[str]:
         return None
 
 
+FROM_CUSTOMER = "partner_application_from_customer"       # activity-log action written by apply()
+
+
+def _was_customer(c, user_id: int) -> bool:
+    return c.execute("SELECT 1 FROM activity WHERE user_id=? AND action=? LIMIT 1", (user_id, FROM_CUSTOMER)).fetchone() is not None
+
+
+def _expires_on(c, user_id: int) -> Optional[str]:
+    """Decision D11: when a rejected application's account is deleted (or returned to General User), if the person
+    does not apply again first."""
+    r = _last(c, user_id, "rejected")
+    if not r:
+        return None
+    from datetime import datetime, timedelta
+    try:
+        return iso(datetime.fromisoformat(r["ts"]) + timedelta(days=max(1, get_settings().partner_retention_days)))
+    except ValueError:
+        return None
+
+
+def sweep() -> dict:
+    """Decision D11, run at start-up after every table exists: a Channel Partner applicant rejected
+    PARTNER_RETENTION_DAYS ago (90) who has not applied again since is deleted with everything the account holds
+    (accounts.delete_user; the decision records stay, without their notes). An applicant who was a General User before
+    applying keeps the account and becomes a General User again, so their own loan chats are not lost.
+    Returns {"deleted": n, "general_user": n}."""
+    from app.services import accounts
+    now_iso = iso(now())
+    done = {"deleted": 0, "general_user": 0}
+    with read() as c:
+        rows = c.execute("SELECT id FROM users WHERE account_type='partner' AND role='user' "
+                         "AND review_status='rejected'").fetchall()
+        due = []
+        for r in rows:
+            last = c.execute("SELECT to_status FROM account_reviews WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                             (r["id"],)).fetchone()
+            expires = _expires_on(c, r["id"])
+            if last and last["to_status"] == "rejected" and expires and expires <= now_iso:
+                due.append((r["id"], _was_customer(c, r["id"])))
+    for uid, was_customer in due:
+        try:
+            if was_customer:
+                with transaction() as c:
+                    c.execute("UPDATE users SET account_type='customer', review_status=NULL "
+                              "WHERE id=? AND review_status='rejected'", (uid,))
+                forget_user(uid)
+                accounts.log(uid, "partner_application_expired", "back to General User")
+                done["general_user"] += 1
+            else:
+                accounts.delete_user(uid, -1)
+                accounts.log(None, "partner_application_expired", f"account {uid} deleted")
+                done["deleted"] += 1
+        except (LookupError, accounts.AccountError):
+            pass
+    return done
+
+
 def application_view(user_id: int) -> dict:
     """The applicant's own application: status, what happens next, the admin's message or reason, their details, and
     what they may do now (edit, send again, apply again from a date)."""
@@ -335,12 +392,14 @@ def application_view(user_id: int) -> dict:
         st = _status(r)
         applied_ts = _last(c, user_id, "pending")
         reapply = _reapply_on(c, user_id) if st == "rejected" else None
+        expires = _expires_on(c, user_id) if st == "rejected" else None
+        was_customer = _was_customer(c, user_id) if st == "rejected" else False
     can_reapply = bool(reapply) and reapply <= iso(now())
     return {"status": st, "status_label": STATUSES[st], "applied": applied_ts["ts"] if applied_ts else r["created"],
             "name": r["name"], "email": r["email"], "mobile": r["mobile"], "details": profile(user_id) or {},
             "note": latest_note(user_id), "can_edit": st in ("pending", "changes_requested") or can_reapply,
             "can_resubmit": st == "changes_requested" or can_reapply, "reapply_on": reapply,
-            "can_reapply": can_reapply}
+            "can_reapply": can_reapply, "expires_on": expires, "back_to_general_user": was_customer}
 
 
 def _apply_details(user_id: int, data: dict, mobile_required: bool):

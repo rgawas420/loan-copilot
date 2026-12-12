@@ -96,9 +96,11 @@ TEMPLATES: Dict[str, dict] = {
                       "9paisa Loan Copilot",
     },
     "partner_rejected": {
-        "version": 1,
+        "version": 2,
         "email_subject": "Your 9paisa Channel Partner application",
         "email_body": "Dear {name},\n\nYour Channel Partner application was not approved.\n\nReason: {reason}\n\n"
+                      "You can apply again after 30 days. An application not sent again within 90 days is closed and "
+                      "its details are removed.\n\n"
                       "If you think this is a mistake, reply through Help & Support or contact the 9paisa team."
                       "{link}\n\n9paisa Loan Copilot",
     },
