@@ -16,7 +16,7 @@ from typing import Optional
 from app.core.config import get_settings
 
 
-OPENAI_JUDGE_DEFAULT = "gpt-5"
+OPENAI_JUDGE_DEFAULT = "gpt-5.5"
 
 
 def provider() -> str:

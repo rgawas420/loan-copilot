@@ -17,9 +17,10 @@ from typing import Optional
 CHARS_PER_TOKEN = 3.0            # conservative for statements and tables (prose is ~4)
 MARGIN_TOKENS = 2000
 DEFAULT_WINDOW = 32_000
-INPUT_CAPS = {"gpt-5": 272_000}  # models whose input is capped below window − answer (gpt-5: 400k = 272k in + 128k out)
+INPUT_CAPS = {"gpt-5": 272_000, "gpt-6": 272_000}  # input capped below window − answer (gpt-5: 400k = 272k in + 128k out;
+#   gpt-6 assumed no smaller than gpt-5 until OpenAI says otherwise; DOC_CHAT_MODEL_WINDOWS overrides the window)
 WINDOWS = [                      # (model name prefix, context window in tokens); the longest matching prefix wins
-    ("gpt-5", 400_000), ("gpt-4.1", 1_047_576), ("gpt-4o", 128_000), ("o3", 200_000), ("o4-mini", 200_000),
+    ("gpt-5", 400_000), ("gpt-6", 400_000), ("gpt-4.1", 1_047_576), ("gpt-4o", 128_000), ("o3", 200_000), ("o4-mini", 200_000),
     ("openai/gpt-oss", 131_072), ("llama-3.3-70b", 131_072), ("llama-3.1-8b", 131_072),
     ("meta-llama/llama-4", 131_072), ("qwen/qwen3", 131_072), ("moonshotai/kimi-k2", 131_072),
 ]

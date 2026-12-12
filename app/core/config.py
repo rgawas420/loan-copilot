@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     llm_provider: str = "groq"
     groq_model: str = "openai/gpt-oss-20b"             # fast model: grading, intake extraction, query rewrite
     groq_model_smart: str = "openai/gpt-oss-120b"      # explanations, text-only recommendations, follow-up chat
-    openai_model: str = "gpt-5-mini"                   # LLM_PROVIDER=openai: fast tasks
-    openai_model_smart: str = "gpt-5-mini"             # LLM_PROVIDER=openai: answers (RAG_MODEL overrides)
+    openai_model: str = "gpt-5.4-mini"                 # LLM_PROVIDER=openai: fast tasks
+    openai_model_smart: str = "gpt-5.5"                 # LLM_PROVIDER=openai: answers (RAG_MODEL overrides)
     openai_reasoning_effort: str = "low"               # minimal / low / medium / high; RAG_REASONING_EFFORT overrides answers
     openai_max_output_tokens: int = 16000               # answer plus the model's hidden reasoning (both count as output)
     llm_timeout_s: int = 30
@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     # Groq when VISION_MODEL is set; "openai" / "groq" force one; "off" = OCR confidence and checks only.
     ocr_review: bool = True                              # check OCR'd pages before they can be verified
     ocr_second_reader: str = "auto"
-    ocr_second_reader_model: str = ""                    # empty = gpt-5 (OpenAI) / VISION_MODEL (Groq)
+    ocr_second_reader_model: str = ""                    # empty = gpt-5.5 (OpenAI) / VISION_MODEL (Groq)
     ocr_second_reader_max_pages: int = 40                # pages per document read a second time (cost cap)
     ocr_low_confidence: float = 0.85                     # OCR boxes below this are listed for checking
     kb_dir: Path = BASE_DIR / "data" / "sample_kb"       # free-text policy sheets (retrieval evidence)
@@ -204,7 +204,7 @@ class Settings(BaseSettings):
     eval_judge: bool = True
     eval_judge_provider: str = "groq"                    # "groq" or "openai" (needs OPENAI_API_KEY; independent of
                                                          # the answer model, and outside Groq's rate limits)
-    eval_judge_model: str = ""                           # empty = groq_model_smart (groq) / gpt-5 (openai)
+    eval_judge_model: str = ""                           # empty = groq_model_smart (groq) / gpt-5.5 (openai)
     eval_judge_reasoning_effort: str = "high"            # low / medium / high; empty = model default
     openai_api_key: str = ""
 

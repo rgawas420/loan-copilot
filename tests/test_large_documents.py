@@ -104,6 +104,18 @@ def test_windows_and_input_caps():
     assert cb.window("gpt-5-mini") == 400_000 and cb.input_cap("gpt-5") == 272_000
     assert cb.window("openai/gpt-oss-120b") == 131_072
     assert cb.window("some-new-model") == cb.DEFAULT_WINDOW
+    # the gpt-6 family (OpenAI retired gpt-5 / gpt-5-mini on 2026-12-12) is never squeezed into the 32k default
+    assert cb.window("gpt-6.2-astra") == 400_000 and cb.input_cap("gpt-6.2-sol") == 272_000
+    assert cb.window("gpt-5.5") == 400_000 and cb.input_cap("gpt-5.4-mini") == 272_000
+
+
+def test_gpt_6_models_get_the_reasoning_setting_not_a_temperature():
+    from app.rag import providers
+    p = providers.REGISTRY["openai"]
+    for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.5", "gpt-5.4-mini"):
+        params = providers._params(p, "rag", model, None)
+        assert "reasoning_effort" in params and "temperature" not in params, model
+    assert (p.fast, p.answer) == ("gpt-5.4-mini", "gpt-5.5")     # never the retired gpt-5 / gpt-5-mini
 
 
 def test_what_fits_each_model():

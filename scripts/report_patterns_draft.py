@@ -20,7 +20,7 @@ from app.services import report_patterns_build as rb        # noqa: E402
 
 DRAFTS = rc.STORE / "drafts"
 STATS = rc.STORE / "stats.json"
-MODEL = "gpt-5"
+MODEL = "gpt-5.5"
 PRICE_IN, PRICE_OUT = 1.25, 10.00            # US$ per million tokens (app/services/usage.py SEED_PRICES)
 INR_PER_USD = 87.0
 BUDGET_INR = 100.0

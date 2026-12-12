@@ -50,7 +50,7 @@ class Provider:
 REGISTRY = {
     "groq": Provider("groq", "Groq", "openai/gpt-oss-20b", "openai/gpt-oss-120b",
                      ("openai/gpt-oss-20b", "openai/gpt-oss-120b"), False, "json_mode", 4000, "langchain-groq"),
-    "openai": Provider("openai", "OpenAI", "gpt-5-mini", "gpt-5-mini", ("gpt-5-mini", "gpt-5"), True, "json_mode",
+    "openai": Provider("openai", "OpenAI", "gpt-5.4-mini", "gpt-5.5", ("gpt-5.4-mini", "gpt-5.5"), True, "json_mode",
                        8000, "langchain-openai"),
     "anthropic": Provider("anthropic", "Anthropic", "claude-haiku-5-5", "claude-sonnet-5-5",
                           ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"), True, "function_calling",
@@ -223,8 +223,8 @@ def _params(p: Provider, kind: str, model: str, max_tokens: Optional[int]) -> di
     cap = max(p.max_output, s.rag_max_tokens) if answer else max(2000, p.max_output // 2)
     if max_tokens:
         cap = max(cap, max_tokens)
-    if p.name == "openai" or (p.name == "openai_compatible" and model.startswith(("openai/gpt-5", "openai/o"))):
-        if model.startswith(("gpt-5", "o1", "o3", "o4", "openai/gpt-5", "openai/o")):
+    if p.name == "openai" or (p.name == "openai_compatible" and model.startswith(("openai/gpt-5", "openai/gpt-6", "openai/o"))):
+        if model.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4", "openai/gpt-5", "openai/gpt-6", "openai/o")):
             return {"model": model, "max_tokens": cap,
                     "reasoning_effort": (s.rag_reasoning_effort if kind == "rag" else "") or s.openai_reasoning_effort}
         return {"model": model, "max_tokens": cap, "temperature": temp}

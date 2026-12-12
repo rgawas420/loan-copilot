@@ -34,6 +34,7 @@ os.environ.update({
     "SUPPORT_DIR": str(_tmp / "support"), "CASE_DOCUMENTS_DIR": str(_tmp / "case_documents"),
     "QUESTION_TEMPLATES": "off",       # the templates' own tests switch it on; never the developer's .env value
     "PARTNER_APPROVAL": "off",         # the Channel Partner approval tests switch it on (tests/test_partner_approval.py)
+    "OTP_AUTH": "off",                 # the OTP tests switch it on (tests/test_otp_auth.py)
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
     "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
     "BILLING_ENABLED": "true",

@@ -71,9 +71,9 @@ def second_reader():
     if choice == "openai" or (choice == "auto" and s.openai_api_key):
         if not s.openai_api_key:
             return None, ""
-        model = s.ocr_second_reader_model or "gpt-5"
+        model = s.ocr_second_reader_model or "gpt-5.5"
         params = {"model": model, "max_tokens": 16000, "timeout": max(s.llm_timeout_s, 180)}
-        if model.startswith(("gpt-5", "o")):
+        if model.startswith(("gpt-5", "gpt-6", "o")):
             params["reasoning_effort"] = "medium"
         return L._build_openai(L._freeze(params)), model
     if choice in ("groq", "auto") and s.groq_api_key and (s.ocr_second_reader_model or s.vision_model):
