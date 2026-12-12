@@ -48,7 +48,7 @@ const GROUPS = [
   ] },
   { label: "Content", tabs: [
     { id: "kb", label: "Knowledge base", icon: "book", desc: "Lender policies and documents the answers come from." },
-    { id: "newchat", label: "New Chat", icon: "chat", desc: "Answer length, input size, search depth and token metrics." },
+    { id: "newchat", label: "New Chat", icon: "chat", desc: "General User contact numbers, answer settings and token metrics." },
     { id: "docchat", label: "Document Chat", icon: "file", desc: "Settings, metrics, formulas and lender parameters." },
     { id: "tools", label: "Tools", icon: "calc",
       desc: "Switch each tool off, admins-only or on; the FOIR calculator's default limit; which account types see each tool." },
@@ -94,6 +94,7 @@ const ACTIONS = {
   admin_price_set: "Set a model price", admin_billing_settings: "Changed billing settings", admin_charge_updated: "Updated a charge",
   admin_rebuilt_usage_totals: "Recomputed usage counters", attachment: "Attached a file",
   admin_doc_chat_settings: "Changed Document Chat settings",
+  admin_customer_contact_numbers: "Changed General User contact numbers",
   admin_chat_settings: "Changed New Chat settings", admin_chat_settings_reset: "Reset New Chat settings to defaults", admin_doc_chat_cleanup: "Ran the Document Chat cleanup",
   support_new: "Opened a support conversation", support_reply: "Replied to a support conversation",
   support_note: "Added a support note", support_update: "Changed a support conversation",

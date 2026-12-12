@@ -423,9 +423,9 @@ class Profile:
             if before:
                 line.append(f"{name} is #{before[0]} in the bankers list above.")
             elif mine:
-                n = match.total if len(self.explain) == 1 else len(mine)     # the table shows at most 10
+                n = match.total if len(self.explain) == 1 else len(mine)
                 line.append(f"{name} has {n} {lt} RM(s) for {city} in the RM lists (below); it was not in the "
-                            f"top 10 because that list is {self.ranking_basis()}.")
+                            f"shortlist because that list is {self.ranking_basis()}.")
             elif match is not None and not match.error:
                 line.append(f"No {lt} RM at {name} for {city} appears in the current RM lists.")
             if self.bank is not None and self.bank.why_text(name):       # BANK_COMPARE=on: its score and place

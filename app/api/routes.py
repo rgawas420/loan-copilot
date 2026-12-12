@@ -422,6 +422,17 @@ def _sse(kind: str, payload) -> str:
     return f"event: {kind}\ndata: {json.dumps(payload, default=str, ensure_ascii=False)}\n\n"
 
 
+def _customer_banker_handoff(user, question, history, loan_type=""):
+    from app.core import permissions
+    from app.rag import bankers
+    if permissions.effective_type(user) != permissions.CUSTOMER:
+        return None
+    prior = next((m.get("text", "") for m in reversed(history) if m.get("role") == "user"), "")
+    if not bankers.contact_requested(question, prior):
+        return None
+    return bankers.HIDDEN, bankers.contact_products(question, loan_type or "", prior)
+
+
 def _sponsored(user, body, answer: str, state: str = ""):
     """A sponsored card after a knowledge-base answer (see app/services/ads.py). Never after a follow-up about a
     recommendation, a continued answer, a "not found" reply or anything but an answer (a failed search, a
@@ -472,6 +483,15 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
     text as the model writes it, 'replace' with the whole answer if it was rewritten after failing the source
     check, 'sources' (the passages the answer cites) when it is complete, 'verification' if a figure in the
     answer could not be found in those sources, then 'done' (or 'error')."""
+    handoff = _customer_banker_handoff(user, body.question, body.history,
+                                       body.loan_type or body.case.get("loan_type"))
+    if handoff is not None:
+        answer, products = handoff
+        return StreamingResponse(iter([
+            _sse("replace", answer),
+            _sse("state", {"state": "BANKER_CONTACT_HANDOFF", "loan_products": products}),
+            _sse("done", {}),
+        ]), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     from app.rag.chat import attachment_chars, stream
     from app.services import attachments, chat_settings
     chat_settings.refresh()                          # the reservation below uses the attachment size in force
@@ -592,6 +612,9 @@ def more_bankers(body: MoreBankersIn, user=Depends(require_feature("rm_contacts"
     """"Show more bankers" under a banker answer: the next page of the app's ranking, read from the RM lists.
     No model call, so no tokens are reserved; a plan without knowledge-base answers is refused as in the chat."""
     from app.rag import bankers
+    from app.core import permissions
+    if permissions.is_channel_partner(user):
+        raise HTTPException(403, "Channel Partner answers show up to five ranked bankers.")
     plan = usage.plan_for(user["id"])
     if plan and not plan.get("rag_enabled", True) and get_settings().limits_on:
         raise HTTPException(403, {"code": "rag_not_in_plan", "plan": plan["name"],
@@ -687,6 +710,9 @@ class AskIn(BaseModel):
 @router.post("/kb/ask", dependencies=[Depends(rate_limited)])
 def kb_ask(body: AskIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     """Answer a question from the Urban Money knowledge base, with the source files used (admins only)."""
+    handoff = _customer_banker_handoff(user, body.question, body.history, body.loan_type)
+    if handoff is not None:
+        return {"answer": handoff[0], "sources": [], "unsupported_figures": []}
     from app.rag.chat import ask_kb
     res = _reserve(user, "chat", _size(body.question, body.history), needs_rag=True, session=um_session,
                    use_plan=body.use_plan)

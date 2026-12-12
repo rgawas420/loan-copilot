@@ -4,15 +4,18 @@
 Partner routes act only on the caller's own conversations (another user's id is "not found"); admin routes need a
 signed-in admin, never the shared ADMIN_API_KEY, so every reply, note and change is someone's. Messages and uploads
 are rate limited per user."""
+import re
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import current_user, require_feature, support_staff
+from app.api.deps import admin_user, current_user, require_feature, support_staff
 from app.core.config import get_settings
+from app.core import permissions
 from app.core.ratelimit import _hit
+from app.rag import bankers, entities, questionnaire
 from app.services import accounts, admin_push, support
 
 # every route needs the support permission: everyone but a Banking Partner under review (staff always)
@@ -70,6 +73,65 @@ class ConversationPatch(BaseModel):
 
 
 # ------------------------------------------------------------------ partner
+CUSTOMER_CARE = "customer_care"
+
+
+def _contact_products() -> list:
+    return [product for product in dict.fromkeys([*questionnaire.product_types(), *entities.PRODUCTS])
+            if product != "Other"]
+
+
+class ContactNumbersIn(BaseModel):
+    numbers: Dict[str, str] = Field(max_length=60)
+
+
+class LoanContactIn(BaseModel):
+    question: str = Field(default="", max_length=20000)
+    products: List[str] = Field(default_factory=list, max_length=20)
+    banker_handoff: bool = False
+
+
+@router.get("/admin/customer-contacts")
+def customer_contact_settings(_=Depends(admin_user)):
+    return {"products": _contact_products(), "numbers": support.contact_numbers()}
+
+
+@router.put("/admin/customer-contacts")
+def save_customer_contact_settings(body: ContactNumbersIn, admin=Depends(admin_user)):
+    products = _contact_products()
+    numbers = {}
+    for product, raw in body.numbers.items():
+        if product != CUSTOMER_CARE and product not in products:
+            raise HTTPException(400, "Unknown loan type.")
+        phone = re.sub(r"[ ().-]", "", raw.strip())
+        if raw.strip() and not re.fullmatch(r"\+?[0-9]{7,15}", phone):
+            raise HTTPException(400, "Enter a valid phone number with 7–15 digits, or leave it blank.")
+        numbers[product] = phone
+    support.save_contact_numbers(numbers)
+    accounts.log(admin["id"], "admin_customer_contact_numbers")
+    return customer_contact_settings(admin)
+
+
+@router.post("/support/loan-contact")
+def loan_contact(body: LoanContactIn, user=Depends(current_user)):
+    if permissions.effective_type(user) != permissions.CUSTOMER:
+        raise HTTPException(403, "General User accounts only.")
+    products = body.products or bankers.contact_products(body.question)
+    known = _contact_products()
+    products = list(dict.fromkeys(product for product in products if product in known))
+    banker_request = body.banker_handoff or bankers.contact_requested(body.question)
+    if not products and not banker_request and not re.search(
+        r"\b(?:loans?|borrow(?:ing)?|lenders?|emis?)\b|लोन|कर्ज|ऋण", body.question, re.I
+    ):
+        return None
+    product = products[0] if len(products) == 1 else None
+    numbers = support.contact_numbers()
+    phone = numbers.get(product)
+    if not phone and product in ("New Car", "Used Car"):
+        phone = numbers.get("Car Loan")
+    return {"product": product, "partner_phone": phone, "customer_care": numbers.get(CUSTOMER_CARE)}
+
+
 @router.get("/support/config")
 def config(user=Depends(current_user)):
     s = get_settings()

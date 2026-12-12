@@ -167,6 +167,10 @@ def decide(prep, post: dict, conf: Optional[dict]) -> dict:
     elif prof is not None and prep.bankers is not None and state not in RETRY:
         acts = customer_actions(prof, has_rules)
     info = {"state": state, "retry": state in RETRY, "notice": NOTICES.get(state, ""), "actions": acts}
+    plan = getattr(getattr(prep, "retrieval", None), "plan", None)
+    if plan is not None:
+        loan_type = (prof.loan_type if prof else "") or plan.loan_type
+        info["loan_products"] = plan.products or ([loan_type] if loan_type else [])
     status = prep.verification(post, state, conf) if hasattr(prep, "verification") else None
     if status:
         info["verification"] = status

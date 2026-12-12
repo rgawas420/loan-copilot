@@ -23,6 +23,7 @@ from app.core.config import get_settings
 from app.core.ratelimit import _ip, auth_rate_limited, rate_limited
 from app.services import accounts, notify
 from app.services import banker_applications as ba
+from app.services import banker_policy_questions as policy
 
 router = APIRouter(prefix="/api/banker")
 DRAFT_COOKIE = "um_ba_draft"
@@ -62,9 +63,15 @@ class ProfessionalIn(BaseModel):
     branch: str = Field(max_length=160)
 
 
+class PolicyAnswerIn(BaseModel):
+    response: str = Field(default="", max_length=policy.MAX_TEXT)
+    exceptions: str = Field(default="", max_length=policy.MAX_TEXT)
+
+
 class ProductsIn(BaseModel):
     products: List[str] = Field(max_length=40)
     benefits: str = Field(default="", max_length=ba.MAX_BENEFITS + 100)
+    policy_answers: Optional[dict[str, PolicyAnswerIn]] = Field(default=None, max_length=len(policy.QUESTIONS))
 
 
 class SubmitIn(BaseModel):
@@ -239,7 +246,7 @@ def professional(body: ProfessionalIn, user=Depends(optional_user), um_ba_draft:
 def products(body: ProductsIn, user=Depends(optional_user), um_ba_draft: Optional[str] = Cookie(default=None)):
     app_id = _need(user, um_ba_draft)
     try:
-        return _out(ba.set_products(app_id, body.products, body.benefits))
+        return _out(ba.set_products(app_id, body.products, body.benefits, body.model_dump()["policy_answers"]))
     except ba.ApplicationError as e:
         raise _err(e)
 

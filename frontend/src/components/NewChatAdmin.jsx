@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
+import Icon from "./Icon.jsx";
 
 // Admin console: New Chat settings (over the .env defaults) and New Chat's token, cost and quality metrics.
 // Backend: app/api/chat_admin.py, app/services/chat_settings.py.
@@ -214,6 +215,84 @@ function Metrics() {
   );
 }
 
+function CustomerContacts() {
+  const [settings, setSettings] = useState(null);
+  const [draft, setDraft] = useState({});
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    api.customerContactSettings().then((result) => {
+      if (current) setSettings(result);
+    }).catch((err) => { if (current) setError(err.message); });
+    return () => { current = false; };
+  }, []);
+
+  const changes = Object.fromEntries(Object.entries(draft).filter(([key, phone]) =>
+    phone !== (settings?.numbers[key] || "")));
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      setSettings(await api.saveCustomerContactSettings(changes));
+      setDraft({});
+      setMessage("Contact numbers saved.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const phoneField = (key, label) => (
+    <label key={key}>{label}
+      <input type="tel" autoComplete="off" maxLength={30} value={draft[key] ?? settings.numbers[key] ?? ""}
+             onChange={(event) => {
+               const value = event.target.value;
+               setDraft((previous) => ({ ...previous, [key]: value }));
+               setMessage("");
+             }} />
+    </label>
+  );
+  return (
+    <section className="panel customer-contacts" aria-labelledby="customer-contacts-title">
+      <h2 id="customer-contacts-title">General User contact numbers</h2>
+      <p className="hint">Use numbers approved for sharing with General Users. Clear a field to hide its number.</p>
+      {!settings && !error && <p className="hint" role="status">Loading contact numbers…</p>}
+      {settings && (
+        <form onSubmit={save}>
+          <fieldset disabled={saving}>
+            <div className="form-grid customer-contacts-care">
+              {phoneField("customer_care", "Customer care number")}
+            </div>
+            <details className="customer-contacts-partners">
+              <summary>
+                <span>9paisa partner numbers by loan type</span>
+                <Icon name="chevron" size={18} />
+              </summary>
+              <div className="form-grid customer-contact-fields">
+                {settings.products.map((product) => phoneField(product, product))}
+              </div>
+            </details>
+            <div className="customer-contacts-actions">
+              <button className="btn btn-primary" type="submit" disabled={!Object.keys(changes).length}>
+                {saving ? "Saving…" : "Save contact numbers"}
+              </button>
+              {message && <p className="hint" role="status">{message}</p>}
+              {error && <p className="err" role="alert">{error}</p>}
+            </div>
+          </fieldset>
+        </form>
+      )}
+      {!settings && error && <p className="err" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export default function NewChatAdmin() {
-  return (<><Settings /><Metrics /></>);
+  return (<><CustomerContacts /><Settings /><Metrics /></>);
 }

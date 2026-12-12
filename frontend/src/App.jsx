@@ -372,6 +372,7 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
                         onChanged={refreshDocs} onNew={() => go("#/docs")} onUsage={refreshUsage}
                         onDeleted={() => { refreshDocs(); go("#/docs"); }} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
+                    isCustomer={kind === "customer"}
                     onAskSupport={askSupport}
                     usage={usage} onViewUsage={can("billing") ? () => go("#/billing") : null} can={can}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}

@@ -311,7 +311,7 @@ def conversation_answer_pdf(cid: str, mid: str, user=Depends(require_feature("ne
     if conv is None:
         raise HTTPException(404, "Conversation not found.")
     try:
-        question, msg = chat_report.locate((conv.get("data") or {}).get("messages"), mid)
+        question, msg = chat_report.locate(source_policy.conversation_for(user, conv["data"]).get("messages"), mid)
     except chat_report.NotAnAnswer:
         raise HTTPException(404, "That answer is not in this chat.")
     pdf, name = chat_report.build(question, msg, conv.get("title") or "", user)

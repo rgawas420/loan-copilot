@@ -44,6 +44,20 @@ def result_for(user: Optional[dict], result: dict) -> dict:
     block only for those who may see it (app/services/screening.py for_user: LENDER_RULES)."""
     if not isinstance(result, dict):
         return result
+    from app.core import permissions
+    from app.rag.bankers import CHANNEL_PARTNER_CONTACT_LIMIT
+    contacts = result.get("rm_contacts")
+    if permissions.is_channel_partner(user) and isinstance(contacts, dict) and isinstance(contacts.get("lenders"), list):
+        remaining = CHANNEL_PARTNER_CONTACT_LIMIT
+        lenders = []
+        for lender in contacts["lenders"]:
+            if not isinstance(lender, dict):
+                continue
+            rows = lender.get("bankers")
+            rows = rows[:remaining] if isinstance(rows, list) else []
+            remaining -= len(rows)
+            lenders.append({**lender, "bankers": rows})
+        result = {**result, "rm_contacts": {**contacts, "lenders": lenders}}
     if "screening" in result:
         from app.services import screening
         block = screening.for_user(user, result["screening"])
@@ -60,10 +74,35 @@ def conversation_for(user: Optional[dict], data):
     if is_admin(user) or not isinstance(data, dict) or not isinstance(data.get("messages"), list):
         return data
     out = copy.copy(data)
+    from app.core import permissions
+    from app.rag import bankers
+    customer = permissions.effective_type(user) == permissions.CUSTOMER
+    channel_partner = permissions.is_channel_partner(user)
+    contact_turns = {}
+    question_id, previous = None, ""
     msgs = []
     for m in data["messages"]:
+        if customer and isinstance(m, dict):
+            if m.get("role") == "user":
+                question_id = m.get("id")
+                question = str(m.get("text") or "")
+                if question_id and bankers.contact_requested(question, previous):
+                    contact_turns[question_id] = bankers.contact_products(question, prior_question=previous)
+                previous = question
+            elif m.get("kind") == "answer" and (m.get("replyTo") or question_id) in contact_turns:
+                products = contact_turns[m.get("replyTo") or question_id]
+                stored_state = m.get("state")
+                if isinstance(stored_state, dict) and stored_state.get("state") == "BANKER_CONTACT_HANDOFF":
+                    products = products or stored_state.get("loan_products") or []
+                m = {**m, "text": bankers.HIDDEN, "sources": [], "moreBankers": None, "verification": None,
+                     "state": {"state": "BANKER_CONTACT_HANDOFF", "loan_products": products}}
+        if channel_partner and isinstance(m, dict):
+            state = m.get("state")
+            if isinstance(state, dict) and "more_bankers" in state:
+                m = {**m, "state": {k: v for k, v in state.items() if k != "more_bankers"}, "moreBankers": None}
         if isinstance(m, dict) and (m.get("sources") or (isinstance(m.get("result"), dict) and
-                                                          ("citations" in m["result"] or "screening" in m["result"]))):
+                                                          ("citations" in m["result"] or "screening" in m["result"]
+                                                           or "rm_contacts" in m["result"]))):
             m = dict(m)
             if m.get("sources"):
                 m["sources"] = sources_for(user, m["sources"])

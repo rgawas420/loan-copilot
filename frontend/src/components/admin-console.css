@@ -412,3 +412,64 @@
 .ai-quality{display:grid;gap:2px;font-size:.84rem}
 .ai-quality p{margin:0}
 .ai-base{color:var(--ink-3)}
+.customer-contacts fieldset {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.customer-contacts .customer-contacts-care {
+  max-width: 320px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 16px;
+}
+.customer-contacts .form-grid input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.customer-contacts-partners {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.customer-contacts-partners summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  color: var(--link);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.customer-contacts-partners summary::-webkit-details-marker { display: none; }
+.customer-contacts-partners summary .icon { flex-shrink: 0; }
+.customer-contacts-partners[open] summary {
+  border-bottom: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
+}
+.customer-contacts-partners[open] summary .icon { transform: rotate(180deg); }
+.customer-contacts .customer-contact-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 14px;
+}
+.customer-contacts-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 16px;
+}
+.customer-contacts-actions .btn { min-height: 44px; }
+.customer-contacts-actions p { margin: 0; }
+@media (max-width: 560px) {
+  .customer-contacts .customer-contacts-care { max-width: none; }
+  .customer-contacts-actions .btn { width: 100%; }
+}

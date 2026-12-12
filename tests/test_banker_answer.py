@@ -7,6 +7,7 @@ import app.rag.chat as chat
 import app.rag.followup as followup
 import app.rag.retrieval as retrieval
 import app.rag.states as states
+from app.services import source_policy
 
 AUG = "03 - Banker & RM Lists/Pan India RM List Aug 2026.xlsx"
 
@@ -47,6 +48,32 @@ def test_a_question_asking_more_than_bankers_goes_to_the_model(searched):
     prep = chat.Prepared("kb", "car loan RM in Pune and their CIBIL cutoff", {}, {}, None, [], [], "", use_llm=False)
     assert not prep.banker_table and not prep.direct
     assert "BANKER MATCH" in prep.context
+
+
+@pytest.mark.parametrize("question", [
+    "car loan RM contacts in Pune",
+    "car loan RM in Pune and their CIBIL cutoff",
+])
+def test_channel_partner_sees_only_five_ranked_contacts(searched, monkeypatch, question):
+    monkeypatch.setattr(chat, "is_channel_partner", lambda: True)
+    prep = chat.Prepared("kb", question, {}, {}, None, [], [], "", use_llm=False)
+    assert prep.bankers.total == 12
+    assert [b.phone for b in prep.bankers.top] == [f"90000{i:05d}" for i in range(5)]
+    text = prep.direct or prep.context
+    assert "9000000004" in text and "9000000005" not in text
+    assert "Show more bankers" not in text
+    assert "more_bankers" not in states.decide(prep, prep.finish(prep.direct or ""), None)
+
+
+def test_channel_partner_result_shares_one_limit_across_lenders():
+    partner = {"role": "user", "account_type": "partner"}
+    result = {"rm_contacts": {"lenders": [
+        {"lender": "First", "bankers": [1, 2, 3]},
+        {"lender": "Second", "bankers": [4, 5, 6]},
+    ]}}
+    lenders = source_policy.result_for(partner, result)["rm_contacts"]["lenders"]
+    assert [row["bankers"] for row in lenders] == [[1, 2, 3], [4, 5]]
+    assert result["rm_contacts"]["lenders"][1]["bankers"] == [4, 5, 6]
 
 
 def test_answer_marks_pending_lists_and_escapes_cells():

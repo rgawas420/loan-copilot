@@ -78,7 +78,7 @@ STATES = ["Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh
 # Decision 9: the design's nine products first, then the rest of the app's product list (the names New Chat and the
 # lender facts use), so a banker's policy is filed under the same names.
 DESIGN_PRODUCTS = ["Personal Loan", "Home Loan", "LAP", "Business Loan", "Working Capital", "Car Loan",
-                   "Machinery Loan", "Education Loan", "Other"]
+                   "Machinery Loan", "Education Loan", "Gold Loan", "Other"]
 
 # Decision 8: PDF, Excel or Word, up to 10 MB (scanned PDFs are PDFs; no images).
 UPLOAD_TYPES = (".pdf", ".xlsx", ".xls", ".docx", ".doc")
@@ -96,6 +96,7 @@ class ApplicationError(Exception):
 
 # Added in stage 3: the sign-in chosen on screen 2 (decision 2), kept only until the account is made at submit.
 _COLUMNS = {"pw_hash": "TEXT", "google_sub": "TEXT", "google_email": "TEXT",
+            "policy_answers": "TEXT NOT NULL DEFAULT '{}'",
             # stage 4: the policy staged into the Knowledge Base by an admin after approval (never automatic)
             "kb_pending_id": "TEXT", "kb_added_at": "TEXT", "kb_added_by": "TEXT"}
 
@@ -134,8 +135,10 @@ def products() -> List[str]:
 def options() -> dict:
     """The lists the registration screens show (screen 4 and 5)."""
     from app.rag import entities
+    from app.services import banker_policy_questions as policy
     return {"lenders": sorted(entities.BANKS), "designations": DESIGNATIONS, "states": STATES,
             "products": products(), "upload_types": [t.lstrip(".") for t in UPLOAD_TYPES],
+            "policy_questions": policy.catalogue(), "policy_answer_max_length": policy.MAX_TEXT,
             "max_upload_mb": MAX_UPLOAD_MB}
 
 
@@ -158,6 +161,12 @@ def view(r, as_admin: bool = False) -> dict:
             "benefits", "file_name", "file_size", "submitted_at", "reviewed_at", "reason", "created", "updated")
     d = {k: r[k] for k in keys}
     d["products"] = json.loads(r["products"] or "[]")
+    from app.services import banker_policy_questions as policy
+    d["policy_answers"] = json.loads(r["policy_answers"] or "{}")
+    d["answered_policy_questions"] = [
+        {"id": key, "label": label, **d["policy_answers"][key]}
+        for key, label, _ in policy.QUESTIONS if key in d["policy_answers"]
+    ]
     d["status_label"] = STATUSES.get(r["status"], r["status"])
     d["mobile_verified"], d["email_verified"] = bool(r["mobile_verified_at"]), bool(r["email_verified_at"])
     d["authorised"] = bool(r["authorised_at"])
@@ -470,7 +479,7 @@ def set_professional(app_id: str, lender: str, designation: str, loan_category: 
 MAX_BENEFITS = 3000
 
 
-def set_products(app_id: str, chosen: List[str], benefits: str = "") -> dict:
+def set_products(app_id: str, chosen: List[str], benefits: str = "", policy_answers: Optional[dict] = None) -> dict:
     """Screen 5: one or more products (from products()) and the key benefits and eligibility (the banker's claim:
     never read by a model, never in answers)."""
     allowed = products()
@@ -483,8 +492,18 @@ def set_products(app_id: str, chosen: List[str], benefits: str = "") -> dict:
     with transaction() as c:
         r = _row(c, app_id)
         _editable(r)
-        c.execute("UPDATE ba_applications SET products=?, benefits=?, updated=? WHERE id=?",
-                  (json.dumps(picked), benefits or None, iso(now()), app_id))
+        from app.services import banker_policy_questions as policy
+        applicable = policy.applicable(picked)
+        if policy_answers is None:
+            answers = {key: value for key, value in json.loads(r["policy_answers"] or "{}").items() if key in applicable}
+        else:
+            if policy_answers.keys() - applicable:
+                raise ApplicationError("A questionnaire answer does not apply to the selected products.", 422,
+                                       "invalid_policy_question")
+            answers = {key: {name: text.strip() for name, text in fields.items()}
+                       for key, fields in policy_answers.items() if any(text.strip() for text in fields.values())}
+        c.execute("UPDATE ba_applications SET products=?, benefits=?, policy_answers=?, updated=? WHERE id=?",
+                  (json.dumps(picked), benefits or None, json.dumps(answers), iso(now()), app_id))
         r = _row(c, app_id)
     return view(r)
 
@@ -684,7 +703,7 @@ def masked_view(r) -> dict:
     """The full application with the contacts masked: what a Support Manager sees (decision 7: view only)."""
     d = view(r, as_admin=True)
     d.update(mobile=mask_mobile(r["mobile"]), personal_email=mask_email(r["personal_email"]),
-             work_email=mask_email(r["work_email"]), file_sha256=None)
+             work_email=mask_email(r["work_email"]), file_sha256=None, policy_answers={}, answered_policy_questions=[])
     return d
 
 
@@ -822,7 +841,7 @@ def _purge(c, r):
     from app.services import banker_portal
     banker_portal.purge_updates(c, r["id"])              # later policy versions go with it (stage 5)
     c.execute("""UPDATE ba_applications SET full_name=NULL, mobile=NULL, personal_email=NULL, work_email=NULL,
-                 branch=NULL, branch_pin=NULL, benefits=NULL, file_name=NULL, file_path=NULL, file_sha256=NULL,
+                 branch=NULL, branch_pin=NULL, benefits=NULL, policy_answers='{}', file_name=NULL, file_path=NULL, file_sha256=NULL,
                  authorised_ip=NULL, draft_token_hash=NULL, user_id=NULL, pw_hash=NULL, google_sub=NULL,
                  google_email=NULL, purged_at=? WHERE id=?""",
               (iso(now()), r["id"]))

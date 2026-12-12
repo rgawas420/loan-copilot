@@ -114,6 +114,11 @@ def kinds_for(feature: str) -> frozenset:
     return FEATURES[feature]
 
 
+def is_channel_partner(user: Optional[dict]) -> bool:
+    return bool(user and user.get("role") == "user" and
+                (user.get("account_type") or PARTNER) == PARTNER and effective_type(user) == PARTNER)
+
+
 def allowed(user: Optional[dict], feature: str) -> bool:
     if feature not in FEATURES:
         raise KeyError(f"Unknown feature: {feature}")     # a typo must fail loudly, never open a route

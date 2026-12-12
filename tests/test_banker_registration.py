@@ -70,6 +70,27 @@ def _filled(contacts=None):
     return c, body
 
 
+def test_credit_policy_answers_follow_selected_products_and_persist(on):
+    c, _ = _filled()
+    options = c.get("/api/banker/config").json()["options"]
+    assert len(options["policy_questions"]) == 26
+    assert "Gold Loan" in options["products"]
+    path = "/api/banker/products"
+    answers = {"1": {"response": "Test lender scheme"}, "H1": {"response": " 20% ", "exceptions": "By scheme"}}
+    saved = c.put(path, json={"products": ["Home Loan"], "policy_answers": answers})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["application"]["policy_answers"]["H1"] == {"response": "20%", "exceptions": "By scheme"}
+    assert c.put(path, json={"products": ["Home Loan"], "policy_answers": {"G1": {"response": "Wrong product"}}}).status_code == 422
+    assert c.put(path, json={"products": ["Home Loan"], "policy_answers": {"1": {"response": "x" * 1501}}}).status_code == 422
+    assert c.put(path, json={"products": ["Home Loan"]}).json()["application"]["policy_answers"]["H1"]["response"] == "20%"
+    draft = c.get("/api/banker/application").json()["application"]
+    assert [row["id"] for row in draft["answered_policy_questions"]] == ["1", "H1"]
+    with ba.read() as connection:
+        assert ba.masked_view(ba._row(connection, draft["id"]))["policy_answers"] == {}
+    changed = c.put(path, json={"products": ["LAP"]}).json()["application"]
+    assert set(changed["policy_answers"]) == {"1"}
+
+
 # ------------------------------------------------------------------ the switch
 def test_off_means_no_banking_partner_anywhere(on, monkeypatch):
     monkeypatch.setattr(on, "banking_partner", "off")

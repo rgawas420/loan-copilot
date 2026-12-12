@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, uploadSupportFile } from "../api.js";
 import { t, useLanguage } from "../i18n.js";
 import logo from "../assets/logo.png";
+import BankerPolicyAnswers from "./BankerPolicyAnswers.jsx";
 
 /** Banking Partner registration (BANKING_PARTNER_PROMPT.md stage 3): screens 2 to 7 of the design.
  *  The draft lives on the server (an httpOnly cookie holds its key), so a reload carries on where it stopped; every
@@ -320,11 +321,37 @@ function Products({ app, cfg, busy, run, take, setError }) {
   const [more, setMore] = useState(() => (app.products || []).some((p) => !first.includes(p)));
   const [picked, setPicked] = useState(app.products || []);
   const [benefits, setBenefits] = useState(app.benefits || "");
+  const [answers, setAnswers] = useState(app.policy_answers || {});
   const [upload, setUpload] = useState(null);         // { name, progress, abort }
   const fileInput = useRef(null);
   const shown = more ? all : first;
   const toggle = (p) => setPicked((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]));
   const types = cfg.options.upload_types.map((x) => `.${x}`).join(",");
+  const questions = (cfg.options.policy_questions || []).filter(({ products }) =>
+    !products.length || products.some((product) => picked.includes(product)));
+  const commonQuestions = questions.filter(({ products }) => !products.length);
+  const productQuestions = questions.filter(({ products }) => products.length);
+
+  function changeAnswer(id, field, value) {
+    setAnswers((previous) => ({ ...previous, [id]: { ...previous[id], [field]: value } }));
+  }
+
+  function questionFields({ id, label }) {
+    return (
+      <fieldset key={id} className="ba-policy-question">
+        <legend>{id}. {t(label)}</legend>
+        <div className="ba-policy-fields">
+          {[["response", "Banker’s response"], ["exceptions", "Conditions or exceptions"]].map(([field, name]) => (
+            <label className="field" key={field}>
+              <span>{t(name)}</span>
+              <textarea rows={3} maxLength={cfg.options.policy_answer_max_length} value={answers[id]?.[field] || ""}
+                        onChange={(event) => changeAnswer(id, field, event.target.value)} />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
 
   function choose(e) {
     const file = e.target.files?.[0];
@@ -342,7 +369,9 @@ function Products({ app, cfg, busy, run, take, setError }) {
   }
   async function next(e) {
     e.preventDefault();
-    await run(async () => take(await api.bankerProducts(picked, benefits), 6));
+    const applicableAnswers = Object.fromEntries(questions.filter(({ id }) => answers[id])
+      .map(({ id }) => [id, answers[id]]));
+    await run(async () => take(await api.bankerProducts(picked, benefits, applicableAnswers), 6));
   }
   return (
     <form onSubmit={next} noValidate className="ba-form">
@@ -383,6 +412,20 @@ function Products({ app, cfg, busy, run, take, setError }) {
              hint={t("Seen only by the 9paisa team. Nothing reaches customers until the team checks it.")}>
         <textarea id="ba-benefits" rows={5} maxLength={3000} value={benefits} onChange={(e) => setBenefits(e.target.value)} />
       </Field>
+      {questions.length > 0 && (
+        <details className="ba-review ba-policy-review">
+          <summary>{t("Credit policy questionnaire")} <span className="muted">{t("Optional")}</span></summary>
+          <p className="ba-hint">{t("Answer the common questions once. Add product details for the loans you handle.")}</p>
+          <h2>{t("Common questions")}</h2>
+          {commonQuestions.map(questionFields)}
+          {productQuestions.length > 0 && (
+            <>
+              <h2>{t("Questions for selected products")}</h2>
+              {productQuestions.map(questionFields)}
+            </>
+          )}
+        </details>
+      )}
       <button type="submit" className="btn btn-primary btn-cta btn-block" disabled={busy || !!upload || !app.file_name || !picked.length}>
         {busy ? t("Please wait…") : t("Continue")}
       </button>
@@ -423,6 +466,7 @@ function Review({ app, busy, run, take, setStep, onSubmitted }) {
           <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "—"}</dd></div>)}</dl>
         </section>
       ))}
+      <BankerPolicyAnswers answers={app.answered_policy_questions} />
       <label className="ba-consent">
         <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
         <span>{t("I am authorised to share these details and this policy with 9paisa.")}</span>

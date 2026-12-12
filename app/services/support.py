@@ -73,6 +73,9 @@ PENDING_KEEP_S = 86400           # an upload never sent is deleted after a day
 SWEEP_EVERY_S = 3600
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS customer_contact_numbers (
+    product TEXT PRIMARY KEY, phone TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS support_conversations(id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, subject TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'other', priority TEXT NOT NULL DEFAULT 'normal',
@@ -124,6 +127,19 @@ def init_db():
             if col not in cols:
                 c.execute(f"ALTER TABLE support_conversations ADD COLUMN {col} {sql}")
         c.executescript(_ADDED_INDEXES)
+
+
+def contact_numbers() -> dict:
+    with read() as c:
+        return {row["product"]: row["phone"] for row in
+                c.execute("SELECT product, phone FROM customer_contact_numbers") if row["phone"]}
+
+
+def save_contact_numbers(numbers: dict) -> None:
+    with transaction() as c:
+        for product, phone in numbers.items():
+            c.execute("INSERT INTO customer_contact_numbers(product, phone) VALUES (?, ?) "
+                      "ON CONFLICT(product) DO UPDATE SET phone=excluded.phone", (product, phone))
 
 
 def _now() -> str:

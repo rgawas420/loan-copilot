@@ -82,6 +82,14 @@ def shows(feature: str) -> bool:
     return kind in permissions.FEATURES[feature]
 
 
+def is_channel_partner() -> bool:
+    from app.core import permissions
+    from app.services import accounts
+    meter = current()
+    uid = getattr(meter.reservation, "user_id", None) if meter else None
+    return bool(uid and permissions.is_channel_partner(accounts.get_user(uid)))
+
+
 def credentials():
     """The partner's own-key credentials for the request in context, or None (the app's keys)."""
     return getattr(_meter.get(), "credentials", None)

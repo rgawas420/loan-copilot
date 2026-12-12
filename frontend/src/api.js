@@ -91,7 +91,9 @@ export const api = {
   bankerVerify: (channel, code) => request("/api/banker/verify", { body: { channel, code } }),
   bankerPin: (pin) => request(`/api/banker/pin/${encodeURIComponent(pin)}`),
   bankerProfessional: (body) => request("/api/banker/professional", { method: "PUT", body }),
-  bankerProducts: (products, benefits) => request("/api/banker/products", { method: "PUT", body: { products, benefits } }),
+  bankerProducts: (products, benefits, policy_answers) => request("/api/banker/products", {
+    method: "PUT", body: { products, benefits, policy_answers },
+  }),
   bankerRemoveFile: () => request("/api/banker/file", { method: "DELETE" }),
   bankerFileUrl: "/api/banker/file",
   bankerSubmit: (authorised) => request("/api/banker/submit", { body: { authorised } }),
@@ -152,9 +154,7 @@ export const api = {
   login: (email, password) => request("/api/auth/login", { body: { email, password } }),
   // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out).
   // details: { mobile, pin, city, district, state, firm_name, referred_by } (the mobile on every sign-up; the rest
-  // only from a Channel Partner applicant, PARTNER_APPROVAL=on). Google uses them only when it makes the account.
-  googleLogin: (credential, accountType, details = {}) =>
-    request("/api/auth/google", { body: { credential, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
+  // only from a Channel Partner applicant, PARTNER_APPROVAL=on).
   register: (email, name, password, accountType, details = {}) =>
     request("/api/auth/register", { body: { email, name, password, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
   // OTP_AUTH=on (OTP_AUTH.md): channel "email" | "sms"; purpose "signup" | "login"
@@ -405,6 +405,11 @@ export const api = {
 
   // Help & Support (the server only ever returns the logged-in user's own conversations; never internal notes)
   supportConfig: () => request("/api/support/config"),
+  loanContact: (question, products, bankerHandoff) => request("/api/support/loan-contact", {
+    method: "POST", body: { question, products, banker_handoff: bankerHandoff },
+  }),
+  customerContactSettings: () => request("/api/admin/customer-contacts"),
+  saveCustomerContactSettings: (numbers) => request("/api/admin/customer-contacts", { method: "PUT", body: { numbers } }),
   supportList: (bucket = "all") => request(`/api/support/conversations?bucket=${encodeURIComponent(bucket)}`),
   supportUnread: () => request("/api/support/unread"),
   supportCreate: (body) => request("/api/support/conversations", { body }),

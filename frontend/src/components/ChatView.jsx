@@ -384,7 +384,41 @@ function MoreBankers({ search, loaded, onMore }) {
   );
 }
 
-const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions, supportLink }) {
+function LoanContactOptions({ question, products, bankerHandoff, onAskSupport }) {
+  const [contact, setContact] = useState(null);
+  useEffect(() => {
+    let current = true;
+    setContact(null);
+    api.loanContact(products.length || bankerHandoff ? "" : question, products, bankerHandoff).then((result) => {
+      if (current) setContact(result);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [question, products, bankerHandoff]);
+  if (!contact) return null;
+  return (
+    <aside className="kb-gap-help" aria-label={tr("Loan contacts")}>
+      {contact.partner_phone && (
+        <p><a href={`tel:${contact.partner_phone}`}>
+          {tr("9paisa partner")} · {tr(contact.product)} · {contact.partner_phone}
+        </a></p>
+      )}
+      <div className="kb-gap-actions">
+        {contact.customer_care && (
+          <a className="btn btn-ghost btn-sm" href={`tel:${contact.customer_care}`}>
+            {tr("Customer care")} · {contact.customer_care}
+          </a>
+        )}
+        {onAskSupport
+          ? <button className="btn btn-ghost btn-sm" type="button" onClick={onAskSupport}>{tr("Help & Support")}</button>
+          : <a className="btn btn-ghost btn-sm" href="#/support">{tr("Help & Support")}</a>}
+      </div>
+    </aside>
+  );
+}
+
+const EMPTY_LOAN_PRODUCTS = [];
+
+const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, actions, supportLink, loanQuestion }) {
   const [copied, copy] = useCopy();
   const [askWhy, setAskWhy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -405,6 +439,11 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {thinking && m.stages?.length > 0 && <Stages stages={m.stages} />}
         {(m.places?.places?.length > 0 || m.places?.missing?.length > 0) && <PlacesMap places={m.places} />}
         {text && <Markdown text={text} streaming={m.streaming} onCite={citable ? openCite : null} />}
+        {loanQuestion != null && text && !m.streaming && !m.error && !m.limit && !m.stopped && !m.interrupted && (
+          <LoanContactOptions question={loanQuestion} products={m.state?.loan_products || EMPTY_LOAN_PRODUCTS}
+                              bankerHandoff={m.state?.state === "BANKER_CONTACT_HANDOFF"}
+                              onAskSupport={m.id && actions.askSupport && !supportLink ? () => actions.askSupport(m.id) : null} />
+        )}
         {citeSrc && <SourceDialog src={citeSrc} isAdmin={isAdmin} onClose={() => setCiteSrc(null)} />}
         {m.streaming && m.checking && (
           <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{typeof m.checking === "string" ? m.checking : "Double-checking figures against the sources"}</p>
@@ -650,12 +689,13 @@ function checklistLink(brief) {
   return `Open the checklist (${s.met} of ${s.applicable} met${n ? `, ${n} detail${n === 1 ? "" : "s"} needed` : ""})`;
 }
 
-function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink, editable, hasLater }) {
+function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink, editable, hasLater, loanQuestion }) {
   if (m.role === "user") {
     return <UserMessage m={m} editable={editable && !!actions.editQuestion} hasLater={hasLater} busy={c.busy} onEdit={actions.editQuestion} />;
   }
   if (m.kind === "answer") {
-    return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} supportLink={supportLink} />;
+    return <AnswerMessage m={m} isLast={last} busy={c.busy} isAdmin={isAdmin} actions={actions} supportLink={supportLink}
+                          loanQuestion={loanQuestion} />;
   }
   // A recommendation card or an error (not a plan-limit card) can be sent to support too.
   const askable = m.id && actions.askSupport && (m.kind === "result" || (m.kind === "error" && !m.limit && !m.check));
@@ -781,7 +821,7 @@ function LoanCaseChip({ lc, onCopy }) {
   );
 }
 
-export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen, onOpenSidebar, onNewChat,
+export default function ChatView({ c, conv, title, health, isAdmin, isCustomer, sidebarOpen, onOpenSidebar, onNewChat,
                                    onRename, onPin, onArchive, onDelete, usage, onViewUsage, onAskSupport,
                                    onVoiceHistory, can = () => true }) {
   // can(feature): what this account may use (/api/auth/me "features"; app/core/permissions.py)
@@ -798,6 +838,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
   const scroller = useRef(null);
   const { data, view, busy } = c;
   const messages = data.messages;
+  const questions = useMemo(() => new Map(messages.filter((m) => m.role === "user").map((m) => [m.id, m.text])), [messages]);
   const empty = messages.length === 0 && c.status === "ready";
 
   useEffect(() => {                            // below 1280px the sheet is an overlay: close it when shrinking
@@ -966,6 +1007,7 @@ export default function ChatView({ c, conv, title, health, isAdmin, sidebarOpen,
             {messages.map((m, i) => (
               <Message key={m.id} m={m} c={c} active={i === activeQ} last={i === messages.length - 1}
                        onSuggest={(s) => c.send(s, "ask")} isAdmin={isAdmin} actions={actions}
+                       loanQuestion={isCustomer && m.kind === "answer" ? questions.get(m.replyTo) ?? "" : null}
                        supportLink={supportLinks[m.id]} editable={editableIds.has(m.id)} hasLater={i + 2 < messages.length} />
             ))}
             {repeatQ && (

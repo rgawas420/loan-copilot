@@ -33,7 +33,7 @@ from app.intelligence import instructions, layout_check, preference, validator
 from app.services import chat_settings, multilingual
 from app.core.config import get_settings
 from app.rag.llm import answer_params, get_llm, model_name, provider
-from app.rag.metering import purpose
+from app.rag.metering import is_channel_partner, purpose
 from app.rag.policies import programs_for
 from app.rag.questionnaire import llm_safe_case
 from app.rag.state import status_label
@@ -178,6 +178,7 @@ class Prepared:
         self.route = None                   # how the message relates to the conversation (app/rag/followup.py)
         self.route_obj = None
         self.calculation = None             # a calculation the app computed (app/rag/calc_question.py)
+        self.lookup = None
         self.survey = None                  # "which lenders accept R-Zone ...": a passage per lender (app/rag/survey.py)
         self.draft = None                   # a drafting request: whatsapp, email, training ... (app/rag/drafting.py)
         self.rm_cities = None               # a lender's RMs per city, for a contact question naming no city
@@ -311,6 +312,14 @@ class Prepared:
                 self.retrieval = retrieval.retrieve(question, self.history, lt, use_llm, plan=plan,
                                                     supporting=bool(self.bankers or self.lookup or self.facts
                                                                     or self.survey or self.calculation))
+        limit_partner_contacts = is_channel_partner()
+        if limit_partner_contacts:
+            if self.bankers:
+                self.bankers.limit_for_partner()
+            if self.survey and self.survey.bankers:
+                self.survey.bankers.limit_for_partner()
+            if self.lookup and bankers.contact_requested(question):
+                self.lookup = None
         if self.focus or profile or self.direct or self.banker_table:
             self.lookup = None
         docs = self.retrieval.docs
@@ -325,6 +334,8 @@ class Prepared:
             docs = self.lookup.documents() + [d for d in docs if d.metadata.get("source") not in self.lookup.paths]
         if self.survey:     # one passage per lender; the search's passages only repeat the same flyers
             docs = self.survey.documents()
+        if limit_partner_contacts:
+            docs = [d for d in docs if d.metadata.get("section") == "Banker match" or not _is_contacts(d)]
         if self.facts:      # approved values come before everything else
             docs = [self.facts] + docs
         self.docs, self.shortened = docs, False
@@ -363,7 +374,10 @@ class Prepared:
             from app.rag import report_patterns
             self.report_figures = report_patterns.followup_section(self.memory)
         own = self.asked if self.asked and self.asked.strip() != (question or "").strip() else None
-        self._rules = "\n\n".join(x for x in (rules, language.rules(self.language, own, quote=self.ml_on),
+        contact_rule = ("For banker or RM contacts, show only the ranked BANKER MATCH rows, "
+                        "up to five across the entire answer. If none are available, leave out personal contacts."
+                        if limit_partner_contacts else "")
+        self._rules = "\n\n".join(x for x in (rules, contact_rule, language.rules(self.language, own, quote=self.ml_on),
                                                self.instructions.text if self.instructions else "",
                                                self.report.rules if self.report else "") if x)
         self._result, self._partial = result, partial

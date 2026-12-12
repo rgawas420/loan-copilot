@@ -31,6 +31,70 @@ def _admin(name="Asha Admin"):
     return c, u
 
 
+def test_admin_configures_loan_and_customer_care_numbers(monkeypatch):
+    monkeypatch.setattr(get_settings(), "account_types", "off")
+    monkeypatch.setattr(get_settings(), "allow_registration", True)
+    admin, _ = _admin()
+    customer, user = _user("Borrower")
+    accounts.update_user(user["id"], -1, role="user", kind="customer")
+    partner, partner_user = _user()
+    accounts.update_user(partner_user["id"], -1, role="user")
+    monkeypatch.setattr(get_settings(), "account_types", "on")
+    settings = "/api/admin/customer-contacts"
+    lookup = "/api/support/loan-contact"
+    numbers = {"Personal Loan": "+1 (202) 555-0101", "Home Loan": "+12025550102",
+               "customer_care": "1800 000 0100"}
+
+    try:
+        assert customer.put(settings, json={"numbers": numbers}).status_code == 403
+        assert admin.put(settings, json={"numbers": numbers}).status_code == 200
+        assert partner.post(lookup, json={"question": "personal loan"}).status_code == 403
+        result = customer.post(lookup, json={"question": "Which lender can give me a personal loan?"})
+        assert result.json() == {"product": "Personal Loan", "partner_phone": "+12025550101",
+                                 "customer_care": "18000000100"}
+        assert customer.post(lookup, json={"products": ["Home Loan"]}).json()["partner_phone"] == "+12025550102"
+        for question in ("HDFC RM number", "Can I get the banker number?", "आरएम का नंबर"):
+            assert customer.post(lookup, json={"question": question}).json() == {
+                "product": None, "partner_phone": None, "customer_care": "18000000100",
+            }
+        assert customer.post(lookup, json={"question": "Home loan RM number"}).json()["partner_phone"] == "+12025550102"
+        question = "Who is the home loan RM for Bajaj Finserv in Pune?"
+        from app.rag import chat
+
+        def unexpected_model_call(*args, **kwargs):
+            raise AssertionError("Banker contact handoff must happen before generation")
+
+        monkeypatch.setattr(chat, "stream", unexpected_model_call)
+        monkeypatch.setattr(chat, "ask_kb", unexpected_model_call)
+        response = customer.post("/api/chat/stream", json={"mode": "ask", "question": question})
+        assert response.status_code == 200
+        assert "event: token" not in response.text
+        assert "BANKER_CONTACT_HANDOFF" in response.text and '"Home Loan"' in response.text
+        assert "Help & Support" in response.text and "event: done" in response.text
+        followup = customer.post("/api/chat/stream", json={
+            "mode": "ask", "question": "What is their number?",
+            "history": [{"role": "user", "text": question}],
+        })
+        assert "BANKER_CONTACT_HANDOFF" in followup.text and '"Home Loan"' in followup.text
+        assert "Help & Support" in customer.post("/api/kb/ask", json={"question": question}).json()["answer"]
+        saved = accounts.create_conversation(user["id"], question, {"messages": [
+            {"id": "q", "role": "user", "text": question},
+            {"id": "a", "role": "assistant", "kind": "answer", "replyTo": "q", "text": "Call 2025550142."},
+        ]})
+        loaded = customer.get(f"/api/conversations/{saved['id']}").json()["data"]["messages"][1]
+        assert "2025550142" not in loaded["text"]
+        assert loaded["state"]["loan_products"] == ["Home Loan"]
+        assert customer.post(lookup, json={"question": "Personal loan vs home loan"}).json()["partner_phone"] is None
+        assert customer.post(lookup, json={"question": "Hello"}).json() is None
+        assert admin.put(settings, json={"numbers": {"Personal Loan": "tel:123"}}).status_code == 400
+        assert admin.put(settings, json={"numbers": {"Personal Loan": ""}}).status_code == 200
+        assert customer.post(lookup, json={"question": "personal loan"}).json()["partner_phone"] is None
+        assert customer.post(lookup, json={"question": "home loan"}).json()["partner_phone"] == "+12025550102"
+    finally:
+        with transaction() as connection:
+            connection.execute("DELETE FROM customer_contact_numbers")
+
+
 def _office(ext: str, macro: bool = False, real: bool = True) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:

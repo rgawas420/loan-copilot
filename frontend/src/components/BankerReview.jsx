@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { DecisionBox, DECISIONS, TONE, when } from "./ReviewParts.jsx";
+import BankerPolicyAnswers from "./BankerPolicyAnswers.jsx";
 
 // Admin > Customers > Banking Partners (BANKING_PARTNER_PROMPT.md stage 4), also on the Support desk for Support
 // Managers (decision 7: view only, contacts masked, no file). Admins open an application, check the duplicates and
@@ -84,6 +85,7 @@ function Detail({ id, onChanged, onClose }) {
         </p>
       )}
       <dl className="ba-dl">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "—"}</dd></div>)}</dl>
+      <BankerPolicyAnswers answers={a.answered_policy_questions} />
       <p className="small">
         Policy: {a.file_name ? (d.can_decide
           ? <a href={api.adminBankerFileUrl(a.id)} target="_blank" rel="noopener noreferrer">{a.file_name}</a>

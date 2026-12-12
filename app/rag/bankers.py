@@ -29,7 +29,7 @@ import logging
 import re
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from langchain_core.documents import Document
@@ -38,6 +38,7 @@ from app.rag import entities
 
 log = logging.getLogger(__name__)
 TOP = 10
+CHANNEL_PARTNER_CONTACT_LIMIT = 5
 ALSO_CHECK = 8
 PAGE = 20                         # bankers per "Show more bankers" page (the app's ranking; no model call)
 MAX_ROWS_READ = 60000
@@ -45,8 +46,33 @@ MAX_ROWS_READ = 60000
 NOT_FOUND = ("No matching banker was found in the knowledge base for this loan type and location. Try another city, "
              "lender, or loan category, or update the knowledge base with the latest RM list.")
 # A customer's (User's) account: bank RM names and numbers are for 9paisa partners (app/core/permissions.py).
-HIDDEN = ("Bank RM names and contact numbers are shared by your 9paisa partner. Ask them to connect you with the "
-          "right banker, or use Help & Support.")
+HIDDEN = ("Use Help & Support to ask the 9paisa team to connect you with the right banker.")
+
+_BANKER_ROLE = re.compile(
+    r"\b(?:r\.?\s*ms?|bankers?|asms?|(?:relationship|sales|bank|branch) managers?)\b|आर\s*एम|बैंकर|बँकर",
+    re.I,
+)
+_CONTACT_REQUEST = re.compile(
+    r"\b(?:numbers?|no\.?|contacts?|phone|mobile|call|reach|whatsapp|email|names?)\b|नंबर|नम्बर|क्रमांक|फोन|संपर्क",
+    re.I,
+)
+
+
+def contact_requested(question: str, prior_question: str = "") -> bool:
+    """Catch direct banker requests and short requests for details about the banker just discussed."""
+    return bool(_BANKER_ROLE.search(question) or (
+        prior_question and _BANKER_ROLE.search(prior_question)
+        and _CONTACT_REQUEST.search(question) and len(question.split()) <= 10
+    ))
+
+
+def contact_products(question: str, loan_type: str = "", prior_question: str = "") -> List[str]:
+    from app.rag import business_intake, entities
+    for text in (question, loan_type, prior_question):
+        products = business_intake.route_products(text, entities.find_products(text))
+        if products:
+            return products
+    return []
 
 _KEYS = {
     "lender": ("lender name", "lender", "bank name", "bank", "nbfc name", "financier"),
@@ -185,6 +211,14 @@ class Match:
             return None
         return {"products": self.products, "city": self.city, "lenders": self.lenders_filter,
                 "exclude": self.excluded, "shown": len(self.top), "remaining": len(self.rest), "page": PAGE}
+
+    def limit_for_partner(self) -> None:
+        self.top = [
+            replace(b, notes=["verify: conflicting number in the RM lists"
+                              if note.startswith("verify: also listed as ") else note for note in b.notes])
+            for b in self.top[:CHANNEL_PARTNER_CONTACT_LIMIT]
+        ]
+        self.rest = []
 
     def documents(self) -> List[Document]:
         """One passage per source list, with the chosen bankers' rows (so the answer can cite [S#])."""
@@ -454,7 +488,7 @@ def answer(match: Match, pending: bool = False) -> str:
     cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ").strip()
     what = f"{match.loan_type} bankers".capitalize() if match.loan_type else "Bankers"
     at = f" at {', '.join(match.lenders_filter)}" if match.lenders_filter else ""
-    n, total = len(match.top), len(match.top) + len(match.rest)
+    n, total = len(match.top), max(match.total, len(match.top) + len(match.rest))
     lines = [f"**{what}{at} in {match.city}**", ""]
     if match.listed_as and match.listed_as != match.loan_type:
         strong = any(b.match == "Strong" for b in match.top)
@@ -466,7 +500,7 @@ def answer(match: Match, pending: bool = False) -> str:
                      + (" Select **Show more bankers** below for the rest." if match.rest else ""))
     elif total > n:
         lines.append(f"The best {n} of {total} matched bankers: newest RM lists first, one banker per lender before a "
-                     "second. Select **Show more bankers** below for the rest.")
+                     "second." + (" Select **Show more bankers** below for the rest." if match.rest else ""))
     else:
         lines.append(f"{n} matched banker{'' if n == 1 else 's'}, newest RM lists first.")
     email = any(b.email for b in match.top)
