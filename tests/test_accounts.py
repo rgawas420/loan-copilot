@@ -119,7 +119,7 @@ def test_admin_manages_users_and_sees_activity():
     assert admin.patch(f"/api/admin/users/{t['id']}", json={"active": False}).json()["user"]["active"] is False
     assert target.get("/api/auth/me").status_code == 401                 # disabling ends their sessions
     login = TestClient(app).post("/api/auth/login", json={"email": t["email"], "password": "correct-horse"})
-    assert login.status_code == 401 and "disabled" in login.json()["detail"]
+    assert login.status_code == 401 and "deactivated" in login.json()["detail"]
 
     assert admin.patch(f"/api/admin/users/{t['id']}", json={"active": True, "password": "new-password"}).status_code == 200
     assert TestClient(app).post("/api/auth/login", json={"email": t["email"], "password": "new-password"}).status_code == 200

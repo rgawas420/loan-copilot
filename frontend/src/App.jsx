@@ -7,6 +7,7 @@ import ChatView from "./components/ChatView.jsx";
 import Icon from "./components/Icon.jsx";
 import PasswordDialog from "./components/PasswordDialog.jsx";
 import Sidebar from "./components/Sidebar.jsx";
+import AccountNotices from "./components/AccountNotices.jsx";
 import { setPreference, t as tr, useLanguage } from "./i18n.js";
 import { loadSkinFonts, skinAttr } from "./skin.js";
 
@@ -42,6 +43,7 @@ function parseRoute(hash = window.location.hash) {
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
   if (hash === "#/home") return { page: "home" };
+  if (hash === "#/partner-apply") return { page: "partner-apply" };      // a General User applies (CHANNEL_PARTNER stage 4)
   const tool = hash.match(/^#\/tools(?:\/([a-z]+)(?:\/([a-z0-9-]+))?)?$/);   // #/tools/knowledge/<lesson>
   if (tool) return { page: "tools", tool: tool[1] || null, lesson: tool[2] || null };
   return { page: "chat", id: null };
@@ -64,6 +66,7 @@ const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
 const Dashboard = lazy(() => import("./components/Dashboard.jsx"));
 const ToolsPage = lazy(() => import("./components/ToolsPage.jsx"));
 const BankerPortal = lazy(() => import("./components/BankerPortal.jsx"));
+const PartnerApplication = lazy(() => import("./components/PartnerApplication.jsx"));
 // The page each route needs (app/core/permissions.py): a page the account may not use opens a new chat instead.
 const PAGE_FEATURE = { billing: "billing", keys: "byok", docs: "doc_chat" };
 const SUPPORT_STAFF = ["admin", "support_manager"];
@@ -103,14 +106,17 @@ function MonitoringNotice() {
 }
 const byUpdated = (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updated || "").localeCompare(a.updated || "");
 
-function Workspace({ user, access, onLogout }) {
+function Workspace({ user, access, onLogout, onAccessChanged }) {
   // access: /api/auth/me's "features" and "account_types". The menus and pages follow it; the server enforces it.
   const typesOn = !!access?.typesOn;
   const can = useCallback((f) => !access?.features || access.features.includes(f), [access]);
   const kind = access?.kind || "partner";             // partner / customer / banker (/api/auth/me "kind")
-  const partner = !typesOn || kind === "partner";
+  // A Channel Partner applicant (CHANNEL_PARTNER_APPROVAL_PROMPT.md): their Home is the application, whatever the
+  // switches say; every other page is closed to them by the server (and so by can()).
+  const applicant = kind === "partner_pending";
+  const partner = (!typesOn && !applicant) || kind === "partner";
   const banker = kind === "banker";                   // an approved Banking Partner: the portal is the home page
-  const homeOn = typesOn || banker;
+  const homeOn = typesOn || banker || applicant;
   const chatsOn = can("new_chat");
   const skinOn = !!access?.designSkin;                // DESIGN_SKIN: the new look, on every page
   useLanguage();                                      // every screen re-renders when the language changes
@@ -211,7 +217,8 @@ function Workspace({ user, access, onLogout }) {
   const handleRoute = useCallback(async (r) => {
     if (r.page === "admin" && r.tab === "support" && user.role === "support_manager") r = { page: "desk", supportId: r.supportId };
     if ((r.page === "admin" && user.role !== "admin") || (r.page === "desk" && !SUPPORT_STAFF.includes(user.role))) r = { page: "chat", id: null };
-    if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !homeOn)) r = { page: "chat", id: null };
+    if ((PAGE_FEATURE[r.page] && !can(PAGE_FEATURE[r.page])) || (r.page === "home" && !homeOn)
+        || (r.page === "partner-apply" && !access?.partnerApply)) r = { page: "chat", id: null };
     // No New Chat for this account (a Banking Partner): the chat pages open its home page instead
     if (r.page === "chat" && !chatsOn && homeOn) {
       window.history.replaceState(null, "", `${window.location.pathname}#/home`);
@@ -235,7 +242,7 @@ function Workspace({ user, access, onLogout }) {
     const handed = takeCase();                    // Tools > CIBIL Check "Use in New Chat"
     if (handed) { newChat(handed.fields, handed.note); return; }
     newChat();
-  }, [open, newChat, user.role, can, homeOn, chatsOn]);
+  }, [open, newChat, user.role, can, homeOn, chatsOn, access?.partnerApply]);
 
   useEffect(() => {                             // the tools list arrived while a Tools link was open: check it now
     if (tools && route.page === "tools") handleRoute(parseRoute());
@@ -340,11 +347,15 @@ function Workspace({ user, access, onLogout }) {
         : route.page === "support"
         ? <SupportPage route={route} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)}
                        onUnreadChanged={refreshSupport} go={go} />
+        : (route.page === "home" && applicant) || (route.page === "partner-apply" && access?.partnerApply)
+        ? <PartnerApplication key={route.page} user={user} mode={applicant ? "status" : "apply"} sidebarOpen={sidebarOpen}
+                              onOpenSidebar={() => setSidebarOpen(true)} go={go}
+                              onChanged={applicant ? null : () => { onAccessChanged(); go("#/home"); }} />
         : route.page === "home" && banker
         ? <BankerPortal user={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go}
                         hasTools={!!tools?.length} />
         : route.page === "home" && typesOn
-        ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
+        ? <Dashboard user={user} partner={partner} can={can} partnerApply={!!access?.partnerApply} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
         : route.page === "tools"
         ? (tools ? <ToolsPage toolId={route.tool} lesson={route.lesson} tools={tools} canAsk={can("new_chat")}
@@ -385,7 +396,7 @@ function Workspace({ user, access, onLogout }) {
                    onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
-                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Channel Partner") : tr("General User")) : null}
+                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : applicant ? tr("Channel Partner (applied)") : partner ? tr("Channel Partner") : tr("General User")) : null}
                    onTools={tools?.length ? () => go("#/tools") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
@@ -397,6 +408,8 @@ function Workspace({ user, access, onLogout }) {
       )}
       <div className="main-slot" inert={drawer || undefined} data-skin={skinAttr(skinOn)}>
       <MonitoringNotice />
+      {/* on Home only: a floating card over a chat could cover the message box on a phone */}
+      {!applicant && route.page === "home" && <AccountNotices user={user} access={access} go={go} />}
       <Suspense fallback={<PageLoading />}>
       {page}
       </Suspense>
@@ -422,7 +435,7 @@ export default function App() {
 
   const loadMe = useCallback(() => api.me().then((r) => {
     setAccess({ features: r.features || null, typesOn: !!r.account_types, kind: r.kind || "partner",
-                designSkin: !!r.design_skin });
+                designSkin: !!r.design_skin, partnerApply: !!r.partner_apply, approvedAt: r.approved_at || null });
     if (r.design_skin) loadSkinFonts();
     setUser(r.user);
   }), []);
@@ -481,5 +494,6 @@ export default function App() {
       </main>
     );
   }
-  return <Workspace key={user.id} user={user} access={access} onLogout={logout} />;
+  return <Workspace key={user.id} user={user} access={access} onLogout={logout}
+                    onAccessChanged={() => loadMe().catch(() => {})} />;
 }

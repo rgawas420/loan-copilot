@@ -192,3 +192,129 @@ def test_an_admin_approves_a_channel_partner_in_the_console(at_env, at_page):
     expect(detail.locator(".tag.ok")).to_have_text("Approved")
     me = applicant.get("/api/auth/me").json()
     assert me["kind"] == "partner" and "rm_contacts" in me["features"]
+
+
+# ------------------------------------------------------------------ stage 4: the applicant's side
+def _applicant(env, name, firm="Shree Finserv"):
+    """A Channel Partner who signed up and waits for review; returns (email, user id)."""
+    from tests.system.harness import Browser
+    email = f"{name.split()[0].lower()}-{uuid.uuid4().hex[:6]}@example.com"
+    r = Browser(env.base).post("/api/auth/register", json={
+        "email": email, "name": name, "password": PASSWORD, "account_type": "partner", "mobile": _mobile(),
+        "pin": "411001", "city": "Pune", "state": "Maharashtra", "firm_name": firm})
+    assert r.status_code == 200, r.text
+    return email, r.json()["user"]["id"]
+
+
+def _decide(env, uid, status, note=""):
+    r = env.api.post(f"/api/admin/partners/{uid}/decision", json={"status": status, "note": note})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_an_applicant_home_is_the_status_of_their_application(at_env, at_page, width):
+    """Stage 4: a waiting applicant's Home says Under review, what happens next and their details; no partner
+    page opens for them, and at phone width nothing scrolls sideways."""
+    email, _ = _applicant(at_env, "Meena Agent")
+    page = at_page(viewport=(width, 860))
+    _sign_in_home(page, email)
+    status = page.locator(".cp-status")
+    expect(status.locator(".tag")).to_have_text("Under review")
+    expect(status).to_contain_text("We will email you when your account is approved")
+    expect(page.get_by_text("Shree Finserv")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    page.goto("/#/rm-contacts")                                       # a partner page: back to the application
+    expect(status.locator(".tag")).to_have_text("Under review")
+    expect(page.get_by_text("Your Channel Partner account is active.")).to_have_count(0)
+
+
+def test_an_applicant_makes_the_changes_asked_and_sends_again(at_env, at_page):
+    email, uid = _applicant(at_env, "Sunil Agent")
+    _decide(at_env, uid, "changes_requested", "Add your firm's GST number.")
+    page = at_page()
+    _sign_in_home(page, email)
+    status = page.locator(".cp-status")
+    expect(status.locator(".tag")).to_have_text("Changes requested")
+    expect(status).to_contain_text("Add your firm's GST number.")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_label(re.compile("Firm or business name")).fill("Sunil Finserv 27ABCDE1234F1Z5")
+    page.get_by_role("button", name="Save details").click()
+    expect(page.get_by_role("status").filter(has_text="Details saved.")).to_be_visible()
+    expect(page.get_by_text("Sunil Finserv 27ABCDE1234F1Z5")).to_be_visible()
+    page.get_by_role("button", name="Send again").click()
+    expect(page.get_by_role("status").filter(has_text="Sent again.")).to_be_visible()
+    expect(status.locator(".tag")).to_have_text("Under review")
+    assert at_env.api.get(f"/api/admin/partners/{uid}").json()["application"]["status"] == "pending"
+
+
+def test_a_rejected_applicant_sees_the_reason_and_when_to_apply_again(at_env, at_page):
+    email, uid = _applicant(at_env, "Rakesh Agent")
+    _decide(at_env, uid, "rejected", "We could not verify your firm.")
+    page = at_page()
+    _sign_in_home(page, email)
+    status = page.locator(".cp-status")
+    expect(status.locator(".tag")).to_have_text("Rejected")
+    expect(status).to_contain_text("We could not verify your firm.")
+    expect(status).to_contain_text("You can apply again from")
+    expect(page.get_by_role("button", name="Apply again")).to_have_count(0)
+    expect(page.get_by_role("button", name="Edit")).to_have_count(0)
+
+
+def test_a_deactivated_account_is_told_to_contact_the_team(at_env, at_page):
+    email, uid = _applicant(at_env, "Dinesh Agent")
+    r = at_env.api.post(f"/api/admin/partners/{uid}/active", json={"active": False, "note": "Duplicate"})
+    assert r.status_code == 200, r.text
+    page = at_page()
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
+    page.get_by_label("Email address").fill(email)
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator("#auth-error")).to_contain_text("Contact the 9paisa team")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_general_user_applies_to_be_a_channel_partner(at_env, at_page, width):
+    """A General User's Home offers Become a Channel Partner; applying makes the account an applicant at once."""
+    from tests.system.harness import Browser
+    email = f"geeta-{uuid.uuid4().hex[:6]}@example.com"
+    r = Browser(at_env.base).post("/api/auth/register", json={
+        "email": email, "name": "Geeta User", "password": PASSWORD, "account_type": "customer", "mobile": _mobile()})
+    assert r.status_code == 200, r.text
+    page = at_page(viewport=(width, 860))
+    _sign_in_home(page, email)
+    page.get_by_role("button", name=re.compile("Become a Channel Partner")).click()
+    page.get_by_role("button", name="Apply to be a Channel Partner").click()
+    expect(page.get_by_role("alert").filter(has_text="PIN code")).to_be_visible()
+    page.get_by_label("PIN code").fill("411001")
+    page.get_by_label("City", exact=True).fill("Pune")
+    page.get_by_label("State", exact=True).fill("Maharashtra")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    page.get_by_role("button", name="Apply to be a Channel Partner").click()
+    expect(page.locator(".cp-status .tag")).to_have_text("Under review", timeout=20_000)
+    assert page.evaluate("fetch('/api/auth/me').then(r => r.json())")["kind"] == "partner_pending"
+
+
+def test_an_approved_partner_is_told_once_and_an_account_without_a_mobile_adds_one(at_env, at_page):
+    email, uid = _applicant(at_env, "Anil Agent")
+    _decide(at_env, uid, "approved")
+    page = at_page()
+    _sign_in_home(page, email)
+    banner = page.get_by_text("Your Channel Partner account is active.")
+    expect(banner).to_be_visible()
+    page.get_by_role("button", name="Dismiss").click()
+    page.reload()
+    expect(page.get_by_role("heading", name=re.compile("^Hello"))).to_be_visible(timeout=30_000)
+    expect(banner).to_have_count(0)                                   # once per approval
+
+    old, _ = _account(at_env, "Old Customer", "customer")             # made by an admin with no mobile
+    page2 = at_page(viewport=(390, 860))
+    _sign_in_home(page2, old)
+    prompt = page2.locator("form.acct-notice")
+    expect(prompt).to_contain_text("Add your mobile number")
+    prompt.get_by_label("10-digit mobile number").fill("12345")
+    prompt.get_by_role("button", name="Save").click()
+    expect(prompt.get_by_role("alert")).to_contain_text("10-digit")
+    prompt.get_by_label("10-digit mobile number").fill(_mobile())
+    prompt.get_by_role("button", name="Save").click()
+    expect(prompt).to_have_count(0)
+    assert page2.evaluate("fetch('/api/auth/me').then(r => r.json())")["user"]["mobile"]

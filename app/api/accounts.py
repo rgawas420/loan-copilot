@@ -185,6 +185,18 @@ def logout(response: Response, um_session: str | None = Cookie(default=None)):
     return {"ok": True}
 
 
+def _partner_bits(user: dict) -> dict:
+    """Channel Partner approval (stage 4): a General User may apply (partner_apply), and an approved partner's
+    approval time keys the one-time "your partner account is active" notice (approved_at)."""
+    from app.services import partner_review
+    kind = permissions.effective_type(user)
+    out = {"partner_apply": permissions.partner_approval_on() and kind == permissions.CUSTOMER
+                            and user.get("role") == "user"}
+    if kind == permissions.PARTNER and user.get("review_status") == "approved":
+        out["approved_at"] = partner_review.approved_at(user["id"])
+    return out
+
+
 @router.get("/auth/me")
 def me(user=Depends(current_user)):
     """The account, and what it may use (app/core/permissions.py): the menus and dashboards are drawn from
@@ -193,6 +205,7 @@ def me(user=Depends(current_user)):
     return {"user": user, "allow_registration": get_settings().allow_registration,
             "account_types": permissions.enabled(), "features": permissions.features(user),
             "kind": permissions.effective_type(user),       # partner / customer / banker: the menus' label and home
+            **_partner_bits(user),
             "design_skin": design_skin.allowed(user)}       # DESIGN_SKIN: the new look outside New Chat / Doc Chat
 
 

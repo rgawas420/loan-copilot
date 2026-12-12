@@ -131,6 +131,21 @@ h1,h2,h3,h4{line-height:1.3}
 .side-link .sup-count{flex:none}
 .seg button .sup-count{margin-left:2px}
 .support-note{margin:6px 0 0}
+/* account notices (AccountNotices.jsx): partner approved, add your mobile. Floating cards like the monitoring
+   notice, because .main-slot is display:contents inside the app's flex row: in the flow they would squeeze the page */
+.acct-notices{position:fixed;right:24px;bottom:24px;z-index:55;width:min(420px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px}
+.acct-notice{padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--surface-2);
+  box-shadow:0 2px 6px rgba(15,12,40,.06),0 14px 36px rgba(15,12,40,.16);display:flex;flex-direction:column;gap:10px;
+  animation:monitor-in .32s cubic-bezier(.2,.8,.2,1) both}
+.acct-notice p{margin:0;line-height:1.45}
+.acct-notice.ok{border-color:var(--accent);background:var(--accent-soft)}
+.acct-notice .row-gap{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.acct-notice .ba-prefix{min-width:0;flex:1 1 160px}
+.acct-notice .err{margin:0}
+@media (max-width:900px){.acct-notices{left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));width:auto}}
+.cp-page .cp-status h3{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.cp-form{display:flex;flex-direction:column;gap:4px;max-width:520px}
+.cp-form .btn-cta{align-self:flex-start;margin-top:6px}
 /* answer monitoring notice: a card over the page until the partner acknowledges it */
 .monitor-notice{position:fixed;right:24px;bottom:24px;z-index:60;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow-y:auto;
   padding:22px 22px 18px;background:var(--surface-2);border:1px solid var(--line);border-radius:18px;

@@ -47,7 +47,7 @@ function UsagePanel({ usage, onOpen }) {
   );
 }
 
-export default function Dashboard({ user, partner, can, conversations, docSessions, usage, sidebarOpen, onOpenSidebar, go }) {
+export default function Dashboard({ user, partner, can, conversations, docSessions, usage, sidebarOpen, onOpenSidebar, go, partnerApply = false }) {
   const first = (user.name || "").split(" ")[0];
   const docs = can("doc_chat") ? docSessions || [] : null;
   return (
@@ -78,6 +78,7 @@ export default function Dashboard({ user, partner, can, conversations, docSessio
                 <Action icon="compose" title={tr("Ask about my loan")} hint={tr("Eligibility, EMI and which banks suit you")} onClick={() => go("#/")} />
                 {docs && <Action icon="file" title={tr("Check my documents")} hint={tr("Upload your bank statement, ITR or salary slips")} onClick={() => go("#/docs")} />}
                 <Action icon="chat" title={tr("Help & Support")} hint={tr("Talk to the 9paisa team")} onClick={() => go("#/support")} />
+                {partnerApply && <Action icon="users" title={tr("Become a Channel Partner")} hint={tr("Handle your customers' loans with 9paisa")} onClick={() => go("#/partner-apply")} />}
               </>
             )}
           </div>

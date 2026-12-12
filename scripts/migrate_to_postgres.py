@@ -63,6 +63,8 @@ def create_main_schema(url: str):
     tool_settings.init_db()                      # Admin > Tools switches and who sees each tool
     from app.services import banker_applications
     banker_applications.init_db()                # Banking Partner applications and their decisions
+    from app.services import partner_review
+    partner_review.init_db()                     # Channel Partner applicants' details and the review history
     from app.services import verification
     verification.init_db()                       # verification codes (hashed) and their send limits
     from app.services import banker_portal

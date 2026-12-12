@@ -301,7 +301,7 @@ def authenticate(email: str, password: str) -> dict:
     if not verify_password(password, row["password_hash"]):
         raise AccountError("Email or password is incorrect.")
     if not row["active"]:
-        raise AccountError("This account is disabled. Contact your administrator.")
+        raise AccountError("This account is deactivated. Contact the 9paisa team for help.")
     return public_user(row)
 
 
@@ -352,7 +352,7 @@ def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | N
             c.commit()
             row = c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     if not row["active"]:
-        raise AccountError("This account is disabled. Contact your administrator.")
+        raise AccountError("This account is deactivated. Contact the 9paisa team for help.")
     return public_user(row), created
 
 

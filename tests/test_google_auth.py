@@ -102,7 +102,7 @@ def test_a_disabled_account_cannot_sign_in_with_google(google):
         c.execute("UPDATE users SET active=0 WHERE id=?", (uid,))
         c.commit()
     r = _login(TestClient(app), google(email, sub="dis"))
-    assert r.status_code == 403 and "disabled" in r.json()["detail"]
+    assert r.status_code == 403 and "deactivated" in r.json()["detail"]
 
 
 def test_an_invalid_token_is_refused(google):

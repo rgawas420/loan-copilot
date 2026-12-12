@@ -154,13 +154,17 @@ def _summary(r, masked: bool = True) -> dict:
     return {"user_id": r["id"], "name": r["name"],
             "email": contacts.mask_email(r["email"]) if masked else r["email"],
             "mobile": (contacts.mask_mobile(r["mobile"]) if masked else r["mobile"]) if r["mobile"] else None,
-            "status": st, "status_label": STATUSES[st], "active": bool(r["active"]), "applied": r["created"],
-            "waiting_days": _days(r["created"]) if st == "pending" else None, "google": bool(r["google_sub"]),
+            "status": st, "status_label": STATUSES[st], "active": bool(r["active"]), "applied": r["applied_ts"],
+            "waiting_days": _days(r["applied_ts"]) if st == "pending" else None, "google": bool(r["google_sub"]),
             "firm_name": r["firm_name"] if "firm_name" in keys else None,
             "city": r["city"] if "city" in keys else None, "state": r["state"] if "state" in keys else None}
 
 
-_QUEUE_SQL = """SELECT u.*, p.firm_name, p.city, p.state, p.district, p.pin, p.referred_by FROM users u
+# applied_ts: the latest time the applicant (re)entered the queue, so a General User who applies long after signing
+# up, or an applicant sending again, shows the wait since that application, not since the account was made.
+_QUEUE_SQL = """SELECT u.*, p.firm_name, p.city, p.state, p.district, p.pin, p.referred_by,
+                COALESCE((SELECT MAX(a.ts) FROM account_reviews a WHERE a.user_id = u.id AND a.to_status = 'pending'),
+                         u.created) AS applied_ts FROM users u
                 LEFT JOIN partner_profiles p ON p.user_id = u.id
                 WHERE u.account_type='partner' AND u.role='user' AND u.review_status IS NOT NULL"""
 
@@ -178,7 +182,7 @@ def queue(status: Optional[str] = "pending", q: str = "", limit: int = 200) -> L
         sql += (" AND (lower(u.name) LIKE ? OR lower(u.email) LIKE ? OR lower(COALESCE(p.firm_name,'')) LIKE ? "
                 "OR lower(COALESCE(p.city,'')) LIKE ?" + (" OR u.mobile LIKE ?" if len(digits) >= 4 else "") + ")")
         args += [f"%{q}%"] * 4 + ([f"%{digits}%"] if len(digits) >= 4 else [])
-    sql += " ORDER BY u.created " + ("ASC" if status == "pending" else "DESC") + " LIMIT ?"
+    sql += " ORDER BY applied_ts " + ("ASC" if status == "pending" else "DESC") + " LIMIT ?"
     args.append(max(1, min(int(limit), 500)))
     with read() as c:
         return [_summary(r) for r in c.execute(sql, args).fetchall()]
@@ -294,3 +298,106 @@ def set_active(user_id: int, active: bool, admin: dict, note: str = "") -> dict:
         _record(c, user_id, admin["id"], _status(r), "reactivated" if active else "deactivated", note)
     accounts.log(admin["id"], "partner_reactivated" if active else "partner_deactivated", f"user={user_id}")
     return detail(user_id, as_admin=True)
+
+
+# ------------------------------------------------------------------ the applicant's side (stage 4)
+REAPPLY_DAYS = 30                                          # decision D8: a rejected applicant may apply again after
+
+
+def _last(c, user_id: int, to: str):
+    return c.execute("SELECT ts FROM account_reviews WHERE user_id=? AND to_status=? ORDER BY id DESC LIMIT 1",
+                     (user_id, to)).fetchone()
+
+
+def approved_at(user_id: int) -> Optional[str]:
+    """When the partner was approved (the one-time "your account is active" notice keys on it), or None."""
+    with read() as c:
+        r = _last(c, user_id, "approved")
+    return r["ts"] if r else None
+
+
+def _reapply_on(c, user_id: int) -> Optional[str]:
+    r = _last(c, user_id, "rejected")
+    if not r:
+        return None
+    from datetime import datetime, timedelta
+    try:
+        return iso(datetime.fromisoformat(r["ts"]) + timedelta(days=REAPPLY_DAYS))
+    except ValueError:
+        return None
+
+
+def application_view(user_id: int) -> dict:
+    """The applicant's own application: status, what happens next, the admin's message or reason, their details, and
+    what they may do now (edit, send again, apply again from a date)."""
+    with read() as c:
+        r = _applicant(c, user_id)
+        st = _status(r)
+        applied_ts = _last(c, user_id, "pending")
+        reapply = _reapply_on(c, user_id) if st == "rejected" else None
+    can_reapply = bool(reapply) and reapply <= iso(now())
+    return {"status": st, "status_label": STATUSES[st], "applied": applied_ts["ts"] if applied_ts else r["created"],
+            "name": r["name"], "email": r["email"], "mobile": r["mobile"], "details": profile(user_id) or {},
+            "note": latest_note(user_id), "can_edit": st in ("pending", "changes_requested") or can_reapply,
+            "can_resubmit": st == "changes_requested" or can_reapply, "reapply_on": reapply,
+            "can_reapply": can_reapply}
+
+
+def _apply_details(user_id: int, data: dict, mobile_required: bool):
+    """Check and keep the applicant's details and mobile (one account per mobile). Raises DetailsError."""
+    from app.services import accounts
+    details = clean(data)
+    mobile = str(data.get("mobile") or "").strip()
+    if mobile or mobile_required:
+        if not mobile:
+            raise DetailsError("Enter your mobile number.", "mobile_needed")
+        try:
+            accounts.set_mobile(user_id, mobile)
+        except accounts.AccountError as e:
+            raise DetailsError(str(e), "bad_mobile")
+    save(user_id, details)
+
+
+def update_details(user_id: int, data: dict) -> dict:
+    """The applicant corrects their details while waiting or after being asked for changes (or before applying
+    again)."""
+    view = application_view(user_id)
+    if not view["can_edit"]:
+        raise ReviewError("Your application cannot be changed now.", 409, "not_editable")
+    _apply_details(user_id, data, mobile_required=not view["mobile"])
+    return application_view(user_id)
+
+
+def resubmit(user_id: int) -> dict:
+    """Send the application again: after changes were asked for, or REAPPLY_DAYS after a rejection."""
+    from app.services import accounts
+    view = application_view(user_id)
+    if not view["can_resubmit"]:
+        raise ReviewError("Your application cannot be sent again now." + (
+            f" You can apply again from {view['reapply_on'][:10]}." if view["reapply_on"] else ""), 409, "not_now")
+    if not (view["details"] or {}).get("pin"):
+        raise DetailsError("Enter your PIN code first.", "bad_pin")
+    frm = view["status"]
+    with transaction() as c:
+        c.execute("UPDATE users SET review_status='pending' WHERE id=? AND review_status=?", (user_id, frm))
+    applied({**accounts.get_user(user_id), "review_status": frm}, again=True)
+    return application_view(user_id)
+
+
+def apply(user: dict, data: dict) -> dict:
+    """A General User applies to be a Channel Partner (decision D8; PARTNER_APPROVAL=on): the account becomes a
+    pending partner with the details given, and joins the queue. Nothing changes unless every detail is right."""
+    from app.core import permissions
+    from app.services import accounts
+    if not permissions.partner_approval_on():
+        raise ReviewError("Applying to be a Channel Partner is not open.", 404, "not_open")
+    if user.get("account_type") != "customer" or user.get("role") != "user":
+        raise ReviewError("Only a General User account can apply to be a Channel Partner.", 409, "not_customer")
+    clean(data)                                            # every detail checked before anything changes
+    _apply_details(user["id"], data, mobile_required=not user.get("mobile"))
+    with transaction() as c:
+        c.execute("UPDATE users SET account_type='partner', review_status='pending' WHERE id=? AND account_type='customer'",
+                  (user["id"],))
+    applied({**accounts.get_user(user["id"]), "review_status": None})
+    accounts.log(user["id"], "partner_application_from_customer", "")
+    return application_view(user["id"])

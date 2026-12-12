@@ -274,6 +274,7 @@ APPLICANT_MAY_OPEN = {
     "/api/conversations", "/api/conversations/1", "/api/conversations/1/cases", "/api/feedback",
     "/api/usage/current", "/api/language", "/api/monitoring/notice", "/api/monitoring/notice/ack",
     "/api/tools", "/api/health", "/api/pin/1", "/api/case/save", "/api/case/1",
+    "/api/partner/application",                 # stage 4: the applicant's own status page (feature partner_application)
 }
 SKIP = {"/api/auth/logout", "/api/auth/password"}       # would end or change the walking session
 
@@ -291,7 +292,7 @@ def test_the_route_walk_gives_an_applicant_nothing_else(approval_on):
         feature_guard = "check" in _guards(r)
         for method in sorted(r.methods - {"HEAD", "OPTIONS"}):
             res = c.request(method, path, json={})
-            if feature_guard and not path.startswith("/api/support"):
+            if feature_guard and not path.startswith(("/api/support", "/api/partner/application")):
                 assert res.status_code in (401, 403, 404), f"{method} {path} answered {res.status_code}"
                 guarded += 1
             elif res.status_code < 300:

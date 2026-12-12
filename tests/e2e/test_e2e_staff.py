@@ -22,7 +22,7 @@ def test_an_admin_disables_and_enables_a_partner(env, new_page):
     partner.get_by_label("Email address").fill(email)
     partner.get_by_label("Password").fill(PASSWORD)
     partner.get_by_role("button", name="Continue").click()
-    expect(partner.get_by_role("alert")).to_contain_text("This account is disabled. Contact your administrator.")
+    expect(partner.get_by_role("alert")).to_contain_text("This account is deactivated. Contact the 9paisa team for help.")
 
     row.get_by_role("button", name="Enable").click()
     expect(row).to_contain_text("Active")

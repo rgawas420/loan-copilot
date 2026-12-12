@@ -105,6 +105,12 @@ export const api = {
   bankerProfile: (full_name, work_email) => request("/api/banker/portal/profile", { method: "PUT", body: { full_name, work_email } }),
   bankerMobileCode: (mobile) => request("/api/banker/portal/mobile/code", { body: { mobile } }),
   bankerMobileVerify: (mobile, code) => request("/api/banker/portal/mobile/verify", { body: { mobile, code } }),
+  // A Channel Partner applicant's own application, and a General User applying (stage 4); any account's mobile
+  partnerApplication: () => request("/api/partner/application"),
+  partnerUpdate: (details) => request("/api/partner/application", { method: "PUT", body: details }),
+  partnerResubmit: () => request("/api/partner/application/submit", { method: "POST" }),
+  partnerApply: (details) => request("/api/partner/apply", { body: details }),
+  setMobile: (mobile) => request("/api/account/mobile", { method: "PUT", body: { mobile } }),
   // Admin > Channel Partners (CHANNEL_PARTNER_APPROVAL_PROMPT.md stage 3): Support Managers look, admins decide
   adminPartners: (status = "pending", q = "") =>
     request(`/api/admin/partners?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`),
