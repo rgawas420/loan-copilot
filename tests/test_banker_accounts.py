@@ -100,13 +100,14 @@ def test_the_sign_up_and_admin_api_refuse_the_banker_type():
     assert r.status_code == 422
 
 
-def test_review_status_only_for_bankers_and_only_known_values():
+def test_review_status_only_for_bankers_and_partners_and_only_known_values():
     b = _banker()
     with pytest.raises(accounts.AccountError, match="Review status"):
         accounts.set_review_status(b["id"], "maybe")
-    p = accounts.register(_email(), "P", "correct-horse")
-    with pytest.raises(accounts.AccountError, match="Not a Banking Partner"):
-        accounts.set_review_status(p["id"], "approved")
+    # Channel Partner approval (tests/test_partner_approval.py) gives partners a review status too; a customer none
+    cust = accounts.register(_email(), "C", "correct-horse", "customer")
+    with pytest.raises(accounts.AccountError, match="Not a Banking Partner or Channel Partner"):
+        accounts.set_review_status(cust["id"], "approved")
 
 
 # ------------------------------------------------------------------ permissions

@@ -334,6 +334,10 @@ def verify_mobile(user: dict, mobile: str, code: str) -> dict:
         raise ba.ApplicationError(str(e), e.status, e.code)
     if ba.contact_taken(mobile=mob, except_id=r["id"]):
         raise ba.ApplicationError("This mobile number is already registered.", 409, "already_registered")
+    try:
+        accounts.set_mobile(user["id"], mob)            # the account's mobile first (one mobile, one account)
+    except accounts.AccountError:
+        raise ba.ApplicationError("This mobile number is already registered.", 409, "already_registered")
     t = iso(now())
     with transaction() as c:
         c.execute("UPDATE ba_applications SET mobile=?, mobile_verified_at=?, updated=? WHERE id=?", (mob, t, t, r["id"]))

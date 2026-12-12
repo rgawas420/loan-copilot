@@ -74,8 +74,14 @@ def _set_session(response: Response, user_id: int):
 def register(body: RegisterIn, response: Response):
     if not get_settings().allow_registration:
         raise HTTPException(403, "Sign-up is closed. Ask an administrator for an account.")
+    if permissions.enabled() and body.account_type is None:
+        # CHANNEL_PARTNER_AUDIT.md item 3: with types on, no type used to make a full partner (old app versions and
+        # scripts send none). The web form always sends one; an older app is told to update.
+        raise HTTPException(422, {"code": "account_type_needed",
+                                  "message": "Choose General User or Channel Partner to create your account. "
+                                             "Using the 9paisa app? Update it to the latest version."})
     try:
-        user = accounts.register(body.email, body.name, body.password, body.account_type)
+        user = accounts.register(body.email, body.name, body.password, body.account_type, self_signup=True)
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
     _set_session(response, user["id"])

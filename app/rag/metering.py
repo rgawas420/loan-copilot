@@ -58,10 +58,12 @@ def current() -> Optional[Meter]:
 def account_type() -> str:
     """The account type of the request in context (app/core/permissions.py): what the answer may show, such as
     RM contacts. Read once per request from its reservation's account; a partner when there is no account
-    (visitors, which ACCOUNT_TYPES=on refuses) or no metered request."""
+    (visitors, which ACCOUNT_TYPES=on refuses) or no metered request. The account is read in every mode, because
+    a Channel Partner applicant (and a banker) keeps their own type even with ACCOUNT_TYPES=off: effective_type()
+    turns everyone else into a partner when the switch is off, exactly as before."""
     from app.core import permissions
     m = _meter.get()
-    if m is None or not permissions.enabled():
+    if m is None:
         return permissions.PARTNER
     if not hasattr(m, "_account_type"):
         uid = getattr(m.reservation, "user_id", None)
@@ -71,9 +73,13 @@ def account_type() -> str:
 
 
 def shows(feature: str) -> bool:
-    """The request in context may show this feature's content (e.g. "rm_contacts")."""
+    """The request in context may show this feature's content (e.g. "rm_contacts"). A Channel Partner applicant
+    sees only PENDING_FEATURES (app/core/permissions.py), like every route they call."""
     from app.core import permissions
-    return account_type() in permissions.FEATURES[feature]
+    kind = account_type()
+    if kind == permissions.PARTNER_PENDING:
+        return feature in permissions.PENDING_FEATURES
+    return kind in permissions.FEATURES[feature]
 
 
 def credentials():

@@ -14,7 +14,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 from app.core.config import get_settings
-from app.services import db, sqldb
+from app.services import contacts, db, sqldb
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
@@ -73,7 +73,12 @@ def init_db():
             c.execute(f"ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT '{PARTNER}'")
         if "review_status" not in user_cols:    # a Banking Partner's application: pending / ... / approved (else NULL)
             c.execute("ALTER TABLE users ADD COLUMN review_status TEXT")
+        # Channel Partner approval (CHANNEL_PARTNER_AUDIT.md): the review status is also a Channel Partner's
+        # ('pending' after sign-up with PARTNER_APPROVAL=on; NULL = approved, every existing partner: decision D2).
+        if "mobile" not in user_cols:           # 10 digits (app/services/contacts.py); one account per mobile
+            c.execute("ALTER TABLE users ADD COLUMN mobile TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_mobile ON users(mobile) WHERE mobile IS NOT NULL")
         c.commit()
 
 
@@ -137,6 +142,7 @@ def public_user(row) -> dict:
     return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
             "account_type": row["account_type"] if "account_type" in keys and row["account_type"] else PARTNER,
             "review_status": row["review_status"] if "review_status" in keys else None,
+            "mobile": row["mobile"] if "mobile" in keys else None,
             "active": bool(row["active"]), "created": row["created"], "last_login": row["last_login"],
             "google": bool("google_sub" in keys and row["google_sub"]),
             "has_password": row["password_hash"] != NO_PASSWORD}
@@ -150,8 +156,45 @@ def _new_role(c, email: str) -> str:
 
 
 # ------------------------------------------------------------------ users
-def register(email: str, name: str, password: str, kind: str | None = None) -> dict:
-    """kind: the account type chosen at sign-up (None = partner)."""
+def _mobile(mobile) -> str | None:
+    """A mobile in the stored form (10 digits), None when not given, or AccountError."""
+    if mobile is None or not str(mobile).strip():
+        return None
+    try:
+        return contacts.clean_mobile(str(mobile))
+    except contacts.ContactError as e:
+        raise AccountError(str(e))
+
+
+MOBILE_TAKEN = "An account with this mobile number already exists. Log in instead."
+
+
+def _mobile_taken(c, mobile: str | None, except_user_id: int | None = None) -> bool:
+    return bool(mobile) and c.execute("SELECT 1 FROM users WHERE mobile=? AND id<>?",
+                                      (mobile, except_user_id or 0)).fetchone() is not None
+
+
+def mobile_taken(mobile: str, except_user_id: int | None = None) -> bool:
+    """Another account already has this mobile (any format: it is normalised first; an invalid one is not taken)."""
+    try:
+        m = contacts.clean_mobile(mobile)
+    except contacts.ContactError:
+        return False
+    with closing(_conn()) as c:
+        return _mobile_taken(c, m, except_user_id)
+
+
+def _signup_review(kind: str, role: str) -> str | None:
+    """A self-registered Channel Partner waits for an admin when PARTNER_APPROVAL=on; nobody else does."""
+    from app.core import permissions
+    return "pending" if kind == PARTNER and role != "admin" and permissions.partner_approval_on() else None
+
+
+def register(email: str, name: str, password: str, kind: str | None = None, mobile: str | None = None,
+             self_signup: bool = False) -> dict:
+    """kind: the account type chosen at sign-up (None = partner). mobile: optional here (the sign-up route requires
+    it); one account per mobile. self_signup: the person's own sign-up (not Admin > Add user), so a Channel Partner
+    starts 'pending' when PARTNER_APPROVAL=on. An account an admin makes is approved by that act."""
     email, name = email.strip().lower(), name.strip()
     if not EMAIL_RE.match(email) or len(email) > 200:
         raise AccountError("Enter a valid email address.")
@@ -159,24 +202,29 @@ def register(email: str, name: str, password: str, kind: str | None = None) -> d
         raise AccountError("Enter your name (up to 80 characters).")
     _check_password(password)
     kind = account_type(kind)
+    mobile = _mobile(mobile)
     with closing(_conn()) as c:
         if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise AccountError("An account with this email already exists. Log in instead.")
+        if _mobile_taken(c, mobile):
+            raise AccountError(MOBILE_TAKEN)
         role = _new_role(c, email)
-        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type) "
-                        "VALUES (?,?,?,?,1,?,?) RETURNING id",
-                        (email, name, hash_password(password), role, _now(), kind)).fetchone()[0]
+        review = _signup_review(kind, role) if self_signup else None
+        uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type,mobile,"
+                        "review_status) VALUES (?,?,?,?,1,?,?,?,?) RETURNING id",
+                        (email, name, hash_password(password), role, _now(), kind, mobile, review)).fetchone()[0]
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     return public_user(row)
 
 
 def create_banker(email: str, name: str, password: str | None = None, google_sub: str | None = None,
-                  password_hash: str | None = None) -> dict:
+                  password_hash: str | None = None, mobile: str | None = None) -> dict:
     """A Banking Partner's account, made when the registration is submitted (app/services/banker_applications.py):
     type banker, review 'pending', never an admin (not even the first account or a listed admin email). Signs in
     with the password, or with Google (google_sub), and sees only the application until an admin approves it.
-    password_hash: the hash made on screen 2 (the registration keeps only the hash until submit)."""
+    password_hash: the hash made on screen 2 (the registration keeps only the hash until submit). mobile: the
+    application's verified mobile, kept on the account too so one mobile is one account across every type."""
     email, name = email.strip().lower(), name.strip()
     if not EMAIL_RE.match(email) or len(email) > 200:
         raise AccountError("Enter a valid email address.")
@@ -189,15 +237,18 @@ def create_banker(email: str, name: str, password: str | None = None, google_sub
         password_hash = hash_password(password)
     elif password_hash and not password_hash.startswith("scrypt$"):
         raise AccountError("Set a password, or sign up with Google.")
+    mobile = _mobile(mobile)
     with closing(_conn()) as c:
         if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise AccountError("An account with this email already exists. Sign in instead.")
         if google_sub and c.execute("SELECT 1 FROM users WHERE google_sub=?", (google_sub,)).fetchone():
             raise AccountError("This Google account already has an account here. Sign in instead.")
+        if _mobile_taken(c, mobile):
+            raise AccountError("An account with this mobile number already exists. Sign in instead.")
         uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,account_type,review_status,"
-                        "google_sub) VALUES (?,?,?,?,1,?,?,?,?) RETURNING id",
+                        "google_sub,mobile) VALUES (?,?,?,?,1,?,?,?,?,?) RETURNING id",
                         (email, name, password_hash or NO_PASSWORD, "user",
-                         _now(), BANKER, "pending", google_sub)).fetchone()[0]
+                         _now(), BANKER, "pending", google_sub, mobile)).fetchone()[0]
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     return public_user(row)
@@ -214,13 +265,14 @@ def google_sub_exists(sub: str) -> bool:
 
 
 def set_review_status(user_id: int, status: str) -> dict:
-    """A banker's review status (banker_applications.set_status keeps this in step with the application)."""
+    """A banker's review status (banker_applications.set_status keeps this in step with the application), or a
+    Channel Partner's (the partner review, CHANNEL_PARTNER_AUDIT.md). Never a customer's."""
     if status not in REVIEW_STATUSES:
         raise AccountError(f"Review status must be one of: {', '.join(REVIEW_STATUSES)}.")
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
-        if row is None or row["account_type"] != BANKER:
-            raise AccountError("Not a Banking Partner account.")
+        if row is None or row["account_type"] not in (BANKER, PARTNER):
+            raise AccountError("Not a Banking Partner or Channel Partner account.")
         c.execute("UPDATE users SET review_status=? WHERE id=?", (status, user_id))
         c.commit()
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
@@ -243,15 +295,17 @@ def authenticate(email: str, password: str) -> dict:
 
 
 def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None,
-                 ask_type: bool = False) -> tuple:
+                 ask_type: bool = False, mobile: str | None = None) -> tuple:
     """(user, created) for a verified Google identity (app/services/google_auth.py). The account is found by its
     Google id; else the account with the same (Google-verified) email gets linked to it, keeping its password,
     chats, role and account type; else, when sign-up is open, a new account without a password is made, of the
     type chosen at sign-up (kind; None = partner). ask_type (ACCOUNT_TYPES=on): a new non-admin account with no
-    kind raises AccountTypeNeeded instead of becoming a partner."""
+    kind raises AccountTypeNeeded instead of becoming a partner. A new account is the person's own sign-up: a
+    Channel Partner starts 'pending' when PARTNER_APPROVAL=on, and the mobile (when given) must be free."""
     email = email.strip().lower()
     chosen = kind is not None
     kind = account_type(kind)
+    mobile = _mobile(mobile)
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
         created = False
@@ -270,10 +324,12 @@ def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | N
                 if ask_type and not chosen and role != "admin":
                     raise AccountTypeNeeded("Choose whether you are a customer or a 9paisa partner to create "
                                             "your account.")
+                if _mobile_taken(c, mobile):
+                    raise AccountError(MOBILE_TAKEN)
                 uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub,"
-                                "account_type) VALUES (?,?,?,?,1,?,?,?) RETURNING id",
+                                "account_type,mobile,review_status) VALUES (?,?,?,?,1,?,?,?,?,?) RETURNING id",
                                 (email, (name or email.split("@")[0])[:80], NO_PASSWORD, role, _now(),
-                                 sub, kind)).fetchone()[0]
+                                 sub, kind, mobile, _signup_review(kind, role))).fetchone()[0]
                 created = True
                 row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
             c.commit()
@@ -287,6 +343,21 @@ def get_user(user_id: int):
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return public_user(row) if row else None
+
+
+def set_mobile(user_id: int, mobile: str | None) -> dict:
+    """Set (or, with None / "", clear) an account's mobile. One account per mobile: AccountError when another
+    account has it. The caller decides whether a code was needed first (a Banking Partner's change is verified)."""
+    mobile = _mobile(mobile)
+    with closing(_conn()) as c:
+        if c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+            raise LookupError("User not found.")
+        if _mobile_taken(c, mobile, user_id):
+            raise AccountError("Another account already has this mobile number.")
+        c.execute("UPDATE users SET mobile=? WHERE id=?", (mobile, user_id))
+        c.commit()
+        row = c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return public_user(row)
 
 
 def change_password(user_id: int, current: str, new: str):
@@ -337,7 +408,9 @@ def update_user(user_id: int, actor_id: int, role=None, active=None, password=No
         if kind is not None and kind != row["account_type"]:
             if row["account_type"] == BANKER:     # a bank employee never becomes a partner or customer by a click
                 raise AccountError("A Banking Partner's type cannot be changed. Reject the application instead.")
-            c.execute("UPDATE users SET account_type=? WHERE id=?", (kind, user_id))
+            # An admin's switch is the approval (decision D2): a partner made this way has no pending review, and a
+            # customer has no review status at all.
+            c.execute("UPDATE users SET account_type=?, review_status=NULL WHERE id=?", (kind, user_id))
         if active is not None:
             c.execute("UPDATE users SET active=? WHERE id=?", (1 if active else 0, user_id))
             if not active:

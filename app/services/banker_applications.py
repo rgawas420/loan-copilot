@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.core.config import get_settings
+from app.services import contacts
 from app.services.db import iso, now, read, transaction
 
 SCHEMA = """
@@ -83,7 +84,7 @@ DESIGN_PRODUCTS = ["Personal Loan", "Home Loan", "LAP", "Business Loan", "Workin
 UPLOAD_TYPES = (".pdf", ".xlsx", ".xls", ".docx", ".doc")
 MAX_UPLOAD_MB = 10
 
-MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
+MOBILE_RE = contacts.MOBILE_RE
 PIN_RE = re.compile(r"^[1-9]\d{5}$")
 
 
@@ -106,6 +107,15 @@ def init_db():
         for col, kind in _COLUMNS.items():
             if col not in have:
                 c.execute(f"ALTER TABLE ba_applications ADD COLUMN {col} {kind}")
+        # Bankers made before users.mobile existed: the account takes its application's (verified) mobile, once,
+        # unless another account already has that number (accounts.init_db runs first and adds the column).
+        if "mobile" in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+            for u in c.execute("""SELECT u.id, a.mobile FROM users u JOIN ba_applications a ON a.user_id = u.id
+                                  WHERE u.account_type='banker' AND u.mobile IS NULL AND a.mobile IS NOT NULL
+                                    AND COALESCE(u.review_status, '') <> 'rejected'
+                                  ORDER BY a.created DESC""").fetchall():
+                if not c.execute("SELECT 1 FROM users WHERE mobile=?", (u["mobile"],)).fetchone():
+                    c.execute("UPDATE users SET mobile=? WHERE id=? AND mobile IS NULL", (u["mobile"], u["id"]))
 
 
 def mode() -> str:
@@ -130,17 +140,7 @@ def options() -> dict:
 
 
 # ------------------------------------------------------------------ masking
-def mask_mobile(m: Optional[str]) -> str:
-    m = re.sub(r"\D", "", m or "")
-    return f"{m[:2]}xxxxx{m[-3:]}" if len(m) == 10 else ("" if not m else "x" * len(m))
-
-
-def mask_email(e: Optional[str]) -> str:
-    e = (e or "").strip()
-    if "@" not in e:
-        return ""
-    user, domain = e.split("@", 1)
-    return f"{user[:1]}***@{domain}"
+mask_mobile, mask_email = contacts.mask_mobile, contacts.mask_email    # the shared masks
 
 
 # ------------------------------------------------------------------ records
@@ -239,9 +239,13 @@ def get(app_id: str, as_admin: bool = True) -> dict:
 
 
 def contact_taken(mobile: str = "", email: str = "", except_id: str = "") -> Optional[str]:
-    """'mobile' / 'email' when a live application (or, for the email, any account) already has it."""
+    """'mobile' / 'email' when a live application or any account (other than this application's own) already has
+    it: one mobile is one account across every account type (app/services/accounts.py users.mobile)."""
     from app.services import accounts
     with read() as c:
+        own = c.execute("SELECT user_id FROM ba_applications WHERE id=?", (except_id,)).fetchone() if except_id else None
+        if mobile and accounts.mobile_taken(mobile, except_user_id=own["user_id"] if own else None):
+            return "mobile"
         if mobile and c.execute(f"SELECT 1 FROM ba_applications WHERE mobile=? AND id<>? AND status IN "
                                 f"({','.join('?' * len(OPEN))}) AND purged_at IS NULL",
                                 (mobile, except_id, *OPEN)).fetchone():
@@ -279,7 +283,7 @@ def history(app_id: str) -> List[dict]:
 
 
 # ------------------------------------------------------------------ contacts (screen 3)
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+EMAIL_RE = contacts.EMAIL_RE
 EDITABLE = ("draft", "changes_requested")                # the applicant may change details only in these
 CODE_PURPOSE = "banker_contact"
 
@@ -290,19 +294,18 @@ def _editable(r):
 
 
 def clean_mobile(m: str) -> str:
-    m = re.sub(r"\D", "", m or "")
-    if len(m) == 12 and m.startswith("91"):
-        m = m[2:]
-    if not MOBILE_RE.match(m):
-        raise ApplicationError("Enter a 10-digit Indian mobile number.", 422, "bad_mobile")
-    return m
+    """The shared rule (app/services/contacts.py), as this module's error."""
+    try:
+        return contacts.clean_mobile(m)
+    except contacts.ContactError as e:
+        raise ApplicationError(str(e), 422, e.code)
 
 
 def clean_email(e: str, label: str = "email") -> str:
-    e = (e or "").strip().lower()
-    if len(e) > 254 or not EMAIL_RE.match(e):
-        raise ApplicationError(f"Enter a valid {label}.", 422, "bad_email")
-    return e
+    try:
+        return contacts.clean_email(e, label)
+    except contacts.ContactError as err:
+        raise ApplicationError(str(err), 422, err.code)
 
 
 def set_contacts(app_id: str, full_name: str, mobile: str, personal_email: str, work_email: str = "",
@@ -618,7 +621,7 @@ def submit(app_id: str, authorised: bool, ip: Optional[str] = None, user: Option
                                    "Sign in instead.", 409, "already_registered")
         try:
             created = accounts.create_banker(r["personal_email"], r["full_name"], google_sub=r["google_sub"],
-                                             password_hash=r["pw_hash"])
+                                             password_hash=r["pw_hash"], mobile=r["mobile"])
         except accounts.AccountError as e:
             raise ApplicationError(str(e), 409, "already_registered")
     t = iso(now())
@@ -669,6 +672,10 @@ def set_status(app_id: str, to: str, actor: Optional[dict], note: str = "", appl
         r = _row(c, app_id)
     if r["user_id"] and to != "draft":
         accounts.set_review_status(r["user_id"], to)
+        if to == "rejected":
+            # A rejected applicant's mobile is free again (Banking Partner decision): the account gives it up, and
+            # the application keeps it for the duplicate check until its retention purge.
+            accounts.set_mobile(r["user_id"], None)
     return view(r, as_admin=not applicant)
 
 
