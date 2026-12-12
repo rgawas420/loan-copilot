@@ -22,6 +22,7 @@ import ToolsAdmin from "./ToolsAdmin.jsx";
 import LenderLists from "./LenderLists.jsx";
 import LenderRules from "./LenderRules.jsx";
 import BankerReview from "./BankerReview.jsx";
+import PartnerReview from "./PartnerReview.jsx";
 import KnowledgeGaps from "./KnowledgeGaps.jsx";
 import Icon from "./Icon.jsx";
 import "./admin-console.css";
@@ -34,6 +35,8 @@ const GROUPS = [
   ] },
   { label: "Customers", tabs: [
     { id: "users", label: "Users", icon: "users", desc: "Accounts, roles and access." },
+    { id: "partners", label: "Channel Partners", icon: "check",
+      desc: "Channel Partners who signed up: check, approve, ask for changes or reject; deactivate an account." },
     { id: "bankers", label: "Banking Partners", icon: "check", flag: "bankers",
       desc: "Bank and NBFC employees' registrations: check, approve, reject or ask for changes; add an approved policy to the Knowledge Base." },
     { id: "support", label: "Support", icon: "chat", desc: "Conversations with partners from Help & Support." },
@@ -112,6 +115,8 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle
 const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("en-IN"));
 
 const BANKER_REVIEW = { pending: "Under review", changes_requested: "Changes requested", approved: "Approved", rejected: "Rejected" };
+const WAITING = ["pending", "changes_requested", "rejected"];       // a Channel Partner with no partner feature yet
+const maskMobile = (m) => (m && m.length === 10 ? `${m.slice(0, 2)}xxxxx${m.slice(-3)}` : m || "");
 
 function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
@@ -289,15 +294,15 @@ function Overview({ onAll }) {
 
 function NewUser({ onCreated }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", email: "", password: "", account_type: "partner" });
+  const [f, setF] = useState({ name: "", email: "", password: "", account_type: "partner", mobile: "" });
   const [msg, setMsg] = useState("");
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   async function submit(e) {
     e.preventDefault();
     try {
-      const r = await api.adminCreateUser(f.email, f.name, f.password, f.account_type);
+      const r = await api.adminCreateUser(f.email, f.name, f.password, f.account_type, f.mobile.trim());
       setMsg(`Created ${r.user.email}. Share the password with them securely.`);
-      setF({ name: "", email: "", password: "", account_type: f.account_type });
+      setF({ name: "", email: "", password: "", account_type: f.account_type, mobile: "" });
       onCreated();
     } catch (err) { setMsg(err.message); }
   }
@@ -308,6 +313,7 @@ function NewUser({ onCreated }) {
       <div className="form-grid">
         <label>Name<input type="text" required maxLength={80} value={f.name} onChange={set("name")} /></label>
         <label>Email<input type="email" required maxLength={200} value={f.email} onChange={set("email")} /></label>
+        <label>Mobile (optional)<input type="tel" inputMode="numeric" maxLength={14} value={f.mobile} onChange={set("mobile")} /></label>
         <label>Temporary password<input type="text" required minLength={8} maxLength={200} value={f.password}
                                         autoComplete="off" onChange={set("password")} /></label>
         <label>Account type<select value={f.account_type} onChange={set("account_type")}>
@@ -322,7 +328,7 @@ function NewUser({ onCreated }) {
   );
 }
 
-function UserRow({ u, me, onChanged, onActivity }) {
+function UserRow({ u, me, onChanged, onActivity, onReview }) {
   const [mode, setMode] = useState(null);       // null | "password" | "delete"
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
@@ -337,7 +343,7 @@ function UserRow({ u, me, onChanged, onActivity }) {
   return (
     <>
       <tr className={u.active ? "" : "inactive"}>
-        <td className="stack-full"><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small><small className="block muted">Account #{u.id}</small></td>
+        <td className="stack-full"><b>{u.name}</b>{self && <span className="tag">You</span>}<small className="block muted">{u.email}</small>{u.mobile && <small className="block muted">+91 {maskMobile(u.mobile)}</small>}<small className="block muted">Account #{u.id}</small></td>
         <td data-label="Role">
           <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.email}</label>
           <select id={`role-${u.id}`} value={u.role} disabled={self}
@@ -355,6 +361,9 @@ function UserRow({ u, me, onChanged, onActivity }) {
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { account_type: e.target.value }))}>
             <option value="partner">Channel Partner</option><option value="customer">General User</option>
           </select>
+          {u.account_type === "partner" && u.review_status && u.review_status !== "approved" && (
+            <button className="link small block" onClick={() => onReview(u)}>{BANKER_REVIEW[u.review_status]}: review</button>
+          )}
           </>)}
         </td>
         <td data-label="Status"><span className={`tag ${u.active ? "ok" : "off"}`}>{u.active ? "Active" : "Disabled"}</span></td>
@@ -400,16 +409,20 @@ function UserRow({ u, me, onChanged, onActivity }) {
   );
 }
 
-function Users({ me, onActivity }) {
+function Users({ me, onActivity, onReview }) {
   const [users, setUsers] = useState(null);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");                 // "" | "partner" | "customer"
+  const [approval, setApproval] = useState("");         // "" | "waiting" | "approved" (Channel Partners only)
   const [error, setError] = useState("");
   const load = useCallback(() => api.adminUsers().then((r) => setUsers(r.users)).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
 
-  const shown = (users || []).filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())
-                                            && (!kind || (u.account_type || "partner") === kind));
+  const isPartner = (u) => (u.account_type || "partner") === "partner";
+  const waits = (u) => isPartner(u) && WAITING.includes(u.review_status);   // no review status = approved (D2)
+  const shown = (users || []).filter((u) => `${u.name} ${u.email} ${u.mobile || ""}`.toLowerCase().includes(q.trim().toLowerCase())
+                                            && (!kind || (u.account_type || "partner") === kind)
+                                            && (!approval || (approval === "waiting" ? waits(u) : isPartner(u) && !waits(u))));
   return (
     <section className="panel">
       <div className="panel-head">
@@ -419,6 +432,9 @@ function Users({ me, onActivity }) {
         <select aria-label="Account type" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="">All account types</option><option value="partner">Channel Partners</option><option value="customer">General Users</option><option value="banker">Banking Partners</option>
         </select>
+        <select aria-label="Partner approval" value={approval} onChange={(e) => setApproval(e.target.value)}>
+          <option value="">Any approval</option><option value="waiting">Partners not approved</option><option value="approved">Approved partners</option>
+        </select>
         <NewUser onCreated={load} />
       </div>
       {error && <p className="err" role="alert">{error}</p>}
@@ -426,7 +442,7 @@ function Users({ me, onActivity }) {
         <div className="table-wrap">
           <table className="table stack-table">
             <thead><tr><th>User</th><th>Role</th><th>Account type</th><th>Status</th><th className="num">Chats</th><th>Last login</th><th>Joined</th><th /></tr></thead>
-            <tbody>{shown.map((u) => <UserRow key={u.id} u={u} me={me} onChanged={load} onActivity={onActivity} />)}</tbody>
+            <tbody>{shown.map((u) => <UserRow key={u.id} u={u} me={me} onChanged={load} onActivity={onActivity} onReview={onReview} />)}</tbody>
           </table>
         </div>
       )}
@@ -461,6 +477,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
   useEffect(() => { setTab(known(initialTab)); }, [initialTab]);
   useEffect(() => { if (supportId) setTab("support"); }, [supportId]);
   const [activityUser, setActivityUser] = useState(null);
+  const [reviewUser, setReviewUser] = useState(null);   // Admin > Users "review" opens that applicant in Channel Partners
   const [reload, setReload] = useState(0);              // Refresh remounts the open section, so it loads again
   const [picker, setPicker] = useState(false);
   const [sectionQuery, setSectionQuery] = useState("");
@@ -543,7 +560,9 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
             <div key={`${tab}-${reload}`} className="console-body">
               {tab === "overview" && <Overview onAll={() => { setActivityUser(null); open("activity"); }} />}
               {tab === "support" && <AdminSupport me={me} ticket={supportId} />}
-              {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }} />}
+              {tab === "users" && <Users me={me} onActivity={(u) => { setActivityUser(u); open("activity"); }}
+                                         onReview={(u) => { setReviewUser(u.id); open("partners"); }} />}
+              {tab === "partners" && <PartnerReview key={reviewUser || "list"} initialOpen={reviewUser} />}
               {tab === "bankers" && <BankerReview />}
               {tab === "knowledge_gaps" && <KnowledgeGaps />}
               {tab === "billing" && <AdminBilling />}

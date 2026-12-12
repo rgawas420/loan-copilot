@@ -70,27 +70,34 @@ def _doc_chat_database(monkeypatch):
 
 
 _SIGN_UPS = ("/api/auth/register", "/api/auth/google")
+_AUTO_MOBILE = {"on": True}
 
 
-@pytest.fixture(autouse=True)
-def _sign_up_mobile(request, monkeypatch):
+@pytest.fixture(autouse=True, scope="session")
+def _sign_up_mobile_patch():
     """Every sign-up asks for a mobile (CHANNEL_PARTNER_APPROVAL_PROMPT.md stage 2). Tests written before that sign
     up without one; this adds a fresh, valid mobile to such an in-process sign-up so they keep testing what they were
-    written for. A test of the mobile rule itself is marked no_auto_mobile and sends exactly what it gives."""
-    if request.node.get_closest_marker("no_auto_mobile"):
-        yield
-        return
+    written for. Patched once for the session, so module-wide fixtures that sign up are covered too. A test of the
+    mobile rule itself is marked no_auto_mobile and sends exactly what it gives (_sign_up_mobile below)."""
     import uuid
     from starlette.testclient import TestClient
     post = TestClient.post
 
     def with_mobile(self, url, *args, **kwargs):
         body = kwargs.get("json")
-        if str(url).endswith(_SIGN_UPS) and isinstance(body, dict) and "mobile" not in body:
+        if _AUTO_MOBILE["on"] and str(url).endswith(_SIGN_UPS) and isinstance(body, dict) and "mobile" not in body:
             kwargs["json"] = {**body, "mobile": f"9{uuid.uuid4().int % 10**9:09d}"}
         return post(self, url, *args, **kwargs)
-    monkeypatch.setattr(TestClient, "post", with_mobile)
+    TestClient.post = with_mobile
     yield
+    TestClient.post = post
+
+
+@pytest.fixture(autouse=True)
+def _sign_up_mobile(request):
+    _AUTO_MOBILE["on"] = not request.node.get_closest_marker("no_auto_mobile")
+    yield
+    _AUTO_MOBILE["on"] = True
 
 
 @pytest.fixture(autouse=True)

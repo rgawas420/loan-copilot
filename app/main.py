@@ -31,6 +31,7 @@ from app.api.tools_admin import router as tools_admin_router
 from app.api.banker import router as banker_router
 from app.api.banker_admin import router as banker_admin_router
 from app.api.banker_admin import updates_router as banker_updates_router
+from app.api.partner_admin import router as partner_admin_router
 from app.api.cibil import admin_router as cibil_admin_router
 from app.api.cibil import router as cibil_router
 from app.core.config import BASE_DIR, get_settings
@@ -242,6 +243,7 @@ app.include_router(lender_lists_router)               # Admin > Lender lists (40
 app.include_router(lender_rules_router)               # Admin > Lender rules (404 unless LENDER_RULES is shadow / admin / on)
 app.include_router(banker_router)                     # Banking Partner registration (404 unless BANKING_PARTNER is admin / on)
 app.include_router(banker_admin_router)               # Admin > Banking Partners: the review queue and decisions
+app.include_router(partner_admin_router)              # Admin > Channel Partners: the applicants and decisions
 app.include_router(banker_updates_router)             # ... and approved bankers' newer policies (stage 5)
 from app.api.kg_admin import router as kg_admin_router  # noqa: E402
 app.include_router(kg_admin_router)                   # Admin > Knowledge gaps: verification requests (404 unless KNOWLEDGE_GAPS)

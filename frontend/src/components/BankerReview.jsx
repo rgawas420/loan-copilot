@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { DecisionBox, DECISIONS, TONE, when } from "./ReviewParts.jsx";
 
 // Admin > Customers > Banking Partners (BANKING_PARTNER_PROMPT.md stage 4), also on the Support desk for Support
 // Managers (decision 7: view only, contacts masked, no file). Admins open an application, check the duplicates and
@@ -7,10 +8,7 @@ import { api } from "../api.js";
 // is told by email and SMS. After approving, an admin may add the policy to the Knowledge Base: the normal upload
 // in the admin's name, never automatic.
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
-const TONE = { pending: "warn", changes_requested: "warn", approved: "ok", rejected: "off" };
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
-const DECISIONS = [["approved", "Approve"], ["changes_requested", "Ask for changes"], ["rejected", "Reject"]];
 const MOVES = { pending: ["approved", "changes_requested", "rejected"], approved: ["rejected"] };
 const DONE = { approved: "Approved", changes_requested: "Changes asked for", rejected: "Rejected" };
 
@@ -102,22 +100,8 @@ function Detail({ id, onChanged, onClose }) {
           ))}
         </div>
       )}
-      {act && (
-        <div className="ba-decide">
-          {act === "approved" ? <p>Approve: the account opens and {a.full_name} is told by email and SMS.</p> : (
-            <label className="ba-note-field">
-              <span>{act === "rejected" ? "Reason (the applicant sees this)" : "What to change (the applicant sees this)"}</span>
-              <textarea rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
-            </label>
-          )}
-          <div className="row-gap">
-            <button className="btn btn-primary btn-sm" disabled={busy || (act !== "approved" && !note.trim())} onClick={decide}>
-              {busy ? "Saving…" : `Confirm: ${DECISIONS.find(([k]) => k === act)[1].toLowerCase()}`}
-            </button>
-            <button className="link small" onClick={() => setAct(null)}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {act && <DecisionBox act={act} note={note} setNote={setNote} busy={busy} onConfirm={decide} onCancel={() => setAct(null)}
+                           approveText={`Approve: the account opens and ${a.full_name} is told by email and SMS.`} />}
       {d.can_decide && a.status === "approved" && a.file_name && (
         <div className="ba-kb">
           <h3>Policy into the Knowledge Base</h3>

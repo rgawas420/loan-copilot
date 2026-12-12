@@ -80,6 +80,28 @@ TEMPLATES: Dict[str, dict] = {
                       "{reason}\n\nYou can send a corrected version from your Banking Partner portal.\n\n"
                       "9paisa Loan Copilot",
     },
+    # Channel Partner decisions (CHANNEL_PARTNER_AUDIT.md decision D10): email only for now (SMS needs DLT).
+    # Values: {name}, {reason}, {link} (the sign-in line, or empty).
+    "partner_approved": {
+        "version": 1,
+        "email_subject": "Your 9paisa Channel Partner account is active",
+        "email_body": "Dear {name},\n\nThe 9paisa team has approved your Channel Partner account. Partner features "
+                      "are open now: sign in to start.{link}\n\n9paisa Loan Copilot",
+    },
+    "partner_changes": {
+        "version": 1,
+        "email_subject": "Changes needed in your 9paisa Channel Partner application",
+        "email_body": "Dear {name},\n\nThe 9paisa team checked your Channel Partner application and needs a few "
+                      "changes:\n\n{reason}\n\nSign in, update your details and send them again.{link}\n\n"
+                      "9paisa Loan Copilot",
+    },
+    "partner_rejected": {
+        "version": 1,
+        "email_subject": "Your 9paisa Channel Partner application",
+        "email_body": "Dear {name},\n\nYour Channel Partner application was not approved.\n\nReason: {reason}\n\n"
+                      "If you think this is a mistake, reply through Help & Support or contact the 9paisa team."
+                      "{link}\n\n9paisa Loan Copilot",
+    },
 }
 
 _outbox: List[dict] = []

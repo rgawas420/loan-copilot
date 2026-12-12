@@ -96,6 +96,8 @@ FEEDBACK_STAFF = {("GET", "/api/admin/rag/feedback"), ("GET", "/api/admin/rag/fe
 # masked); the file, decisions and the Knowledge Base step stay admin-only.
 FEEDBACK_STAFF |= {("GET", "/api/admin/bankers"), ("GET", "/api/admin/bankers/{app_id}"),
                    ("GET", "/api/admin/banker-updates")}
+# Channel Partners (CHANNEL_PARTNER_AUDIT.md decision D7): the same, view only and masked; decisions stay admin-only.
+FEEDBACK_STAFF |= {("GET", "/api/admin/partners"), ("GET", "/api/admin/partners/{user_id}")}
 # Verification requests (KNOWLEDGE_GAPS_AUDIT.md decision 9): Support Managers create, assign, record replies and
 # evidence; the status route refuses them verify / publish / reject / expire inside (tests/test_verification_requests.py).
 FEEDBACK_STAFF |= {("GET", "/api/admin/kg/requests"), ("GET", "/api/admin/kg/requests/meta"),

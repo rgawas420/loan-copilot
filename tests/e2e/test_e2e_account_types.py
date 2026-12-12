@@ -142,19 +142,53 @@ def test_a_channel_partner_applies_with_mobile_and_pin(at_page, width):
     page.get_by_role("button", name="Sign up").click()
     page.get_by_text("Channel Partner", exact=True).click()
     expect(page.get_by_text("checks every Channel Partner")).to_be_visible()
-    page.get_by_label("Name").fill("Prakash Agent")
+    page.get_by_label("Name", exact=True).fill("Prakash Agent")
     page.get_by_label("10-digit mobile number").fill("+91 " + _mobile())
     page.get_by_label("Email address").fill(f"prakash-{uuid.uuid4().hex[:6]}@example.com")
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Create account").click()
     expect(page.get_by_role("alert")).to_contain_text("PIN code")     # required for an applicant
     page.get_by_label("PIN code").fill("411001")
-    page.get_by_label("City").fill("Pune")
-    page.get_by_label("State").fill("Maharashtra")
+    page.get_by_label("City", exact=True).fill("Pune")
+    page.get_by_label("State", exact=True).fill("Maharashtra")
     page.get_by_label(re.compile("Firm or business name")).fill("Shree Finserv")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     page.get_by_role("button", name="Create account").click()
-    page.wait_for_function("fetch('/api/auth/me').then(r => r.ok)", timeout=30_000)
-    me = page.evaluate("fetch('/api/auth/me').then(r => r.json())")
+    me = {}
+    for _ in range(60):                                               # until the sign-up has signed them in
+        me = page.evaluate("fetch('/api/auth/me').then(r => r.json())")
+        if "kind" in me:
+            break
+        page.wait_for_timeout(500)
+    assert "kind" in me, page.locator("#auth-error").inner_text()
     assert me["kind"] == "partner_pending" and me["user"]["review_status"] == "pending"
     assert me["features"] == ["partner_application", "support"]
+
+
+def test_an_admin_approves_a_channel_partner_in_the_console(at_env, at_page):
+    """Stage 3: the applicant waits in Admin > Channel Partners (also reached from their Admin > Users row), the
+    admin approves, and the applicant's very next request has the partner features."""
+    from tests.system.harness import Browser
+    name = f"Kavita {uuid.uuid4().hex[:5]}"
+    applicant = Browser(at_env.base)
+    r = applicant.post("/api/auth/register", json={
+        "email": f"kavita-{uuid.uuid4().hex[:6]}@example.com", "name": name, "password": PASSWORD,
+        "account_type": "partner", "mobile": _mobile(), "pin": "411001", "city": "Pune", "state": "Maharashtra",
+        "firm_name": "Kavita Associates"})
+    assert r.status_code == 200, r.text
+    assert applicant.get("/api/auth/me").json()["kind"] == "partner_pending"
+
+    admin = at_page()
+    _sign_in_home(admin, ADMIN)
+    admin.goto("/#/admin/users")
+    admin.locator("tr", has_text=name).get_by_role("button", name="Under review: review").click()
+    detail = admin.locator(".ba-detail")
+    expect(detail.get_by_role("heading", name=re.compile(name))).to_be_visible()
+    expect(detail.get_by_text("Kavita Associates")).to_be_visible()
+    detail.get_by_role("button", name="Approve").click()
+    detail.get_by_role("button", name="Confirm: approve").click()
+    # this test server sends no email (the mock is refused like production): the admin is told plainly
+    expect(detail.get_by_role("status")).to_contain_text(re.compile(r"^Approved\. Email (sent|not sent: .+)$"))
+    expect(detail.locator(".tag.ok")).to_have_text("Approved")
+    me = applicant.get("/api/auth/me").json()
+    assert me["kind"] == "partner" and "rm_contacts" in me["features"]

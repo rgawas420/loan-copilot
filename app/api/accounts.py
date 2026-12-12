@@ -104,9 +104,13 @@ def _partner_details(body: SignUpDetails, required: bool) -> Optional[dict]:
 
 
 def _keep_details(user: dict, details: Optional[dict]):
-    if details and user.get("review_status") == "pending":   # not the first account / a listed admin email
+    """A Channel Partner applicant's sign-up: their details are kept, the review history starts and the admins are
+    alerted. Nothing for anyone else (the first account and listed admin emails are never pending)."""
+    if user.get("review_status") == "pending":
         from app.services import partner_review
-        partner_review.save(user["id"], details)
+        if details:
+            partner_review.save(user["id"], details)
+        partner_review.applied(user)
 
 
 @router.post("/auth/register", dependencies=[Depends(auth_rate_limited)])
