@@ -38,19 +38,28 @@ function GoogleButton({ clientId, register, disabled, onCredential, onError }) {
   const latest = useRef(onCredential);
   latest.current = onCredential;
   useEffect(() => {
-    let live = true;
-    loadGsi().then((google) => {
-      if (!live || !box.current) return;
-      google.accounts.id.initialize({ client_id: clientId, callback: (r) => latest.current(r.credential),
-                                      ux_mode: "popup", cancel_on_tap_outside: true });
+    let live = true, drawn = 0, ro = null;
+    // Google draws its button at a fixed width (200-400 px). It is drawn again whenever the box changes width (a
+    // phone turned, the sign-in look adding the card's padding after the first draw), so it never spills out.
+    const draw = (google) => {
+      const w = Math.round(box.current?.clientWidth || 0);
+      if (!live || !box.current || !w || Math.abs(w - drawn) < 8) return;
+      drawn = w;
       box.current.innerHTML = "";
       google.accounts.id.renderButton(box.current, {
         type: "standard", size: "large", shape: "pill", logo_alignment: "center",
         theme: isDark() ? "filled_black" : "outline", text: register ? "signup_with" : "continue_with",
-        width: Math.min(380, box.current.offsetWidth || 380),
+        width: Math.max(200, Math.min(400, w)),
       });
+    };
+    loadGsi().then((google) => {
+      if (!live || !box.current) return;
+      google.accounts.id.initialize({ client_id: clientId, callback: (r) => latest.current(r.credential),
+                                      ux_mode: "popup", cancel_on_tap_outside: true });
+      draw(google);
+      if (window.ResizeObserver) { ro = new ResizeObserver(() => draw(google)); ro.observe(box.current); }
     }).catch((e) => live && onError(e.message));
-    return () => { live = false; };
+    return () => { live = false; ro?.disconnect(); };
   }, [clientId, register, onError]);
   return <div ref={box} className={`google-btn${disabled ? " busy" : ""}`} aria-busy={disabled || undefined} />;
 }

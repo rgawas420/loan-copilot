@@ -1665,21 +1665,36 @@ a.source-card:hover b{text-decoration:underline;text-underline-offset:2px}
 .bp-reason{margin:2px 0 0;font-size:.88rem;color:var(--danger)}
 .dash .dash-panel .ba-form .field{margin-bottom:10px}
 
-/* OTP sign-up and sign-in (OTP_AUTH.md; AuthScreen.jsx, OtpField.jsx) */
-.otp-steps{list-style:none;margin:0 0 18px;padding:0;display:flex;align-items:center;gap:10px;text-align:left;font-size:.92rem;color:var(--muted)}
-.otp-steps li{display:flex;align-items:center;gap:7px;min-width:0}
-.otp-steps li::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;border:2px solid currentColor}
+/* OTP sign-up and sign-in (OTP_AUTH.md; AuthScreen.jsx, OtpField.jsx). Phones from 320 px up: below 480 px the
+   email / mobile takes the full width and its button goes under it, so a long email is never cut off. */
+.otp-steps{list-style:none;margin:4px 0 18px;padding:0;display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:.9rem;line-height:1.3;color:var(--muted)}
+.otp-steps li{display:flex;align-items:flex-start;gap:7px;min-width:0;flex:1 1 0}
+.otp-steps li::before{content:"";flex:none;width:12px;height:12px;margin-top:3px;border-radius:50%;border:2px solid currentColor}
 .otp-steps li.on{color:var(--text);font-weight:600}
 .otp-steps li.done{color:var(--text)}
 .otp-steps li.done::before{background:var(--accent);border-color:var(--accent)}
-.otp-steps li + li::after{content:none}
-.otp-steps li:first-child::after{content:"";flex:1 1 24px;min-width:16px;height:1px;background:var(--line);margin-left:6px}
 .otp-field{text-align:left;margin-bottom:6px}
+.otp-field .field{margin-bottom:8px}
 .otp-row,.otp-code{display:flex;gap:8px;align-items:stretch}
-.otp-row > input,.otp-row > .ba-prefix,.otp-code > input{flex:1 1 auto;min-width:0}
-.otp-code{margin-top:8px}
-.otp-btn{flex:none;white-space:nowrap}
+.otp-row > input,.otp-row > .ba-prefix,.otp-code > input{flex:1 1 auto;min-width:0;width:100%}
+.otp-code{margin:0 0 10px}
+.otp-code input{padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--text);
+  font:inherit;font-size:1.05rem;letter-spacing:.25em;font-variant-numeric:tabular-nums}
+.otp-code input::placeholder{letter-spacing:normal}
+.otp-code input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.otp-field .field-hint{margin:0 0 10px;line-height:1.4;overflow-wrap:anywhere}
+.otp-field .form-error{min-height:0;margin:0 0 10px}
+.auth .otp-btn{flex:none;white-space:nowrap;min-height:48px;min-width:112px;font-size:.95rem}
 .otp-done{flex:none;display:flex;align-items:center;gap:8px}
 .otp-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 14px;text-align:left;font-size:.9rem;overflow-wrap:anywhere}
 .otp-login .seg{margin:0 auto 12px}
-@media (max-width:420px){.otp-steps{font-size:.84rem;gap:6px}.otp-btn{padding-left:12px;padding-right:12px}}
+.google-btn{max-width:100%;overflow:hidden}
+@media (max-width:480px){
+  .otp-row{flex-wrap:wrap}
+  .otp-row > input,.otp-row > .ba-prefix{flex-basis:100%}
+  .auth .otp-row .otp-btn{width:100%}
+  .otp-done{width:100%;justify-content:space-between}
+  [data-skin="pb"] .auth-card{padding:24px 16px}
+  .auth{padding:20px 12px}
+}
+@media (max-width:340px){.otp-code{flex-wrap:wrap}.otp-code > input{flex-basis:100%}.auth .otp-code .otp-btn{width:100%}.otp-steps{font-size:.82rem}}

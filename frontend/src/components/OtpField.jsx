@@ -39,7 +39,8 @@ export default function OtpField({ channel, id, label, value, onChange, purpose 
     try {
       const r = await api.otpSend(channel, contactValue(channel, value), purpose);
       setSent(true); setCode(""); setWait(RESEND_S);
-      setNote(`We sent a 6-digit code to your ${what}. It is valid for ${Math.round((r.expires_in || 600) / 60)} minutes.`
+      const to = sms ? `+91 ${contactValue(channel, value)}` : contactValue(channel, value);   // in full: the box may cut it
+      setNote(`We sent a 6-digit code to ${to}. It is valid for ${Math.round((r.expires_in || 600) / 60)} minutes.`
               + (r.dev_code ? ` Test code: ${r.dev_code} (test sender: nothing was sent).` : ""));
       setTimeout(() => codeRef.current?.focus(), 0);
     } catch (e) { setError(e.message); }
