@@ -39,6 +39,16 @@ ANCHOR = {"case_summary": "### Case summary", "what_decides": "### What decides 
           "eligibility_calculation": "### Eligibility calculation", "suitable_lenders": "### Suitable lenders",
           "documents_required": "### Documents required", "bankers": "### <location> bankers and UM codes",
           "sources": "### Sources and verification status", "closing": "Closing (no heading)"}
+# NATURAL_ANSWERS=on: the same blueprint sections placed in the advisor-style layout (profile.NATURAL_PROFILE_RULES)
+NATURAL_ANCHOR = {"case_summary": "Opening paragraph", "what_decides": "### What could hold it up",
+                  "eligibility_calculation": "### Eligibility", "suitable_lenders": "### Lenders to approach",
+                  "documents_required": "### Documents to keep ready", "bankers": "### <location> bankers and UM codes",
+                  "sources": "### Sources and verification status", "closing": "### Before we go further"}
+
+
+def _natural() -> bool:
+    from app.rag import detail_states
+    return detail_states.is_on()
 
 _ABROAD = re.compile(r"\b(abroad|overseas|foreign|international|usa|u\.s\.a?|uk|u\.k|united (?:states|kingdom)|canada|"
                      r"australia|germany|ireland|france|new zealand|singapore|dubai|europe|i-?20|\bcas\b|ielts|toefl|"
@@ -439,15 +449,21 @@ def guidance(blueprint: dict, filled: List[Filled], modules: Optional[List[dict]
     """The presentation block for the answer prompt: inside the seven sections, never instead of them. It holds no
     figure; the figures go in figures(). trim: parts the token budget left out (build())."""
     modules = modules or []
+    natural = _natural()
+    anchor = NATURAL_ANCHOR if natural else ANCHOR
     target = blueprint.get("target_tokens", 1200)
     if len(modules) >= 2:
         from app.services.report_blueprints import MAX_REPORT_TOKENS_MODULES
         target = MAX_REPORT_TOKENS_MODULES
+    head = (f"REPORT BLUEPRINT \"{blueprint['title']}\" v{blueprint.get('_version', blueprint['version'])}: presentation "
+            "only, under every rule above. ")
     parts = [
-        f"REPORT BLUEPRINT \"{blueprint['title']}\" v{blueprint.get('_version', blueprint['version'])}: presentation "
-        "only, under every rule above. Keep the seven sections, their order and \"###\" headings, the Customer "
-        "Profile table, the bankers table and UM codes exactly; one change: title \"### Missing information\" as "
-        "\"### What decides this case\" (it keeps that section's content and adds the points below).",
+        head + ("Keep the layout above, its parts and order, the Customer Profile table, the bankers table and UM "
+                "codes exactly; the points below go inside those parts (\"What decides this case\" goes in \"### What "
+                "could hold it up\"), and the two-question limit still applies." if natural else
+                "Keep the seven sections, their order and \"###\" headings, the Customer "
+                "Profile table, the bankers table and UM codes exactly; one change: title \"### Missing information\" as "
+                "\"### What decides this case\" (it keeps that section's content and adds the points below)."),
         "Copy figures exactly from REPORT FIGURES or the app's tables; calculate nothing yourself; mark a figure "
         "built on an assumed input as an assumption; an unknown stays unknown, with what settles it. Lenders, "
         "statuses and open points come only from the app's tables; never state a lender term no passage states.",
@@ -455,11 +471,12 @@ def guidance(blueprint: dict, filled: List[Filled], modules: Optional[List[dict]
         "boilerplate.",
     ]
     if "opening" not in trim:
-        parts.append(_lines("Opening (in Case summary):", blueprint.get("opening", [])))
+        parts.append(_lines("Opening (in the opening paragraph):" if natural else "Opening (in Case summary):",
+                            blueprint.get("opening", [])))
     for s in blueprint.get("sections", []):
-        parts.append(_lines(f"{ANCHOR[s['id']]}:", s["blocks"]))
+        parts.append(_lines(f"{anchor[s['id']]}:", s["blocks"]))
     if blueprint.get("lender_table_columns"):
-        parts.append("Suitable lenders table: " + " | ".join(blueprint["lender_table_columns"])
+        parts.append(("Lenders to approach, when a table helps: " if natural else "Suitable lenders table: ") + " | ".join(blueprint["lender_table_columns"])
                      + " (only lenders in the app's tables; Status in the app's words).")
     parts.append(_lines("Placement notes:", blueprint.get("placement_notes", [])))
     if open_points is not None:
@@ -478,7 +495,8 @@ def guidance(blueprint: dict, filled: List[Filled], modules: Optional[List[dict]
             body[1:1] = [f"Lenders check: {semi(m['lender_checks'])}"]
             body += [f"Effect: {' '.join(m['effect'])}"]
             if m.get("structuring_options"):
-                body.append(f"Structuring options (in Suitable lenders): {semi(m['structuring_options'])}")
+                body.append(f"Structuring options (in {'Lenders to approach' if natural else 'Suitable lenders'}): "
+                            f"{semi(m['structuring_options'])}")
         parts.append(_lines(f"Issue block in What decides this case, \"**{m['heading']}**\":", body))
     if "red_flags" not in trim:
         parts.append(_lines("Red flags (raise only those present):", blueprint.get("red_flags", [])))
@@ -492,13 +510,13 @@ def guidance(blueprint: dict, filled: List[Filled], modules: Optional[List[dict]
         docs += [f"{m['title']}: {', '.join(m['documents'])}" for m in modules if m.get("documents")]
     parts.append(_lines("Documents required by category (only what applies to this customer):", docs))
     if filled:
-        parts.append(_lines("Eligibility calculation: after the app's table, the REPORT FIGURES in this order, one line "
+        parts.append(_lines(("Eligibility" if natural else "Eligibility calculation") + ": after the app's table, the REPORT FIGURES in this order, one line "
                             "each on what it means here:", [f"{f.name}: {f.show}" for f in filled]))
     if "exemplars" not in trim:
         ex = list(blueprint.get("exemplars", [])) + [m["exemplar"] for m in modules if m.get("exemplar")]
         if ex:
             parts.append(_lines("Exemplars (shape only; never copy the wording; fill each {slot} from this case or "
-                                "leave the sentence out):", [f"[{ANCHOR[e['section']]}] {e['text']}" for e in ex]))
+                                "leave the sentence out):", [f"[{anchor[e['section']]}] {e['text']}" for e in ex]))
     return "\n\n".join(p for p in parts if p)
 
 

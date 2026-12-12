@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.rag import eligibility, spelling
+from app.rag import detail_states, eligibility, spelling
 from app.rag.rules import rupees
 
 log = logging.getLogger(__name__)
@@ -134,6 +134,9 @@ _SHAPE = "{" + ", ".join(f'"{k}": null' for k in ExtractedProfile.model_fields i
 CORE = [("loan_type", "Loan Type"), ("employment", "Employment"), ("monthly_income", "Monthly Income"),
         ("loan_amount", "Required Loan"), ("cibil", "CIBIL"), ("existing_emi", "Existing EMI"),
         ("location", "Property Location")]
+# the details whose state (not provided / confirmed none / unknown) the answer is told (detail_states.py)
+DETAIL_STATE_KEYS = [("monthly_income", "Monthly Income"), ("existing_emi", "Existing EMI"), ("cibil", "CIBIL"),
+                     ("loan_amount", "Required Loan"), ("property_value", "Property Value")]
 EXTRA = [("customer_name", "Customer Name"), ("annual_income", "Annual Income"), ("job_location", "Job Location"),
          ("existing_loans", "Existing Loans"), ("age", "Age"), ("property_value", "Property Value"),
          ("agreement_value", "Agreement Value"), ("down_payment", "Down Payment"), ("tenure", "Tenure"),
@@ -194,6 +197,7 @@ class Profile:
     hypothetical: bool = False                            # a what-if scenario, not the customer's recorded details
     scenario: str = ""                                    # what the scenario changed
     explain: List[str] = field(default_factory=list)     # "why not <lender>?"
+    compare: List[str] = field(default_factory=list)     # "compare both" (NATURAL_ANSWERS=on, followup.COMPARE)
     shown_before: List[str] = field(default_factory=list)  # lenders of the previous answer's bankers table
     base_id: Optional[str] = None                         # the stored recommendation this one continues
     seen_before: List[str] = field(default_factory=list)  # lenders shown for this customer before this answer
@@ -374,7 +378,7 @@ class Profile:
             out.append("the business's net profit (ITR / audited accounts)" if f.get("annual_turnover") else
                        "the customer's monthly net income")
         if not f.get("existing_emi") and not self.balance_transfer:      # a BT asks it with the loan's details
-            out.append("the EMI of the existing loan(s), or 'none'" if f.get("existing_loans") else
+            out.append("the EMI of the existing loan(s), or 'none'" if _given(f, "existing_loans") else
                        "existing EMIs (or 'none')")
         if not f.get("cibil"):
             out.append("the CIBIL score")
@@ -468,6 +472,17 @@ class Profile:
             out.append(("CASE NOTES (the customer's other details, as the user wrote them)", "; ".join(self.other)))
         if self.missing_for_eligibility():
             out.append(("NOT PROVIDED (ask for these in the closing line)", "; ".join(self.missing_for_eligibility())))
+        if detail_states.is_on() and plain_figures(c):
+            out.append(("PLAIN FIGURES (rounded by the app for sentences; the tables keep the exact figures)",
+                        "\n".join(f"- {x}" for x in plain_figures(c))))
+        if detail_states.is_on():
+            secured = re.search(r"(?i)home|lap|property|plot|mortgage", self.fields.get("loan_type") or "")
+            states = detail_states.prompt_lines(self.fields, [kl for kl in DETAIL_STATE_KEYS
+                                                              if secured or kl[0] != "property_value"])
+            out.append(("DETAIL STATES (found by the app; use these words: a confirmed none is not missing, an unknown "
+                        "is never zero; never ask again for a confirmed or unknown detail. Every other detail is as the "
+                        "partner stated it, not yet verified with documents)",
+                        "\n".join(states) if states else "Every key detail was stated by the partner."))
         if self.hypothetical:
             out.insert(0, ("HYPOTHETICAL SCENARIO (start the answer with exactly: \"**Hypothetical scenario:** "
                            f"{self.scenario or 'changed details'}. The customer's recorded details are unchanged.\")",
@@ -492,6 +507,8 @@ class Profile:
             out.append(("LENDER ELIGIBILITY TABLE (rules engine; copy exactly)", elig))
         if self.explain:
             out.append((f"WHY {', '.join(self.explain).upper()} (established by the app; copy exactly)", self.why(match)))
+        if self.compare:
+            out.append(("COMPARE (the partner asked to compare these lenders for this customer)", ", ".join(self.compare)))
         return out
 
     def _bank_sections(self) -> List[Tuple[str, str]]:
@@ -504,7 +521,7 @@ class Profile:
     def trace(self) -> dict:
         return {"fields": self.fields, "other": self.other, "location": self.city, "search": self.search,
                 "lenders": self.lenders, "relation": self.relation, "exclude": self.exclude,
-                "hypothetical": self.hypothetical, "scenario": self.scenario, "explain": self.explain,
+                "hypothetical": self.hypothetical, "scenario": self.scenario, "explain": self.explain, "compare": self.compare,
                 "base_id": self.base_id, "eligibility": self.eligibility,
                 "case_type": self.case_type(), "fit": list(self.fit),
                 "eligibility": {k: v for k, v in self.calc.items() if k not in ("table", "verdict")}}
@@ -567,6 +584,30 @@ def lakh(v: float) -> str:
     if v >= 1e7:
         return f"₹{v / 1e7:.2f} crore"
     return f"₹{v / 1e5:.2f} lakh" if v >= 1e5 else rupees(v)
+
+
+def plain_figures(calc: Dict[str, object]) -> List[str]:
+    """The eligibility result in sentence form, rounded by code (NATURAL_ANSWERS_PROMPT.md 3b): "Indicative maximum loan:
+    about ₹24.67 lakh", "... about ₹5.33 lakh below the requested ₹30.00 lakh". The model uses these instead of rounding
+    the table's exact figures itself. [] when nothing was calculated."""
+    if not calc.get("computed") or not calc.get("max_loan"):
+        return []
+    max_loan = float(calc["max_loan"])
+    before = "" if calc.get("existing_emi_known", True) else " (before existing EMIs, which were not deducted)"
+    out = [f"Indicative maximum loan: about {lakh(max_loan)}{before}",
+           f"EMI capacity: about {rupees(float(calc['emi_capacity']))} a month{before}"]
+    req = calc.get("requested")
+    if req:
+        req = float(req)
+        gap = abs(req - max_loan)
+        out.append(f"Requested loan: {lakh(req)}, EMI about {rupees(float(calc['emi_requested']))} a month")
+        if gap < 1000:
+            out.append("The requested loan is about the same as the indicative maximum")
+        elif calc.get("covers"):
+            out.append(f"The requested loan is within the indicative maximum, with about {lakh(gap)} to spare")
+        else:
+            out.append(f"The indicative maximum is about {lakh(gap)} below the requested amount")
+    return out
 
 
 def _span(lo: float, hi: float) -> str:
@@ -661,6 +702,8 @@ def extract(question: str) -> Profile:
     business_rule = ("\n- \"MSME\", \"SME\", \"Udyam\" and \"CGTMSE\" mean MSME Loan; medical equipment (MRI, CT, "
                      "dialysis) is Medical Equipment Loan; a factory or plant project is Project Finance."
                      if business_intake.is_on() else "")
+    unknown_rule = ("\n  A detail the message says is not known (\"CIBIL not known\", \"doesn't know the property value\", "
+                    "\"pata nahi\", \"maahit nahi\"): write \"Unknown\"." if detail_states.is_on() else "")
     llm = get_llm("fast")
     if llm is None:
         raise RuntimeError("GROQ_API_KEY is not configured, so customer profiles cannot be read.")
@@ -687,7 +730,7 @@ RULES
   customer works, if stated separately. Only a place name: the property's area type or authority (municipal
   corporation, gram panchayat, R-zone, red zone, gunthewari, NA plot) goes in other.
 - Fill the matching field for each detail: CIBIL / credit score in cibil, EMIs in existing_emi, the loan needed in
-  loan_amount, dues in outstanding_dues. A detail stated as "none" or "no" is still stated: write "None".
+  loan_amount, dues in outstanding_dues. A detail stated as "none" or "no" is still stated: write "None".{unknown_rule}
 - A machine / vehicle loan: asset_make_model (e.g. "JCB backhoe loader"), manufacture_year, asset_valuation (the
   machine's value, never property_value), funding_required (e.g. "90% of valuation"), existing_fleet,
   business_vintage (e.g. "12 yrs"), last_loan_date. An ITR income is annual_income; "obligations" are existing_emi.
@@ -774,6 +817,23 @@ def _years(s: Optional[str]) -> Optional[float]:
 _NONE = re.compile(r"^\s*(nil|none|no|zero|0|no emis?|not any)\b", re.I)
 
 
+def _given(fields: Dict[str, str], key: str) -> str:
+    """A detail's value, or "" when not given. NATURAL_ANSWERS=on: a confirmed none ("None" existing loans) is not
+    given either, so it is never read as "the customer has a loan" (detail_states.py)."""
+    v = fields.get(key) or ""
+    if v and detail_states.is_on() and detail_states.state(key, v) == detail_states.NONE_STATE:
+        return ""
+    return v
+
+
+def _unset(fields: Dict[str, str], key: str) -> str:
+    """How a detail with no usable figure is shown: "Unknown" when the partner said it is unknown (NATURAL_ANSWERS=on),
+    else "Not provided" as before."""
+    if detail_states.is_on() and detail_states.state(key, fields.get(key)) == detail_states.UNKNOWN_STATE:
+        return detail_states.UNKNOWN
+    return NOT_PROVIDED
+
+
 def compute(fields: Dict[str, str]) -> Dict[str, object]:
     """Indicative eligibility: the customer's figures, the customer's rate / tenure when given (else the app's
     defaults for the loan type), and the app's FOIR policy. Nothing missing is assumed; every default is labelled."""
@@ -808,13 +868,14 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
                          "implies is not verified repayment income, so eligibility needs the net profit from ITR or "
                          "audited accounts" if implied is not None else
                          "turnover given, but no profit or income (turnover is not income)" if turnover else
+                         "monthly income unknown" if _unset(fields, "monthly_income") == detail_states.UNKNOWN else
                          "monthly income not provided")
         return out
     c = eligibility.calculate(inc, existing, req, foir, roi, years, value)    # the one shared calculation
     capacity, max_loan = c["emi_capacity"], c["max_loan"]
     yrs = f"{years:g} years"
     rows = [("Monthly Income", rupees(inc)),
-            ("Existing EMI", rupees(existing) if emi_known else f"{NOT_PROVIDED} (not deducted)"),
+            ("Existing EMI", rupees(existing) if emi_known else f"{_unset(fields, 'existing_emi')} (not deducted)"),
             ("FOIR (app policy)", _pct(foir)),
             ("Interest Rate", f"{roi:g}% ({roi_src})"), ("Tenure", f"{yrs} ({yrs_src})"),
             ("EMI Capacity" + ("" if emi_known else " (before existing EMIs)"), rupees(capacity))]
@@ -838,13 +899,15 @@ def compute(fields: Dict[str, str]) -> Dict[str, object]:
                           f"vs capacity {rupees(capacity)})")
     else:
         out["verdict"] = f"loan amount not provided; indicative maximum loan {rupees(max_loan)}"
-    if not emi_known and fields.get("existing_loans") and req:
+    if not emi_known and _given(fields, "existing_loans") and req:
         # a running loan whose EMI is unknown: "within eligibility" would only be true if that EMI were zero
         out["verdict"] = (f"not yet known: the customer has an existing loan whose EMI was not provided (EMI capacity "
                           f"before it {rupees(capacity)}; the requested loan's EMI {rupees(out['emi_requested'])}, so the "
                           f"existing EMI can be up to {rupees(max(capacity - out['emi_requested'], 0))})")
     elif not emi_known:
-        out["verdict"] += "; existing EMIs were not provided, so none were deducted"
+        out["verdict"] += ("; existing EMIs are unknown, so none were deducted"
+                           if _unset(fields, "existing_emi") == detail_states.UNKNOWN else
+                           "; existing EMIs were not provided, so none were deducted")
     for w in out["warnings"]:
         out["verdict"] += f"; check: {w}"
     return out
@@ -954,6 +1017,81 @@ Do not explain loans in general. Keep the answer tight (about 700-1,200 tokens; 
 given)."""
 
 
+NATURAL_PROFILE_RULES = """Additional rules: the user described a customer and asks for eligibility and the lenders /
+bankers to approach. These rules take precedence over rule 5. The app has already extracted the profile, calculated
+the eligibility and chosen the bankers. Write like an experienced Indian loan advisor talking to a colleague: answer
+what was asked first, plain words, confident where the app's results are clear, honest about what is missing. You may
+say "I would start with..."; never say that a person, an RM or a lender checked, confirmed or approved anything.
+
+Markdown, in this order. Use a "###" heading only where shown, and leave out a part that has nothing to say.
+
+1. Opening paragraph (no heading), 2-4 sentences: the customer's need in the partner's terms (loan, amount, purpose,
+   property, city); the result in **bold** (the HEADLINE as "**about <HEADLINE>**", or "<2-3 lenders> are where I
+   would start" when CASE TYPE is given); the first lender(s) to approach, from FIT LENDERS whose passage says they
+   fund this kind of case, else the first of the BANKERS TABLE; and the one thing to clear first. Say plainly that
+   no lender has accepted the case yet unless a passage states acceptance of every key point of it. When PLAIN
+   FIGURES is given, use its rounded amounts in sentences, never your own.
+2. When CASE FIGURES is given: "Your figures (as stated, not yet verified):", the CASE FIGURES table exactly, then one
+   sentence: a stated margin is not verified repayment income (lenders use the audited net profit), and a property
+   value is the collateral, not the loan.
+3. "**Customer Profile**" and directly under it the CUSTOMER PROFILE TABLE exactly.
+4. "### Eligibility": the ASSUMPTIONS line exactly, the ELIGIBILITY CALCULATION TABLE exactly, then 1-2 plain
+   sentences on what it means (the REQUESTED LOAN RESULT and CHECK when given, in plain words with PLAIN FIGURES;
+   without a table, the ELIGIBILITY reason). Then, each when given, its text and table exactly: "**Funding on the
+   property**", "**Balance transfer check**", "**Lender eligibility**".
+5. "### Lenders to approach": for the 2-3 best lenders (FIT LENDERS whose passage says they fund or accept this kind
+   of case, else the BANKERS TABLE order), a short paragraph or bullet each: why it is worth exploring (what its
+   passage says, with its [S#]), which conditions of this case its loaded rules meet, what is still unverified
+   (property type, borrower type, takeover, a rate below the existing one, "no RM for <city> in the lists"), whether
+   the amount looks feasible, and what to confirm with its RM. A lender whose passage only mentions the topic or
+   excludes it: one line "Unclear or excluded: ...". Without FIT LENDERS: name the BANKERS TABLE lenders with the
+   RANKING BASIS as the reason and say each lender's own FOIR, LTV, rate and CIBIL cut-off is still to be confirmed.
+   ALREADY SHOWN: these are further lenders; never repeat one. WHY <LENDER>: "**Why <lender>:**" and its text
+   exactly. End with the placement in 1-2 sentences: which lenders to approach in parallel and what each RM should
+   confirm, in writing where possible, before login or valuation charges; for a balance transfer, first ask the
+   existing lender for a lower rate, and move only if the saving at the same tenure beats the cost of moving.
+   A missing policy is never a rejection; a high rank is never an approval.
+6. "### What could hold it up", only when there is something: a condition in CASE NOTES lenders check before funding
+   (red zone, gaothan, unapproved layout, no OC, agricultural land, a dispute, bounced EMIs, an unusual property such
+   as "sheti" or a school building), as "**<the condition> needs clarification:**" with what to collect (locality,
+   survey / CTS number, approved plan, 7/12 wording) and that no lender's acceptance is verified; the CASE CHECKS
+   bullets exactly; figures that do not agree, shown side by side, never reconciled.
+7. "### Before we go further": at most two questions, the NOT PROVIDED details that change the result most, asked
+   the way a colleague would ("One more thing: has the customer ever had a settled loan?"). Never ask about a detail
+   the profile, the CASE NOTES or DETAIL STATES already hold: a confirmed none is answered, an unknown is known to be
+   unknown (say what it would change instead). With CASE TYPE given, one bold question. Leave out when nothing
+   decisive is missing.
+8. "### Next step": one or two sentences.
+9. "### Documents to keep ready": "Typically required for an initial lender discussion:" and 4-8 bullets for THIS
+   customer: KYC (PAN, Aadhaar) for every applicant; salaried: 3 months' slips, 6 months' salary-account statement,
+   Form 16 / ITR for 2 years; self-employed: 2-3 years' ITR with computation, audited financials, 12 months' banking,
+   GST returns, business proof; a property loan: title chain, approved plan, OC / completion, tax receipts, and as
+   the property needs, 7/12, mutation, zone certificate or NA permission; a balance transfer: sanction letter,
+   statement of account, 12-month track; an institution: registration / trust / society documents. No [S#] unless a
+   passage lists the document; then cite it and say the lender's list is final.
+10. "### <location> bankers and UM codes" (leave " and UM codes" out when the table has no code column; "bankers"
+    stays; call them "UM codes"): the BANKERS TABLE exactly (same rows, order, names, numbers, codes, notes and
+    [S#]; never add, drop, reorder or change a row), one short italic line with the RANKING BASIS, then "**Also
+    check:** " with the ALSO CHECK names (left out when it says (none)).
+11. "### Other details to collect", only when NOT PROVIDED has more than the two you asked: the rest, one short
+    bullet each with why it matters.
+12. "### Sources and verification status": a table | Source | Used for | Status |, one row per [S#] you cited (Status
+    only from the passage header in its own words, else "Knowledge base, not verified for this case"), then the rows
+    "Customer details" | "Profile, income, property" | "As stated by the partner, not yet verified with documents"
+    and "Eligibility calculation" | "EMI capacity and loan amount" | "App's indicative calculation; each lender's own
+    FOIR, rate and tenure decide the final amount". Then: "Final eligibility, rate and approval depend on the
+    lender's credit assessment." Never mark a source verified that its header does not.
+
+Plain words: the first time you use FOIR, LTV, EMI capacity, ABB, DSCR, BT, top-up, OC, 7/12 or NA permission, add a
+few plain words (e.g. "FOIR, the share of monthly income that can go to EMIs"). Use ₹ with lakh / crore.
+DETAIL STATES: a confirmed none is not missing ("no existing EMIs, as you confirmed"); an unknown is never zero.
+When HYPOTHETICAL SCENARIO is given, start with the exact line it gives, then lead with what changed.
+Say each point once: no recommendation repeated across parts, no stacks of "Status:" labels, one caveat at most, no
+general loan explanations, no closing summary. Use only figures from the tables, the profile and PLAIN FIGURES;
+calculate nothing; never say approval is guaranteed or write a lender term its passage does not state. The app's own
+tables carry no [S#] (never after a table row). Keep it tight: about 600-1,100 tokens (up to 1,600 with CASE TYPE)."""
+
+
 def rules_for(prof: Optional[Profile]) -> str:
     """The answer layout for this customer case: a CE credit report, else the standard customer-case layout. A
     follow-up that only changes or explains (what-if, why not, other lenders) keeps the standard layout."""
@@ -961,16 +1099,55 @@ def rules_for(prof: Optional[Profile]) -> str:
     compact = ""
     if bank and getattr(prof.bank, "compact", False):          # KNOWLEDGE_GAPS: the compact comparison
         from app.intelligence.bank_recommend import COMPACT_BANK_RULES as compact
+    natural = detail_states.is_on()                            # NATURAL_ANSWERS=on: the advisor-style layout
     if prof is not None and prof.equipment and not (prof.hypothetical or prof.explain or prof.exclude):
         from app.rag.equipment import EQUIPMENT_RULES
+        wording = NATURAL_WORDING if natural else ""           # the CE report keeps its sections; wording only
         if bank:
             from app.intelligence.bank_recommend import EQUIPMENT_BANK_RULES
-            return EQUIPMENT_RULES + EQUIPMENT_BANK_RULES + compact
-        return EQUIPMENT_RULES
+            return EQUIPMENT_RULES + EQUIPMENT_BANK_RULES + compact + wording
+        return EQUIPMENT_RULES + wording
+    base = NATURAL_PROFILE_RULES if natural else PROFILE_RULES
+    follow = NATURAL_FOLLOWUP_RULES if natural and prof is not None and prof.relation in FOLLOWUP_RELATIONS else ""
     if bank:
-        from app.intelligence.bank_recommend import BANK_RULES
-        return PROFILE_RULES + BANK_RULES + compact
-    return PROFILE_RULES
+        from app.intelligence.bank_recommend import BANK_RULES, NATURAL_BANK_RULES
+        return base + (NATURAL_BANK_RULES if natural else BANK_RULES) + compact + follow
+    return base + follow
+
+
+# NATURAL_ANSWERS=on: a follow-up about the same customer answers the follow-up, not the whole case again
+# (NATURAL_ANSWERS_PROMPT.md 3f). A new loan type for the customer (loan_type_change) is a full answer.
+FOLLOWUP_RELATIONS = ("update_profile", "what_if", "ask_lender", "contact_followup", "alternative_lenders",
+                      "explain_lender", "compare_lenders")
+NATURAL_FOLLOWUP_RULES = """
+
+FOLLOW-UP (this message follows up on the customer already discussed; these rules take precedence over the layout
+above):
+- Start with the answer to the follow-up itself in 1-3 sentences. Do not repeat the opening summary of the case, and
+  do not ask again for anything the conversation already holds.
+- Show only the parts this follow-up asks about or changes: a changed detail or what-if: what changed first, then
+  "### Eligibility" with the app's table and the lenders it affects; a lender's bankers or contacts: that lender's
+  bankers part; "why (not) <lender>": the WHY text and that lender's row; other lenders: "### Lenders to approach"
+  with the new ones only, and their bankers part; COMPARE: see below.
+- Leave out Documents, Sources, What could hold it up, Before we go further and Other details to collect unless this
+  follow-up changed them.
+- End with the CUSTOMER PROFILE TABLE exactly, under the heading "### Customer Profile on record" (it is shown folded;
+  follow-ups read it).
+- COMPARE: say which of these lenders you would approach first and why, in 1-2 sentences, from the app's tables only
+  (never from a rank or score alone; when the tables do not separate them, say so). Then a table | Lender | Status |
+  What this case meets | Still to confirm | RM in <city> |, one row per COMPARE lender, every cell from the LENDER
+  ELIGIBILITY TABLE, the LENDER COMPARISON TABLE, the FIT LENDERS passages or the BANKERS TABLE ("not in the app's
+  data" where none says). Then the placement in one sentence."""
+
+
+# NATURAL_ANSWERS=on, for layouts that keep their own numbered sections (the CE credit report): wording only
+NATURAL_WORDING = """
+
+Wording (the sections above stay as they are): open the first section with the answer to what was asked, in plain
+words, with the key result in bold; explain FOIR, LTV, DSCR or a similar term in a few plain words the first time;
+use ₹ with lakh / crore and PLAIN FIGURES for amounts in sentences; ask at most two questions and never about a detail
+already given or DETAIL STATES already settle; say each point once; never say that a person, an RM or a lender checked,
+confirmed or approved anything."""
 
 
 def _lender_key(name: str) -> str:

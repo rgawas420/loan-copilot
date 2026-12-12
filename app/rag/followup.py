@@ -15,6 +15,8 @@ app/services/recommendations.py); a follow-up refers to the latest exchange.
   alternative_lenders  more lenders, excluding every lender already shown for this customer ("other than above")
   explain_lender       why a lender is or is not in the list ("why not HDFC?"): from the rules engine's result and
                        the RM lists, never a guessed reason
+  compare_lenders      two or more lenders for that customer side by side ("compare both", "HDFC vs ICICI"):
+                       NATURAL_ANSWERS=on only; "both" means the lenders the last answer led with
   lender_facts         a code / payout / rate / document of the lenders the conversation listed ("Urban code of
                        respective banks", "their payouts"): asked as its own question, for those lenders and the
                        customer's loan type, so it never falls back to a lender from an older question
@@ -39,6 +41,9 @@ log = logging.getLogger(__name__)
 NEEDS_CUSTOMER = ("update_profile", "loan_type_change", "what_if", "ask_lender", "contact_followup",
                   "alternative_lenders", "explain_lender")
 RELATIONS = NEEDS_CUSTOMER + ("lender_facts", "new_case", "clarify", "followup", "new")
+# NATURAL_ANSWERS=on (NATURAL_ANSWERS_PROMPT.md 3f, audit decision 9): "compare both", "HDFC vs ICICI" for THAT customer
+COMPARE = "compare_lenders"
+_BOTH = re.compile(r"\b(both|these two|the two|all (?:three|3|of them)|dono|donhi|दोनों|दोन्ही)\b", re.I)
 MAX_FACT_LENDERS = 12               # lenders asked about in one "their codes" follow-up
 # "their / these / respective / above banks": the lenders the conversation listed
 _REFERS = re.compile(r"\b(respective|their|these|those|above|listed|same|all (?:the |these )?(?:banks?|lenders?|nbfcs?)|"
@@ -240,13 +245,19 @@ def _decide(llm, question: str, history: list, act: Optional[Active]) -> _Decisi
   option", "show me other banks".
 - explain_lender: why a lender is or is not in the list, or whether it suits this customer, e.g. "why not HDFC?",
   "why did you skip ICICI?". Put the lender names in lenders.
-- lender_facts: a code, payout, rate, fee or document question about the lenders listed earlier in the
+{compare}- lender_facts: a code, payout, rate, fee or document question about the lenders listed earlier in the
   conversation, naming none of them, e.g. "their codes", "Urban code of respective banks", "payout for these banks".
   Put lender names in lenders only if the message itself names them.
 Not about that customer: a question about a code, payout, rate, pincode, document or policy figure that names its
 own lender, or about another customer; that is new (or followup if it cannot be understood on its own).
 """ if act else ""
     profile_block = f"CUSTOMER IN THE LAST ANSWER:\n{_profile_lines(act)}\n\n" if act else ""
+    from app.rag import detail_states
+    if act and detail_states.is_on():
+        customer = customer.replace("{compare}", """- compare_lenders: compare two or more lenders for THAT customer, e.g. "compare both", "HDFC vs ICICI", "which
+  of these two is better?". Put lender names in lenders only if the message itself names them.
+""")
+    customer = customer.replace("{compare}", "")
     with purpose("followup_route"):
         return structured(llm, _Decision, f"""A loan partner chats with an assistant about lenders, codes, RMs, payouts,
 policies and customer eligibility. In one chat they ask about many customers, products and banks. Decide how the
@@ -398,7 +409,8 @@ def resolve(question: str, history: Optional[list], user_id: Optional[int] = Non
         log.warning("Follow-up routing failed: %s", e)
         return None
     rel = d.relation.strip().lower()
-    rel = rel if rel in RELATIONS else "followup"
+    from app.rag import detail_states
+    rel = rel if rel in RELATIONS or (rel == COMPARE and detail_states.is_on()) else "followup"
     route = Route(relation=rel, reason=d.reason[:200], active=act,
                   details={k: v[:120] for k, v in d.details.items() if k in DETAIL_KEYS})
     try:
@@ -454,6 +466,20 @@ def _apply(route: Route, d: _Decision, question: str, history: list, act: Option
         return route
     if rel == "alternative_lenders":
         route.profile = _customer(act, question, relation=rel, exclude=list(act.seen), **keep)
+        return route
+    if rel == COMPARE:
+        if act is None:
+            return _fallback(route, "compare without a customer in the last answer")
+        named = _named(question, d.lenders, history, act.shown + act.also)
+        if len(named) < 2 and (_BOTH.search(question) or not named):
+            # "compare both": the lenders the last answer led with (its bankers table, then its "Also check")
+            pool = list(dict.fromkeys(act.shown + act.also)) or listed_lenders(history)
+            named = list(dict.fromkeys(named + pool))[:3 if re.search(r"(?i)three|3|teeno|तीनों", question) else 2]
+        if len(named) < 2:
+            return _fallback(route, "fewer than two lenders to compare")
+        route.lenders = named
+        route.profile = _customer(act, question, relation=rel, lenders=named, compare=named,
+                                  shown_before=list(act.shown), **keep)
         return route
     if rel in ("ask_lender", "explain_lender", "contact_followup"):
         if rel == "contact_followup":

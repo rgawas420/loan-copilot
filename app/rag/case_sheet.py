@@ -88,6 +88,10 @@ def to_sheet(case: LoanCase, sheet: Optional[dict]) -> Tuple[Dict[str, str], Lis
     from app.rag.questionnaire import LOAN_TYPES, case_loan_types
     sheet = sheet or {}
     f = case.facts
+    from app.rag import detail_states
+    if detail_states.is_on():     # the sheet holds answers: a confirmed-none EMI is 0; an unknown is left for the sheet
+        f = {k: ("0" if detail_states.amount(k, v) == 0.0 else v) for k, v in f.items()
+             if detail_states.state(k, v) != detail_states.UNKNOWN_STATE}
     lt = f.get("loan_type", "")
     if lt and lt not in case_loan_types() + LOAN_TYPES:
         lt = ""

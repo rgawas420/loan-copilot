@@ -145,11 +145,73 @@ Formatting (Markdown, like a clear, professional assistant: easy to scan, never 
   "> **Note:**". One such note at most.
 - Do not add a "Sources" section, a closing summary or a sign-off; sources are shown separately."""
 
+# NATURAL_ANSWERS=on (NATURAL_ANSWERS_PROMPT.md 3a, 3f, 3h): the advisor-style formatting, in place of the "Formatting"
+# part of SYSTEM_PROMPT. Rules 1-19 above stay as they are; the table rules are the same, word for word.
+NATURAL_FORMAT = """Formatting (Markdown; write like an experienced Indian loan advisor talking to a colleague: natural,
+clear, practical, never a robotic report):
+- Answer what was asked in the first one or two sentences, with the key figure, code, name or conclusion in
+  **bold**. Never open with "Based on the available data", "According to the knowledge base", "As per the retrieved
+  documents", "Here is your analysis", "Sure" or a repeat of the question.
+- Length follows the question: a definition or a single fact gets 1-3 lines; a short follow-up is direct and
+  concise; a calculation shows its inputs and result; a comparison is a table; only a complex question gets a fuller
+  answer. Do not force headings, paragraphs or a word count.
+- Use a short "### " heading of two to five words only when the answer has three or more distinct parts. Keep
+  paragraphs to two or three short sentences.
+- Follow-ups: use the conversation. Answer for the customer, lender and product already being discussed without
+  asking for them again, say what changed when a detail changed, and never repeat what the last answer already
+  said (no repeated case summary).
+- Explain a technical term in a few plain words the first time it matters (e.g. "FOIR, the share of income that can
+  go to EMIs"), without changing its meaning. "Policy not available" means the criteria are not loaded: say it is to
+  be checked with the lender's RM, never that the lender declines.
+- Ask at most two questions, only about what decides the answer, and never about a detail the partner already gave.
+  Name the detail you need; never write a bare "please provide more details".
+- Use a table whenever two or more items share the same attributes (lender, code, product, rate, condition,
+  contact, calculation step), with a citation in each row. Prefer a table to a long list of "Lender: value
+  (note)" bullets. Write every table in standard Markdown so it renders: a blank line before it; a header row; a
+  delimiter row with one "---" per column; every row starting and ending with "|" and holding exactly as many
+  cells as the header; a blank line after it. Never put a table inside a bullet, never break a line inside a
+  cell, and keep to the columns that matter (at most six) with short cells.
+- Use bullets for documents and short independent points and a numbered list for steps or a ranked order; keep each
+  item to one line where possible, and nest at most one level.
+- Calculations: show each one as formula, then the figures put in, then the result in **bold** (e.g. "EMI =
+  P × r × (1 + r)^n ÷ ((1 + r)^n − 1), with P = ₹10,00,000, 10% a year, 240 months = **₹9,650**"), or as a small
+  table (Step | Formula | Result) when there are several. Name where each input comes from (the customer, a
+  passage, an app section). Only when the user asks for a calculation or an app section gives the figures.
+- Bold only the key figures, names and the conclusion, not whole sentences. Say each point once.
+- When something asked was not found, say so plainly in its own short line, then give what was found.
+- You may say "I would..." for a suggestion; never say that a person, an RM or a lender checked, confirmed or approved
+  anything, and never call a lender approved or certain.
+- If a caveat matters (pending review, OCR, older edition, conflicting sources), end with one line starting
+  "> **Note:**". One such note at most; no disclaimer after every paragraph.
+- Do not add a "Sources" section, a closing summary or a sign-off; sources are shown separately."""
+
+
+def system_prompt() -> str:
+    """The system prompt for a grounded answer: SYSTEM_PROMPT, with the natural formatting when NATURAL_ANSWERS=on."""
+    from app.rag import detail_states
+    if not detail_states.is_on():
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT[:SYSTEM_PROMPT.index("Formatting (Markdown")] + NATURAL_FORMAT
+
+
 ASK_RULES = """Additional rules for follow-up questions about a recommendation:
 - The RESULT and LENDER PROGRAM RULES were produced by the rules engine from structured policy data; you may
   use them as well as the knowledge-base passages, and cite them as [Result] or [Rules].
 - For 'what if' questions, apply the program rules to the changed fact and say which checks would change.
 - Everything is indicative, not a sanction."""
+
+# NATURAL_ANSWERS=on: the same, plus how a follow-up reads (NATURAL_ANSWERS_PROMPT.md 3f)
+NATURAL_ASK_RULES = ASK_RULES + """
+- Answer the follow-up itself first, for this customer and these lenders; do not restate the whole recommendation.
+- "Compare both" or "which is better" compares the lenders already discussed: one or two sentences on which you would
+  approach first and why (from the RESULT and RULES only, never from a rank or score alone), then a table | Lender |
+  Result | What this customer meets | Still to confirm |.
+- For a changed amount or detail, say what changed first."""
+
+
+def ask_rules() -> str:
+    from app.rag import detail_states
+    return NATURAL_ASK_RULES if detail_states.is_on() else ASK_RULES
 
 
 # ------------------------------------------------------------------ context
@@ -400,7 +462,7 @@ def messages(question: str, context: str, history: Optional[list] = None, standa
              extra_sections: Iterable[Tuple[str, str]] = (), extra_rules: str = "", tail: str = ""):
     """System + user messages for one grounded answer."""
     from langchain_core.messages import HumanMessage, SystemMessage
-    system = SYSTEM_PROMPT + ("\n\n" + extra_rules if extra_rules else "")
+    system = system_prompt() + ("\n\n" + extra_rules if extra_rules else "")
     parts = [f"KNOWLEDGE BASE CONTEXT:\n\n{context or '(no passages found)'}"]
     for title, body in extra_sections:
         parts.append(f"{title}:\n{body}")

@@ -29,7 +29,7 @@ from app.rag import (attachment_search, bankers, calc_question, case_memory, dra
 from langchain_core.documents import Document
 
 from app import intelligence
-from app.intelligence import instructions, layout_check, preference, validator
+from app.intelligence import answer_style, instructions, layout_check, preference, validator
 from app.services import chat_settings, multilingual
 from app.core.config import get_settings
 from app.rag.llm import answer_params, get_llm, model_name, provider
@@ -357,7 +357,7 @@ class Prepared:
         if self.not_found and self.retrieval.degraded:
             # the search itself failed (even after its retry): "not found" was not established
             self.not_found, self.direct, self.state = False, states.RETRIEVAL_FAILURE_REPLY, states.RETRIEVAL_FAILURE
-        rules = (grounding.ASK_RULES if mode == "ask" else profiles.rules_for(profile) if profile
+        rules = (grounding.ask_rules() if mode == "ask" else profiles.rules_for(profile) if profile
                  else getattr(self.calculation, "rules", calc_question.CALC_RULES) if self.calculation
                  else drafting.rules(self.draft, question) if self.draft
                  else statement.RULES if self.statement
@@ -408,7 +408,7 @@ class Prepared:
     def anchored(self, answer: str, post: Optional[dict] = None) -> str:
         """The answer as it goes out: lender claims still failing after the one rewrite removed, and what follow-ups
         read back kept in a customer-case answer shaped by an admin rule."""
-        issues = (post or {}).get("lender_issues") or []
+        issues = ((post or {}).get("lender_issues") or []) + ((post or {}).get("style_issues") or [])
         if issues:
             self.removed = len(issues)
             answer = validator.repair(answer, issues)
@@ -417,7 +417,8 @@ class Prepared:
             from app.rag import report_guards
             self.removed += len(report)
             answer = report_guards.repair(answer, report)
-        if not (self.instructions and self.profile and answer):
+        # an admin rule or the natural layout (NATURAL_ANSWERS=on) may lose a table that follow-ups read back
+        if not ((self.instructions or answer_style.is_on()) and self.profile and answer):
             return answer
         return instructions.keep_anchors(answer, self.profile, self.bankers)
 
@@ -513,6 +514,12 @@ class Prepared:
             out["report_issues"] = found
             if found:
                 log.info("Report guards flagged %s", report_guards.counts(found))
+        if answer_style.is_on() and not self.not_found and not self.direct:
+            # NATURAL_ANSWERS=on: a claim of review, RM confirmation, approval or a guarantee goes to the single rewrite;
+            # robotic writing is only recorded (app/intelligence/answer_style.py)
+            fields = self.profile.fields if self.profile else (self.memory.case.facts if self.memory and self.memory.case else {})
+            found = answer_style.check(answer, fields)
+            out["style"], out["style_issues"] = found["style"], found["accuracy"]
         return out
 
     def _app_sources(self) -> List[dict]:
@@ -539,7 +546,7 @@ class Prepared:
     def problems(post: dict) -> int:
         return (len(post["unsupported_figures"]) + len(post["invalid_citations"]) + len(post.get("contact_mismatches", []))
                 + len(post.get("lender_issues", [])) + len(post.get("report_issues", []))
-                + len(post.get("layout_issues", [])))
+                + len(post.get("layout_issues", [])) + len(post.get("style_issues", [])))
 
     def _lender_issues(self, answer: str, typed: str) -> list:
         """Lender claims the app cannot stand behind (AI_ENGINE=on). A failure here leaves the answer as it is."""
@@ -607,6 +614,9 @@ class Prepared:
                 **({"report_pattern": {**self.report.trace(), "guards": _guard_counts(post)}} if self.report else {}),
                 "lender_rule": self.lender_plan.trace() if self.lender_plan else None,
                 "case_memory": self.case_trace,
+                **({"answer_style": {"style": post.get("style") or [],
+                                     "claims": [i.text for i in post.get("style_issues", [])]}}
+                   if "style" in post else {}),
                 "calculation": self.calculation.trace() if self.calculation else None,
                 "language": self.language, "draft": self.draft,
                 "asked": self.asked if self.asked != self.question else None,
@@ -823,16 +833,18 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
     rewrite is used only if it has fewer problems and still answers (it is not a 'not found' reply)."""
     keys = ("unsupported_figures", "invalid_citations", "contact_mismatches")
     claims = [i.text for i in post.get("lender_issues", [])]
+    styled = [i.text for i in post.get("style_issues", [])]         # NATURAL_ANSWERS=on: claims not on record
     report = [i.text for i in post.get("report_issues", [])]
     layout = list(post.get("layout_issues") or [])
     info = {"original": answer, "before": {**{k: post[k] for k in keys}, "lender_issues": claims,
+                                           **({"style_issues": styled} if styled else {}),
                                            **({"report_issues": report} if report else {}),
                                            **({"layout_issues": layout} if layout else {})},
             "accepted": False}
     try:
         with purpose("answer_check"):
             msgs = grounding.correction_messages(prep.messages, answer, post["unsupported_figures"], post["invalid_citations"],
-                                                 post["contact_mismatches"], claims, report, layout)
+                                                 post["contact_mismatches"], claims + styled, report, layout)
             fixed = grounding.normalize_citations(llm.invoke(msgs).content.strip())
     except Exception as e:
         log.warning("Answer correction failed: %s", e)
@@ -844,6 +856,8 @@ def _correct(llm, prep: Prepared, answer: str, post: dict) -> Tuple[str, dict, d
         info["after"]["report_issues"] = [i.text for i in fpost.get("report_issues", [])]
     if layout:
         info["after"]["layout_issues"] = list(fpost.get("layout_issues") or [])
+    if styled:
+        info["after"]["style_issues"] = [i.text for i in fpost.get("style_issues", [])]
     if fixed and not grounding.is_not_found(fixed) and Prepared.problems(fpost) < Prepared.problems(post):
         info["accepted"] = True
         return fixed, fpost, info

@@ -28,7 +28,7 @@ from app.rag import (attachment_search, context_budget, localise, cross_check, d
                      doc_policy,
                      doc_route, financials, grounding, gst, income_docs, language, spelling, statement)
 from app import intelligence
-from app.intelligence import instructions, validator
+from app.intelligence import answer_style, instructions, validator
 from app.rag.llm import cache_keyed, get_llm
 from app.rag.metering import purpose
 from app.services import doc_chat_store as store
@@ -98,6 +98,30 @@ Rules for both:
 {doc_coverage.RULE}
 
 {_FORMAT}"""
+
+# NATURAL_ANSWERS=on (NATURAL_ANSWERS_PROMPT.md 3g): the same rules with the advisor-style formatting, plus what a
+# document assistant must never claim. The off prompt above stays byte for byte.
+NATURAL_SYSTEM = SYSTEM[:SYSTEM.index(_FORMAT)] + grounding.NATURAL_FORMAT + """
+- Never say you read, checked or reviewed a file, page or period that the passages and the app's sections do not
+  include; say what was not available instead."""
+
+# NATURAL_ANSWERS=on: added after the question's own rules (financials, bank statement, GST, income, cross-checks,
+# calculations). The numbered sections those rules set stay; only the opening and the wording change.
+NATURAL_DOC_RULES = """Natural wording (the sections and tables above stay exactly as they are):
+- Before the first section, open with 2-3 plain sentences that answer what was asked: the key figures from the app's
+  tables in **bold** and the one point that matters most for a lender. Do not repeat that opening in a later section.
+- A question about one figure or one fact ("what is the ABB?", "how many bounces?"): answer it in 1-3 lines with the
+  figure from the app's sections and where it comes from, without the full report, unless the question asks for an
+  analysis or a report.
+- Write notes and flags in plain words: explain ABB, DSCR, FOIR, BTO, current ratio or a similar term in a few words
+  the first time; say what a flag means for the loan, not only its label.
+- Ask at most two questions, only about what decides the answer."""
+
+
+def system() -> str:
+    from app.rag import detail_states
+    return NATURAL_SYSTEM if detail_states.is_on() else SYSTEM
+
 
 REWRITE = """Rewrite the user's latest message as one standalone question about their documents, using the
 conversation to resolve what it refers to (a file, a page, a lender, a figure). Keep names, numbers and file
@@ -323,7 +347,7 @@ def _messages(context: str, extra: str, rules: str, history: List[dict], questio
     """The fixed instructions and the documents first (the same for every question on the same files, so a
     provider's prompt cache can reuse them), then what changes: this question's rules, the conversation, the question."""
     from langchain_core.messages import HumanMessage, SystemMessage
-    return [SystemMessage(content=SYSTEM),
+    return [SystemMessage(content=system()),
             HumanMessage(content=f"DOCUMENT PASSAGES:\n\n{context or '(none found)'}\n\n"
                                  + (f"{extra}\n\n" if extra else "")
                                  + (f"RULES FOR THIS QUESTION:\n{rules}\n\n" if rules else "")
@@ -590,7 +614,9 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
         "income": inc_an is not None, "cross_check": cross is not None, "analysis": bool(analysis)}),
         typed_case.get("loan_type") or (lend.fields.get("loan_type") if lend else "") or "",
         instructions.customer_profile(typed_case)))
-    rules = "\n\n".join(x for x in (rules, language.rules(turn.language, quote=ml_on),
+    from app.rag import detail_states
+    natural = NATURAL_DOC_RULES if detail_states.is_on() and rules else ""     # an app section's rules: their wording
+    rules = "\n\n".join(x for x in (rules, natural, language.rules(turn.language, quote=ml_on),
                                      applied.text if applied else "") if x)
     max_tokens = ANALYSIS_TOKENS if show_fin or gst_an or inc_an or cross or period_data else ANSWER_TOKENS
     fit = None
@@ -705,6 +731,32 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             removed, answer = len(issues), validator.repair(answer, issues)
             yield "replace", answer
         status = validator.for_document(NOT_FOUND.lower()[:30] in answer.lower(), figures, removed)
+    # NATURAL_ANSWERS=on: a claim of review, RM confirmation, approval or a guarantee gets one rewrite, then its line is
+    # removed; robotic writing is only recorded (app/intelligence/answer_style.py)
+    style_meta = None
+    if answer_style.is_on() and NOT_FOUND.lower()[:30] not in answer.lower():
+        styled = answer_style.check(answer, typed_case)      # ("found" is the transaction count above)
+        claims = styled["accuracy"]
+        if claims:
+            try:
+                from langchain_core.messages import AIMessage, HumanMessage
+                with purpose("answer_check"):
+                    fixed = llm.invoke(msgs + [AIMessage(content=answer), HumanMessage(content=(
+                        "Your answer claims things that are not on record: " + "; ".join(i.text for i in claims)
+                        + ". Rewrite the complete answer without them: never say that a person, an RM or a lender "
+                        "checked, confirmed or approved anything, or that approval is certain. Reply with the corrected "
+                        "answer only."))]).content.strip()
+                left = answer_style.accuracy(fixed)
+                if fixed and len(left) < len(claims):
+                    answer, claims = grounding.normalize_citations(fixed), left
+                    yield "replace", answer
+            except Exception as e:
+                log.warning("Answer correction failed: %s", type(e).__name__)
+            if claims:
+                removed += len(claims)
+                answer = validator.repair(answer, claims)
+                yield "replace", answer
+        style_meta = {"style": styled["style"], "claims": [i.text for i in styled["accuracy"]]}
     sources = _sources(answer, passages)
     # which of the user's own files the answer used (cited passages and calculation inputs): shown under the answer
     calc_files = {v.file for c in (calc.calcs if calc else []) for v in c.inputs.values() if getattr(v, "file", None)}
@@ -713,6 +765,7 @@ def answer_stream(owner: int, sid: str, question: str, use_llm: bool = True, bud
             "case": _case_version(owner, sid), "used_files": used_files,
             **({"rules": rules_sig} if rules_sig else {}),
             **({"verification_status": status} if status else {}),
+            **({"answer_style": style_meta} if style_meta is not None else {}),
             **({"case_memory": memory.trace()} if memory is not None else {}),
             "passages": len(passages), "row_match": bool(rows), "analysis": bool(analysis),
             "financials": show_fin, "gst": gst_an is not None, "income": inc_an is not None, "cross_check": cross is not None, "shrunk": shrunk,

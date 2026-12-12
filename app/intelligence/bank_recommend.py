@@ -287,6 +287,26 @@ the same sections above:
 - Documents required: the STANDARD DOCUMENTS items that apply, then the LENDER DOCUMENTS lines exactly.
 - The bankers table section stays as it is (the comparison does not replace the RM list)."""
 
+NATURAL_BANK_RULES = """
+
+BANK COMPARISON (given when the app scored and compared the lenders). These rules take precedence over the rules for
+the same parts above:
+- Opening paragraph: say what RECOMMENDATION's first line says, in your own plain words, without changing a lender,
+  band or figure in it.
+- "### Lenders to approach": the line "**Lender comparison**", directly under it the LENDER COMPARISON TABLE exactly
+  (same rows, order, names, values and scores; never add, drop, reorder or change a row or a cell), the COMPARISON
+  NOTE as one italic line, then for the top 2-3 lenders a short paragraph each built from their WHY LINES (what is met,
+  what is still to clear), then the RECOMMENDATION lines exactly (the disclaimer last), then the placement in 1-2
+  sentences. FIT LENDERS paragraphs, when given, go after the top lenders. The other WHY LINES bullets go exactly
+  under their own heading "### Lender policy details", straight after the placement (it is shown folded).
+- The Bank Fit Score is the app's internal ranking, never an approval: never call a lender eligible, suitable or
+  approved beyond its band in the table, and never state a score, band, rate, LTV, FOIR, limit or fee the table does
+  not show for that lender.
+- "### Before we go further": take the questions from MISSING FOR LENDER RULES first (still at most two); the rest
+  of those bullets go exactly under "### Other details to collect".
+- "### Documents to keep ready": the STANDARD DOCUMENTS items that apply, then the LENDER DOCUMENTS lines exactly.
+- The bankers table part stays as it is (the comparison does not replace the RM list)."""
+
 COMPACT_BANK_RULES = """
 - The LENDER COMPARISON TABLE here is the compact one (Status and Next step per lender); each lender's policy values
   are in its WHY LINES bullet. Copy both exactly. Never write a value for a lender that its bullet does not give, and

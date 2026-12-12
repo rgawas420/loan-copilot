@@ -30,6 +30,39 @@ _CLAIMS = [(bands.NOT_ELIGIBLE, r"\b(not eligible|ineligible|not suitable|does n
            (bands.CONDITIONAL, r"\b(conditional|credit check|deviation)\b"),
            (bands.ELIGIBLE, r"\b(eligible|policy match|strong match|meets the loaded rules|passes all)\b")]
 _CLAIMS = [(b, re.compile(p, re.I)) for b, p in _CLAIMS]
+
+# NATURAL_ANSWERS=on (NATURAL_ANSWERS_PROMPT.md stage 2, audit F4): conversational wording is a claim too. Three levels:
+#   soft "not eligible"  "unlikely to approve", "won't fund": only the rules can rule a lender out
+#   soft "eligible"      "should accept", "a good fit", "ho jayega": as strong as "eligible"
+#   "worth a try"        "worth exploring", "I'd start with": fine for Eligible, Conditional and Not verified lenders
+#                        (the user's own examples use it for open cases), wrong only for a lender the rules rule out
+EXPLORE = "Worth exploring"
+_SOFT_NOT = (r"\b(?:unlikely|not likely|not expected) to (?:accept|approve|sanction|fund|consider|take)\b|"
+             r"\b(?:won'?t|will not|would not|wouldn'?t|cannot|can'?t) (?:accept|approve|sanction|fund|consider|take) "
+             r"(?:this|the|such)\b|\bwill (?:reject|decline|turn down)\b|\bnot (?:a )?(?:good )?fit\b|"
+             r"\b(?:no|zero) chance\b|\b(?:loan|case|file|approval|sanction) (?:nahi|nahin) (?:hoga|hogaa|chalega|milega)\b|"
+             r"\b(?:loan|case|file) (?:honar|milnar) nahi\b|लोन नहीं होगा|लोन होणार नाही|नामंजूर")
+_SOFT_YES = (r"\b(?:should|will|would) (?:surely |definitely |easily |certainly )?(?:accept|approve|sanction|fund)\b|"
+             r"\b(?:likely|expected|sure|bound) to (?:accept|approve|sanction|fund|go through)\b|"
+             r"\b(?:a |an )?(?:good|strong|great|ideal|perfect|safe|right) (?:fit|match|bet)\b|"
+             r"\bfits (?:the|its|their|all) (?:policy|norms|criteria|rules|requirements)\b|"
+             r"\b(?:accepts?|funds?) (?:this|such|the customer'?s?) (?:case|profile|customer|property)\b|"
+             r"\b(?:no|without any) (?:issue|problem)s? (?:in|with|for) (?:approval|sanction|this case)\b|"
+             r"\b(?:loan|case|file|approval|sanction|kaam) (?:pakka )?(?:ho|chal|nikal) (?:jayega|jaega|jaayega|jaiga)\b|"
+             r"\b(?:approve|sanction|pass) (?:ho|kar) (?:jayega|jaega|dega|degi)\b|"
+             r"\b(?:loan|case|file) (?:pass |approve |sanction |manjur )?hoil\b|\b(?:approve|sanction|mañjur|manjur) hoil\b|"
+             r"लोन हो जाएगा|मंजूर हो जाएगा|मंजूर होईल|लोन होईल")
+_SOFT_TRY = (r"\bworth (?:exploring|approaching|trying|a try|a shot|checking|considering|a look)\b|"
+             r"\b(?:i'?d|i would|we would|i will|let'?s) (?:start|begin|go) with\b|\b(?:approach|try|start with) \S+(?: \S+)? first\b|"
+             r"\b(?:a |an )?(?:good|reasonable|sensible|decent) (?:option|choice|place|lender) (?:to (?:start|try|approach)|for this)\b|"
+             r"\btry karo\b|\btry kara\b|\btry करें\b")
+_SOFT = [(bands.NOT_ELIGIBLE, re.compile(_SOFT_NOT, re.I)), (bands.ELIGIBLE, re.compile(_SOFT_YES, re.I)),
+         (EXPLORE, re.compile(_SOFT_TRY, re.I))]
+
+
+def _natural() -> bool:
+    from app.rag import detail_states
+    return detail_states.is_on()
 _WORDS = {"roi": r"roi|rate of interest|interest rate|interest|rate", "ltv": r"ltv|loan[- ]to[- ]value",
           "foir": r"foir", "tenure": r"tenure"}
 _HEADERS = {m: re.compile(rf"\b({w})\b", re.I) for m, w in _WORDS.items()}
@@ -95,7 +128,12 @@ def _segments(answer: str) -> Iterable[tuple]:
 
 
 def _claimed(text: str) -> Optional[str]:
-    for band, pattern in _CLAIMS:
+    """The band a sentence claims. With NATURAL_ANSWERS=on, a soft "not eligible" is read with the plain one (before
+    anything else), and soft "eligible" / "worth a try" wording only when no plain status word is there, so "not
+    verified, but worth exploring" stays the weaker claim it is."""
+    soft = _SOFT if _natural() else []
+    for band, pattern in [_CLAIMS[0], *[s for s in soft if s[0] == bands.NOT_ELIGIBLE], *_CLAIMS[1:],
+                          *[s for s in soft if s[0] != bands.NOT_ELIGIBLE]]:
         if pattern.search(text):
             return band
     return None
@@ -104,6 +142,8 @@ def _claimed(text: str) -> Optional[str]:
 def _wrong_status(claim: Optional[str], truth: Optional[str]) -> bool:
     if claim is None or truth is None or claim == truth:
         return False
+    if claim == EXPLORE:
+        return truth == bands.NOT_ELIGIBLE              # worth a try: wrong only for a lender the rules rule out
     if claim == bands.NOT_ELIGIBLE:
         return True                                     # only the rules can rule a lender out
     return bands.BANDS.index(claim) < bands.BANDS.index(truth)     # saying less than the rules is not a false claim

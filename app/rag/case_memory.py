@@ -137,6 +137,26 @@ _CUSTOMER_FIELDS = ("employment", "property_location", "monthly_income", "annual
 _SUBJECT = loan_cases.CHIP              # what a case is about (stored only when opening it or stated as a fact)
 _FIGURE_FIELDS = ("monthly_income", "annual_income", "annual_turnover", "property_value", "loan_amount", "existing_emi",
                   "existing_outstanding", "co_applicant_income")
+
+
+def _kept(mapped: Dict[str, str]) -> Dict[str, str]:
+    """The details to store from a reader's fields. Off: "none", "nil", "no" and "not provided" are dropped alike, as
+    before. NATURAL_ANSWERS=on: a confirmed none is kept as "None" and an unknown as "Unknown" (detail_states.py), so a
+    later turn neither asks again nor counts an unknown as zero."""
+    from app.rag import detail_states
+    if not detail_states.is_on():
+        return {k: v for k, v in mapped.items() if v and v.lower() not in ("none", "not provided", "nil", "no")}
+    return {k: n for k, v in mapped.items() if (n := detail_states.normalise(k, v)) is not None}
+
+
+def _amount(key: str, value: str) -> Optional[float]:
+    """The amount of a stored detail: the figure in it, or 0 for a confirmed none of an EMI or due (NATURAL_ANSWERS=on)."""
+    from app.rag import detail_states
+    if detail_states.is_on() and (a := detail_states.amount(key, value)) is not None:
+        return a
+    return amount_of(value) if key in _FIGURE_FIELDS else None
+
+
 # details that describe a customer (with the employment): a message naming another product with one of them is
 # another customer's case; without, a general question about that product
 _DETAIL_FIELDS = _FIGURE_FIELDS + ("cibil", "age", "business_vintage")
@@ -305,6 +325,12 @@ def read(text: str, case_loan_type: str = "") -> Tuple[Dict[str, str], Dict[str,
             found = {value(m.group(1)) for m in rx.finditer(t)}
             if len(found) == 1:
                 facts["constitution"] = found.pop()
+    from app.rag import detail_states
+    if detail_states.is_on() and not is_question(text or ""):     # "no existing EMI", "CIBIL not known"
+        for k, v in detail_states.read(t, facts).items():
+            facts[k] = v
+            if (a := detail_states.amount(k, v)) is not None:
+                amounts[k] = a
     return facts, amounts
 
 
@@ -592,9 +618,16 @@ class Resolution:
         lines = [f"Case {case.ordinal}" + (f" of {total}" if total > 1 else "") + f": {case.label()}"]
         if case.original_question and case.original_question.strip() != self.question.strip():
             lines.append(f"Original question: {case.original_question[:400]}")
+        from app.rag import detail_states
+        states = detail_states.is_on()
         for k, _ in loan_cases.FIELDS:
             if d.get(k):
                 note = " (carried from the same customer's other case)" if k in self.carried else ""
+                s = detail_states.state(k, d[k]) if states else ""
+                if s == detail_states.NONE_STATE:
+                    note += " (confirmed none by the partner; counted as zero; do not ask again)"
+                elif s == detail_states.UNKNOWN_STATE:
+                    note += " (unknown to the partner; never assume it or count it as zero; do not ask again)"
                 lines.append(f"- {label(k)}: {d[k]}{note}")
         if case.missing():
             lines.append(f"- Not given yet (never assume them): {', '.join(case.missing())}")
@@ -761,7 +794,7 @@ class Resolution:
             return
         mapped = {("property_location" if k == "location" else k): str(v).strip() for k, v in (fields or {}).items()
                   if k in loan_cases.LABELS or k == "location"}
-        mapped = {k: v for k, v in mapped.items() if v and v.lower() not in ("none", "not provided", "nil", "no")}
+        mapped = _kept(mapped)
         if not mapped:
             return
         if new_customer and self.relation == "followup" and self.case and not self.correction and not _SAME.search(self.question):
@@ -775,7 +808,7 @@ class Resolution:
         for k, v in mapped.items():
             if k not in self.stated or new_customer:
                 self.stated[k] = v
-                a = amount_of(v) if k in _FIGURE_FIELDS else None
+                a = _amount(k, v)
                 if a is not None:
                     self.amounts[k] = a
             self.asked.pop(k, None)
@@ -795,11 +828,10 @@ class Resolution:
         updated customer) are stored on the case too."""
         if not (self.committed and self.applies and self.case and self.case.id):
             return
-        mapped = {("property_location" if k == "location" else k): str(v).strip() for k, v in (fields or {}).items()
-                  if (k in loan_cases.LABELS or k == "location") and str(v).strip()
-                  and str(v).strip().lower() not in ("none", "not provided", "nil", "no")}
+        mapped = _kept({("property_location" if k == "location" else k): str(v).strip()
+                        for k, v in (fields or {}).items() if k in loan_cases.LABELS or k == "location"})
         mapped = {k: v for k, v in mapped.items() if not (k in self.case.facts and k in self.stated)}
-        amounts = {k: a for k, v in mapped.items() if k in _FIGURE_FIELDS and (a := amount_of(v)) is not None}
+        amounts = {k: a for k, v in mapped.items() if (a := _amount(k, v)) is not None}
         mapped, amounts = self._traced(mapped, amounts)
         got = loan_cases.record(self.user_id, self.conversation_id, self.case.id, mapped, amounts,
                                 kind="correction" if self.correction else "stated", source=self.question)

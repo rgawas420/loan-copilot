@@ -205,8 +205,9 @@ function LongList({ b }) {
   );
 }
 
-// Sections a reader rarely needs first start folded (still one click away).
-const FOLDED = /^(sources?( and verification status)?|verification status|references)$/i;
+// Sections a reader rarely needs first start folded (still one click away). "Lender policy details" and "Other
+// details to collect" come from the natural answer layout (NATURAL_ANSWERS=on, app/rag/profile.py).
+const FOLDED = /^(sources?( and verification status)?|verification status|references|lender policy details|other details to collect|customer profile on record)$/i;
 
 function Section({ head, blocks }) {
   const title = (head.text || "").replace(/[*_`]/g, "").trim();

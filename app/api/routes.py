@@ -20,7 +20,7 @@ CHAT_CALLER = feature_caller("new_chat")
 from app.core.config import get_settings
 from app.core.ratelimit import rate_limited
 from app.core.streaming import close_on_disconnect
-from app.rag import llm, metering, policies
+from app.rag import detail_states, llm, metering, policies
 from app.rag.providers import ByokError
 from app.rag.questionnaire import LOAN_TYPES, NeedsConfirm, apply_answer, next_payload, prune_case
 from app.services import accounts, audit, byok, multilingual, source_policy, usage
@@ -272,6 +272,7 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
     res = _reserve(user, "recommend", _size(case), body.case_id, session=um_session, use_plan=body.use_plan)
     from app.intelligence import lender_status           # the compact comparison only for accounts allowed it
     lender_status.set_viewer(user)
+    detail_states.set_viewer(user)                   # NATURAL_ANSWERS=admins
     try:
         with _metered(res):
             result = run_recommendation(case)
@@ -304,6 +305,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
     def events():
         from app.intelligence import lender_status       # the compact comparison only for accounts allowed it
         lender_status.set_viewer(user)                   # (before bind, which copies the context)
+        detail_states.set_viewer(user)                   # NATURAL_ANSWERS=admins
         gen, status = metering.bind(metering.Meter(res), stream_recommendation(case)), "stopped"
         result, t0 = None, time.monotonic()
         try:
@@ -515,6 +517,7 @@ def chat_stream(body: ChatStreamIn, user=Depends(require_feature("new_chat")), u
         gaps = knowledge_gaps.begin()                    # (before bind: the pipeline's context holds the list)
         from app.intelligence import lender_status       # the compact comparison only for accounts allowed it
         lender_status.set_viewer(user)
+        detail_states.set_viewer(user)                   # NATURAL_ANSWERS=admins
         gen = metering.bind(metering.Meter(res), stream(
             body.mode, body.question, case, body.result, body.loan_type or case.get("loan_type"), body.history, files,
             body.partial, user_id=user["id"]))

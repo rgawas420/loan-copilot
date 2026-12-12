@@ -243,6 +243,8 @@ def ask(sid: str, body: AskIn, user=Depends(current_user), um_session: str | Non
         seen = {"text": [], "sources": [], "unsupported": [], "mid": None, "t0": time.monotonic()}
         from app.services import knowledge_gaps          # KNOWLEDGE_GAPS: lenders the matching could not conclude on
         gaps = knowledge_gaps.begin()                    # (before bind: the pipeline's context holds the list)
+        from app.rag import detail_states
+        detail_states.set_viewer(user)                   # NATURAL_ANSWERS=admins (before bind, which copies it)
         gen = metering.bind(metering.Meter(res), answer_stream(user["id"], sid, body.question.strip(), budget=budget,
                                                                    replace_last=body.replace_last))
         try:

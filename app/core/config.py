@@ -169,6 +169,11 @@ class Settings(BaseSettings):
     # answer is checked for them in code, and a plainly ignored layout gets the existing single rewrite; drafts can
     # run in shadow. off = answers exactly as before.
     response_rules_v2: str = "off"
+    # Natural answers (NATURAL_ANSWERS_PROMPT.md): advisor-style wording, and a customer detail kept in one of four
+    # states (not provided, confirmed none, unknown, stated) so a confirmed "none" is never asked again and an unknown
+    # is never counted as zero (app/rag/detail_states.py). off = answers and case memory exactly as before; admins =
+    # only answers an admin asks for (the rollout's first week); on = everyone.
+    natural_answers: str = "off"
     # Multilingual (app/services/multilingual.py, MULTILINGUAL_PROMPT.md): the conversation keeps its language, the
     # account sets a preferred one. off = each message's own language, as before; shadow = decided and logged only.
     multilingual: str = "off"

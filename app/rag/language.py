@@ -155,7 +155,15 @@ def rules(lang: Optional[str], original: Optional[str] = None, quote: bool = Fal
         return ""
     own = (f"\nThe partner's own words (answer in this language and style, not in English): {original.strip()}"
            if original and original.strip() else "")
-    return base + ("\n" + _QUOTE if quote else "") + own
+    from app.rag import detail_states
+    terms = ("\n" + _TERMS) if detail_states.is_on() else ""          # NATURAL_ANSWERS=on
+    return base + terms + ("\n" + _QUOTE if quote else "") + own
+
+
+# NATURAL_ANSWERS=on (NATURAL_ANSWERS_PROMPT.md 3i): the banking words partners actually use, not literal translations
+_TERMS = ("Use the loan words partners use every day as they are (EMI, CIBIL, FOIR, LTV, ROI, BT, top-up, sanction, "
+          "login, disbursement, processing fee, RM), never an awkward literal translation; explain a hard one in simple "
+          "words the first time. Keep the heading \"### Customer Profile on record\" in English when you write it.")
 
 
 def needs_translation(lang: Optional[str]) -> bool:
