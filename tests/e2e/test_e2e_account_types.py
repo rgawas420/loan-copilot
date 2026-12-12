@@ -320,3 +320,36 @@ def test_an_approved_partner_is_told_once_and_an_account_without_a_mobile_adds_o
     prompt.get_by_role("button", name="Save").click()
     expect(prompt).to_have_count(0)
     assert page2.evaluate("fetch('/api/auth/me').then(r => r.json())")["user"]["mobile"]
+
+
+def test_a_team_owner_adds_a_waiting_partner_who_joins_on_approval(at_env, at_page):
+    """Decision D6: the owner's Team panel keeps the seat as "Waiting for 9paisa approval"; the admin queue shows who
+    they want to join; the admin's approval seats them."""
+    r = at_env.api.post("/api/admin/billing/plans", json={"name": f"E2E Team {uuid.uuid4().hex[:4]}", "price": 0,
+                                                          "token_limit": 50_000_000, "requests_per_minute": 1000,
+                                                          "max_concurrent": 20, "seats": 3})
+    assert r.status_code == 200, r.text
+    owner_email, owner_id = _account(at_env, "Tara Owner", "partner")
+    assert at_env.api.post(f"/api/admin/billing/users/{owner_id}/plan", json={"plan_id": r.json()["plan"]["id"]}).status_code == 200
+    email, uid = _applicant(at_env, "Vikram Agent", firm="Vikram Associates")
+
+    page = at_page()
+    _sign_in_home(page, owner_email)
+    page.goto("/#/billing")
+    page.get_by_label("Email of the member to add").fill(email)
+    page.get_by_role("button", name="Add member").click()
+    row = page.locator("tr", has_text="Vikram Agent")
+    expect(row.get_by_text("Waiting for 9paisa approval")).to_be_visible()
+    expect(page.get_by_text("1 kept for approval")).to_be_visible()
+
+    admin = at_page()
+    _sign_in_home(admin, ADMIN)
+    admin.goto("/#/admin/partners")
+    expect(admin.locator("tr", has_text="Vikram Agent")).to_contain_text("Wants to join team")
+    _decide(at_env, uid, "approved")
+
+    page.reload()
+    row = page.locator("tr", has_text="Vikram Agent")
+    expect(row).to_be_visible(timeout=20_000)
+    expect(row.get_by_text("Waiting for 9paisa approval")).to_have_count(0)
+    expect(row.get_by_role("button", name="Remove")).to_be_visible()

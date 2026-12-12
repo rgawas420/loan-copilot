@@ -33,7 +33,8 @@ function Detail({ id, onChanged, onClose }) {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
   const decide = () => run(() => api.adminPartnerDecide(id, act, note),
-                           (r) => `${DONE[act]}. ${r.notified?.email === "sent" ? "Email sent." : `Email not sent: ${r.notified?.email || "unknown"}`}`);
+                           (r) => `${DONE[act]}. ${r.notified?.email === "sent" ? "Email sent." : `Email not sent: ${r.notified?.email || "unknown"}`}`
+                                  + (r.joined_team ? ` Joined the team "${r.joined_team}".` : ""));
   const toggle = (active) => run(() => api.adminPartnerActive(id, active),
                                  () => (active ? "Reactivated: they can sign in again." : "Deactivated: signed out everywhere and cannot sign in."));
 
@@ -46,6 +47,7 @@ function Detail({ id, onChanged, onClose }) {
     ["Firm or business", a.firm_name || "—"], ["Referred by", a.referred_by || "—"],
     ["Place", [a.city, a.district, a.state, a.pin].filter(Boolean).join(", ")],
     ["Applied", when(a.applied)], ["Account", a.active ? "Active" : "Deactivated"],
+    ...(a.team ? [["Team", `Wants to join "${a.team}": seated when you approve`]] : []),   // decision D6
   ];
   const moves = d.can_decide ? (MOVES[a.status] || []) : [];
   return (
@@ -135,7 +137,8 @@ export default function PartnerReview({ initialOpen = null }) {
                     {x.waiting_days != null && <div className={x.waiting_days >= 3 ? "err" : "muted"}>{x.waiting_days === 0 ? "today" : `${x.waiting_days} days waiting`}</div>}</td>
                   <td data-label="Applicant"><button className="link" onClick={() => setOpen(x.user_id)}>{x.name}</button>
                     <div className="small muted">{x.mobile ? `+91 ${x.mobile} · ` : ""}{x.email}</div></td>
-                  <td className="small" data-label="Firm">{x.firm_name || "—"}</td>
+                  <td className="small" data-label="Firm">{x.firm_name || "—"}
+                    {x.team && <div className="muted">Wants to join team "{x.team}"</div>}</td>
                   <td className="small" data-label="Location">{[x.city, x.state].filter(Boolean).join(", ") || "—"}</td>
                   <td className="small" data-label="Status"><span className={`tag ${TONE[x.status] || ""}`}>{x.status_label}</span>
                     {!x.active && <span className="tag off">Deactivated</span>}</td>

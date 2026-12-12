@@ -131,7 +131,8 @@ export default function PartnerApplication({ user, mode = "status", sidebarOpen,
                   <dl className="ba-dl">
                     {[[t("Name"), app.name], [t("Email"), app.email], [t("Mobile number"), app.mobile ? `+91 ${app.mobile}` : "—"],
                       [t("PIN code"), app.details.pin], [t("Place"), [app.details.city, app.details.state].filter(Boolean).join(", ")],
-                      [t("Firm or business name"), app.details.firm_name], [t("Referred by"), app.details.referred_by]]
+                      [t("Firm or business name"), app.details.firm_name], [t("Referred by"), app.details.referred_by],
+                      ...(app.team ? [[t("Team"), t("{team}: you join it when approved", { team: app.team })]] : [])]
                       .map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || "—"}</dd></div>)}
                   </dl>
                 )}

@@ -14,6 +14,11 @@ cannot start AI requests until a seat is free; the owner and the earliest member
 Each seat has its own allowance for the billing period (usage.py); an admin adjustment (seat_adjustments) adds to
 or takes from one seat's allowance for one period, with a reason, and is written to the billing audit log.
 Removing a member never deletes their usage history.
+
+Seat requests (CHANNEL_PARTNER_AUDIT.md decision D6): a Channel Partner still waiting for 9paisa approval cannot hold
+a seat. Adding one records a request instead (team_requests): it reserves a seat but gives nothing, the team page
+shows "waiting for 9paisa approval", and the admin's review queue shows "wants to join team X". An admin's approval
+seats them (join_on_approval); a rejection drops the request; the owner or a team admin can cancel it.
 """
 from typing import List, Optional
 
@@ -33,6 +38,8 @@ CREATE TABLE IF NOT EXISTS seat_adjustments(id INTEGER PRIMARY KEY AUTOINCREMENT
     period_start TEXT NOT NULL, user_id INTEGER NOT NULL, amount_minor INTEGER NOT NULL, reason TEXT NOT NULL,
     admin_id INTEGER, created TEXT);
 CREATE INDEX IF NOT EXISTS seat_adjustments_seat ON seat_adjustments(subscription_id, period_start, user_id);
+CREATE TABLE IF NOT EXISTS team_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL UNIQUE, role TEXT NOT NULL, requested_by INTEGER, created TEXT);
 """
 
 
@@ -87,6 +94,13 @@ def members(c, org_id: int) -> List[dict]:
     return [dict(r) for r in rows]
 
 
+def requests(c, org_id: int) -> List[dict]:
+    """Seat requests waiting for 9paisa approval of the person (decision D6), oldest first."""
+    rows = c.execute("""SELECT r.user_id, r.role, r.created, u.name, u.email FROM team_requests r
+                        LEFT JOIN users u ON u.id=r.user_id WHERE r.org_id=? ORDER BY r.id""", (org_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def seat_covered(c, user_id: int, seats: int) -> bool:
     """The user holds one of the plan's seats (the owner and the earliest members first)."""
     m = membership(c, user_id)
@@ -127,12 +141,17 @@ def add_member(actor_id: int, email: str, role: str = "member") -> dict:
         if u is None or not u["active"]:
             raise TeamError("No active account with that email. Ask them to sign up first.", 404)
         from app.core import permissions
-        if permissions.effective_type(dict(u)) == permissions.PARTNER_PENDING:   # decision D6: never past the review
-            raise TeamError("That Channel Partner account is waiting for 9paisa approval. Add them once it is approved.")
-        if not permissions.allowed(dict(u), "team"):      # a borrower's account is never a partner team's seat
+        waiting = permissions.effective_type(dict(u)) == permissions.PARTNER_PENDING     # decision D6
+        if waiting and u["review_status"] == "rejected":
+            raise TeamError("That Channel Partner application was not approved, so they cannot join a team.")
+        if not waiting and not permissions.allowed(dict(u), "team"):   # a borrower's account is never a partner team's seat
             raise TeamError("That account is a General User account. Only Channel Partner accounts can join a team.")
         if u["id"] == actor_id:
             raise TeamError("You are already in this team.")
+        req = c.execute("SELECT org_id FROM team_requests WHERE user_id=?", (u["id"],)).fetchone()
+        if req:
+            raise TeamError("They are already waiting to join your team." if req["org_id"] == me["org_id"]
+                            else "They are waiting to join another team.")
         theirs = membership(c, u["id"])
         if theirs and theirs["org_id"] == me["org_id"]:
             raise TeamError("They are already in this team.")
@@ -143,10 +162,16 @@ def add_member(actor_id: int, email: str, role: str = "member") -> dict:
             raise TeamError("They have their own paid plan. They must cancel it before joining a team.")
         sub = billing.current(c, me["owner_user_id"])
         seats = int(sub["plan"].get("seats") or 1)
-        if len(members(c, me["org_id"])) >= seats:
+        if len(members(c, me["org_id"])) + len(requests(c, me["org_id"])) >= seats:   # a request reserves its seat
             raise TeamError(f"All {seats} seat{'' if seats == 1 else 's'} of the {sub['plan']['name']} plan are in "
                             "use. Upgrade the plan or remove a member first.", 409)
         t = iso(now())
+        if waiting:                                    # decision D6: a request, seated when 9paisa approves them
+            c.execute("INSERT INTO team_requests(org_id, user_id, role, requested_by, created) VALUES (?,?,?,?,?)",
+                      (me["org_id"], u["id"], role, actor_id, t))
+            billing.audit(c, actor_id, "seat_requested", f"org {me['org_id']}", None,
+                          {"user_id": u["id"], "email": u["email"], "role": role})
+            return team_view_c(c, actor_id)
         if theirs:                                     # leave their own organisation of one
             c.execute("UPDATE org_members SET status='removed', removed=? WHERE user_id=? AND status='active'", (t, u["id"]))
         c.execute("INSERT INTO org_members(org_id, user_id, role, status, added_by, created) VALUES (?,?,?,?,?,?)",
@@ -173,6 +198,59 @@ def remove_member(actor_id: int, user_id: int) -> dict:
                   (iso(now()), user_id))
         billing.audit(c, actor_id, "seat_removed", f"org {me['org_id']}", {"user_id": user_id, "role": target["role"]}, None)
         return team_view_c(c, actor_id)
+
+
+def cancel_request(actor_id: int, user_id: int) -> dict:
+    """Owner or team admin: withdraw a seat request that is waiting for 9paisa approval (decision D6)."""
+    from app.services import billing
+    with transaction() as c:
+        me = _actor(c, actor_id)
+        if me["role"] not in ("owner", "admin"):
+            raise TeamError("Only the team owner or an admin can do this.", 403)
+        r = c.execute("SELECT * FROM team_requests WHERE user_id=? AND org_id=?", (user_id, me["org_id"])).fetchone()
+        if r is None:
+            raise TeamError("No request for this person in your team.", 404)
+        c.execute("DELETE FROM team_requests WHERE id=?", (r["id"],))
+        billing.audit(c, actor_id, "seat_request_cancelled", f"org {me['org_id']}", {"user_id": user_id}, None)
+        return team_view_c(c, actor_id)
+
+
+def request_team(user_id: int) -> Optional[str]:
+    """The name of the team a waiting Channel Partner was asked to join, or None."""
+    with read() as c:
+        r = c.execute("""SELECT o.name FROM team_requests r JOIN organisations o ON o.id=r.org_id
+                         WHERE r.user_id=?""", (user_id,)).fetchone()
+    return r["name"] if r else None
+
+
+def join_on_approval(user_id: int) -> Optional[str]:
+    """9paisa approved a Channel Partner: a waiting seat request becomes their seat (the seat was reserved when it was
+    made; after a downgrade they join like any member beyond the plan's seats). Returns the team's name, or None."""
+    from app.services import billing
+    with transaction() as c:
+        r = c.execute("SELECT * FROM team_requests WHERE user_id=?", (user_id,)).fetchone()
+        if r is None:
+            return None
+        c.execute("DELETE FROM team_requests WHERE id=?", (r["id"],))
+        org = c.execute("SELECT * FROM organisations WHERE id=?", (r["org_id"],)).fetchone()
+        theirs = membership(c, user_id)
+        if org is None or (theirs and (theirs["org_id"] == org["id"] or theirs["role"] != "owner"
+                                       or len(members(c, theirs["org_id"])) > 1)):
+            return None                                # the team is gone, or they are already in one
+        t = iso(now())
+        if theirs:                                     # leave their own organisation of one
+            c.execute("UPDATE org_members SET status='removed', removed=? WHERE user_id=? AND status='active'", (t, user_id))
+        c.execute("INSERT INTO org_members(org_id, user_id, role, status, added_by, created) VALUES (?,?,?,?,?,?)",
+                  (org["id"], user_id, r["role"], "active", r["requested_by"], t))
+        billing.audit(c, r["requested_by"], "seat_added", f"org {org['id']}", None,
+                      {"user_id": user_id, "role": r["role"], "after_9paisa_approval": True})
+        return org["name"]
+
+
+def drop_request(user_id: int):
+    """The person was rejected, or their account is being deleted: their seat request goes."""
+    with transaction() as c:
+        c.execute("DELETE FROM team_requests WHERE user_id=?", (user_id,))
 
 
 def set_role(actor_id: int, user_id: int, role: str) -> dict:
@@ -244,8 +322,11 @@ def team_view_c(c, user_id: int) -> dict:
             s = usage.seat_summary(c, sub, m["user_id"])
             row["percentage"] = s["percentage"]
         out.append(row)
+    waiting = [{"user_id": r["user_id"], "name": r["name"], "email": r["email"], "role": r["role"],
+                "requested": r["created"]} for r in requests(c, me["org_id"])] if lead else []
     return {"org": {"id": me["org_id"], "name": me["org_name"]}, "role": me["role"], "seats": seats,
-            "used_seats": len(rows), "members": out, "can_manage": lead, "plan": sub["plan"]["name"],
+            "used_seats": len(rows), "members": out, "waiting": waiting,
+            "reserved_seats": len(requests(c, me["org_id"])), "can_manage": lead, "plan": sub["plan"]["name"],
             "overage_opt_in": bool(me["overage_opt_in"])}
 
 

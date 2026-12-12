@@ -235,11 +235,19 @@ def test_answers_never_show_partner_material_to_an_applicant(monkeypatch, types)
 
 
 def test_a_team_cannot_seat_an_applicant(approval_on):
+    """Decision D6: adding a waiting applicant makes a seat request (tests/test_partner_team_requests.py), never a
+    seat: no membership, and the applicant stays limited to the application page."""
     _ordinary()
     owner = accounts.register(_email("own"), "Owner", "correct-horse", "partner")
     applicant = accounts.register(_email(), "Waiting", "correct-horse", "partner", self_signup=True)
-    with pytest.raises(teams.TeamError, match="waiting for 9paisa approval"):
+    try:
         teams.add_member(owner["id"], applicant["email"])
+    except teams.TeamError:
+        pass                                                          # a one-seat plan: no room even for a request
+    from app.services.db import read
+    with read() as c:
+        assert teams.membership(c, applicant["id"]) is None
+    assert permissions.effective_type(accounts.get_user(applicant["id"])) == permissions.PARTNER_PENDING
 
 
 # ------------------------------------------------------------------ API

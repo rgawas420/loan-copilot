@@ -105,6 +105,8 @@ def forget_user(user_id: int):
     with transaction() as c:
         c.execute("DELETE FROM partner_profiles WHERE user_id=?", (user_id,))
         c.execute("UPDATE account_reviews SET note=NULL WHERE user_id=?", (user_id,))
+    from app.services import teams
+    teams.drop_request(user_id)                        # a team's seat request for them (decision D6)
 
 
 # ------------------------------------------------------------------ the review (stage 3)
@@ -157,14 +159,17 @@ def _summary(r, masked: bool = True) -> dict:
             "status": st, "status_label": STATUSES[st], "active": bool(r["active"]), "applied": r["applied_ts"],
             "waiting_days": _days(r["applied_ts"]) if st == "pending" else None, "google": bool(r["google_sub"]),
             "firm_name": r["firm_name"] if "firm_name" in keys else None,
-            "city": r["city"] if "city" in keys else None, "state": r["state"] if "state" in keys else None}
+            "city": r["city"] if "city" in keys else None, "state": r["state"] if "state" in keys else None,
+            "team": r["team_name"] if "team_name" in keys else None}     # decision D6: "wants to join team X"
 
 
 # applied_ts: the latest time the applicant (re)entered the queue, so a General User who applies long after signing
 # up, or an applicant sending again, shows the wait since that application, not since the account was made.
 _QUEUE_SQL = """SELECT u.*, p.firm_name, p.city, p.state, p.district, p.pin, p.referred_by,
                 COALESCE((SELECT MAX(a.ts) FROM account_reviews a WHERE a.user_id = u.id AND a.to_status = 'pending'),
-                         u.created) AS applied_ts FROM users u
+                         u.created) AS applied_ts,
+                (SELECT o.name FROM team_requests tr JOIN organisations o ON o.id = tr.org_id
+                 WHERE tr.user_id = u.id) AS team_name FROM users u
                 LEFT JOIN partner_profiles p ON p.user_id = u.id
                 WHERE u.account_type='partner' AND u.role='user' AND u.review_status IS NOT NULL"""
 
@@ -281,8 +286,13 @@ def decide(user_id: int, to: str, admin: dict, note: str = "") -> dict:
         c.execute("UPDATE users SET review_status=? WHERE id=?", (to, user_id))
         _record(c, user_id, admin["id"], frm, to, note)
     accounts.log(admin["id"], f"partner_application_{to}", f"user={user_id}")
+    from app.services import teams                     # decision D6: a team's seat request follows the decision
+    joined = teams.join_on_approval(user_id) if to == "approved" else None
+    if to == "rejected":
+        teams.drop_request(user_id)
     out = detail(user_id, as_admin=True)
     out["notified"] = _tell(r, to, note)
+    out["joined_team"] = joined
     return out
 
 
@@ -384,6 +394,11 @@ def sweep() -> dict:
     return done
 
 
+def _team(user_id: int) -> Optional[str]:
+    from app.services import teams
+    return teams.request_team(user_id)
+
+
 def application_view(user_id: int) -> dict:
     """The applicant's own application: status, what happens next, the admin's message or reason, their details, and
     what they may do now (edit, send again, apply again from a date)."""
@@ -399,7 +414,8 @@ def application_view(user_id: int) -> dict:
             "name": r["name"], "email": r["email"], "mobile": r["mobile"], "details": profile(user_id) or {},
             "note": latest_note(user_id), "can_edit": st in ("pending", "changes_requested") or can_reapply,
             "can_resubmit": st == "changes_requested" or can_reapply, "reapply_on": reapply,
-            "can_reapply": can_reapply, "expires_on": expires, "back_to_general_user": was_customer}
+            "can_reapply": can_reapply, "expires_on": expires, "back_to_general_user": was_customer,
+            "team": _team(user_id)}
 
 
 def _apply_details(user_id: int, data: dict, mobile_required: bool):

@@ -482,6 +482,7 @@ export const api = {
   teamAdd: (email, role = "member") => request("/api/team/members", { body: { email, role } }),
   teamRole: (userId, role) => request(`/api/team/members/${userId}`, { method: "PATCH", body: { role } }),
   teamRemove: (userId) => request(`/api/team/members/${userId}`, { method: "DELETE" }),
+  teamCancelRequest: (userId) => request(`/api/team/requests/${userId}`, { method: "DELETE" }),
   overageOptIn: (optIn) => request("/api/team/overage", { method: "PUT", body: { opt_in: optIn } }),
   invoices: () => request("/api/invoices"),
   invoicePdfUrl: (id) => `/api/invoices/${id}/pdf`,

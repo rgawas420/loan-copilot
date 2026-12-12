@@ -162,10 +162,11 @@ function TeamPanel({ onChanged }) {
     try { setTeam(await fn()); onChanged?.(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
   if (!team || (team.seats <= 1 && team.members.length <= 1)) return null;     // a one-seat plan: no team to manage
-  const full = team.used_seats >= team.seats;
+  const waiting = team.waiting || [];                 // seat requests for partners awaiting 9paisa approval (D6)
+  const full = team.used_seats + (team.reserved_seats || 0) >= team.seats;
   return (
     <section className="panel">
-      <h2>Team <span className="muted small">{team.used_seats} of {team.seats} seats used · {team.plan}</span></h2>
+      <h2>Team <span className="muted small">{team.used_seats} of {team.seats} seats used{waiting.length ? ` (${waiting.length} kept for approval)` : ""} · {team.plan}</span></h2>
       {err && <p className="err" role="alert">{err}</p>}
       <div className="table-wrap">
         <table className="table">
@@ -185,6 +186,16 @@ function TeamPanel({ onChanged }) {
                     {m.you ? "Leave" : "Remove"}</button>)}</td>
               </tr>
             ))}
+            {waiting.map((m) => (
+              <tr key={`w${m.user_id}`}>
+                <td>{m.name}<small className="block muted">{m.email}</small>
+                  <span className="tag warn">Waiting for 9paisa approval</span></td>
+                <td><span className="cap">{m.role}</span></td>
+                {team.can_manage && <td className="num">–</td>}
+                <td className="num"><button className="btn btn-ghost btn-sm" disabled={busy}
+                  onClick={() => act(() => api.teamCancelRequest(m.user_id))}>Cancel</button></td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -201,6 +212,8 @@ function TeamPanel({ onChanged }) {
               </select>)}
             <button className="btn btn-primary btn-sm" disabled={busy || !email.trim()}>Add member</button>
           </form>))}
+      {waiting.length > 0 && <p className="hint">A new Channel Partner joins once the 9paisa team approves their account.
+        Their seat is kept for them until then.</p>}
       <p className="hint">Each member has their own monthly AI allowance; unused allowance is not shared or carried over.
         Members see only their own usage.</p>
     </section>

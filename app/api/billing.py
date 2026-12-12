@@ -89,7 +89,7 @@ def team_get(user=Depends(require_feature("team"))):
 @router.post("/team/members", dependencies=[Depends(billing_on)])
 def team_add(body: MemberIn, user=Depends(require_feature("team"))):
     out = _guard(teams.add_member, user["id"], str(body.email), body.role)
-    accounts.log(user["id"], "team_member_added", body.role)
+    accounts.log(user["id"], "team_member_added", body.role)   # or a seat request, for a partner awaiting approval
     return out
 
 
@@ -102,6 +102,14 @@ def team_role(member_id: int, body: RoleIn, user=Depends(require_feature("team")
 def team_remove(member_id: int, user=Depends(require_feature("team"))):
     out = _guard(teams.remove_member, user["id"], member_id)
     accounts.log(user["id"], "team_member_removed")
+    return out
+
+
+@router.delete("/team/requests/{member_id}", dependencies=[Depends(billing_on)])
+def team_cancel_request(member_id: int, user=Depends(require_feature("team"))):
+    """Withdraw a seat request still waiting for 9paisa approval of the person (decision D6)."""
+    out = _guard(teams.cancel_request, user["id"], member_id)
+    accounts.log(user["id"], "team_request_cancelled")
     return out
 
 

@@ -796,4 +796,6 @@ export default {
   "Your application was not approved. You can ask the 9paisa team about it through Help & Support.": "आपका आवेदन मंज़ूर नहीं हुआ। आप मदद और सपोर्ट के ज़रिए 9paisa टीम से इसके बारे में पूछ सकते हैं।",
   "If you do not apply again, this account goes back to a General User account on {date}.": "अगर आप फिर से आवेदन नहीं करते, तो {date} को यह खाता फिर से सामान्य यूज़र खाता बन जाएगा।",
   "If you do not apply again, this account and its details are deleted on {date}.": "अगर आप फिर से आवेदन नहीं करते, तो {date} को यह खाता और इसकी जानकारी हटा दी जाएगी।",
+  "{team}: you join it when approved": "{team}: मंज़ूरी मिलने पर आप इसमें जुड़ेंगे",
+  "Team": "टीम",
 };

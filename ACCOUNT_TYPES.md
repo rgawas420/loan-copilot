@@ -60,7 +60,13 @@ web search.
 
 The limit for an applicant applies on every request, in routes **and** in answers (no RM names, partner sheets or bank
 compare), whatever the switches say. A test walks every API route to prove it (`test_partner_approval.py`). An
-applicant cannot be added to a team: the owner is told the account is waiting for 9paisa approval (D6).
+applicant never holds a team seat (D6). When a team owner or team admin adds one, it becomes a **seat request**:
+- it keeps a seat free for them but gives them nothing;
+- the Team panel shows them as "Waiting for 9paisa approval", with **Cancel**;
+- the admin queue and detail show "Wants to join team X", and the applicant's details show the team;
+- the admin's approval seats them in that team (the panel says "Joined the team …"), a rejection drops the request, and "ask for changes" keeps it.
+
+A rejected applicant cannot be asked for again.
 
 **The applicant:**
 - Home is the status of the application: what happens next, the admin's message or reason, their details (editable
@@ -155,7 +161,6 @@ With the switch on, opening the app lands on **Home** (`#/home`). `#/` is still 
 
 **Known limits:**
 - No SMS or email codes (D3): an SMS needs a DLT gateway.
-- An owner cannot seat a waiting applicant. They are told the account is waiting for 9paisa approval, but the team page has no "waiting" seat and the queue has no "wants to join team X" note (the rest of D6).
 - The Hindi and Marathi text is a draft.
 - Server error messages on the application page follow the server's own catalogue.
 
@@ -164,8 +169,8 @@ With the switch on, opening the app lands on **Home** (`#/home`). `#/` is still 
 | Area | Tests |
 |---|---|
 | Unit and integration | `tests/test_account_types.py`, `tests/test_account_permissions.py`, `tests/test_csrf.py` |
-| Channel Partner approval | `tests/test_partner_approval.py` (mobile, permissions, route walk, answers), `tests/test_partner_review.py` (admin queue and decisions), `tests/test_partner_application.py` (the applicant's side), `tests/test_partner_screens_i18n.py` (hi/mr entries) |
-| E2E (own server, both switches on) | `tests/e2e/test_e2e_account_types.py`: General User sign-up and Home, partner Home, admin switching a type, Channel Partner sign-up at 1280 and 390 px, admin approval in the console, the status page (pending, changes and send again, rejected), deactivated sign-in, a General User applying, the notices |
+| Channel Partner approval | `tests/test_partner_approval.py` (mobile, permissions, route walk, answers), `tests/test_partner_review.py` (admin queue and decisions), `tests/test_partner_application.py` (the applicant's side, D11 sweep), `tests/test_partner_team_requests.py` (D6 seat requests), `tests/test_partner_screens_i18n.py` (hi/mr entries) |
+| E2E (own server, both switches on) | `tests/e2e/test_e2e_account_types.py`: General User sign-up and Home, partner Home, admin switching a type, Channel Partner sign-up at 1280 and 390 px, admin approval in the console, the status page (pending, changes and send again, rejected), deactivated sign-in, a General User applying, the notices, a team owner's seat request approved |
 
 The full non-golden regression on 2026-12-08 had 11 failures. They fail the same way on the commit before this work
 (5002d5a), because the developer `.env` switches `AI_ENGINE`, `BANK_COMPARE` and `MULTILINGUAL` on, plus the known
