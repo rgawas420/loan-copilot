@@ -385,7 +385,7 @@ function Workspace({ user, access, onLogout }) {
                    onAdmin={() => go("#/admin")} onBilling={billingOn && can("billing") ? () => go("#/billing") : null} usage={usage}
                    onKeys={ownKeys && can("byok") ? () => go("#/keys") : null}
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
-                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Partner") : tr("User")) : null}
+                   onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : partner ? tr("Channel Partner") : tr("General User")) : null}
                    onTools={tools?.length ? () => go("#/tools") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}

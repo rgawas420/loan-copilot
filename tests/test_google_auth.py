@@ -153,7 +153,8 @@ def test_with_account_types_on_a_new_google_account_must_choose_a_type(google, m
     """ACCOUNT_TYPES=on: Google on the log-in screen (no type sent) makes no account for a new email; the screen asks
     partner or customer and sends the same token again. Existing accounts sign in as before, with no question."""
     monkeypatch.setattr(get_settings(), "account_types", "on")
-    TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "First", "password": PASSWORD})
+    TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "First", "password": PASSWORD,
+                                                     "account_type": "customer"})   # with types on, a type is needed
     email = _email()
     tok = google(email)
     r = _login(TestClient(app), tok)

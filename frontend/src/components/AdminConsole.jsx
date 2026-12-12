@@ -311,7 +311,7 @@ function NewUser({ onCreated }) {
         <label>Temporary password<input type="text" required minLength={8} maxLength={200} value={f.password}
                                         autoComplete="off" onChange={set("password")} /></label>
         <label>Account type<select value={f.account_type} onChange={set("account_type")}>
-          <option value="partner">Partner</option><option value="customer">User (customer)</option></select></label>
+          <option value="partner">Channel Partner</option><option value="customer">General User</option></select></label>
       </div>
       <div className="row-gap">
         <button className="btn btn-primary btn-sm" type="submit">Create user</button>
@@ -346,14 +346,14 @@ function UserRow({ u, me, onChanged, onActivity }) {
           </select>
         </td>
         <td data-label="Account type">
-          {/* partner = DSA / channel partner (every feature); customer = a borrower, shown as "User" (app/core/permissions.py) */}
+          {/* partner = DSA / channel partner (every feature); customer = a borrower, shown as "General User" (app/core/permissions.py) */}
           {u.account_type === "banker" ? (       // made only by the Banking Partner registration; its type never changes here
             <span>Banking Partner{u.review_status ? <span className="muted"> · {BANKER_REVIEW[u.review_status] || u.review_status}</span> : null}</span>
           ) : (<>
           <label className="sr-only" htmlFor={`type-${u.id}`}>Account type for {u.email}</label>
           <select id={`type-${u.id}`} value={u.account_type || "partner"}
                   onChange={(e) => run(() => api.adminUpdateUser(u.id, { account_type: e.target.value }))}>
-            <option value="partner">Partner</option><option value="customer">User (customer)</option>
+            <option value="partner">Channel Partner</option><option value="customer">General User</option>
           </select>
           </>)}
         </td>
@@ -417,7 +417,7 @@ function Users({ me, onActivity }) {
         <input type="search" className="search" placeholder="Search users" aria-label="Search users" value={q}
                onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Account type" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">All account types</option><option value="partner">Partners</option><option value="customer">Users (customers)</option><option value="banker">Banking Partners</option>
+          <option value="">All account types</option><option value="partner">Channel Partners</option><option value="customer">General Users</option><option value="banker">Banking Partners</option>
         </select>
         <NewUser onCreated={load} />
       </div>

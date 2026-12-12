@@ -13,7 +13,8 @@ from tests.e2e.conftest import ADMIN, FAILURES, PASSWORD, Env
 
 @pytest.fixture(scope="module")
 def at_env():
-    e = Env(ACCOUNT_TYPES="on", ALLOW_REGISTRATION="true")      # sign-up is closed in the production settings
+    # sign-up is closed in the production settings; Channel Partners apply (CHANNEL_PARTNER_APPROVAL_PROMPT.md)
+    e = Env(ACCOUNT_TYPES="on", ALLOW_REGISTRATION="true", PARTNER_APPROVAL="on")
     yield e
     e.close()
 
@@ -39,6 +40,10 @@ def at_page(chromium, at_env, request):
                 pass
     for c in contexts:
         c.close()
+
+
+def _mobile():
+    return f"9{uuid.uuid4().int % 10**9:09d}"
 
 
 def _account(env, name, kind):
@@ -69,18 +74,20 @@ def test_a_customer_signs_up_as_one_and_gets_the_customer_home(at_page):
     page.get_by_role("button", name="Sign up").click()
     email = f"meena-{uuid.uuid4().hex[:6]}@example.com"
     page.get_by_label("Name").fill("Meena Kulkarni")
+    page.get_by_label("10-digit mobile number").fill(_mobile())
     page.get_by_label("Email address").fill(email)
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Create account").click()
-    expect(page.get_by_role("alert")).to_contain_text("customer or a 9paisa partner")      # the choice is required
-    page.get_by_text("A customer", exact=True).click()
+    expect(page.get_by_role("alert")).to_contain_text("General User or Channel Partner")    # the choice is required
+    page.get_by_text("General User", exact=True).click()
+    expect(page.get_by_label("PIN code")).to_have_count(0)            # only a Channel Partner applicant is asked
     page.get_by_role("button", name="Create account").click()
 
     expect(page.get_by_role("heading", name="Hello, Meena")).to_be_visible(timeout=30_000)
     expect(page).to_have_url(re.compile("#/home$"))
     expect(page.get_by_role("button", name=re.compile("Ask about my loan"))).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("Team and plan"))).to_have_count(0)
-    expect(page.locator(".user-name small")).to_have_text("User")
+    expect(page.locator(".user-name small")).to_have_text("General User")
     items = _menu_items(page, "Meena")
     assert "Usage & billing" not in items and "AI provider keys" not in items
 
@@ -95,7 +102,7 @@ def test_a_partner_gets_the_partner_home_and_their_tools(at_env, at_page):
     page = at_page()
     _sign_in_home(page, email)
     expect(page.get_by_text("Your customers' cases, documents and your team, in one place.")).to_be_visible()
-    expect(page.locator(".user-name small")).to_have_text("Partner")
+    expect(page.locator(".user-name small")).to_have_text("Channel Partner")
     assert "Usage & billing" in _menu_items(page, "Ravi")
     page.get_by_role("button", name=re.compile("Team and plan")).click()
     expect(page.get_by_role("heading", name="Usage & billing")).to_be_visible()
@@ -122,4 +129,32 @@ def test_an_admin_switches_a_customer_to_partner(at_env, at_page):
     person.goto("/#/home")
     person.reload()
     expect(person.get_by_role("button", name=re.compile("Team and plan"))).to_be_visible()
-    expect(person.locator(".user-name small")).to_have_text("Partner")
+    expect(person.locator(".user-name small")).to_have_text("Channel Partner")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_channel_partner_applies_with_mobile_and_pin(at_page, width):
+    """Stage 2: the Channel Partner form asks the mobile and, as an applicant, the PIN (city and state can be typed
+    when the India Post lookup is not reachable), firm and referrer; the account is made pending. The pending
+    screen itself is stage 4. At phone width the form fits without sideways scrolling."""
+    page = at_page(viewport=(width, 860))
+    page.goto("/sign-in", wait_until="domcontentloaded", timeout=60_000)
+    page.get_by_role("button", name="Sign up").click()
+    page.get_by_text("Channel Partner", exact=True).click()
+    expect(page.get_by_text("checks every Channel Partner")).to_be_visible()
+    page.get_by_label("Name").fill("Prakash Agent")
+    page.get_by_label("10-digit mobile number").fill("+91 " + _mobile())
+    page.get_by_label("Email address").fill(f"prakash-{uuid.uuid4().hex[:6]}@example.com")
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Create account").click()
+    expect(page.get_by_role("alert")).to_contain_text("PIN code")     # required for an applicant
+    page.get_by_label("PIN code").fill("411001")
+    page.get_by_label("City").fill("Pune")
+    page.get_by_label("State").fill("Maharashtra")
+    page.get_by_label(re.compile("Firm or business name")).fill("Shree Finserv")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    page.get_by_role("button", name="Create account").click()
+    page.wait_for_function("fetch('/api/auth/me').then(r => r.ok)", timeout=30_000)
+    me = page.evaluate("fetch('/api/auth/me').then(r => r.json())")
+    assert me["kind"] == "partner_pending" and me["user"]["review_status"] == "pending"
+    assert me["features"] == ["partner_application", "support"]

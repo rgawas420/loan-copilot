@@ -29,6 +29,17 @@ class AccountError(Exception):
 class AccountTypeNeeded(AccountError):
     """A Google sign-in would make a new account but no account type was chosen (ACCOUNT_TYPES=on): nothing is
     made; the sign-in screen asks partner or customer and sends the same Google token again."""
+    code = "account_type_needed"
+
+
+class MobileNeeded(AccountTypeNeeded):
+    """The same, for the mobile number every sign-up asks for (Google gives the email, not the mobile)."""
+    code = "mobile_needed"
+
+
+class PartnerDetailsNeeded(AccountTypeNeeded):
+    """The same, for a Channel Partner applicant's PIN code (PARTNER_APPROVAL=on, decision D9)."""
+    code = "partner_details_needed"
 
 
 def _conn():
@@ -295,17 +306,19 @@ def authenticate(email: str, password: str) -> dict:
 
 
 def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | None = None,
-                 ask_type: bool = False, mobile: str | None = None) -> tuple:
+                 ask_type: bool = False, mobile: str | None = None, ask_mobile: bool = False,
+                 partner_details: bool = False) -> tuple:
     """(user, created) for a verified Google identity (app/services/google_auth.py). The account is found by its
     Google id; else the account with the same (Google-verified) email gets linked to it, keeping its password,
     chats, role and account type; else, when sign-up is open, a new account without a password is made, of the
     type chosen at sign-up (kind; None = partner). ask_type (ACCOUNT_TYPES=on): a new non-admin account with no
     kind raises AccountTypeNeeded instead of becoming a partner. A new account is the person's own sign-up: a
-    Channel Partner starts 'pending' when PARTNER_APPROVAL=on, and the mobile (when given) must be free."""
+    Channel Partner starts 'pending' when PARTNER_APPROVAL=on, and the mobile (when given) must be free.
+    ask_mobile: a new non-admin account with no mobile raises MobileNeeded; a new Channel Partner applicant without
+    partner_details (the route has checked them) raises PartnerDetailsNeeded. Nothing is made until all is there."""
     email = email.strip().lower()
     chosen = kind is not None
     kind = account_type(kind)
-    mobile = _mobile(mobile)
     with closing(_conn()) as c:
         row = c.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
         created = False
@@ -322,8 +335,12 @@ def google_login(sub: str, email: str, name: str, allow_new: bool, kind: str | N
             else:
                 role = _new_role(c, email)
                 if ask_type and not chosen and role != "admin":
-                    raise AccountTypeNeeded("Choose whether you are a customer or a 9paisa partner to create "
-                                            "your account.")
+                    raise AccountTypeNeeded("Choose General User or Channel Partner to create your account.")
+                mobile = _mobile(mobile)                   # checked only when an account is made
+                if ask_mobile and not mobile and role != "admin":
+                    raise MobileNeeded("Enter your mobile number to create your account.")
+                if _signup_review(kind, role) and not partner_details:
+                    raise PartnerDetailsNeeded("Enter your PIN code to apply as a Channel Partner.")
                 if _mobile_taken(c, mobile):
                     raise AccountError(MOBILE_TAKEN)
                 uid = c.execute("INSERT INTO users(email,name,password_hash,role,active,created,google_sub,"
@@ -450,6 +467,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         cibil_check.forget_user(user_id)                            # CIBIL reports and customer details (masked rows stay)
         from app.services import banker_applications
         banker_applications.forget_user(user_id)                    # a Banking Partner's application details and file
+        from app.services import partner_review
+        partner_review.forget_user(user_id)                         # a Channel Partner applicant's PIN, firm, referrer
         from app.services import loan_cases
         loan_cases.forget_user(user_id, c)                          # loan case memory of their chats
         from app.services import multilingual

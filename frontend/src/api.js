@@ -136,11 +136,13 @@ export const api = {
     request(`/api/admin/bankers/${encodeURIComponent(id)}/decision`, { body: { status, note } }),
   adminBankerToKb: (id, folder = "") => request(`/api/admin/bankers/${encodeURIComponent(id)}/kb`, { body: { folder } }),
   login: (email, password) => request("/api/auth/login", { body: { email, password } }),
-  // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out)
-  googleLogin: (credential, accountType) =>
-    request("/api/auth/google", { body: { credential, ...(accountType ? { account_type: accountType } : {}) } }),
-  register: (email, name, password, accountType) =>
-    request("/api/auth/register", { body: { email, name, password, ...(accountType ? { account_type: accountType } : {}) } }),
+  // accountType: "partner" or "customer", chosen at sign-up when account types are on (else left out).
+  // details: { mobile, pin, city, district, state, firm_name, referred_by } (the mobile on every sign-up; the rest
+  // only from a Channel Partner applicant, PARTNER_APPROVAL=on). Google uses them only when it makes the account.
+  googleLogin: (credential, accountType, details = {}) =>
+    request("/api/auth/google", { body: { credential, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
+  register: (email, name, password, accountType, details = {}) =>
+    request("/api/auth/register", { body: { email, name, password, ...details, ...(accountType ? { account_type: accountType } : {}) } }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   changePassword: (current, next) => request("/api/auth/password", { body: { current, new: next } }),
 
@@ -509,8 +511,8 @@ export const api = {
   // admin console (admin role)
   adminStats: () => request("/api/admin/stats"),
   adminUsers: () => request("/api/admin/users"),
-  adminCreateUser: (email, name, password, accountType) =>
-    request("/api/admin/users", { body: { email, name, password, ...(accountType ? { account_type: accountType } : {}) } }),
+  adminCreateUser: (email, name, password, accountType, mobile) =>
+    request("/api/admin/users", { body: { email, name, password, ...(mobile ? { mobile } : {}), ...(accountType ? { account_type: accountType } : {}) } }),
   adminUpdateUser: (id, patch) => request(`/api/admin/users/${id}`, { method: "PATCH", body: patch }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: "DELETE" }),
   adminActivity: (userId, limit = 200) => request(`/api/admin/activity?limit=${limit}${userId ? `&user_id=${userId}` : ""}`),

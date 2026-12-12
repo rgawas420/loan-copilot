@@ -69,6 +69,30 @@ def _doc_chat_database(monkeypatch):
     store._stored_conf.clear()
 
 
+_SIGN_UPS = ("/api/auth/register", "/api/auth/google")
+
+
+@pytest.fixture(autouse=True)
+def _sign_up_mobile(request, monkeypatch):
+    """Every sign-up asks for a mobile (CHANNEL_PARTNER_APPROVAL_PROMPT.md stage 2). Tests written before that sign
+    up without one; this adds a fresh, valid mobile to such an in-process sign-up so they keep testing what they were
+    written for. A test of the mobile rule itself is marked no_auto_mobile and sends exactly what it gives."""
+    if request.node.get_closest_marker("no_auto_mobile"):
+        yield
+        return
+    import uuid
+    from starlette.testclient import TestClient
+    post = TestClient.post
+
+    def with_mobile(self, url, *args, **kwargs):
+        body = kwargs.get("json")
+        if str(url).endswith(_SIGN_UPS) and isinstance(body, dict) and "mobile" not in body:
+            kwargs["json"] = {**body, "mobile": f"9{uuid.uuid4().int % 10**9:09d}"}
+        return post(self, url, *args, **kwargs)
+    monkeypatch.setattr(TestClient, "post", with_mobile)
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _fresh_web_cache():
     """Each test starts with empty web-search caches (app/rag/websearch.py, app/services/policy_research.py): a

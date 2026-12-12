@@ -14,7 +14,19 @@ router = APIRouter(prefix="/api")
 AccountType = Literal["partner", "customer"]       # app/core/permissions.py
 
 
-class RegisterIn(BaseModel):
+class SignUpDetails(BaseModel):
+    """What a sign-up asks besides the login (CHANNEL_PARTNER_APPROVAL_PROMPT.md): the mobile on every form, and a
+    Channel Partner applicant's details (PARTNER_APPROVAL=on, decision D9; app/services/partner_review.py)."""
+    mobile: Optional[str] = Field(default=None, max_length=20)
+    pin: Optional[str] = Field(default=None, max_length=10)
+    city: Optional[str] = Field(default=None, max_length=80)
+    district: Optional[str] = Field(default=None, max_length=80)
+    state: Optional[str] = Field(default=None, max_length=60)
+    firm_name: Optional[str] = Field(default=None, max_length=120)
+    referred_by: Optional[str] = Field(default=None, max_length=120)
+
+
+class RegisterIn(SignUpDetails):
     email: str = Field(max_length=200)
     name: str = Field(max_length=80)
     password: str = Field(max_length=200)
@@ -26,9 +38,10 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=200)
 
 
-class GoogleIn(BaseModel):
+class GoogleIn(SignUpDetails):
     credential: str = Field(min_length=20, max_length=4096)     # the ID token from Google's sign-in button
-    account_type: Optional[AccountType] = None      # used only when this sign-in creates the account
+    account_type: Optional[AccountType] = None      # used only when this sign-in creates the account (so are the
+                                                    # mobile and the partner details)
 
 
 class PasswordIn(BaseModel):
@@ -70,6 +83,32 @@ def _set_session(response: Response, user_id: int):
 
 
 # ------------------------------------------------------------------ auth
+UPDATE_APP = " Using the 9paisa app? Update it to the latest version."
+
+
+def _applicant(kind: Optional[str]) -> bool:
+    """This sign-up would make a Channel Partner who waits for an admin (PARTNER_APPROVAL=on)."""
+    return permissions.partner_approval_on() and (kind or accounts.PARTNER) == accounts.PARTNER
+
+
+def _partner_details(body: SignUpDetails, required: bool) -> Optional[dict]:
+    """A Channel Partner applicant's details, checked (422 when wrong, or missing and required); None when this
+    sign-up is not an applicant's or (Google, before the details step) none were sent."""
+    from app.services import partner_review
+    if not _applicant(getattr(body, "account_type", None)) or (not required and not partner_review.given(body.model_dump())):
+        return None
+    try:
+        return partner_review.clean(body.model_dump())
+    except partner_review.DetailsError as e:
+        raise HTTPException(422, {"code": e.code, "message": str(e)})
+
+
+def _keep_details(user: dict, details: Optional[dict]):
+    if details and user.get("review_status") == "pending":   # not the first account / a listed admin email
+        from app.services import partner_review
+        partner_review.save(user["id"], details)
+
+
 @router.post("/auth/register", dependencies=[Depends(auth_rate_limited)])
 def register(body: RegisterIn, response: Response):
     if not get_settings().allow_registration:
@@ -78,12 +117,16 @@ def register(body: RegisterIn, response: Response):
         # CHANNEL_PARTNER_AUDIT.md item 3: with types on, no type used to make a full partner (old app versions and
         # scripts send none). The web form always sends one; an older app is told to update.
         raise HTTPException(422, {"code": "account_type_needed",
-                                  "message": "Choose General User or Channel Partner to create your account. "
-                                             "Using the 9paisa app? Update it to the latest version."})
+                                  "message": "Choose General User or Channel Partner to create your account." + UPDATE_APP})
+    if not (body.mobile or "").strip():               # both forms ask for it; an older app does not send it
+        raise HTTPException(422, {"code": "mobile_needed", "message": "Enter your mobile number." + UPDATE_APP})
+    details = _partner_details(body, required=True)
     try:
-        user = accounts.register(body.email, body.name, body.password, body.account_type, self_signup=True)
+        user = accounts.register(body.email, body.name, body.password, body.account_type, mobile=body.mobile,
+                                 self_signup=True)
     except accounts.AccountError as e:
         raise HTTPException(422, str(e))
+    _keep_details(user, details)
     _set_session(response, user["id"])
     accounts.log(user["id"], "register", f"role={user['role']}, type={user['account_type']}")
     return {"user": user}
@@ -107,16 +150,20 @@ def google_login(body: GoogleIn, response: Response):
     from app.services import google_auth
     if not google_auth.enabled():
         raise HTTPException(404, "Google sign-in is not set up.")
+    details = _partner_details(body, required=False)  # checked now; required only if this makes an account
     try:
         g = google_auth.verify(body.credential)
         user, created = accounts.google_login(g.sub, g.email, g.name, get_settings().allow_registration,
-                                              body.account_type, ask_type=permissions.enabled())
+                                              body.account_type, ask_type=permissions.enabled(),
+                                              mobile=body.mobile, ask_mobile=True, partner_details=details is not None)
     except google_auth.GoogleAuthError as e:
         raise HTTPException(401, str(e))
-    except accounts.AccountTypeNeeded as e:          # new account, no type: the screen asks, then sends it again
-        raise HTTPException(409, {"code": "account_type_needed", "message": str(e)})
+    except accounts.AccountTypeNeeded as e:          # new account, something missing: the screen asks, then resends
+        raise HTTPException(409, {"code": e.code, "message": str(e)})
     except accounts.AccountError as e:
         raise HTTPException(403, str(e))
+    if created:
+        _keep_details(user, details)
     _set_session(response, user["id"])
     accounts.log(user["id"], "register" if created else "login", "google" + (f", role={user['role']}, type={user['account_type']}" if created else ""))
     return {"user": user, "created": created}
@@ -152,6 +199,8 @@ def auth_config():
     return {"allow_registration": s.allow_registration, "google_client_id": s.google_client_id or None,
             "design_skin": design_skin.for_everyone(),      # DESIGN_SKIN=on: the sign-in page has the new look too
             "account_types": permissions.enabled(),         # sign-up asks partner or customer only when on
+            # PARTNER_APPROVAL=on: the Channel Partner form asks the PIN, firm and "referred by", and says it is checked
+            "partner_approval": permissions.partner_approval_on(),
             # BANKING_PARTNER=on: screen 1 offers Banking Partner too (app/api/banker.py)
             "banking_partner": permissions.enabled() and permissions.banking_mode() == "on" and s.allow_registration}
 
@@ -390,8 +439,8 @@ def admin_users(_=Depends(admin_user)):
 @router.post("/admin/users")
 def admin_create_user(body: RegisterIn, admin=Depends(admin_user)):
     try:
-        user = accounts.register(body.email, body.name, body.password, body.account_type)
-    except accounts.AccountError as e:
+        user = accounts.register(body.email, body.name, body.password, body.account_type, mobile=body.mobile)
+    except accounts.AccountError as e:                # the mobile is optional here (decision D5)
         raise HTTPException(422, str(e))
     accounts.log(admin["id"], "admin_created_user", user["email"])
     return {"user": user}

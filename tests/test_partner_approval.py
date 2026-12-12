@@ -45,9 +45,11 @@ def _ordinary():
 
 
 def _client(kind="partner", **extra):
+    """A signed-in browser after its own sign-up (a partner gives the applicant's details, needed when approval is on)."""
     c = TestClient(app)
+    more = DETAILS if kind == "partner" else {}
     r = c.post("/api/auth/register", json={"email": _email(), "name": "Prakash Partner", "password": "correct-horse",
-                                           "account_type": kind, **extra})
+                                           "account_type": kind, **more, **extra})
     assert r.status_code == 200, r.text
     return c, r.json()["user"]
 
@@ -174,7 +176,7 @@ def test_an_admin_email_never_waits(monkeypatch, approval_on):
 def test_a_new_google_partner_waits_and_a_linked_account_keeps_its_state(approval_on):
     _ordinary()
     u, created = accounts.google_login("g-" + uuid.uuid4().hex, _email("g"), "Gita", True, kind="partner",
-                                       mobile=_mobile())
+                                       mobile=_mobile(), partner_details=True)
     assert created and u["review_status"] == "pending" and u["mobile"]
     old = accounts.register(_email("old"), "Old", "correct-horse", "partner")          # approved partner
     linked, created = accounts.google_login("g-" + uuid.uuid4().hex, old["email"], "Old", True)
@@ -300,3 +302,115 @@ def test_the_route_walk_gives_an_applicant_nothing_else(approval_on):
     assert opened - support_paths - banker_paths <= APPLICANT_MAY_OPEN, sorted(opened - APPLICANT_MAY_OPEN)
     for p in banker_paths:                                            # the public Banking Partner registration only
         assert not p.startswith("/api/banker/portal"), p
+
+
+# ------------------------------------------------------------------ stage 2: the sign-up forms
+from tests.test_google_auth import google  # noqa: E402,F401  (the stand-in for Google's token check)
+
+DETAILS = {"pin": "411001", "city": "Pune City", "district": "Pune", "state": "Maharashtra",
+           "firm_name": "Shree Finserv", "referred_by": "Anil (HDFC Pune)"}
+
+
+def _sign_up(c=None, **body):
+    c = c or TestClient(app)
+    base = {"email": _email(), "name": "Prakash Partner", "password": "correct-horse", "mobile": _mobile()}
+    return c, c.post("/api/auth/register", json={**base, **body})
+
+
+@pytest.mark.no_auto_mobile
+@pytest.mark.parametrize("types", ["on", "off"])
+def test_every_sign_up_needs_a_mobile(monkeypatch, types):
+    monkeypatch.setattr(get_settings(), "account_types", types)
+    r = TestClient(app).post("/api/auth/register", json={"email": _email(), "name": "A", "password": "correct-horse",
+                                                         "account_type": "customer"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "mobile_needed"
+    assert "Update it" in r.json()["detail"]["message"]                # what an older app shows
+
+
+def test_the_mobile_is_checked_and_one_per_account_through_the_api(types_on):
+    _ordinary()
+    _, r = _sign_up(account_type="customer", mobile="12345")
+    assert r.status_code == 422 and "10-digit" in r.json()["detail"]
+    _, r = _sign_up(account_type="customer", mobile="+91 99887 76655")
+    if r.status_code == 200:                                          # a random earlier test may hold it: rarely
+        assert r.json()["user"]["mobile"] == "9988776655"
+        _, again = _sign_up(account_type="partner", mobile="9988776655")
+        assert again.status_code == 422 and "mobile number already exists" in again.json()["detail"]
+
+
+def test_an_applicant_must_give_a_pin_and_their_details_are_kept(approval_on):
+    from app.services import partner_review
+    _ordinary()
+    _, r = _sign_up(account_type="partner")
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "bad_pin"
+    _, r = _sign_up(account_type="partner", pin="011001")             # an Indian PIN never starts with 0
+    assert r.status_code == 422
+    c, r = _sign_up(account_type="partner", **DETAILS)
+    u = r.json()["user"]
+    assert r.status_code == 200 and u["review_status"] == "pending"
+    assert partner_review.profile(u["id"]) == {**DETAILS}
+    assert c.get("/api/auth/me").json()["kind"] == "partner_pending"
+    accounts.delete_user(u["id"], -1)
+    assert partner_review.profile(u["id"]) is None                    # deleting the account deletes the details
+
+
+def test_a_general_user_or_an_approved_partner_is_never_asked_for_partner_details(monkeypatch, types_on):
+    from app.services import partner_review
+    _ordinary()
+    _, r = _sign_up(account_type="customer", **DETAILS)               # sent anyway: ignored, never stored
+    assert r.status_code == 200 and partner_review.profile(r.json()["user"]["id"]) is None
+    _, r = _sign_up(account_type="partner")                           # approval off: a partner straight away
+    assert r.status_code == 200 and r.json()["user"]["review_status"] is None
+
+
+def test_the_sign_in_page_knows_when_partners_apply(monkeypatch, types_on):
+    assert TestClient(app).get("/api/auth/config").json()["partner_approval"] is False
+    monkeypatch.setattr(get_settings(), "partner_approval", "on")
+    assert TestClient(app).get("/api/auth/config").json()["partner_approval"] is True
+
+
+def test_admin_add_user_takes_an_optional_mobile(types_on):
+    boss = accounts.register(_email("boss"), "Asha Admin", "correct-horse", "partner")
+    accounts.update_user(boss["id"], -1, role="admin")
+    admin = TestClient(app)
+    assert admin.post("/api/auth/login", json={"email": boss["email"], "password": "correct-horse"}).status_code == 200
+    r = admin.post("/api/admin/users", json={"email": _email(), "name": "No Mobile", "password": "correct-horse",
+                                             "account_type": "partner", "mobile": ""})
+    assert r.status_code == 200 and r.json()["user"]["mobile"] is None
+    m = _mobile()
+    r = admin.post("/api/admin/users", json={"email": _email(), "name": "With", "password": "correct-horse",
+                                             "account_type": "partner", "mobile": m})
+    assert r.json()["user"]["mobile"] == m and r.json()["user"]["review_status"] is None
+
+
+@pytest.mark.no_auto_mobile
+def test_a_new_google_account_gives_its_mobile_and_an_applicant_its_pin_before_anything_is_made(google, approval_on):
+    from app.services import partner_review
+    _ordinary()
+    email = _email("gg")
+    tok = google(email)
+    c = TestClient(app)
+
+    def go(**body):
+        return c.post("/api/auth/google", json={"credential": tok, **body})
+    assert go().json()["detail"]["code"] == "account_type_needed"
+    assert go(account_type="partner").json()["detail"]["code"] == "mobile_needed"
+    m = _mobile()
+    assert go(account_type="partner", mobile=m).json()["detail"]["code"] == "partner_details_needed"
+    assert go(account_type="partner", mobile=m, pin="12").status_code == 422          # checked before anything
+    assert not accounts.email_exists(email)                                           # nothing made so far
+    r = go(account_type="partner", mobile=m, **DETAILS)
+    u = r.json()["user"]
+    assert r.status_code == 200 and r.json()["created"] and u["review_status"] == "pending" and u["mobile"] == m
+    assert partner_review.profile(u["id"])["pin"] == "411001"
+    again = TestClient(app).post("/api/auth/google", json={"credential": tok})        # signing in again: no questions
+    assert again.status_code == 200 and not again.json()["created"]
+
+
+@pytest.mark.no_auto_mobile
+def test_a_new_google_general_user_needs_only_type_and_mobile(google, approval_on):
+    _ordinary()
+    tok = google(_email("gu"))
+    c = TestClient(app)
+    r = c.post("/api/auth/google", json={"credential": tok, "account_type": "customer", "mobile": _mobile()})
+    assert r.status_code == 200 and r.json()["user"]["review_status"] is None

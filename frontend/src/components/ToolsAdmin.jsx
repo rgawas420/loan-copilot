@@ -18,7 +18,7 @@ const TOOL_NAMES = {
   tools_pincode: "PIN Code List", tools_cibil: "CIBIL Check",
 };
 const LENDER_DATA = ["tools_company", "tools_pincode"];
-const TYPES = [["partner", "Partners"], ["customer", "Users (customers)"], ["banker", "Banking Partners"]];
+const TYPES = [["partner", "Channel Partners"], ["customer", "General Users"], ["banker", "Banking Partners"]];
 const MODE_TEXT = { off: "Off", admin: "Admins only", on: "On" };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
