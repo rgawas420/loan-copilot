@@ -37,9 +37,9 @@ def _client(kind="partner", role=None):
 PARTNER_ONLY = [("GET", "/api/plans", None), ("GET", "/api/subscription", None), ("GET", "/api/invoices", None),
                 ("GET", "/api/usage/history", None), ("GET", "/api/team", None), ("GET", "/api/byok", None),
                 ("POST", "/api/bankers/more", {"products": ["Home Loan"], "city": "Pune"}),
-                ("POST", "/api/checklist", {"case": {}}),
-                ("POST", "/api/questionnaire/form", {"case": {}})]
-BOTH = [("GET", "/api/usage/current", None), ("GET", "/api/conversations", None), ("GET", "/api/support/config", None),
+                ("POST", "/api/checklist", {"case": {}})]
+BOTH = [("POST", "/api/questionnaire/form", {"case": {}}),
+        ("GET", "/api/usage/current", None), ("GET", "/api/conversations", None), ("GET", "/api/support/config", None),
         ("GET", "/api/doc-chat/config", None), ("GET", "/api/language", None), ("POST", "/api/questionnaire/next", {"case": {}})]
 
 
@@ -82,7 +82,8 @@ def test_switch_on_a_customer_is_refused_partner_features_with_a_clear_reason(ty
     me = c.get("/api/auth/me").json()
     assert me["account_types"] is True
     assert set(me["features"]) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "tools_calculators",
-                                  "tools_knowledge", "tools_cibil"}     # CIBIL Check for themselves (Tools decision 2)
+                                  "tools_knowledge", "tools_cibil",     # CIBIL Check for themselves (Tools decision 2)
+                                  "templates_form"}                     # New Chat "Fill the form" (2026-12-13)
 
 
 def test_switch_on_a_partner_keeps_everything(types_on):

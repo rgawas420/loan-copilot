@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import feature_caller
 
-# "Fill the form" is for partners; with ACCOUNT_TYPES=on it also needs a login (app/api/deps.py).
+# "Fill the form" is for partners and Users (customers); with ACCOUNT_TYPES=on it also needs a login (app/api/deps.py).
 FORM_CALLER = feature_caller("templates_form")
 
 router = APIRouter(prefix="/api/questionnaire/form")

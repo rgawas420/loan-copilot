@@ -41,7 +41,7 @@ FEATURES = {
     "partner_documents": PARTNER_ONLY,  # knowledge-base payout grids, codes, contact and company lists
     "bank_compare": PARTNER_ONLY,   # the Bank Fit Score comparison (BANK_COMPARE)
     "checklist": PARTNER_ONLY,      # the 21-point loan checklist
-    "templates_form": PARTNER_ONLY,  # New Chat "Fill the form" customer templates
+    "templates_form": BOTH,         # New Chat "Fill the form" customer templates (Users too, since 2026-12-13)
     "billing": PARTNER_ONLY,        # usage history, plans, subscription, invoices
     "team": PARTNER_ONLY,           # organisation members and seats
     "byok": PARTNER_ONLY,           # own AI provider keys
