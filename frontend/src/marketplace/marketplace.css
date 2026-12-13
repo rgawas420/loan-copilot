@@ -242,3 +242,6 @@
   .mp-mega-sidebar button { font-size: .9rem; }
   .mp-mega-columns { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); padding: 18px; gap: 18px; }
 }
+
+/* FAQ lists rendered by FaqItems (seoContent.jsx): the wrapper is only a marker for the server, never a box */
+.mp-faq-items { display: contents; }

@@ -2,6 +2,7 @@
 import { guideFor, inSentence, withArticle } from "./calculatorGuideContent.js";
 import { Table, Terms } from "./LongLoanParts.jsx";
 import "./personalEligibilityGuide.css";
+import { FaqItems } from "./seoContent.jsx";
 
 // The long guide under every calculator, laid out like the Personal Loan Eligibility page: a main column and a
 // sticky sidebar. Words and computed tables come from calculatorGuideContent.js.
@@ -70,7 +71,7 @@ export default function CalculatorGuide({ calculator }) {
 
           <section className="pl-faq pl-section">
             <h2>FAQs</h2>
-            {g.faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+            <FaqItems items={g.faq} />
           </section>
 
           {reading.length > 0 && <section className="pl-section">

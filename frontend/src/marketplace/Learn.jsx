@@ -2,6 +2,7 @@ import { useState } from "react";
 import { articleCategories, articlePath, articles } from "./articles.js";
 import "./planningCalculators.css";
 import "./resources.css";
+import { H1 } from "./seoContent.jsx";
 
 function ArticleCard({ slug, title, summary, category, minutes }) {
   return <a className="bp-card rs-article-card" href={articlePath(slug)}>
@@ -17,7 +18,7 @@ export function LearnHub() {
   const shown = category === "All" ? articles : articles.filter((article) => article.category === category);
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Learn &amp; Resources</span></nav>
-    <h1>Learn &amp; Resources</h1>
+    <H1>Learn &amp; Resources</H1>
     <p className="bp-lead">Short, practical guides on loans, credit and planning, so you can compare offers and ask lenders the right questions.</p>
     <div className="rs-filters" role="group" aria-label="Filter guides by topic">
       {["All", ...articleCategories].map((name) => <button key={name} type="button" aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
@@ -34,7 +35,7 @@ export default function Article({ slug }) {
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={articlePath()}>Learn &amp; Resources</a> / <span>{article.title}</span></nav>
     <article className="rs-article">
       <small>{article.category} · {article.minutes} min read</small>
-      <h1>{article.title}</h1>
+      <H1>{article.title}</H1>
       <p className="bp-lead">{article.summary}</p>
       {article.sections.map(([heading, paragraphs]) => <section key={heading}>
         <h2>{heading}</h2>

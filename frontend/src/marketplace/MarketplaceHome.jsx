@@ -4,6 +4,8 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
 import { billPath } from "./billPayments.js";
 import "./marketplaceHome.css";
+import { FaqItems, H1 } from "./seoContent.jsx";
+import { homeFaq } from "./homeContent.js";
 
 // The Marketplace home page ("/"): hero with highlight slides, product tiles, the sign-in panel, Loan Copilot,
 // search, 9paisa services, why 9paisa, how it works, calculators, learn / partner cards and FAQs.
@@ -137,7 +139,7 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       <div className="mp-wrap hm-hero-grid">
         <div className="hm-hero-copy">
           <p className="hm-kicker">9paisa · loans made clear</p>
-          <h1>Your one place for <strong>Loans, Credit &amp; Money</strong></h1>
+          <H1>Your one place for <strong>Loans, Credit &amp; Money</strong></H1>
           <p>Compare loan options, check your eligibility for free and get guided help from Loan Copilot before you apply.</p>
           <ul className="hm-hero-points">
             <li><span aria-hidden="true">✦</span>One stop for loans, credit and calculators</li>
@@ -289,12 +291,8 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
 
       <section className="mp-section mp-faq hm-faq" id="marketplace-help">
         <h2>Frequently asked questions</h2>
-        <details><summary>What is 9paisa?</summary><p>9paisa is a place to plan loans. It brings together loan guides, credit score guides, free calculators and Loan Copilot, an AI loan advisor that answers your questions and reads your financial documents.</p></details>
-        <details><summary>Is 9paisa a lender?</summary><p>No. Loans are approved and paid by banks and NBFCs. 9paisa helps you understand your options and prepare before you apply.</p></details>
-        <details><summary>Can I use the calculators without signing in?</summary><p>Yes. All calculators and guides are free to use as a guest, and nothing you enter is saved.</p></details>
-        <details><summary>Does checking eligibility affect my credit score?</summary><p>No. The calculators do not request a credit report.</p></details>
-        <details><summary>What should I compare before taking a loan?</summary><p>Compare the interest rate, processing fees, repayment term and total cost. Check how the monthly payment fits your budget.</p></details>
-        <details><summary>Where can I access Loan Copilot?</summary><p><a href={accountHref}>{signedIn ? "Open Loan Copilot" : "Sign in or create a free account"}</a> to start.</p></details>
+        <FaqItems items={homeFaq} />
+        <p className="hm-faq-cta"><a href={accountHref}>{signedIn ? "Open Loan Copilot" : "Sign in or create a free account"} <span aria-hidden="true">→</span></a></p>
       </section>
     </div>
   </div>;

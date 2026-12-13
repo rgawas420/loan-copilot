@@ -192,6 +192,9 @@
 .mp .hm-duo h2 { margin: 6px 0 0; color: var(--hm-ink); font-size: 1.5rem; }
 .mp .hm-duo p { max-width: 40ch; margin: 0 0 10px; color: #1f2754; font-size: .9rem; }
 .hm-faq { margin-top: 0; }
+.hm-faq-cta { margin: 18px 0 0; text-align: center; }
+.hm-faq-cta a { font-weight: 600; color: var(--link, #4b37d1); text-decoration: none; }
+.hm-faq-cta a:hover { text-decoration: underline; }
 
 /* ---------- dark theme */
 :root[data-theme="dark"] .hm-copilot, :root[data-theme="dark"] .hm-how { background: var(--surface-2); border-color: var(--line); }

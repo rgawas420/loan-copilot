@@ -3,6 +3,7 @@ import CalculatorSlider from "./CalculatorSlider.jsx";
 import { estimateCardRewards, estimateMutualFund, estimateNps, estimateRecurringDeposit } from "./calculators.js";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
+import { H1 } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -13,7 +14,7 @@ const yearsText = (value) => `${value} ${value === 1 ? "year" : "years"}`;
 function CalculatorPage({ title, intro, inputs, headline, value, caption, share, rows, note, children }) {
   return <section className="mp-wrap hle pc">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Calculators</span></nav>
-    <h1>{title}</h1>
+    <H1>{title}</H1>
     <p>{intro}</p>
     <div className="hle-panel">
       <section className="hle-controls" aria-label="Your inputs">

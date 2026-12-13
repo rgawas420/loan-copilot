@@ -4,13 +4,14 @@ import { annuityFactor, calculatorPath } from "./calculators.js";
 import "./loanEligibility.css";
 import "./loanEmiPage.css";
 import "./propertyLoanEmi.css";
+import { H1 } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
 
 export default function CompactLoanEmi({ termLoan = false }) {
   const [initialAmount] = useState(() => {
-    const value = new URLSearchParams(window.location.search).get("amount");
+    const value = new URLSearchParams((typeof window === "undefined" ? "" : window.location.search)).get("amount");
     return /^[1-9][0-9]{0,8}$/.test(value ?? "") ? Number(value) : termLoan ? 500000 : 5000000;
   });
   const [amount, setAmount] = useState(initialAmount);
@@ -21,7 +22,7 @@ export default function CompactLoanEmi({ termLoan = false }) {
   const total = emi * months;
 
   return <section className="lap-emi">
-    <div className="lap-emi-title"><h1 className="mp-wrap">{termLoan ? "Term Loan" : "Loan Against Property"} EMI Calculator</h1></div>
+    <div className="lap-emi-title"><H1 className="mp-wrap">{termLoan ? "Term Loan" : "Loan Against Property"} EMI Calculator</H1></div>
     <div className="mp-wrap lap-emi-body">
       <h2>Calculate loan EMI</h2>
       <div className="lap-emi-panel">

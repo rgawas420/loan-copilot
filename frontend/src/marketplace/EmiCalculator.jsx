@@ -7,7 +7,7 @@ const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "IN
 export default function EmiCalculator({ presets = false, start = {} }) {
   const presetList = presets === true ? [1, 3, 5, 10, 15] : presets || [];
   const [amount, setAmount] = useState(() => {
-    const preset = new URLSearchParams(window.location.search).get("amount");
+    const preset = new URLSearchParams((typeof window === "undefined" ? "" : window.location.search)).get("amount");
     return /^[1-9][0-9]{0,8}$/.test(preset ?? "") ? preset : String(start.amount ?? 500000);
   });
   const [rate, setRate] = useState(String(start.rate ?? 10));

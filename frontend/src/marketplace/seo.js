@@ -13,6 +13,7 @@ import { topicContent } from "./topicContent.js";
 import { billPayments, billPath } from "./billPayments.js";
 import { creditPages, creditPath } from "./creditScorePages.js";
 import { articles, articlePath } from "./articles.js";
+import { homeFaq } from "./homeContent.js";
 
 export const SITE_NAME = "9paisa";
 
@@ -50,7 +51,7 @@ function build() {
   };
 
   add("/", `${SITE_NAME}: compare loans, check eligibility and plan EMIs`,
-    "Explore personal, business and home loans, estimate EMIs and eligibility with free calculators, and understand your credit score.", []);
+    "Explore personal, business and home loans, estimate EMIs and eligibility with free calculators, and understand your credit score.", [], homeFaq);
 
   for (const product of products) {
     const page = productPages[product.slug];
@@ -105,6 +106,15 @@ export const marketplacePages = () => [...all().values()];
 
 /** The metadata for one path, or null for a path that is not a Marketplace page. */
 export const pageMeta = (path) => all().get(path) ?? null;
+
+/** A page's metadata with the Admin > SEO edits applied (SEO_ADMIN_PROMPT.md stage 1). The server applies the same
+ * rules in app/services/seo_admin.py; keep the two in step. */
+export function withOverrides(meta, overrides) {
+  if (!overrides) return meta;
+  const faq = overrides.faq?.length ? (overrides.faq_mode === "replace" ? overrides.faq : [...meta.faq, ...overrides.faq]) : meta.faq;
+  return { ...meta, title: overrides.title || meta.title, description: overrides.description || meta.description, faq,
+    noindex: !!overrides.noindex, og_image: overrides.og_image || "" };
+}
 
 /** JSON-LD for a page: breadcrumbs everywhere but the home page, FAQPage where the page shows FAQs. */
 export function structuredData(meta, origin) {

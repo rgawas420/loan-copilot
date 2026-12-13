@@ -612,6 +612,15 @@ export const api = {
   adminAdImage: (id, file) => { const fd = new FormData(); fd.append("file", file, file.name); return request(`/api/admin/ads/${id}/image`, { body: fd }); },
   adminAdReport: (id) => request(`/api/admin/ads/${id}/report`),
 
+  // Admin > SEO: the public Marketplace pages' search text (SEO_ADMIN_PROMPT.md)
+  adminSeoPages: () => request("/api/admin/seo/pages"),
+  adminSeoPage: (path) => request(`/api/admin/seo/page?path=${encodeURIComponent(path)}`),
+  adminSeoSaveDraft: (draft) => request("/api/admin/seo/draft", { method: "PUT", body: draft }),
+  adminSeoPublish: (path) => request("/api/admin/seo/publish", { body: { path } }),
+  adminSeoDiscard: (path) => request("/api/admin/seo/discard", { body: { path } }),
+  adminSeoReset: (path) => request("/api/admin/seo/reset", { body: { path } }),
+  adminSeoRestore: (path, versionId) => request("/api/admin/seo/restore", { body: { path, version_id: versionId } }),
+
   // RAG quality (admin role): traces, test bench, golden tests, configuration
   ragConfig: () => request("/api/admin/rag/config"),
   checklistCoverage: () => request("/api/admin/rag/checklist-coverage"),

@@ -5,6 +5,8 @@ path with its title and description, from the same data the pages render. With i
 
   - puts each page's own <title>, description, canonical link, robots and Open Graph tags into the HTML it sends,
     so crawlers and link previews see them without running JavaScript (the app sets the same tags in the browser);
+  - puts the page's pre-rendered HTML (dist/prerender/) inside #root, its JSON-LD, and the published Admin > SEO
+    edits (app/services/seo_admin.py) into the HTML, so the first response holds the page's text;
   - answers a /marketplace path that is not a page with 404 (the app then shows "Page not found");
   - builds /sitemap.xml and /robots.txt.
 
@@ -15,6 +17,7 @@ import html
 import json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 _cache: Dict[str, Tuple[float, Dict[str, dict], List[dict]]] = {}
 
@@ -48,13 +51,73 @@ def site_origin(public_base_url: str, request_base: str) -> str:
     return ((public_base_url or "").strip() or request_base).rstrip("/")
 
 
-def render(index_html: str, page: Optional[dict], url: str) -> str:
-    """index.html with the page's title and description, a canonical link, robots and Open Graph tags.
+def prerendered_html(dist: Path, path: str) -> Optional[str]:
+    """The page's HTML from the build (dist/prerender/, written by scripts/seo-build.mjs), or None."""
+    name = "index.html" if path == "/" else path.lstrip("/").replace("/", "__") + ".html"
+    try:
+        return (dist / "prerender" / name).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def structured_data(meta: dict, origin: str) -> List[dict]:
+    """JSON-LD for a page, as structuredData() in frontend/src/marketplace/seo.js."""
+    items: List[dict] = []
+    if meta["path"] != "/":
+        items.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": i + 1, "name": name, **({"item": origin + link} if link else {})}
+            for i, (name, link) in enumerate(meta.get("breadcrumbs") or [])]})
+    else:
+        items.append({"@context": "https://schema.org", "@type": "WebSite", "name": "9paisa", "url": origin + "/"})
+    if meta.get("faq"):
+        items.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in meta["faq"]]})
+    return items
+
+
+def _script_json(value) -> str:
+    """JSON safe inside a <script> element."""
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def apply_edits(body: str, overrides: Optional[dict]) -> str:
+    """The pre-rendered page with an admin's H1 and FAQs in place of the code's (as <H1> and <FaqItems> do in the
+    browser: seoContent.jsx)."""
+    if not overrides:
+        return body
+    e = html.escape
+    if overrides.get("h1"):
+        i = body.find("<h1 data-seo-h1=")
+        if i != -1:
+            j, k = body.find(">", i), body.find("</h1>", i)
+            if j != -1 and k != -1:
+                body = body[:j + 1] + e(overrides["h1"]) + body[k:]
+    if overrides.get("faq"):
+        added = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in overrides["faq"])
+        marker = '<div class="mp-faq-items" data-seo-faq="">'
+        i = body.find(marker)
+        while i != -1:
+            j = i + len(marker)
+            k = body.find("</div>", j)
+            if k == -1:
+                break
+            inner = added if overrides.get("faq_mode") == "replace" else body[j:k] + added
+            body = body[:j] + inner + body[k:]
+            i = body.find(marker, j + len(inner))
+    return body
+
+
+def render(index_html: str, page: Optional[dict], url: str, origin: str = "", overrides: Optional[dict] = None,
+           prerendered: Optional[str] = None) -> str:
+    """index.html with the page's title and description, a canonical link, robots and Open Graph tags, its JSON-LD,
+    the published Admin > SEO edits (overrides) and the pre-rendered page inside #root.
     page None = not a Marketplace page: same HTML, marked noindex."""
     e = lambda s: html.escape(s, quote=True)  # noqa: E731
     if page is None:
         return index_html.replace("</head>", '<meta name="robots" content="noindex">\n</head>', 1)
-    title, description = page["title"], page["description"]
+    from app.services.seo_admin import merged          # the same merge as the browser's withOverrides()
+    meta = merged(page, overrides)
+    title, description = meta["title"], meta["description"]
     start, end = index_html.find("<title>"), index_html.find("</title>")
     if start != -1 and end != -1:
         index_html = index_html[:start] + f"<title>{e(title)}</title>" + index_html[end + len("</title>"):]
@@ -64,19 +127,37 @@ def render(index_html: str, page: Optional[dict], url: str) -> str:
         j = index_html.find('">', i + len(marker))
         index_html = index_html[:i] + f'{marker}{e(description)}' + index_html[j:]
     og_type = "article" if page["path"].startswith("/marketplace/learn/") else "website"
-    tags = "\n".join([
+    tags = [
         f'<link rel="canonical" href="{e(url)}">',
-        '<meta name="robots" content="index, follow">',
+        f'<meta name="robots" content="{"noindex, follow" if meta["noindex"] else "index, follow"}">',
         f'<meta property="og:title" content="{e(title)}">',
         f'<meta property="og:description" content="{e(description)}">',
         f'<meta property="og:url" content="{e(url)}">',
         f'<meta property="og:type" content="{og_type}">',
         '<meta property="og:site_name" content="9paisa">',
-    ])
-    return index_html.replace("</head>", f"{tags}\n</head>", 1)
+    ]
+    if not origin:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+    if meta["og_image"]:
+        image = meta["og_image"] if meta["og_image"].startswith("https://") else origin + meta["og_image"]
+        tags.append(f'<meta property="og:image" content="{e(image)}">')
+    if "breadcrumbs" in page:                          # builds from before JSON-LD moved to the server have none
+        tags.append(f'<script type="application/ld+json" data-mp="">{_script_json(structured_data(meta, origin))}</script>')
+    if overrides:
+        tags.append(f'<script id="mp-seo" type="application/json">{_script_json(overrides)}</script>')
+    index_html = index_html.replace("</head>", "\n".join(tags) + "\n</head>", 1)
+    if prerendered:
+        # Kept hidden until the app mounts (createRoot replaces it): its styles load with the app, so showing it
+        # earlier would flash an unstyled page. Crawlers read the text in the HTML.
+        body = f'<div id="root"><div data-prerendered="" style="visibility:hidden">{apply_edits(prerendered, overrides)}</div></div>'
+        index_html = index_html.replace('<div id="root"></div>', body, 1)
+    return index_html
 
 
-def sitemap_xml(pages: List[dict], origin: str) -> str:
+def sitemap_xml(pages: List[dict], origin: str, hidden: frozenset = frozenset()) -> str:
+    """Every page but those an admin hid from search (hidden: their paths)."""
+    pages = [p for p in pages if p["path"] not in hidden]
     rows = "\n".join(f"  <url><loc>{html.escape(origin + p['path'])}</loc></url>" for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' f"{rows}\n</urlset>\n")

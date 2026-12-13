@@ -2,6 +2,7 @@
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { estimateFixedDeposit } from "./calculators.js";
 import "./fixedDeposit.css";
+import { H1 } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -25,7 +26,7 @@ export default function FixedDepositCalculator({ postOffice = false }) {
   };
 
   return <section className="mp-wrap fd-page">
-    <h1>{postOffice ? "Post Office FD Calculator" : "Fixed Deposit Calculator"}</h1>
+    <H1>{postOffice ? "Post Office FD Calculator" : "Fixed Deposit Calculator"}</H1>
     <div className="fd-layout">
       <section className="fd-controls" aria-labelledby="fd-controls-heading">
         <h2 id="fd-controls-heading">Calculate your fixed deposit</h2>

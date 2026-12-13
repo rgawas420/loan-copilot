@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api.js";
+import "./seoAdmin.css";
+
+// Admin > SEO (SEO_ADMIN_PROMPT.md stage 1): the public Marketplace pages' search text. An admin edits a page's
+// title, description, H1, FAQs, search visibility and preview image as a draft, then publishes it: the server applies
+// it to the next page view, no rebuild. Empty fields keep the page's own text from the code.
+
+const EMPTY = { title: "", description: "", h1: "", faq: [], faq_mode: "append", noindex: false, og_image: "" };
+const STATUS = { default: "Page's own text", draft: "Draft", published: "Published", "published + draft": "Published + draft" };
+const when = (ts) => (ts ? new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+
+function Counter({ value, fallback, range }) {
+  const length = (value || fallback || "").length;
+  const ok = length >= range[0] && length <= range[1];
+  return <span className={`seo-count ${ok ? "ok" : "warn"}`}>{length} / {range[0]}–{range[1]}{value ? "" : " (page's own)"}</span>;
+}
+
+function GooglePreview({ title, description, path }) {
+  return (
+    <div className="seo-google" aria-label="How a search result may look">
+      <span className="seo-google-url">9paisa.com{path === "/" ? "" : ` › ${path.replace(/^\//, "").split("/").join(" › ")}`}</span>
+      <span className="seo-google-title">{title.length > 60 ? `${title.slice(0, 59)}…` : title}</span>
+      <span className="seo-google-desc">{description.length > 160 ? `${description.slice(0, 159)}…` : description}</span>
+    </div>
+  );
+}
+
+function Editor({ path, limits, onChanged, onClose }) {
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(EMPTY);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const take = useCallback((detail) => {
+    setD(detail);
+    setF({ ...EMPTY, ...(detail.draft ?? detail.published ?? {}) });
+  }, []);
+  useEffect(() => { api.adminSeoPage(path).then(take).catch((e) => setMsg(e.message)); }, [path, take]);
+
+  async function run(fn, done) {
+    setBusy(true); setMsg("");
+    try { take(await fn()); onChanged(); if (done) setMsg(done); }
+    catch (e) { setMsg(e.message); }
+    finally { setBusy(false); }
+  }
+  if (!d) return <section className="panel"><p className="muted">{msg || "Loading…"}</p></section>;
+
+  const page = d.page;
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
+  const setFaq = (i, j, value) => setF((x) => ({ ...x, faq: x.faq.map((row, k) => (k === i ? (j ? [row[0], value] : [value, row[1]]) : row)) }));
+  const title = f.title.trim() || page.title;
+  const description = f.description.trim() || page.description;
+  const save = () => run(() => api.adminSeoSaveDraft({ path, ...f, faq: f.faq.filter(([q, a]) => q.trim() || a.trim()) }), "Draft saved. Publish it to make it live.");
+
+  return (
+    <section className="panel seo-editor">
+      <div className="panel-head">
+        <h2>{page.path}</h2>
+        <div className="row-gap">
+          <a className="btn btn-ghost btn-sm" href={page.path} target="_blank" rel="noreferrer">Open page</a>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>Back to the list</button>
+        </div>
+      </div>
+      <p className="hint">Empty fields keep the page's own text (shown greyed). A draft changes nothing until you publish it;
+        published edits show on the next page view. {d.published_at && `Last published ${when(d.published_at)}.`}
+        {d.draft && ` Draft saved ${when(d.draft_updated)}.`}</p>
+
+      <GooglePreview title={title} description={description} path={page.path} />
+      {d.warnings.length > 0 && (
+        <ul className="seo-warnings">{d.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      )}
+
+      <div className="form-grid seo-form">
+        <label className="span-2">Title <Counter value={f.title.trim()} fallback={page.title} range={limits.title} />
+          <input maxLength={120} value={f.title} onChange={set("title")} placeholder={page.title} /></label>
+        <label className="span-2">Meta description <Counter value={f.description.trim()} fallback={page.description} range={limits.description} />
+          <textarea rows={3} maxLength={320} value={f.description} onChange={set("description")} placeholder={page.description} /></label>
+        <label className="span-2">H1 heading (the page's main heading)
+          <input maxLength={150} value={f.h1} onChange={set("h1")} placeholder={page.h1} /></label>
+        <label className="span-2">Social preview image (https:// link or a path on this site, 1200 × 630)
+          <input maxLength={500} value={f.og_image} onChange={set("og_image")} placeholder="https://9paisa.com/icons/…" /></label>
+      </div>
+
+      <h3 className="sub-h">FAQs</h3>
+      <p className="hint">The page has {page.faq.length} FAQ{page.faq.length === 1 ? "" : "s"} of its own. Search engines read
+        them from the page and its FAQ data; keep answers short, exact and true for every lender.</p>
+      <div className="row-gap seo-mode">
+        <label className="check"><input type="radio" name="faq_mode" value="append" checked={f.faq_mode !== "replace"} onChange={set("faq_mode")} /> Add after the page's own</label>
+        <label className="check"><input type="radio" name="faq_mode" value="replace" checked={f.faq_mode === "replace"} onChange={set("faq_mode")} /> Show only these</label>
+      </div>
+      {f.faq_mode !== "replace" && page.faq.length > 0 && (
+        <details className="seo-own-faq"><summary>The page's own FAQs</summary>
+          <ol>{page.faq.map(([q]) => <li key={q}>{q}</li>)}</ol></details>
+      )}
+      {f.faq.map(([q, a], i) => (
+        <div className="seo-faq-row" key={i}>
+          <input maxLength={200} value={q} onChange={(e) => setFaq(i, 0, e.target.value)} placeholder="Question" aria-label={`Question ${i + 1}`} />
+          <textarea rows={2} maxLength={1500} value={a} onChange={(e) => setFaq(i, 1, e.target.value)} placeholder="Answer" aria-label={`Answer ${i + 1}`} />
+          <button type="button" className="link small danger-text" onClick={() => setF((x) => ({ ...x, faq: x.faq.filter((_, k) => k !== i) }))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((x) => ({ ...x, faq: [...x.faq, ["", ""]] }))}>Add an FAQ</button>
+
+      <label className="check seo-noindex"><input type="checkbox" checked={!!f.noindex} onChange={set("noindex")} /> Hide this page
+        from search results (noindex, and left out of the sitemap)</label>
+
+      <div className="row-gap seo-actions">
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={save}>Save draft</button>
+        <button className="btn btn-primary btn-sm" disabled={busy || d.draft == null}
+                onClick={() => run(() => api.adminSeoPublish(path), "Published. It shows on the next page view.")}>Publish draft</button>
+        <button className="btn btn-ghost btn-sm" disabled={busy || d.draft == null}
+                onClick={() => run(() => api.adminSeoDiscard(path), "Draft discarded.")}>Discard draft</button>
+        <button className="btn btn-ghost btn-sm danger-text" disabled={busy || (d.draft == null && d.published == null)}
+                onClick={() => window.confirm("Remove this page's edits and show its own text again?") && run(() => api.adminSeoReset(path), "Back to the page's own text.")}>Reset to the page's own text</button>
+      </div>
+      {msg && <p className="hint" role="status">{msg}</p>}
+
+      <h3 className="sub-h">Version history</h3>
+      {d.versions.length === 0 ? <p className="muted small">Nothing published yet.</p> : (
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>When</th><th>By</th><th>What</th><th>Changes</th><th /></tr></thead>
+          <tbody>{d.versions.map((v) => (
+            <tr key={v.id}>
+              <td className="small nowrap">{when(v.ts)}</td>
+              <td className="small">{v.by}</td>
+              <td className="small">{v.note}</td>
+              <td className="small">{Object.keys(v.data).filter((k) => k !== "faq_mode").join(", ") || <span className="muted">page's own text</span>}</td>
+              <td className="actions"><button className="link small" disabled={busy}
+                onClick={() => run(() => api.adminSeoRestore(path, v.id), "Version put into the draft. Publish it to make it live.")}>Restore as draft</button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}
+
+export default function SeoAdmin() {
+  const [data, setData] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState("");
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => api.adminSeoPages().then(setData).catch((e) => setMsg(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const term = q.trim().toLowerCase();
+    return data.pages.filter((p) => (!term || `${p.path} ${p.title}`.toLowerCase().includes(term))
+      && (!only || (only === "edited" ? p.status !== "default" : only === "warnings" ? p.warnings.length > 0 : p.noindex)));
+  }, [data, q, only]);
+
+  if (!data) return msg ? <p className="err">{msg}</p> : <p className="muted">Loading…</p>;
+  if (open) return <div className="admin-section"><Editor path={open} limits={data.limits} onChanged={load} onClose={() => setOpen(null)} /></div>;
+  const edited = data.pages.filter((p) => p.status !== "default").length;
+  const warned = data.pages.filter((p) => p.warnings.length).length;
+  return (
+    <div className="admin-section">
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Marketplace pages <span className="count">{data.pages.length}</span></h2>
+        </div>
+        <p className="hint">The public pages search engines see. Edit a page's title, description, heading and FAQs; publish to
+          apply at once. {edited} edited · {warned} with warnings.</p>
+        <div className="row-gap seo-filters">
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search path or title" aria-label="Search pages" />
+          <select value={only} onChange={(e) => setOnly(e.target.value)} aria-label="Show">
+            <option value="">All pages</option><option value="edited">Edited</option>
+            <option value="warnings">With warnings</option><option value="noindex">Hidden from search</option>
+          </select>
+        </div>
+        {msg && <p className="err" role="alert">{msg}</p>}
+        <div className="table-wrap">
+          <table className="table seo-table">
+            <thead><tr><th>Page</th><th>Title and description</th><th>Status</th><th className="num">Words</th><th>Warnings</th><th /></tr></thead>
+            <tbody>{rows.map((p) => (
+              <tr key={p.path}>
+                <td className="small"><code>{p.path}</code></td>
+                <td><b className="block">{p.title}</b><small className="muted">{p.description}</small></td>
+                <td className="small nowrap"><span className={`tag ${p.status === "default" ? "" : "on"}`}>{STATUS[p.status]}</span>
+                  {p.noindex && <span className="tag off">noindex</span>}</td>
+                <td className="num">{p.words ?? "–"}</td>
+                <td className="small">{p.warnings.length ? <span title={p.warnings.join("\n")}>{p.warnings.length}: {p.warnings[0]}</span> : <span className="muted">None</span>}</td>
+                <td className="actions"><button className="link small" onClick={() => setOpen(p.path)}>Edit</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {rows.length === 0 && <p className="empty">No pages match.</p>}
+      </section>
+    </div>
+  );
+}

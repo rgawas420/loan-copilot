@@ -3,9 +3,10 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from urllib.parse import urlsplit
 
 from app.api.accounts import router as accounts_router
 from app.api.billing import router as billing_router
@@ -40,7 +41,7 @@ from app.core.logging import setup_logging
 from app.intelligence import rule_store
 from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, loan_cases,
                           rag_debug, recommendations, spend, support, teams, usage)
-from app.services import marketplace_seo
+from app.services import marketplace_seo, seo_admin
 from app.services.audit import init_db
 
 setup_logging()
@@ -58,6 +59,7 @@ spend.init_db()                       # the monthly AI budget (after usage: it a
 rag_debug.init_db()
 feedback.init_db()
 ads.init_db()
+seo_admin.init_db()                   # Admin > SEO edits to the public Marketplace pages
 recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
 from app.services import chat_settings  # noqa: E402
@@ -255,6 +257,8 @@ app.include_router(otp_router)                        # OTP sign-up proofs and O
 app.include_router(banker_updates_router)             # ... and approved bankers' newer policies (stage 5)
 from app.api.kg_admin import router as kg_admin_router  # noqa: E402
 app.include_router(kg_admin_router)                   # Admin > Knowledge gaps: verification requests (404 unless KNOWLEDGE_GAPS)
+from app.api.seo_admin import router as seo_admin_router  # noqa: E402
+app.include_router(seo_admin_router)                  # Admin > SEO (SEO_ADMIN_PROMPT.md)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -297,8 +301,18 @@ def marketplace_page(request: Request, page: str = ""):
     meta, listed = marketplace_seo.page_for(REACT_DIST, path)
     if not listed:
         return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # a build without seo-pages.json
-    origin = marketplace_seo.site_origin(get_settings().public_base_url, str(request.base_url))
-    body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path)
+    settings = get_settings()
+    base = (settings.public_base_url or "").strip().rstrip("/")
+    if settings.seo_canonical_redirect and base and path != "/" and meta \
+            and urlsplit(base).netloc.lower() != (request.headers.get("host") or "").lower():
+        # One address per page for search engines. Never "/": partners open the signed-in app there on the old host.
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(base + path + query, status_code=301)
+    origin = marketplace_seo.site_origin(settings.public_base_url, str(request.base_url))
+    overrides = seo_admin.published(path) if meta else None
+    body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path,
+                                  origin=origin, overrides=overrides,
+                                  prerendered=marketplace_seo.prerendered_html(REACT_DIST, path) if meta else None)
     return HTMLResponse(body, status_code=200 if meta else 404, headers=NO_CACHE)
 
 
@@ -310,7 +324,8 @@ def sitemap():
     origin = marketplace_seo.site_origin(get_settings().public_base_url, "")
     if not origin:
         raise HTTPException(404, "Set PUBLIC_BASE_URL to publish a sitemap.")
-    return Response(marketplace_seo.sitemap_xml(pages, origin), media_type="application/xml")
+    hidden = frozenset(p for p, o in seo_admin.published_all().items() if o.get("noindex"))
+    return Response(marketplace_seo.sitemap_xml(pages, origin, hidden), media_type="application/xml")
 
 
 @app.get("/robots.txt", include_in_schema=False)

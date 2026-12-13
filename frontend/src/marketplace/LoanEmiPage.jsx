@@ -2,6 +2,7 @@
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { annuityFactor, calculatorPath, emiSchedule, loanEmiProfiles } from "./calculators.js";
 import "./loanEmiPage.css";
+import { H1 } from "./seoContent.jsx";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (amount) => currency.format(amount);
@@ -13,7 +14,7 @@ export default function LoanEmiPage({ accountHref, calculator }) {
   const editable = mudra || calculator === "gold-loan-emi";
   const loanName = profile.name;
   const [initialAmount] = useState(() => {
-    const value = new URLSearchParams(window.location.search).get("amount");
+    const value = new URLSearchParams((typeof window === "undefined" ? "" : window.location.search)).get("amount");
     if (!/^[1-9][0-9]{0,8}$/.test(value ?? "")) return profile.amount;
     const requested = Number(value);
     return mudra ? Math.min(requested, profile.maxAmount) : requested;
@@ -34,7 +35,7 @@ export default function LoanEmiPage({ accountHref, calculator }) {
   };
 
   return <section className={editable ? "mp-wrap ple ple-editable" : "mp-wrap ple"}>
-    <h1>{loanName} EMI Calculator</h1>
+    <H1>{loanName} EMI Calculator</H1>
     <p>Adjust the amount, interest rate and tenure to estimate your monthly EMI, total interest and repayment amount.</p>
     <div className="ple-layout">
       <section className="ple-controls" aria-labelledby="ple-control-heading">

@@ -1,0 +1,255 @@
+"""Admin > SEO: edits to the public Marketplace pages' search text (SEO_ADMIN_PROMPT.md stage 1).
+
+An edit ("override") changes only the fields an admin filled in; everything else stays the page's own text from the
+code (frontend/dist/seo-pages.json). Fields:
+  title, description, h1     replace the page's own when not empty
+  faq                        list of [question, answer]; faq_mode "append" adds them after the page's own FAQs,
+                             "replace" shows only these
+  noindex                    keep the page out of search results and the sitemap
+  og_image                   the picture link previews show (https:// or a path on this site)
+
+Each page has at most one draft and one published edit. Publishing makes the draft live at once (the server applies
+it to the HTML it sends: app/services/marketplace_seo.py) and keeps a copy in the version history; a version can be
+restored into the draft. Reset removes the page's edits, so it shows the code's text again.
+The merge rules are the same as withOverrides() in frontend/src/marketplace/seo.js and useFaq() in seoContent.jsx.
+"""
+import json
+import sqlite3
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+from app.core.config import get_settings
+from app.services import db
+
+LIMITS = {"title": 120, "description": 320, "h1": 150, "og_image": 500}
+FAQ_MAX, QUESTION_MAX, ANSWER_MAX = 30, 200, 1500
+# What search engines show, for the warnings (not enforced).
+TITLE_RANGE, DESCRIPTION_RANGE, THIN_WORDS = (30, 60), (70, 160), 300
+
+_published_cache: Dict[str, object] = {"at": 0.0, "data": None}
+CACHE_SECONDS = 5          # other server workers see a publish within this time; this worker at once
+
+
+class SeoError(Exception):
+    def __init__(self, message: str, code: int = 400):
+        super().__init__(message)
+        self.code = code
+
+
+def _iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _conn():
+    pg = db.postgres()                           # DATABASE_URL set
+    if pg is not None:
+        return pg
+    c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
+    c.row_factory = sqlite3.Row
+    return db.tune(c)
+
+
+def init_db():
+    with closing(_conn()) as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS seo_pages(path TEXT PRIMARY KEY, draft TEXT, published TEXT,
+            draft_updated TEXT, draft_by INTEGER, published_at TEXT, published_by INTEGER);
+        CREATE TABLE IF NOT EXISTS seo_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, ts TEXT,
+            user_id INTEGER, data TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS seo_versions_path ON seo_versions(path, id);
+        """)
+        c.commit()
+
+
+# ------------------------------------------------------------------ the edit itself
+def clean(data: dict) -> dict:
+    """Only the filled-in fields, trimmed and checked. Raises SeoError for a value that cannot be used."""
+    out: dict = {}
+    for key, limit in LIMITS.items():
+        value = " ".join(str(data.get(key) or "").split())
+        if len(value) > limit:
+            raise SeoError(f"{key.replace('_', ' ').capitalize()} is longer than {limit} characters.")
+        if value:
+            out[key] = value
+    if out.get("og_image") and not (out["og_image"].startswith("https://") or out["og_image"].startswith("/")):
+        raise SeoError("The preview image must be an https:// link or a path on this site.")
+    faq = []
+    for item in data.get("faq") or []:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise SeoError("Each FAQ needs a question and an answer.")
+        question, answer = (" ".join(str(x or "").split()) for x in item)
+        if not question and not answer:
+            continue
+        if not question or not answer:
+            raise SeoError("Each FAQ needs both a question and an answer.")
+        if len(question) > QUESTION_MAX or len(answer) > ANSWER_MAX:
+            raise SeoError(f"An FAQ question can have {QUESTION_MAX} characters and an answer {ANSWER_MAX}.")
+        faq.append([question, answer])
+    if len(faq) > FAQ_MAX:
+        raise SeoError(f"At most {FAQ_MAX} FAQs.")
+    if len({q.lower() for q, _ in faq}) != len(faq):
+        raise SeoError("Two FAQs have the same question.")
+    if faq:
+        out["faq"] = faq
+        out["faq_mode"] = "replace" if data.get("faq_mode") == "replace" else "append"
+    if data.get("noindex"):
+        out["noindex"] = True
+    return out
+
+
+def merged(page: dict, overrides: Optional[dict]) -> dict:
+    """The page's metadata with the edits applied (as withOverrides() in seo.js)."""
+    if not overrides:
+        return {**page, "noindex": False, "og_image": ""}
+    faq = page.get("faq") or []
+    if overrides.get("faq"):
+        faq = overrides["faq"] if overrides.get("faq_mode") == "replace" else [*faq, *overrides["faq"]]
+    return {**page, "title": overrides.get("title") or page["title"],
+            "description": overrides.get("description") or page["description"],
+            "h1": overrides.get("h1") or page.get("h1", ""), "faq": faq,
+            "noindex": bool(overrides.get("noindex")), "og_image": overrides.get("og_image") or ""}
+
+
+# ------------------------------------------------------------------ reading
+def _load(value) -> Optional[dict]:
+    return json.loads(value) if value else None
+
+
+def _row(c, path: str):
+    return c.execute("SELECT * FROM seo_pages WHERE path=?", (path,)).fetchone()
+
+
+def published_all() -> Dict[str, dict]:
+    """Every page's published edit, by path (cached for a few seconds: read on every page request)."""
+    now = time.monotonic()
+    if _published_cache["data"] is None or now - float(_published_cache["at"]) > CACHE_SECONDS:
+        with closing(_conn()) as c:
+            rows = c.execute("SELECT path, published FROM seo_pages WHERE published IS NOT NULL").fetchall()
+        _published_cache.update(at=now, data={r["path"]: json.loads(r["published"]) for r in rows})
+    return _published_cache["data"]          # type: ignore[return-value]
+
+
+def published(path: str) -> Optional[dict]:
+    return published_all().get(path)
+
+
+def _forget():
+    _published_cache.update(at=0.0, data=None)
+
+
+def state(path: str) -> dict:
+    with closing(_conn()) as c:
+        r = _row(c, path)
+    if not r:
+        return {"draft": None, "published": None, "draft_updated": None, "published_at": None}
+    return {"draft": _load(r["draft"]), "published": _load(r["published"]),
+            "draft_updated": r["draft_updated"], "published_at": r["published_at"]}
+
+
+def versions(path: str, limit: int = 30) -> List[dict]:
+    with closing(_conn()) as c:
+        rows = c.execute("""SELECT v.id, v.ts, v.note, v.data, v.user_id, u.email FROM seo_versions v
+                            LEFT JOIN users u ON u.id = v.user_id WHERE v.path=? ORDER BY v.id DESC LIMIT ?""",
+                         (path, limit)).fetchall()
+    return [{"id": r["id"], "ts": r["ts"], "note": r["note"], "data": json.loads(r["data"]), "by": r["email"] or ""}
+            for r in rows]
+
+
+# ------------------------------------------------------------------ changing
+def save_draft(path: str, data: dict, user_id: int) -> dict:
+    draft = clean(data)
+    with closing(_conn()) as c:
+        c.execute("""INSERT INTO seo_pages(path, draft, draft_updated, draft_by) VALUES (?,?,?,?)
+                     ON CONFLICT(path) DO UPDATE SET draft=excluded.draft, draft_updated=excluded.draft_updated,
+                     draft_by=excluded.draft_by""", (path, json.dumps(draft), _iso(), user_id))
+        c.commit()
+    return draft
+
+
+def publish(path: str, user_id: int) -> dict:
+    """Make the draft live. An empty draft publishes "no edits" (the code's text), with a version to restore."""
+    with closing(_conn()) as c:
+        r = _row(c, path)
+        if not r or r["draft"] is None:
+            raise SeoError("There is no draft to publish.", 409)
+        data = json.loads(r["draft"])
+        live = json.dumps(data) if data else None
+        c.execute("UPDATE seo_pages SET published=?, published_at=?, published_by=?, draft=NULL, draft_updated=NULL "
+                  "WHERE path=?", (live, _iso(), user_id, path))
+        c.execute("INSERT INTO seo_versions(path, ts, user_id, data, note) VALUES (?,?,?,?,?)",
+                  (path, _iso(), user_id, json.dumps(data), "published"))
+        c.commit()
+    _forget()
+    return data
+
+
+def discard(path: str) -> None:
+    with closing(_conn()) as c:
+        c.execute("UPDATE seo_pages SET draft=NULL, draft_updated=NULL WHERE path=?", (path,))
+        c.commit()
+
+
+def reset(path: str, user_id: int) -> None:
+    """Remove the page's draft and published edits: it shows the code's text again (kept in the history)."""
+    with closing(_conn()) as c:
+        r = _row(c, path)
+        if not r or (r["draft"] is None and r["published"] is None):
+            raise SeoError("This page has no edits.", 409)
+        c.execute("DELETE FROM seo_pages WHERE path=?", (path,))
+        c.execute("INSERT INTO seo_versions(path, ts, user_id, data, note) VALUES (?,?,?,?,?)",
+                  (path, _iso(), user_id, "{}", "reset to the page's own text"))
+        c.commit()
+    _forget()
+
+
+def restore(path: str, version_id: int, user_id: int) -> dict:
+    """Put an earlier version into the draft (publish it to make it live)."""
+    with closing(_conn()) as c:
+        r = c.execute("SELECT data FROM seo_versions WHERE id=? AND path=?", (version_id, path)).fetchone()
+    if not r:
+        raise SeoError("Version not found.", 404)
+    return save_draft(path, json.loads(r["data"]), user_id)
+
+
+# ------------------------------------------------------------------ the page list and its warnings
+def warnings(page: dict, others: List[dict]) -> List[str]:
+    """What to look at on one page (already merged), compared with every other page (merged)."""
+    found = []
+    title, description = page["title"], page["description"]
+    if not TITLE_RANGE[0] <= len(title) <= TITLE_RANGE[1]:
+        found.append(f"Title is {len(title)} characters; search results show about {TITLE_RANGE[1]}.")
+    if not DESCRIPTION_RANGE[0] <= len(description) <= DESCRIPTION_RANGE[1]:
+        found.append(f"Description is {len(description)} characters; aim for {DESCRIPTION_RANGE[0]} to "
+                     f"{DESCRIPTION_RANGE[1]}.")
+    same_title = [o["path"] for o in others if o["path"] != page["path"] and o["title"].lower() == title.lower()]
+    if same_title:
+        found.append(f"Same title as {same_title[0]}.")
+    same_description = [o["path"] for o in others
+                        if o["path"] != page["path"] and o["description"].lower() == description.lower()]
+    if same_description:
+        found.append(f"Same description as {same_description[0]}.")
+    if page.get("words") is not None and page["words"] < THIN_WORDS:
+        found.append(f"Only {page['words']} words on the page; pages under {THIN_WORDS} rarely rank.")
+    if not page.get("h1"):
+        found.append("The page has no H1 heading.")
+    return found
+
+
+def page_list(pages: List[dict]) -> List[dict]:
+    """Every public page with its live text, its edit status and warnings."""
+    with closing(_conn()) as c:
+        rows = {r["path"]: r for r in c.execute("SELECT path, draft, published FROM seo_pages").fetchall()}
+    live = [merged(p, _load(rows[p["path"]]["published"]) if p["path"] in rows else None) for p in pages]
+    out = []
+    for page in live:
+        r = rows.get(page["path"])
+        status = "default"
+        if r is not None:
+            status = ("published + draft" if r["published"] and r["draft"] is not None
+                      else "draft" if r["draft"] is not None else "published")
+        out.append({"path": page["path"], "title": page["title"], "description": page["description"],
+                    "h1": page.get("h1", ""), "words": page.get("words"), "status": status,
+                    "noindex": page["noindex"], "warnings": warnings(page, live)})
+    return out

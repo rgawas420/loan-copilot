@@ -3,6 +3,7 @@ import { articlePath, articles } from "./articles.js";
 import { personalEligibility as c } from "./personalEligibilityContent.js";
 import { PointCards, Table, Terms } from "./LongLoanParts.jsx";
 import "./personalEligibilityGuide.css";
+import { FaqItems } from "./seoContent.jsx";
 
 // The guide under the Personal Loan Eligibility Calculator: a main column and a sticky sidebar, laid out like the
 // long loan pages (.pl tables, FAQ and check-mark lists). Words come from personalEligibilityContent.js; the salary
@@ -127,7 +128,7 @@ export default function PersonalLoanEligibilityGuide({ example }) {
 
         <section className="pl-faq pl-section">
           <h2>FAQs</h2>
-          {c.faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+          <FaqItems items={c.faq} />
         </section>
 
         {reading.length > 0 && <section className="pl-section">

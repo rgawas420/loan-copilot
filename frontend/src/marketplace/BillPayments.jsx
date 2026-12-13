@@ -4,6 +4,7 @@ import { estimateCardRepayment } from "./calculators.js";
 import { billPath, billPayments } from "./billPayments.js";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
+import { H1, FaqItems } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -63,7 +64,7 @@ function MinimumDueCalculator() {
 export function BillPaymentsHub() {
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Bill Payments</span></nav>
-    <h1>Bill Payments</h1>
+    <H1>Bill Payments</H1>
     <p className="bp-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</p>
     <Notice />
     <div className="bp-grid">{billPayments.map((bill) => <BillCard key={bill.slug} {...bill} />)}</div>
@@ -75,7 +76,7 @@ export default function BillPaymentPage({ slug }) {
   if (!bill) return <BillPaymentsHub />;
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={billPath()}>Bill Payments</a> / <span>{bill.name}</span></nav>
-    <h1>{bill.name} Payment Guide</h1>
+    <H1>{bill.name} Payment Guide</H1>
     <p className="bp-lead">{bill.intro}</p>
     <Notice />
     <div className="bp-sections">
@@ -84,7 +85,7 @@ export default function BillPaymentPage({ slug }) {
     </div>
     {bill.calculator && <MinimumDueCalculator />}
     <section className="bp-faq"><h2>FAQs</h2>
-      {bill.faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+      <FaqItems items={bill.faq} />
     </section>
     <section className="bp-related"><h2>Related tools and guides</h2>
       <div className="bp-grid">

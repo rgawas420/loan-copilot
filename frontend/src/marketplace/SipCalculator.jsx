@@ -2,6 +2,7 @@
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { projectInvestment } from "./calculators.js";
 import "./sipCalculator.css";
+import { H1 } from "./seoContent.jsx";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const currency = (value) => money.format(value);
@@ -29,7 +30,7 @@ export default function SipCalculator({ daily = false }) {
   const growth = Math.max(0, total - invested);
 
   return <section className="mp-wrap sip-page">
-    <h1>{daily ? "Daily SIP Calculator" : "SIP Calculator"}</h1>
+    <H1>{daily ? "Daily SIP Calculator" : "SIP Calculator"}</H1>
     <p>{daily ? "Enter your daily contribution, investment period and expected return to see how your investment could grow." :
       "Project the value of a steady investment or estimate how much to contribute toward a goal."}</p>
     <div className="sip-layout">

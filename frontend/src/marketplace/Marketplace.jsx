@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import logoMark from "../assets/logo-mark.png";
 import { loadSkinFonts } from "../skin.js";
 import { api } from "../api.js";
@@ -12,7 +12,7 @@ import { creditPages, creditPath } from "./creditScorePages.js";
 import { articlePath, articles } from "./articles.js";
 import { calculatorGroups, calculatorPath, loanEmiProfiles } from "./calculators.js";
 import { products, productUrl } from "./marketplaceProducts.js";
-import { pageMeta, SITE_NAME, structuredData } from "./seo.js";
+import { pageMeta, SITE_NAME, structuredData, withOverrides } from "./seo.js";
 import { loanTopics } from "./loanNavigation.js";
 import { longLoanPages } from "./longLoanPages.js";
 import './marketplace.css';
@@ -24,6 +24,7 @@ import './marketplaceBrand.css';     // the 9paisa logo colours on every Marketp
 
 // The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
 const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
+import { H1, readSeoOverrides, SeoContext } from "./seoContent.jsx";
 const LoanLanding = lazy(() => import("./LoanLanding.jsx"));
 const LoanEligibility = lazy(() => import("./LoanEligibility.jsx"));
 const CalculatorGuide = lazy(() => import("./CalculatorGuide.jsx"));
@@ -68,8 +69,9 @@ function headTag(selector, create) {
   return element;
 }
 
-function applyMeta(path) {
-  const meta = pageMeta(path) ?? { path, title: `Page not found | ${SITE_NAME}`, description: "", breadcrumbs: [], faq: [], missing: true };
+function applyMeta(path, overrides) {
+  const found = pageMeta(path);
+  const meta = found ? withOverrides(found, overrides) : { path, title: `Page not found | ${SITE_NAME}`, description: "", breadcrumbs: [], faq: [], missing: true };
   const origin = window.location.origin;
   const previous = { title: document.title, description: document.head.querySelector('meta[name="description"]')?.content };
   document.title = meta.title;
@@ -79,7 +81,8 @@ function applyMeta(path) {
     return element;
   }).setAttribute("content", value);
   if (meta.description) set("name", "description", meta.description);
-  set("name", "robots", meta.missing ? "noindex" : "index, follow");
+  set("name", "robots", meta.missing || meta.noindex ? "noindex" : "index, follow");
+  if (meta.og_image) set("property", "og:image", meta.og_image);
   set("property", "og:title", meta.title);
   set("property", "og:description", meta.description);
   set("property", "og:url", origin + path);
@@ -98,7 +101,8 @@ function applyMeta(path) {
 
 export default function Marketplace({ path, signedIn }) {
   useEffect(loadSkinFonts, []);
-  useEffect(() => applyMeta(path), [path]);
+  const [overrides] = useState(readSeoOverrides);     // Admin > SEO edits the server embedded for this page
+  useEffect(() => applyMeta(path, overrides), [path]);   // eslint-disable-line react-hooks/exhaustive-deps
   const selected = products.find((product) => path === url(product.slug));
   const selectedCalculator = calculatorGroups.flatMap((group) => group.tools).find(({ slug }) => path === calculatorPath(slug));
   const guideCalculator = selectedCalculator ?? (selected?.slug === "emi-calculator" ? { ...selected, type: "emi" } : null);
@@ -120,7 +124,7 @@ export default function Marketplace({ path, signedIn }) {
     window.location.assign("/");
   }
   const onAccount = signedIn ? signOut : undefined;
-  return <div className="mp">
+  return <SeoContext.Provider value={overrides}><div className="mp">
     <header className="mp-header">
       <div className="mp-utility">
         <nav className="mp-header-wrap mp-utility-links" aria-label="Quick links">
@@ -166,7 +170,7 @@ export default function Marketplace({ path, signedIn }) {
         parentLoan || selected?.category === "Loans" ?
           <LoanLanding key={path} accountHref={accountHref} signedIn={signedIn} product={parentLoan ?? selected} topic={topic} /> : <section className="mp-wrap mp-section mp-detail">
         <nav aria-label="Breadcrumb"><a href="/">Home</a>{pageTitle && <span> / {pageTitle}</span>}</nav>
-        <h1>{pageTitle ?? "Page not found"}</h1>
+        <H1>{pageTitle ?? "Page not found"}</H1>
         {selectedCalculator?.type === "emi" ? <><p>Estimate the monthly payment and total interest from your loan amount, interest rate and tenure.</p><EmiCalculator /></> :
           selected ? <><p>{selected.details}</p>{selected.slug === "emi-calculator" ? <EmiCalculator /> :
           <a className="mp-button" href={url("emi-calculator")}>Estimate monthly payments</a>}</> : <a className="mp-button" href="/">Browse products</a>}
@@ -175,5 +179,5 @@ export default function Marketplace({ path, signedIn }) {
       </Suspense>
     </main>
     <MarketplaceFooter accountHref={authHref} signedIn={signedIn} onAccount={onAccount} />
-  </div>;
+  </div></SeoContext.Provider>;
 }

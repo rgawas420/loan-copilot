@@ -3,6 +3,7 @@ import { annuityFactor, calculatorPath, estimateLoanEligibility, loanEligibility
 import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import "./personalLoan.css";
 import "./longLoanPage.css";
+import { H1, FaqItems } from "./seoContent.jsx";
 
 // Shared parts of the long-form loan pages (BusinessLoanPage.jsx, HomeLoanPage.jsx). They build on the main loan
 // page styles (personalLoan.css, ".pl-") and add their own (longLoanPage.css, ".blp-"). Each page passes its own
@@ -202,7 +203,7 @@ export function Hero({ hero, buttonLabel, buttonHref = "#blp-offers", children }
   return <section className="pl-hero blp-hero">
     <div className="mp-wrap blp-hero-grid">
       <div className="blp-hero-copy">
-        <h1>{hero.title}</h1>
+        <H1>{hero.title}</H1>
         <p>{hero.copy}</p>
         {hero.points ? <ul className="blp-points" aria-label="Why plan with 9paisa">
           {hero.points.map(([icon, label]) => <li key={label}><span aria-hidden="true">{icon}</span>{label}</li>)}
@@ -253,7 +254,7 @@ export function Closing({ name, accountHref, next, faq, guides }) {
     </aside>
     <section id="blp-faq" className="pl-faq pl-section">
       <h2>{name} FAQs</h2>
-      {faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+      <FaqItems items={faq} />
     </section>
     <section className="pl-section">
       <h2>{name} guides and tools</h2>

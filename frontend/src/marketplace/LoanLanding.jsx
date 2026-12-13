@@ -9,6 +9,7 @@ import { topicContent } from "./topicContent.js";
 import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import businessArt from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
+import { H1, FaqItems } from "./seoContent.jsx";
 
 const benefits = [
   ["↗", "Working capital", "Plan for inventory, supplier payments and everyday costs."],
@@ -61,7 +62,7 @@ export default function LoanLanding({ accountHref, signedIn, product, topic }) {
           <nav aria-label="Breadcrumb"><a href="/">Home</a>
             {topic ? <> / <a href={`/marketplace/${product.slug}`}>{product.name}</a><span> / {title}</span></> : <span> / {title}</span>}
           </nav>
-          <h1>{title}</h1>
+          <H1>{title}</H1>
           <p>{topic?.description ?? (business ? "Plan funding for day-to-day expenses, equipment, or your next phase of growth. Start by estimating what your business can repay each month." : product.details)}</p>
           <div className="bl-benefits">
             <ul>
@@ -134,7 +135,7 @@ export default function LoanLanding({ accountHref, signedIn, product, topic }) {
       </section>
       <section id="bl-faq" className="bl-faq">
         <h2>{title} FAQs</h2>
-        {[...(content?.faq ?? []), ...(business ? faq : [faq.at(-1)])].map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+        <FaqItems items={[...(content?.faq ?? []), ...(business ? faq : [faq.at(-1)])]} />
       </section>
     </div>
   </div>;

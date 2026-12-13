@@ -47,4 +47,4 @@ export function useLanguage() {
   return p;
 }
 
-document.documentElement.lang = screenLanguage() || "en";
+if (typeof document !== "undefined") document.documentElement.lang = screenLanguage() || "en";   // not when pre-rendering at build

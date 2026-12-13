@@ -1,6 +1,7 @@
 ﻿import { useState } from "react";
 import { annuityFactor } from "./calculators.js";
 import "./tractorLoanEmi.css";
+import { H1 } from "./seoContent.jsx";
 
 const initial = { amount: 1000000, rate: 16.5, years: 5 };
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -19,7 +20,7 @@ export default function TractorLoanEmi({ accountHref }) {
 
   return <section className="mp-wrap tle">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/marketplace/business-loan">Business Loan</a> / Tractor Loan EMI</nav>
-    <h1>Tractor Loan EMI Calculator</h1>
+    <H1>Tractor Loan EMI Calculator</H1>
     <div className="tle-layout">
       <div>
         <div className="tle-calculator">

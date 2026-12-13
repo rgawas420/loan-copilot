@@ -3,6 +3,7 @@ import { calculatorPath, estimatePrepayment } from "./calculators.js";
 import illustration from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
 import "./loanPrepayment.css";
+import { H1 } from "./seoContent.jsx";
 
 const fields = [
   { key: "balance", label: "Outstanding balance (₹)", initial: "5000000", min: 1, max: 1000000000, step: "any" },
@@ -30,7 +31,7 @@ export default function LoanPrepayment({ accountHref, personal }) {
       <div className="mp-wrap bl-hero-grid">
         <div className="bl-intro">
           <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={loanHref}>{loanName}</a> / Prepayment Calculator</nav>
-          <h1>{loanName} Prepayment Calculator</h1>
+          <H1>{loanName} Prepayment Calculator</H1>
           <p>See how a one-time payment toward your outstanding {loanName.toLowerCase()} could lower your monthly EMI or help you pay off the loan sooner.</p>
           <div className="bl-benefits">
             <ul>
