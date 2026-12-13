@@ -1,18 +1,27 @@
 """Admin > SEO: list the public Marketplace pages and edit, publish and restore their search text
 (app/services/seo_admin.py). Only pages in the build's seo-pages.json can be edited."""
-from typing import List, Literal
+from typing import Dict, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user
-from app.services import accounts, marketplace_seo, seo_admin
+from app.services import accounts, marketplace_seo, seo_admin, seo_blocks
 
 router = APIRouter(prefix="/api/admin/seo")
 
 
 class PathIn(BaseModel):
     path: str = Field(min_length=1, max_length=300)
+
+
+class BlockIn(BaseModel):
+    title: str = Field(default="", max_length=400)
+    text: str = Field(default="", max_length=seo_blocks.MAX_TEXT + 1)
+
+
+class PreviewIn(BlockIn):
+    pass
 
 
 class DraftIn(PathIn):
@@ -23,6 +32,8 @@ class DraftIn(PathIn):
     faq_mode: Literal["append", "replace"] = "append"
     noindex: bool = False
     og_image: str = Field(default="", max_length=800)
+    blocks: Dict[str, BlockIn] = Field(default_factory=dict)
+    texts: Dict[str, str] = Field(default_factory=dict)
 
 
 class RestoreIn(PathIn):
@@ -51,6 +62,27 @@ def _call(fn, *args):
         raise HTTPException(e.code, str(e))
 
 
+def _sections(page: dict) -> dict:
+    """The page's editable sections and intro, with the code's text the editor starts from."""
+    from app import main
+    body = marketplace_seo.prerendered_html(main.REACT_DIST, page["path"]) or ""
+    found = seo_blocks.find_blocks(body)
+    sections = []
+    for name, label in page.get("blocks") or []:
+        title, text = seo_blocks.to_text(found.get(name, ""))
+        sections.append({"name": name, "label": label, "title": title, "text": text})
+    return {"sections": sections, "intro": seo_blocks.find_intro(body) if page.get("intro") else None}
+
+
+def _check_parts(page: dict, body: DraftIn):
+    names = {name for name, _ in page.get("blocks") or []}
+    unknown = [name for name in body.blocks if name not in names]
+    if unknown:
+        raise HTTPException(400, f"This page has no editable section \"{unknown[0]}\".")
+    if any(key != "intro" for key in body.texts) or (body.texts.get("intro") and not page.get("intro")):
+        raise HTTPException(400, "This page has no intro paragraph to edit.")
+
+
 def _detail(path: str) -> dict:
     page = _page(path)
     st = seo_admin.state(path)
@@ -59,7 +91,7 @@ def _detail(path: str) -> dict:
     preview = seo_admin.merged(page, st["draft"]) if st["draft"] is not None else live
     return {"page": {k: page.get(k) for k in ("path", "title", "description", "h1", "faq", "words")},
             **st, "live": live, "warnings": seo_admin.warnings(preview, others),
-            "versions": seo_admin.versions(path)}
+            "versions": seo_admin.versions(path), **_sections(page)}
 
 
 @router.get("/pages")
@@ -75,7 +107,7 @@ def page(path: str, _=Depends(admin_user)):
 
 @router.put("/draft")
 def save_draft(body: DraftIn, admin=Depends(admin_user)):
-    _page(body.path)
+    _check_parts(_page(body.path), body)
     _call(seo_admin.save_draft, body.path, body.model_dump(exclude={"path"}), admin["id"])
     accounts.log(admin["id"], "seo_draft_saved", body.path)
     return _detail(body.path)
@@ -112,3 +144,12 @@ def restore(body: RestoreIn, admin=Depends(admin_user)):
     accounts.log(admin["id"], "seo_version_restored", f"{body.path} #{body.version_id}")
     return _detail(body.path)
 
+
+
+@router.post("/preview")
+def preview(body: PreviewIn, _=Depends(admin_user)):
+    """A section's HTML as the page will show it (nothing is saved)."""
+    try:
+        return {"html": seo_blocks.to_html(body.title, body.text)}
+    except seo_blocks.BlockError as e:
+        raise HTTPException(400, str(e))

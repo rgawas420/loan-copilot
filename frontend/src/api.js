@@ -619,6 +619,7 @@ export const api = {
   adminSeoPublish: (path) => request("/api/admin/seo/publish", { body: { path } }),
   adminSeoDiscard: (path) => request("/api/admin/seo/discard", { body: { path } }),
   adminSeoReset: (path) => request("/api/admin/seo/reset", { body: { path } }),
+  adminSeoPreview: (title, text) => request("/api/admin/seo/preview", { body: { title, text } }),
   adminSeoRestore: (path, versionId) => request("/api/admin/seo/restore", { body: { path, version_id: versionId } }),
 
   // RAG quality (admin role): traces, test bench, golden tests, configuration

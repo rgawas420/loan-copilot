@@ -2,7 +2,7 @@
 //  - dist/seo-pages.json: every public Marketplace page with its title, description, breadcrumbs, FAQs, H1 and word
 //    count. The server (app/main.py, app/services/marketplace_seo.py) uses it for each page's <title>, description,
 //    canonical, Open Graph and JSON-LD, to answer unknown /marketplace paths with 404, for sitemap.xml, and as the
-//    defaults Admin > SEO shows (SEO_ADMIN_PROMPT.md).
+//    defaults Admin > SEO shows (SEO_ADMIN_PROMPT.md), with the page's editable sections and intro.
 //  - dist/prerender/<page>.html: the page's HTML as the app first draws it, which the server puts inside #root.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -29,7 +29,16 @@ for (const { path, title, description, breadcrumbs, faq } of ssr.marketplacePage
   writeFileSync(outDir + prerenderFile(path), html);
   const h1 = text(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "");
   const main = html.match(/<main[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? html;
-  pages.push({ path, title, description, breadcrumbs, faq, h1, words: text(main).split(" ").filter(Boolean).length });
+  // Sections an admin can rewrite (<Editable> in seoContent.jsx), [name, label], and whether there is an <Intro>.
+  const blocks = [...html.matchAll(/data-seo-block="([^"]+)" data-seo-label="([^"]*)"/g)].map(([, id, label]) => [id, text(label)]);
+  const seen = new Set();
+  for (const [id] of blocks) {
+    if (seen.has(id)) throw new Error(`Two editable sections named "${id}" on ${path}: give each <Editable> its own block name`);
+    seen.add(id);
+  }
+  if (html.split("data-seo-block=").length - 1 !== blocks.length) throw new Error(`An <Editable> on ${path} has no label`);
+  pages.push({ path, title, description, breadcrumbs, faq, h1, words: text(main).split(" ").filter(Boolean).length,
+    blocks, intro: html.includes('data-seo-text="intro"') });
 }
 writeFileSync(fileURLToPath(new URL("../dist/seo-pages.json", import.meta.url)), JSON.stringify(pages, null, 1));
 console.log(`seo-pages.json and prerender/: ${pages.length} pages`);

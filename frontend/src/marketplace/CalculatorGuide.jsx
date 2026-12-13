@@ -2,7 +2,7 @@
 import { guideFor, inSentence, withArticle } from "./calculatorGuideContent.js";
 import { Table, Terms } from "./LongLoanParts.jsx";
 import "./personalEligibilityGuide.css";
-import { FaqItems } from "./seoContent.jsx";
+import { Editable, FaqItems, sectionId } from "./seoContent.jsx";
 
 // The long guide under every calculator, laid out like the Personal Loan Eligibility page: a main column and a
 // sticky sidebar. Words and computed tables come from calculatorGuideContent.js.
@@ -17,29 +17,29 @@ export default function CalculatorGuide({ calculator }) {
     <div className="pl peg">
       <div className="peg-layout">
         <article className="peg-main" aria-label={`${name} guide`}>
-          <section className="pl-section">
+          <Editable block="what-is" label="What is it?" className="pl-section">
             <h2>What is {withArticle(name)}?</h2>
             <p>{g.definition}</p>
             <p>Features of the 9paisa {inSentence(name)}:</p>
             <ul>{g.features.map((item) => <li key={item}>{item}</li>)}</ul>
-          </section>
+          </Editable>
 
-          <section className="pl-section">
+          <Editable block="what-it-shows" label="What it shows" className="pl-section">
             <h2>What Does the {name} Show?</h2>
             <p>{g.result}</p>
             <ul>{g.results.map((item) => <li key={item}>{item}</li>)}</ul>
-          </section>
+          </Editable>
 
-          <section className="pl-section">
+          <Editable block="how-to-use" label="How to use it" className="pl-section">
             <h2>How to Use the {name}</h2>
             <ol>{g.steps.map((step) => <li key={step}>{step}</li>)}</ol>
-          </section>
+          </Editable>
 
-          <section className="pl-section">
+          <Editable block="how-it-works" label="How it works" className="pl-section">
             <h2>How the {name} Works</h2>
             <p>{g.method}</p>
             <p className="blp-note"><strong>Example:</strong> {g.example}</p>
-          </section>
+          </Editable>
 
           {g.table && <section className="pl-section">
             <h2>{g.table.title}</h2>
@@ -54,20 +54,20 @@ export default function CalculatorGuide({ calculator }) {
             <Table caption={extra.title} head={extra.head} rows={extra.rows} />
           </section>)}
 
-          <section className="pl-section">
+          <Editable block="factors" label="Factors that affect the result" className="pl-section">
             <h2>Factors That Affect the Result</h2>
             <Terms items={g.factors} />
-          </section>
+          </Editable>
 
-          {[g.tips, g.tips2].filter(Boolean).map((tips) => <section className="pl-section" key={tips.title}>
+          {[g.tips, g.tips2].filter(Boolean).map((tips) => <Editable block={sectionId(null, tips.title)} label={tips.title} className="pl-section" key={tips.title}>
             <h2>{tips.title}</h2>
             <Terms items={tips.items} />
-          </section>)}
+          </Editable>)}
 
-          <section className="pl-section">
+          <Editable block="what-to-check" label="What to check when comparing results" className="pl-section">
             <h2>What to Check When Comparing Results</h2>
             <p>{g.limits}</p>
-          </section>
+          </Editable>
 
           <section className="pl-faq pl-section">
             <h2>FAQs</h2>

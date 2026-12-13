@@ -15,6 +15,30 @@ For admins. The public Marketplace pages (9paisa.com, `/` and `/marketplace/...`
 
 Empty fields keep the page's own text from the code (shown greyed in the form).
 
+### Intro paragraph and page sections
+- **Intro paragraph**: the paragraph under the main heading, as plain text (most pages).
+- **Page sections**: on the loan pages, the calculator guides and the personal loan eligibility guide, the sections
+  that hold only words ("What is…", eligibility, documents, rates, how to apply, fees, tips…). **Edit** opens the
+  section's heading and text, starting from what the page shows now, with a live preview. **Keep in the draft**, then
+  save and publish the draft as usual. **Use the page's own** drops your version of that section.
+- Sections with cards, timelines, calculators or computed tables (for example the salary table) stay as the code has
+  them, so their figures always match the calculator.
+
+Section text formatting (the toolbar inserts these):
+
+| Write | Shows as |
+|---|---|
+| a line of text (an empty line starts a new paragraph) | paragraph |
+| `### Subheading` | smaller heading |
+| `- item` | bullet list |
+| `1. step` | numbered steps |
+| `- **Term:** explanation` (every item) | term list, as on the loan pages |
+| `\| Heading \| Heading \|` then rows `\| Row \| Cell \|` | table (first row = headings) |
+| `> text` | note box |
+| `**bold**`, `[text](https://...)` or `[text](/marketplace/...)` | bold, link |
+
+Only https:// links, paths on this site and #anchors are accepted. Everything typed is shown as text, never as code.
+
 ## How a change goes live
 1. Edit, then **Save draft**. Nothing changes on the site yet.
 2. **Publish draft**. The next page view shows it (other server workers within 5 seconds). No rebuild or deploy.

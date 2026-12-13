@@ -4,6 +4,7 @@ import { BottomBar, Cards, Closing, EmiExamples, FeaturesWithHelps, Glance, Gold
   QuickCheck, Table, Terms, Timeline, WhatIs, defaultHelps } from "./LongLoanParts.jsx";
 import copilotArt from "./loan-copilot-feature.webp";
 import personalArt from "./personal-loan-hero.webp";
+import { Editable, sectionId } from "./seoContent.jsx";
 
 // Every long-form loan page (Home, Business, Personal, Loan Against Property, Car, Two Wheeler, Gold, Education,
 // Loan Against Car, Micro): one layout, the Home Loan page's design. Each loan is a content file listed in
@@ -14,6 +15,8 @@ import personalArt from "./personal-loan-hero.webp";
 // highlight, schemeCards, emi, link, note, subtitle.
 
 const arts = { copilot: copilotArt, personal: personalArt };
+// Sections an admin can rewrite in Admin > SEO: words only. Cards, timelines and calculators stay in code.
+const TEXT_BLOCKS = new Set(["subtitle", "terms", "table", "steps", "list", "link", "note"]);
 
 function Block({ block }) {
   switch (block.kind) {
@@ -54,11 +57,17 @@ function Part({ part, accountHref }) {
     case "offers": return <Offers title={part.title} intro={part.intro} offers={part.list} />;
     case "features": return <FeaturesWithHelps title={part.title} intro={part.intro} features={part.items}
       helps={part.helps ?? defaultHelps} accountHref={accountHref} />;
-    case "section": return <section id={part.id} className={`pl-section${part.className ? ` ${part.className}` : ""}`}>
-      <h2>{part.title}</h2>
-      {part.intro && <p>{part.intro}</p>}
-      {part.blocks.map((block, index) => <Block key={index} block={block} />)}
-    </section>;
+    case "section": {
+      const className = `pl-section${part.className ? ` ${part.className}` : ""}`;
+      const body = <>
+        <h2>{part.title}</h2>
+        {part.intro && <p>{part.intro}</p>}
+        {part.blocks.map((block, index) => <Block key={index} block={block} />)}
+      </>;
+      return part.blocks.every((block) => TEXT_BLOCKS.has(block.kind))
+        ? <Editable block={sectionId(part.id, part.title)} label={part.title} id={part.id} className={className}>{body}</Editable>
+        : <section id={part.id} className={className}>{body}</section>;
+    }
     default: throw new Error(`Unknown long loan page part: ${part.kind}`);
   }
 }

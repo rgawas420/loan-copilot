@@ -27,7 +27,7 @@ read the same content.
 
 ## Stages
 
-### Stage 1: server-rendered pages, server JSON-LD, SEO tab (BUILT 2026-12-13, not committed)
+### Stage 1: server-rendered pages, server JSON-LD, SEO tab (BUILT 2026-12-13, committed 503041b)
 Built as: `frontend/src/marketplace/prerender.jsx` + `scripts/seo-build.mjs` (114 pages to `dist/prerender/`),
 `app/services/seo_admin.py` (store), `app/api/seo_admin.py` (`/api/admin/seo/*`), `marketplace_seo.render()` (body,
 JSON-LD, edits), `frontend/src/components/SeoAdmin.jsx`; tests `tests/test_seo_admin.py`. Guide: `SEO_ADMIN.md`.
@@ -49,7 +49,11 @@ JSON-LD, edits), `frontend/src/components/SeoAdmin.jsx`; tests `tests/test_seo_a
    other than `PUBLIC_BASE_URL` answers 301 to the same path there. `/` is never redirected (partners open the signed-in
    app at `/` on the old host, and a redirect would sign them out).
 
-### Stage 2: section editor
+### Stage 2: section editor (BUILT 2026-12-13, not committed)
+Built as: `<Editable>` / `<Intro>` in `seoContent.jsx` (37 pages, 311 sections; intro on 105 pages),
+`app/services/seo_blocks.py` (section text to HTML and back, find / replace in the page), `blocks` and `texts` in the
+SEO edit, the section editor in `SeoAdmin.jsx`; tests `tests/test_seo_blocks.py`. Sections with cards, timelines,
+calculators or computed tables stay in code.
 Edit the main text blocks of loan and calculator pages (intro paragraph, "What is…", criteria, documents, tips,
 FAQs) in a simple rich-text editor; pages read named blocks from the content API with the code text as fallback.
 Same draft / publish / versions model.

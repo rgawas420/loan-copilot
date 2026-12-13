@@ -3,7 +3,7 @@ import { annuityFactor, calculatorPath, estimateLoanEligibility, loanEligibility
 import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import "./personalLoan.css";
 import "./longLoanPage.css";
-import { H1, FaqItems } from "./seoContent.jsx";
+import { Editable, FaqItems, H1, Intro } from "./seoContent.jsx";
 
 // Shared parts of the long-form loan pages (BusinessLoanPage.jsx, HomeLoanPage.jsx). They build on the main loan
 // page styles (personalLoan.css, ".pl-") and add their own (longLoanPage.css, ".blp-"). Each page passes its own
@@ -204,7 +204,7 @@ export function Hero({ hero, buttonLabel, buttonHref = "#blp-offers", children }
     <div className="mp-wrap blp-hero-grid">
       <div className="blp-hero-copy">
         <H1>{hero.title}</H1>
-        <p>{hero.copy}</p>
+        <Intro>{hero.copy}</Intro>
         {hero.points ? <ul className="blp-points" aria-label="Why plan with 9paisa">
           {hero.points.map(([icon, label]) => <li key={label}><span aria-hidden="true">{icon}</span>{label}</li>)}
         </ul> : <ul className="blp-facts" aria-label={`${hero.title} at a glance`}>
@@ -268,7 +268,7 @@ export function Closing({ name, accountHref, next, faq, guides }) {
 /** "What is" block: text beside a picture. */
 export function WhatIs({ title, paragraphs, art }) {
   return <section className="pl-section blp-what">
-    <div><h2>{title}</h2>{paragraphs.map((text) => <p key={text}>{text}</p>)}</div>
+    <Editable as="div" block="what-is" label={title}><h2>{title}</h2>{paragraphs.map((text) => <p key={text}>{text}</p>)}</Editable>
     <img src={art} alt="" decoding="async" />
   </section>;
 }
@@ -277,7 +277,7 @@ export function WhatIs({ title, paragraphs, art }) {
 export function FeaturesWithHelps({ title, intro, features, helps, accountHref }) {
   return <div className="pl-guide-layout">
     <div>
-      <section className="pl-section"><h2>{title}</h2><p>{intro}</p><Terms items={features} /></section>
+      <Editable block="features" label={title} className="pl-section"><h2>{title}</h2><p>{intro}</p><Terms items={features} /></Editable>
     </div>
     <aside className="blp-helps" aria-labelledby="blp-helps-title">
       <h2 id="blp-helps-title">How 9paisa helps</h2>

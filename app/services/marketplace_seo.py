@@ -85,6 +85,8 @@ def apply_edits(body: str, overrides: Optional[dict]) -> str:
     browser: seoContent.jsx)."""
     if not overrides:
         return body
+    from app.services import seo_blocks                 # stage 2: sections and the intro paragraph
+    body = seo_blocks.apply(body, overrides.get("blocks"), overrides.get("texts"))
     e = html.escape
     if overrides.get("h1"):
         i = body.find("<h1 data-seo-h1=")

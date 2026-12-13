@@ -4,7 +4,7 @@ import { estimateCardRepayment } from "./calculators.js";
 import { billPath, billPayments } from "./billPayments.js";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
-import { H1, FaqItems } from "./seoContent.jsx";
+import { FaqItems, H1, Intro } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -65,7 +65,7 @@ export function BillPaymentsHub() {
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Bill Payments</span></nav>
     <H1>Bill Payments</H1>
-    <p className="bp-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</p>
+    <Intro className="bp-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</Intro>
     <Notice />
     <div className="bp-grid">{billPayments.map((bill) => <BillCard key={bill.slug} {...bill} />)}</div>
   </section>;
@@ -77,7 +77,7 @@ export default function BillPaymentPage({ slug }) {
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={billPath()}>Bill Payments</a> / <span>{bill.name}</span></nav>
     <H1>{bill.name} Payment Guide</H1>
-    <p className="bp-lead">{bill.intro}</p>
+    <Intro className="bp-lead">{bill.intro}</Intro>
     <Notice />
     <div className="bp-sections">
       <section><h2>How to pay</h2><ol>{bill.how.map((step) => <li key={step}>{step}</li>)}</ol></section>

@@ -7,6 +7,9 @@ code (frontend/dist/seo-pages.json). Fields:
                              "replace" shows only these
   noindex                    keep the page out of search results and the sitemap
   og_image                   the picture link previews show (https:// or a path on this site)
+  blocks                     stage 2: rewritten page sections, {name: {title, text, html}}; html is made here from
+                             the text (app/services/seo_blocks.py), never taken from the browser
+  texts                      stage 2: {"intro": plain text} for the paragraph under the H1
 
 Each page has at most one draft and one published edit. Publishing makes the draft live at once (the server applies
 it to the HTML it sends: app/services/marketplace_seo.py) and keeps a copy in the version history; a version can be
@@ -14,6 +17,7 @@ restored into the draft. Reset removes the page's edits, so it shows the code's 
 The merge rules are the same as withOverrides() in frontend/src/marketplace/seo.js and useFaq() in seoContent.jsx.
 """
 import json
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -21,10 +25,11 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from app.core.config import get_settings
-from app.services import db
+from app.services import db, seo_blocks
 
 LIMITS = {"title": 120, "description": 320, "h1": 150, "og_image": 500}
 FAQ_MAX, QUESTION_MAX, ANSWER_MAX = 30, 200, 1500
+BLOCKS_MAX, INTRO_MAX = 60, 600
 # What search engines show, for the warnings (not enforced).
 TITLE_RANGE, DESCRIPTION_RANGE, THIN_WORDS = (30, 60), (70, 160), 300
 
@@ -96,6 +101,24 @@ def clean(data: dict) -> dict:
         out["faq_mode"] = "replace" if data.get("faq_mode") == "replace" else "append"
     if data.get("noindex"):
         out["noindex"] = True
+    blocks = {}
+    for name, block in (data.get("blocks") or {}).items():
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]{1,80}", name) or not isinstance(block, dict):
+            raise SeoError("Unknown page section.")
+        title, text = " ".join(str(block.get("title") or "").split()), str(block.get("text") or "").strip()
+        try:
+            blocks[name] = {"title": title, "text": text, "html": seo_blocks.to_html(title, text)}
+        except seo_blocks.BlockError as e:
+            raise SeoError(f"Section \"{title or name}\": {e}")
+    if len(blocks) > BLOCKS_MAX:
+        raise SeoError(f"At most {BLOCKS_MAX} rewritten sections.")
+    if blocks:
+        out["blocks"] = blocks
+    intro = " ".join(str((data.get("texts") or {}).get("intro") or "").split())
+    if len(intro) > INTRO_MAX:
+        raise SeoError(f"The intro paragraph can have {INTRO_MAX} characters.")
+    if intro:
+        out["texts"] = {"intro": intro}
     return out
 
 

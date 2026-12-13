@@ -4,7 +4,7 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
 import { billPath } from "./billPayments.js";
 import "./marketplaceHome.css";
-import { FaqItems, H1 } from "./seoContent.jsx";
+import { FaqItems, H1, Intro } from "./seoContent.jsx";
 import { homeFaq } from "./homeContent.js";
 
 // The Marketplace home page ("/"): hero with highlight slides, product tiles, the sign-in panel, Loan Copilot,
@@ -140,7 +140,7 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
         <div className="hm-hero-copy">
           <p className="hm-kicker">9paisa · loans made clear</p>
           <H1>Your one place for <strong>Loans, Credit &amp; Money</strong></H1>
-          <p>Compare loan options, check your eligibility for free and get guided help from Loan Copilot before you apply.</p>
+          <Intro>Compare loan options, check your eligibility for free and get guided help from Loan Copilot before you apply.</Intro>
           <ul className="hm-hero-points">
             <li><span aria-hidden="true">✦</span>One stop for loans, credit and calculators</li>
             <li><span aria-hidden="true">⚡</span>Quick, simple and free to start</li>

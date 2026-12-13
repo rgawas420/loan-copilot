@@ -5,7 +5,7 @@ import { articlePath, articles } from "./articles.js";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
 import "./resources.css";
-import { H1, FaqItems } from "./seoContent.jsx";
+import { FaqItems, H1, Intro } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -84,7 +84,7 @@ export function CreditScoreHub() {
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Credit Score</span></nav>
     <H1>Credit Score</H1>
-    <p className="bp-lead">Your credit score is a three-digit summary of your credit report. Lenders use it with your income to decide whether to lend and at what rate. Learn how it works, how to get your free reports and how to improve it.</p>
+    <Intro className="bp-lead">Your credit score is a three-digit summary of your credit report. Lenders use it with your income to decide whether to lend and at what rate. Learn how it works, how to get your free reports and how to improve it.</Intro>
     <Notice />
     <ScoreBands />
     {creditGroups.map((group) => <section key={group} className="rs-block">
@@ -107,7 +107,7 @@ export default function CreditScorePage({ slug }) {
   return <section className="mp-wrap bp">
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={creditPath()}>Credit Score</a> / <span>{page.name}</span></nav>
     <H1>{page.name}</H1>
-    <p className="bp-lead">{page.intro}</p>
+    <Intro className="bp-lead">{page.intro}</Intro>
     <Notice />
     <div className="bp-sections">
       {page.sections.map(([heading, items]) => <section key={heading}><h2>{heading}</h2><ul>{items.map((item) => <li key={item}>{item}</li>)}</ul></section>)}

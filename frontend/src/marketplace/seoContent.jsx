@@ -37,3 +37,26 @@ export function FaqItems({ items }) {
     {faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
   </div>;
 }
+
+// Stage 2: page sections and the intro paragraph. An admin's section is HTML the server made from their text
+// (app/services/seo_blocks.py: only headings, paragraphs, lists, term lists, tables, notes, bold and safe links, with
+// every character escaped), so the browser app shows it as it is. The section's own element (and its class) stays,
+// so the page's styles apply; an admin's section replaces the heading and the body together.
+
+/** An editable section of a page: `as` is the element (section by default), block its name, unique on the page;
+ * other props (id, className) go on the element. */
+export function Editable({ as: Tag = "section", block, label, children, ...props }) {
+  const seo = useContext(SeoContext);
+  const html = seo?.blocks?.[block]?.html;
+  const marks = { "data-seo-block": block, "data-seo-label": label, ...props };
+  return html ? <Tag {...marks} dangerouslySetInnerHTML={{ __html: html }} /> : <Tag {...marks}>{children}</Tag>;
+}
+
+/** The page's intro paragraph (under the H1): the admin's plain text when there is one. */
+export function Intro({ children, ...props }) {
+  const seo = useContext(SeoContext);
+  return <p data-seo-text="intro" {...props}>{seo?.texts?.intro ? seo.texts.intro : children}</p>;
+}
+
+/** A section's id on its page: its anchor id when it has one, otherwise its heading in lower case with dashes. */
+export const sectionId = (anchor, title) => anchor || String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

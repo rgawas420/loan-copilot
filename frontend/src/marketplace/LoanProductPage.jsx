@@ -5,7 +5,7 @@ import { productPages } from "./productPages.js";
 import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import personalHero from "./personal-loan-hero.webp";
 import "./personalLoan.css";
-import { H1, FaqItems } from "./seoContent.jsx";
+import { FaqItems, H1, Intro } from "./seoContent.jsx";
 
 // One main loan page (Personal, Business, Home, Loan Against Property). The layout is shared; every word, number
 // and sample offer comes from productPages.js, so each page has its own content.
@@ -112,7 +112,7 @@ export default function LoanProductPage({ slug, accountHref }) {
       <div className="mp-wrap pl-hero-grid">
         <div className="pl-hero-copy">
           <H1>{hero.title}</H1>
-          <p>{hero.copy}</p>
+          <Intro>{hero.copy}</Intro>
           <ul aria-label={`${name} resources`}>
             {hero.chips.map(([icon, label]) => <li key={label}><span aria-hidden="true">{icon}</span>{label}</li>)}
           </ul>

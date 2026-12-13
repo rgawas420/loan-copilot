@@ -9,7 +9,7 @@ import { topicContent } from "./topicContent.js";
 import { TabArrows, useSectionTabs } from "./sectionTabs.jsx";
 import businessArt from "./loan-copilot-feature.webp";
 import "./businessLoan.css";
-import { H1, FaqItems } from "./seoContent.jsx";
+import { FaqItems, H1, Intro } from "./seoContent.jsx";
 
 const benefits = [
   ["↗", "Working capital", "Plan for inventory, supplier payments and everyday costs."],
@@ -63,7 +63,7 @@ export default function LoanLanding({ accountHref, signedIn, product, topic }) {
             {topic ? <> / <a href={`/marketplace/${product.slug}`}>{product.name}</a><span> / {title}</span></> : <span> / {title}</span>}
           </nav>
           <H1>{title}</H1>
-          <p>{topic?.description ?? (business ? "Plan funding for day-to-day expenses, equipment, or your next phase of growth. Start by estimating what your business can repay each month." : product.details)}</p>
+          <Intro>{topic?.description ?? (business ? "Plan funding for day-to-day expenses, equipment, or your next phase of growth. Start by estimating what your business can repay each month." : product.details)}</Intro>
           <div className="bl-benefits">
             <ul>
               {(business ? benefits : benefits.slice(2)).map(([icon, title, description]) => <li key={title}>

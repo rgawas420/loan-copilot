@@ -3,7 +3,7 @@ import { estimateLoanEligibility, loanEligibilityAssumptions } from "./calculato
 import PersonalLoanEligibilityGuide from "./PersonalLoanEligibilityGuide.jsx";
 import "./loanEligibility.css";
 import CalculatorSlider from "./CalculatorSlider.jsx";
-import { H1 } from "./seoContent.jsx";
+import { H1, Intro } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -108,7 +108,7 @@ export default function LoanEligibility({ accountHref, kind = "home" }) {
   return <section className={personal ? "mp-wrap hle hle-personal" : "mp-wrap hle"}>
     <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={loanHref}>{loanName}</a>{personal && " / Personal Loan Eligibility"}</nav>
     <H1>{loanName} Eligibility Calculator{personal && ": Check Eligibility Online"}</H1>
-    <p>{personal ? "Use the 9paisa personal loan eligibility calculator to estimate how much you could borrow from your age, income, existing EMIs, the interest rate and the tenure. It is free, takes a minute and does not affect your credit score." : other ? other.intro : <>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</>}</p>
+    <Intro>{personal ? "Use the 9paisa personal loan eligibility calculator to estimate how much you could borrow from your age, income, existing EMIs, the interest rate and the tenure. It is free, takes a minute and does not affect your credit score." : other ? other.intro : <>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</>}</Intro>
 
     <div className="hle-panel">
       <section className="hle-controls" aria-labelledby="hle-input-heading">

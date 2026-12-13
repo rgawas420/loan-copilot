@@ -2,7 +2,7 @@
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { annuityFactor, calculatorPath, emiSchedule, loanEmiProfiles } from "./calculators.js";
 import "./loanEmiPage.css";
-import { H1 } from "./seoContent.jsx";
+import { H1, Intro } from "./seoContent.jsx";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (amount) => currency.format(amount);
@@ -36,7 +36,7 @@ export default function LoanEmiPage({ accountHref, calculator }) {
 
   return <section className={editable ? "mp-wrap ple ple-editable" : "mp-wrap ple"}>
     <H1>{loanName} EMI Calculator</H1>
-    <p>Adjust the amount, interest rate and tenure to estimate your monthly EMI, total interest and repayment amount.</p>
+    <Intro>Adjust the amount, interest rate and tenure to estimate your monthly EMI, total interest and repayment amount.</Intro>
     <div className="ple-layout">
       <section className="ple-controls" aria-labelledby="ple-control-heading">
         <h2 id="ple-control-heading">Calculate your {loanName.toLowerCase()} EMI</h2>

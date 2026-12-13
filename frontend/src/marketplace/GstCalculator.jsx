@@ -2,7 +2,7 @@
 import { estimateGst } from "./calculators.js";
 import gstArt from "./gst-calculator-art.webp";
 import "./gstCalculator.css";
-import { H1 } from "./seoContent.jsx";
+import { H1, Intro } from "./seoContent.jsx";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const ratePresets = [0, 3, 5, 12, 18, 28];
@@ -23,7 +23,7 @@ export default function GstCalculator() {
     <div className="gst-layout">
       <div>
         <H1>GST Calculator</H1>
-        <p>Add GST to a price or work backwards from a total to find the amount before tax.</p>
+        <Intro>Add GST to a price or work backwards from a total to find the amount before tax.</Intro>
         <form className="gst-form" onSubmit={calculate} onChange={() => setResult(null)}>
           <fieldset className="gst-mode">
             <legend>Does the amount include GST?</legend>
