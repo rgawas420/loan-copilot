@@ -45,15 +45,18 @@ function loadGa() {
   if (!gaId || window.__9pGa || consent() !== "granted") return;
   window.__9pGa = true;
   window.dataLayer = window.dataLayer || [];
-  if (gaId.startsWith("GTM-")) {             // Google Tag Manager: its container decides which tags (GA4...) run
+  window.gtag = function gtag() { window.dataLayer.push(arguments); }; // eslint-disable-line prefer-rest-params
+  if (gaId.startsWith("GTM-")) {
+    // A GTM- ID is either a Tag Manager container or a GA4 "Google tag" (Google now hands those out with a
+    // GTM- ID too, with gtag('js') in the snippet). Starting both ways serves either kind.
     window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+    window.gtag("js", new Date());
     const tag = document.createElement("script");
     tag.async = true;
     tag.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(gaId)}`;
     document.head.appendChild(tag);
     return;
   }
-  window.gtag = function gtag() { window.dataLayer.push(arguments); }; // eslint-disable-line prefer-rest-params
   window.gtag("js", new Date());
   window.gtag("config", gaId, { page_location: window.location.origin + currentPath() });
   const script = document.createElement("script");
