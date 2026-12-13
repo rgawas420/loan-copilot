@@ -632,6 +632,12 @@ export const api = {
   adminSeoSaveSettings: (settings) => request("/api/admin/seo/settings", { method: "PUT", body: settings }),
   adminSeoPreview: (title, text) => request("/api/admin/seo/preview", { body: { title, text } }),
   adminSeoRestore: (path, versionId) => request("/api/admin/seo/restore", { body: { path, version_id: versionId } }),
+  // Admin > Traffic (TRAFFIC.md)
+  adminTraffic: (days, admins) => request(`/api/admin/traffic/summary?${qs({ days, admins: admins || null })}`),
+  adminTrafficAccounts: (days, admins) => request(`/api/admin/traffic/accounts?${qs({ days, admins: admins || null })}`),
+  adminTrafficAccount: (id) => request(`/api/admin/traffic/accounts/${id}`),
+  adminTrafficSettings: () => request("/api/admin/traffic/settings"),
+  adminTrafficSaveSettings: (settings) => request("/api/admin/traffic/settings", { method: "PUT", body: settings }),
 
   // RAG quality (admin role): traces, test bench, golden tests, configuration
   ragConfig: () => request("/api/admin/rag/config"),

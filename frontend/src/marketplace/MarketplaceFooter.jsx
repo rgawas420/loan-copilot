@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import logoMark from "../assets/logo-mark.png";
+import { analyticsState, onAnalyticsChange, setConsent } from "../traffic.js";
 import { calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
 import { articlePath } from "./articles.js";
@@ -59,6 +60,8 @@ export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) 
   // phones only: each link column is a +/- accordion, and a round back-to-top button appears after one screen
   const [openColumn, setOpenColumn] = useState(null);
   const [showTop, setShowTop] = useState(false);
+  const [analytics, setAnalytics] = useState(analyticsState);
+  useEffect(() => onAnalyticsChange(setAnalytics), []);
   useEffect(() => {
     const update = () => setShowTop(window.scrollY > window.innerHeight);
     update();
@@ -104,6 +107,7 @@ export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) 
     <div className="mp-footer-bottom">
       <div className="mp-wrap">
         <small>© {new Date().getFullYear()} 9paisa</small>
+        {analytics.ga && <button type="button" className="mp-footer-cookies" onClick={() => setConsent("")}>Cookie settings</button>}
         <small className="mp-footer-disclaimer">Rates and offers shown are sample data for comparison, not live offers. 9paisa does not take bill payments or check credit scores. Content is general information, not financial advice.</small>
        
       </div>

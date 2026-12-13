@@ -112,3 +112,7 @@
   .mp-footer-strip nav { gap: 6px 14px; }
   .mp-footer-bottom > div { gap: 3px 14px; }
 }
+
+/* "Cookie settings": asks the Google Analytics question again (consent.jsx), shown once an ID is saved */
+.mp-footer-cookies { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mp-footer-cookies:hover { color: #fff; }

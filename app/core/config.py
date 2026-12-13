@@ -273,6 +273,11 @@ class Settings(BaseSettings):
     smtp_from: str = ""                                  # "9paisa <no-reply@9paisa.com>": the domain needs SPF and DKIM
     public_base_url: str = ""                            # https://9paisa.com: the sign-in link in emails (none if empty)
     seo_canonical_redirect: bool = False                 # on: /marketplace/* on another host -> 301 to PUBLIC_BASE_URL
+    # Admin > Traffic (TRAFFIC.md): "on" = every page view is counted on this server (no cookie, no IP kept: a visitor
+    # is a daily-salted hash) and signed-in accounts are listed by name; Google Analytics loads only after a visitor
+    # accepts the cookie banner, and only once a measurement ID is saved in Admin > Traffic. "off" = nothing recorded.
+    traffic: str = "off"
+    traffic_retention_days: int = 400                    # page views older than this are deleted
     # Other sites allowed to send state-changing API requests with the login cookie (app/core/csrf.py), as full
     # origins, comma-separated (https://example.com). The app's own domains need no entry.
     trusted_origins: str = ""

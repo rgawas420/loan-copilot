@@ -9,6 +9,7 @@ import DocumentVerification from "./DocumentVerification.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import SeoAdmin from "./SeoAdmin.jsx";
+import TrafficAdmin from "./TrafficAdmin.jsx";
 import LearnAdmin from "./LearnAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import NewChatAdmin from "./NewChatAdmin.jsx";
@@ -34,6 +35,8 @@ const GROUPS = [
   { label: "Workspace", tabs: [
     { id: "overview", label: "Overview", icon: "pulse", desc: "Usage across the workspace at a glance." },
     { id: "activity", label: "Activity", icon: "gauge", desc: "Every sign-in, question and admin change, newest first." },
+    { id: "traffic", label: "Traffic", icon: "pulse",
+      desc: "Website visitors and page views, where they come from, their devices, the signed-in accounts that visited, and Google Analytics." },
   ] },
   { label: "Customers", tabs: [
     { id: "users", label: "Users", icon: "users", desc: "Accounts, roles and access." },
@@ -596,6 +599,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "lender_rules" && <LenderRules />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "seo" && <SeoAdmin />}
+              {tab === "traffic" && <TrafficAdmin />}
               {tab === "learn" && <LearnAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}
