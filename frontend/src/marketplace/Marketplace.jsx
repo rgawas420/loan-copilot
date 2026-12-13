@@ -107,10 +107,12 @@ function applyMeta(path, overrides, learn) {
   };
 }
 
-export default function Marketplace({ path, signedIn }) {
+// seoOverrides / learnData: given when rendering in Node (prerender.jsx, the render check); in the browser they come
+// from what the server embedded in the page.
+export default function Marketplace({ path, signedIn, seoOverrides, learnData }) {
   useEffect(loadSkinFonts, []);
-  const [overrides] = useState(readSeoOverrides);     // Admin > SEO edits the server embedded for this page
-  const [learn] = useState(readLearn);                 // articles from Admin > Learn articles (Learn pages only)
+  const [overrides] = useState(() => seoOverrides ?? readSeoOverrides());   // Admin > SEO edits for this page
+  const [learn] = useState(() => learnData ?? readLearn());                  // Admin > Learn articles (Learn pages)
   useEffect(() => applyMeta(path, overrides, learn), [path]);   // eslint-disable-line react-hooks/exhaustive-deps
   const selected = products.find((product) => path === url(product.slug));
   const selectedCalculator = calculatorGroups.flatMap((group) => group.tools).find(({ slug }) => path === calculatorPath(slug));

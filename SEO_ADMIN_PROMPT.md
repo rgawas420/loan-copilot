@@ -58,7 +58,7 @@ Edit the main text blocks of loan and calculator pages (intro paragraph, "What i
 FAQs) in a simple rich-text editor; pages read named blocks from the content API with the code text as fallback.
 Same draft / publish / versions model.
 
-### Stage 3: Learn / blog editor (BUILT 2026-12-13, not committed)
+### Stage 3: Learn / blog editor (BUILT 2026-12-13, committed b7a0931)
 Built as: `app/services/learn_articles.py` (store, article page from the Learn page's shell, list cards, Article JSON-LD),
 `app/api/learn_admin.py` (`/api/admin/learn/*`), `seo_blocks.article_html` (`## ` sections), `dist/learn-articles.json`
 (the code's articles), `LearnAdmin.jsx` + shared `FormattedTextEditor.jsx`, `LearnContext` in Learn.jsx; tests
@@ -67,9 +67,17 @@ Create, edit and publish guide articles (title, slug, category, summary, body in
 author / reviewer only if real). Published articles appear in Learn, the sitemap and JSON-LD (`Article`), and are
 pre-rendered by the server from the stored body.
 
-### Stage 4: re-render on publish
+### Stage 4: re-render on publish (BUILT 2026-12-13, not committed)
 Server-side rendering of edited sections and articles into the HTML on publish (the Stage 1 pre-render covers the
 build's text; Stage 2 blocks need it too).
+
+As built: stages 2 and 3 already apply published edits to every page view (5 to 10 ms a page; patching all sections
+of the largest page 1.4 ms), so no cache or publish-time job was added and production needs no Node. Stage 4 instead
+proves crawlers get what visitors see: `scripts/render-check.mjs` renders pages with React from the data the server
+embeds, and `tests/test_seo_render_parity.py` compares text, headings and links with the server's HTML for edited
+pages, new and edited articles, the Learn list and pages without edits. Gaps it found, now fixed: "More guides" on
+written articles; the Learn list's filters and edited cards; "More guides" on code articles once articles are
+published; the byline date (UTC, fixed month names).
 
 ### Stage 5: SEO health and Search Console
 Admin report: missing or long titles and descriptions, duplicates, thin pages (< 300 words), broken internal links,

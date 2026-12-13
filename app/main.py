@@ -320,9 +320,12 @@ def marketplace_page(request: Request, page: str = ""):
     overrides = seo_admin.published(path) if meta else None
     prerendered = marketplace_seo.prerendered_html(REACT_DIST, path) if meta else None
     if article:
-        prerendered = learn_articles.article_page(marketplace_seo.prerendered_html(REACT_DIST, learn_articles.LEARN), article)
+        prerendered = learn_articles.article_page(marketplace_seo.prerendered_html(REACT_DIST, learn_articles.LEARN), article,
+                                                  REACT_DIST)
     elif path == learn_articles.LEARN:
         prerendered = learn_articles.hub_page(prerendered, REACT_DIST)
+    elif learn and rest:
+        prerendered = learn_articles.code_article_page(prerendered, rest, REACT_DIST)
     body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path,
                                   origin=origin, overrides=overrides, prerendered=prerendered,
                                   extra_ld=[learn_articles.structured(article, origin)] if article else None,

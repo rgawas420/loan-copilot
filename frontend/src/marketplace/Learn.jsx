@@ -15,7 +15,13 @@ function useArticles() {
 }
 
 const DISCLAIMER = "General information only, not financial advice. Check the current terms with your lender before you decide.";
-const date = (ts) => (ts ? new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+// "5 Sep 2026" in UTC, exactly as the server writes it into the page (learn_articles.byline): browsers' own month
+// names differ ("Sept"), so the parts are put together here.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const date = (ts) => {
+  const d = ts ? new Date(ts) : null;
+  return d && !Number.isNaN(d.getTime()) ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : "";
+};
 
 function ArticleCard({ slug, title, summary, category, minutes }) {
   return <a className="bp-card rs-article-card" href={articlePath(slug)}>

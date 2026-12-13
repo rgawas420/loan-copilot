@@ -305,11 +305,16 @@ def structured(a: dict, origin: str) -> dict:
     return item
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def _date(ts: Optional[str]) -> str:
+    """"5 Sep 2026" in UTC, the same as Learn.jsx writes it (not the server's locale)."""
     try:
-        return datetime.fromisoformat(ts).strftime("%d %b %Y").lstrip("0") if ts else ""
+        d = datetime.fromisoformat(ts).astimezone(timezone.utc) if ts else None
     except ValueError:
         return ""
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}" if d else ""
 
 
 def byline(a: dict) -> str:
@@ -321,7 +326,41 @@ def byline(a: dict) -> str:
     return " · ".join(parts)
 
 
-def _main_html(a: dict) -> str:
+def all_cards(dist: Path) -> List[dict]:
+    """Every article's card in the order Learn shows them (useArticles() in Learn.jsx): new articles first, newest
+    first, then the code's articles, an edited one with its published title and summary."""
+    written = payload(None)["articles"]
+    by_slug = {w["slug"]: w for w in written}
+    code = code_articles(dist)
+    code_slugs = {a["slug"] for a in code}
+    return [w for w in written if w["slug"] not in code_slugs] + [{**card(a), **by_slug.get(a["slug"], {})} for a in code]
+
+
+def _card_html(a: dict) -> str:
+    e = lambda s: html.escape(str(s), quote=True)  # noqa: E731
+    return (f'<a class="bp-card rs-article-card" href="{path_of(a["slug"])}"><small>{e(a["category"])} · '
+            f'{a["minutes"]} min read</small><strong>{e(a["title"])}</strong><p>{e(a["summary"])}</p><em>Read</em></a>')
+
+
+def _more(slug: str, category: str, dist: Path) -> List[dict]:
+    """"More guides" under an article: three others, the same category first (a stable sort, as in Learn.jsx)."""
+    return sorted([x for x in all_cards(dist) if x["slug"] != slug], key=lambda x: x["category"] != category)[:3]
+
+
+def code_article_page(page_html: Optional[str], slug: str, dist: Path) -> Optional[str]:
+    """A code article's pre-rendered page with "More guides" chosen again, once articles are published here."""
+    article = code_article(dist, slug)
+    if not page_html or not article or not published_all():
+        return page_html
+    marker = '<h2>More guides</h2><div class="bp-grid">'
+    i = page_html.find(marker)
+    j = page_html.find("</div>", i + len(marker)) if i != -1 else -1
+    if j == -1:
+        return page_html
+    return page_html[:i + len(marker)] + "".join(_card_html(x) for x in _more(slug, article["category"], dist)) + page_html[j:]
+
+
+def _main_html(a: dict, dist: Path) -> str:
     """The article's part of the page, as Learn.jsx lays it out."""
     e = lambda s: html.escape(s, quote=True)  # noqa: E731
     faq = ""
@@ -334,37 +373,41 @@ def _main_html(a: dict) -> str:
         related = ('<section class="bp-related"><h2>Tools for this topic</h2><div class="bp-grid">'
                    + "".join(f'<a class="bp-card" href="{e(href)}"><strong>{e(name)}</strong><em>Open</em></a>'
                              for name, href in a["related"]) + "</div></section>")
+    more = _more(a["slug"], a["category"], dist)
+    more_html = ('<section class="bp-related"><h2>More guides</h2><div class="bp-grid">'
+                 + "".join(_card_html(x) for x in more) + "</div></section>") if more else ""
     return (f'<section class="mp-wrap bp"><nav aria-label="Breadcrumb"><a href="/">Home</a> / '
             f'<a href="{LEARN}">Learn &amp; Resources</a> / <span>{e(a["title"])}</span></nav>'
             f'<article class="rs-article"><small>{e(a["category"])} · {a["minutes"]} min read</small>'
             f'<h1 data-seo-h1="">{e(a["title"])}</h1><p data-seo-text="intro" class="bp-lead">{e(a["summary"])}</p>'
             f'<p class="rs-byline">{e(byline(a))}</p>{a["html"]}{faq}<p class="rs-disclaimer">{DISCLAIMER}</p></article>'
-            f"{related}</section>")
+            f"{related}{more_html}</section>")
 
 
-def article_page(hub_html: Optional[str], a: dict) -> Optional[str]:
+def article_page(hub_html: Optional[str], a: dict, dist: Path) -> Optional[str]:
     """The pre-rendered page for an article: the Learn page's header and footer around the article."""
     if not hub_html:
         return None
     start, end = hub_html.find("<main>"), hub_html.rfind("</main>")
     if start == -1 or end == -1:
         return None
-    return hub_html[:start + len("<main>")] + _main_html(a) + hub_html[end:]
+    return hub_html[:start + len("<main>")] + _main_html(a, dist) + hub_html[end:]
 
 
 def hub_page(hub_html: Optional[str], dist: Path) -> Optional[str]:
-    """The Learn page with the new articles' cards first (articles that replace a code article already have one)."""
-    if not hub_html:
+    """The Learn page with every article as LearnHub draws it: the category filters and the cards from all_cards()
+    (new articles first; an edited code article with its published title and summary)."""
+    if not hub_html or not published_all():
         return hub_html
-    code = {a["slug"] for a in code_articles(dist)}
-    new = [a for a in payload(None)["articles"] if a["slug"] not in code]
-    marker = '<div class="bp-grid" aria-live="polite">'
-    i = hub_html.find(marker)
-    if not new or i == -1:
-        return hub_html
+    cards = all_cards(dist)
     e = lambda s: html.escape(str(s), quote=True)  # noqa: E731
-    cards = "".join(f'<a class="bp-card rs-article-card" href="{path_of(a["slug"])}"><small>{e(a["category"])} · '
-                    f'{a["minutes"]} min read</small><strong>{e(a["title"])}</strong><p>{e(a["summary"])}</p>'
-                    f"<em>Read</em></a>" for a in new)
-    j = i + len(marker)
-    return hub_html[:j] + cards + hub_html[j:]
+    categories = list(dict.fromkeys(c["category"] for c in cards))
+    filters = ('<button type="button" aria-pressed="true">All</button>'
+               + "".join(f'<button type="button" aria-pressed="false">{e(c)}</button>' for c in categories))
+    for marker, inner in (('<div class="rs-filters" role="group" aria-label="Filter guides by topic">', filters),
+                          ('<div class="bp-grid" aria-live="polite">', "".join(_card_html(c) for c in cards))):
+        i = hub_html.find(marker)
+        j = hub_html.find("</div>", i + len(marker)) if i != -1 else -1     # neither holds a nested <div>
+        if j != -1:
+            hub_html = hub_html[:i + len(marker)] + inner + hub_html[j:]
+    return hub_html
