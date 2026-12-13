@@ -2,10 +2,10 @@
 .mp-account {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: clamp(16px, 3vw, 32px); align-items: center;
   margin: clamp(22px, 4vw, 36px) 0; padding: clamp(20px, 3.4vw, 32px) clamp(20px, 3.6vw, 40px); overflow: hidden;
-  border-radius: 20px; color: #fff;
-  background: radial-gradient(120% 140% at 100% 0%, rgba(122, 28, 255, .55) 0%, rgba(122, 28, 255, 0) 55%),
-    linear-gradient(120deg, #0a1f4e 0%, #0b3a9c 55%, #0066ff 100%);
-  box-shadow: 0 18px 40px -18px rgba(10, 31, 78, .55);
+  border-radius: 16px; color: #fff;   /* the 9paisa logo colours: navy and indigo, with a magenta-orange glow */
+  background: radial-gradient(70% 120% at 100% 0%, rgba(245, 146, 27, .45) 0%, rgba(224, 53, 122, .35) 35%, rgba(224, 53, 122, 0) 70%),
+    linear-gradient(120deg, #0b1d4d 0%, #3a2aa8 60%, #5a46e0 100%);
+  box-shadow: var(--menu-shadow, 0 12px 16px rgba(52, 105, 203, .12));
 }
 .mp-account::after {   /* soft rings in the corner */
   content: ""; position: absolute; right: -70px; bottom: -90px; width: 260px; height: 260px; border-radius: 50%;
@@ -15,7 +15,7 @@
   display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; color: #fff; font-size: 1.5rem;
   background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .28); backdrop-filter: blur(4px);
 }
-.mp .mp-account .mp-account-kicker { margin: 0 0 4px; color: #b9d3ff; font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.mp .mp-account .mp-account-kicker { margin: 0 0 4px; color: #ffc59a; font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .mp .mp-account h2 { margin: 0; color: #fff; font-family: var(--font-display); font-size: clamp(1.2rem, 2.2vw, 1.55rem); line-height: 1.25; }
 .mp-account-perks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; padding: 0; list-style: none; }
 .mp .mp-account-perks li { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 0; color: #e3edff; font-size: .9rem; }
@@ -27,14 +27,14 @@
 .mp-account-actions { position: relative; z-index: 1; display: grid; gap: 10px; justify-items: stretch; min-width: 230px; }
 .mp-account-primary, .mp-account-secondary {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 22px;
-  border-radius: 12px; font-weight: 700; font-size: .95rem; text-decoration: none; transition: transform .15s, background .15s, box-shadow .15s;
+  border-radius: var(--r, 8px); font-weight: 600; font-size: .95rem; text-decoration: none; transition: transform .15s, background .15s, box-shadow .15s;
 }
-.mp .mp-account-primary { background: #fff; color: #0a2a78; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .5); }
-.mp .mp-account-primary:hover { transform: translateY(-1px); background: #f1f6ff; color: #0a2a78; text-decoration: none; }
+.mp .mp-account-primary { background: #fff; color: #0b1d4d; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .5); }
+.mp .mp-account-primary:hover { transform: translateY(-1px); background: #f4f2ff; color: #0b1d4d; text-decoration: none; }
 .mp .mp-account-secondary { border: 1.5px solid rgba(255, 255, 255, .55); color: #fff; background: transparent; }
 .mp .mp-account-secondary:hover { background: rgba(255, 255, 255, .12); color: #fff; text-decoration: none; }
 .mp-account-primary:focus-visible, .mp-account-secondary:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
-.mp .mp-account-trust { margin: 2px 0 0; color: #b9d3ff; font-size: .74rem; text-align: center; }
+.mp .mp-account-trust { margin: 2px 0 0; color: #d9d4ff; font-size: .74rem; text-align: center; }
 
 .mp-account-in { grid-template-columns: auto minmax(0, 1fr) auto; }
 .mp-account-in .mp-account-badge { background: rgba(52, 211, 153, .22); border-color: rgba(52, 211, 153, .5); }

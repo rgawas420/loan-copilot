@@ -20,6 +20,7 @@ import './marketplaceMobile.css';
 import './marketplaceMobilePages.css';
 import './marketplaceMobileCalculators.css';
 import './marketplaceMobileContent.css';
+import './marketplaceBrand.css';     // the 9paisa logo colours on every Marketplace page
 
 // The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
 const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));

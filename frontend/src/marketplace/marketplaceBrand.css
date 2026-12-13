@@ -1,0 +1,85 @@
+/* The 9paisa logo palette on every Marketplace page (loan pages, calculators, guides, header, footer).
+   Logo colours: navy wordmark #0b1d4d, indigo "9" #5a46e0, and the rupee sweep magenta #e0357a, coral #f15a4a, orange #f5921b.
+   Fonts (Poppins, Roboto Serif titles), 8px corners, soft shadows and the table style stay as in skin-pb.css; only the
+   colour tokens change. ".mp.mp" outranks the ".mp" token block in skin-pb.css and the page stylesheets that load later. */
+
+.mp.mp {
+  --brand-navy: #0b1d4d; --brand-indigo: #5a46e0; --brand-indigo-deep: #4636c4; --brand-magenta: #e0357a;
+  --brand-coral: #f15a4a; --brand-orange: #f5921b;
+  --mp-brand-gradient: linear-gradient(120deg, #5a46e0 0%, #e0357a 62%, #f5921b 100%);
+  --accent: #5a46e0; --accent-hover: #4636c4; --accent-soft: #f3f1ff; --link: #4b37d1;
+  --brand: #5a46e0; --brand-hover: #4636c4;
+  --cta: #c92d6f; --cta-hover: #ab2560;
+  --info: #4b37d1; --info-soft: #f3f1ff;
+  --line-accent: #d8d1fb;
+  --table-line: rgba(90, 70, 224, .12);
+  --shadow: 0 2px 10px rgba(70, 54, 196, .12);
+  --menu-shadow: 0 2px 4px rgba(11, 29, 77, .04), 0 12px 16px rgba(70, 54, 196, .12);
+  --footer-bg: #0b1d4d;
+  --pb-series-1: #5a46e0; --pb-series-2: #f5921b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mp.mp {
+    --accent: #9a8cff; --accent-hover: #ada1ff; --accent-soft: #221c4d; --link: #a99dff; --brand: #6b58ec; --brand-hover: #5a46e0;
+    --cta: #e0468a; --cta-hover: #c92d6f; --info: #a99dff; --info-soft: #221c4d; --line-accent: #3b3375;
+    --table-line: rgba(154, 140, 255, .16); --footer-bg: #070d24;
+  }
+}
+:root[data-theme="dark"] .mp.mp {
+  --accent: #9a8cff; --accent-hover: #ada1ff; --accent-soft: #221c4d; --link: #a99dff; --brand: #6b58ec; --brand-hover: #5a46e0;
+  --cta: #e0468a; --cta-hover: #c92d6f; --info: #a99dff; --info-soft: #221c4d; --line-accent: #3b3375;
+  --table-line: rgba(154, 140, 255, .16); --footer-bg: #070d24;
+}
+
+/* Primary buttons (every .mp-button) and the main calls to action: the logo gradient, as on the Home page */
+.mp.mp :is(.mp-button, .pl-bottom a, .bl-action), .mp.mp :is(.pl-hero, .blp-hero, .peg-cta) .mp-button {
+  background: var(--mp-brand-gradient); color: #fff; box-shadow: 0 8px 18px -10px var(--brand-magenta);
+}
+.mp.mp :is(.mp-button, .pl-bottom a, .bl-action):is(:hover, :active), .mp.mp :is(.pl-hero, .blp-hero, .peg-cta) .mp-button:is(:hover, :active) {
+  background: var(--mp-brand-gradient); color: #fff; filter: brightness(.94);
+}
+
+/* Hero backgrounds: a soft indigo and peach glow instead of plain blue */
+.mp.mp .pl-hero { background: radial-gradient(60% 90% at 0% 0%, #efedfd 0%, transparent 70%), radial-gradient(50% 80% at 100% 10%, #fff0ea 0%, transparent 70%), #fff; }
+.mp.mp .bl-hero { background: radial-gradient(60% 90% at 0% 0%, #efedfd 0%, transparent 70%), radial-gradient(50% 80% at 100% 10%, #fff0ea 0%, #fff 70%); }
+.mp.mp .pl-hero-art { background: linear-gradient(160deg, #ece9fd 0%, #fde9ef 100%); }
+.mp.mp .pl-hero .blp-points li > span { color: var(--brand-magenta); }
+.mp.mp .pl-hero li span { color: var(--brand-indigo); }
+
+/* "At a glance" icons and the "Compare before you commit" banner, in logo colours */
+.mp.mp .blp-glance li > span { background: linear-gradient(145deg, #ffe2c2, var(--brand-orange)); color: #5a2a00; }
+.mp.mp .blp-glance li:nth-child(2) > span { background: linear-gradient(145deg, #ffd0dd, var(--brand-magenta)); color: #fff; }
+.mp.mp .blp-glance li:nth-child(3) > span { background: linear-gradient(145deg, #dcd6ff, var(--brand-indigo)); color: #fff; }
+.mp.mp .blp-promise { border-color: #ddd8fb; background: linear-gradient(135deg, #f1efff 0%, #fff3ef 100%); }
+.mp.mp .blp-promise-badge { background: var(--mp-brand-gradient); box-shadow: 0 8px 18px rgba(201, 45, 111, .25); }
+.mp.mp .blp-promise li { border-color: #ddd8fb; }
+.mp.mp .blp-promise li::before { background: var(--brand-indigo); }
+
+/* Guide sidebar call-to-action card */
+.mp.mp .peg-cta { background: linear-gradient(160deg, #f1efff 0%, #fdeef4 100%); }
+
+/* Calculator panels and chips that had blue tints */
+.mp.mp .pl-emi { background: #f6f5ff; }
+.mp.mp .pl-emi .mp-calculator strong { color: var(--brand-navy); }
+.mp.mp :is(.pl-presets button, .pl-outline) { border-color: #c9c0f7; }
+.mp.mp .pl-jump { border-block-color: #e7e3fb; }
+.mp.mp .pl-filters fieldset { border-top-color: #ece8fb; }
+.mp.mp .pl-offer > a { border-color: #cfc7f8; }
+.mp.mp .hle-chart { background: conic-gradient(var(--brand-indigo) var(--hle-covered), var(--brand-orange) var(--hle-covered)); }
+
+/* Header and menus */
+.mp.mp .mp-utility { box-shadow: inset 0 -1px #ece9f7; }
+.mp.mp .mp-utility-links a + a { border-left-color: #e3dff5; }
+.mp.mp .mp-utility-links span { border-color: #c9c0f7; }
+.mp.mp .mp-calculator-icon { border-color: #c9c0f7; background: #f3f1ff; }
+.mp.mp .mp-mega-sidebar { background: #f6f5ff; }
+
+/* Phone footer toggles */
+.mp.mp .mp-footer-toggle::after { color: #b3a8ff; }
+.mp.mp .mp-footer-toggle:focus-visible { outline-color: #b3a8ff; }
+
+/* Dark theme: keep the soft panels dark */
+:root[data-theme="dark"] .mp.mp :is(.pl-hero, .bl-hero, .blp-promise, .peg-cta, .pl-emi, .pl-hero-art, .mp-mega-sidebar) { background: var(--surface); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mp.mp :is(.pl-hero, .bl-hero, .blp-promise, .peg-cta, .pl-emi, .pl-hero-art, .mp-mega-sidebar) { background: var(--surface); }
+}

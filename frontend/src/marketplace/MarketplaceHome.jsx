@@ -137,7 +137,7 @@ export default function MarketplaceHome({ products, productUrl, accountHref, sig
       <div className="mp-wrap hm-hero-grid">
         <div className="hm-hero-copy">
           <p className="hm-kicker">9paisa · loans made clear</p>
-          <h1>One place to plan your <strong>Loans, Credit &amp; Money</strong></h1>
+          <h1>Your one place for <strong>Loans, Credit &amp; Money</strong></h1>
           <p>Compare loan options, check your eligibility for free and get guided help from Loan Copilot before you apply.</p>
           <ul className="hm-hero-points">
             <li><span aria-hidden="true">✦</span>One stop for loans, credit and calculators</li>
