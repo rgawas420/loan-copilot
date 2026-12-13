@@ -9,6 +9,7 @@ import DocumentVerification from "./DocumentVerification.jsx";
 import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import SeoAdmin from "./SeoAdmin.jsx";
+import LearnAdmin from "./LearnAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import NewChatAdmin from "./NewChatAdmin.jsx";
 import VoiceAdmin from "./VoiceAdmin.jsx";
@@ -64,6 +65,8 @@ const GROUPS = [
     { id: "ads", label: "Ads", icon: "spark", desc: "Promotions shown to partners." },
     { id: "seo", label: "SEO", icon: "book",
       desc: "The public Marketplace pages' search titles, descriptions, headings and FAQs: draft, publish, versions." },
+    { id: "learn", label: "Learn articles", icon: "file",
+      desc: "Guides under Learn & Resources: write, edit the code's articles, publish, unpublish, versions." },
   ] },
   { label: "AI Intelligence", tabs: [
     { id: "ai_response", label: "Instructions", title: "Response instructions", icon: "spark", desc: "How answers are presented. Never their figures, results or permissions." },
@@ -94,6 +97,8 @@ const ACTIONS = {
   ad_created: "Created an ad", ad_updated: "Updated an ad", ad_deleted: "Deleted an ad",
   seo_draft_saved: "Saved an SEO draft", seo_published: "Published SEO edits", seo_draft_discarded: "Discarded an SEO draft",
   seo_reset: "Reset a page's SEO edits", seo_version_restored: "Restored an SEO version",
+  learn_draft_saved: "Saved a Learn article draft", learn_published: "Published a Learn article", learn_unpublished: "Unpublished a Learn article",
+  learn_draft_discarded: "Discarded a Learn article draft", learn_version_restored: "Restored a Learn article version",
   checkout_started: "Started a checkout", trial_started: "Started a free trial", plan_downgrade_scheduled: "Scheduled a downgrade",
   subscription_canceled: "Canceled a subscription", admin_assigned_plan: "Assigned a plan", admin_plan_saved: "Saved a plan",
   admin_price_set: "Set a model price", admin_billing_settings: "Changed billing settings", admin_charge_updated: "Updated a charge",
@@ -591,6 +596,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "lender_rules" && <LenderRules />}
               {tab === "ads" && <AdsAdmin />}
               {tab === "seo" && <SeoAdmin />}
+              {tab === "learn" && <LearnAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}
               {tab === "institutions" && <Institutions />}

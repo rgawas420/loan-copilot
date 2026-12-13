@@ -24,7 +24,7 @@ import './marketplaceBrand.css';     // the 9paisa logo colours on every Marketp
 
 // The header, menu, home page and footer load with the Marketplace; each kind of inner page loads when first opened.
 const named = (load, name) => lazy(() => load().then((module) => ({ default: module[name] })));
-import { H1, readSeoOverrides, SeoContext } from "./seoContent.jsx";
+import { H1, LearnContext, readLearn, readSeoOverrides, SeoContext } from "./seoContent.jsx";
 const LoanLanding = lazy(() => import("./LoanLanding.jsx"));
 const LoanEligibility = lazy(() => import("./LoanEligibility.jsx"));
 const CalculatorGuide = lazy(() => import("./CalculatorGuide.jsx"));
@@ -69,8 +69,15 @@ function headTag(selector, create) {
   return element;
 }
 
-function applyMeta(path, overrides) {
-  const found = pageMeta(path);
+/** The page metadata of an article written in Admin > Learn articles (as the server's learn_articles.page_meta). */
+function learnMeta(learn, path) {
+  const a = learn?.article;
+  if (!a || path !== articlePath(a.slug)) return null;
+  return { path, title: `${a.title} | ${SITE_NAME}`, description: a.summary, breadcrumbs: [["Learn & Resources", articlePath()], [a.title, null]], faq: a.faq ?? [] };
+}
+
+function applyMeta(path, overrides, learn) {
+  const found = learnMeta(learn, path) ?? pageMeta(path);
   const meta = found ? withOverrides(found, overrides) : { path, title: `Page not found | ${SITE_NAME}`, description: "", breadcrumbs: [], faq: [], missing: true };
   const origin = window.location.origin;
   const previous = { title: document.title, description: document.head.querySelector('meta[name="description"]')?.content };
@@ -90,8 +97,9 @@ function applyMeta(path, overrides) {
   set("property", "og:site_name", SITE_NAME);
   const canonical = headTag('link[rel="canonical"]', () => Object.assign(document.createElement("link"), { rel: "canonical" }));
   canonical.href = origin + path;
+  // The server writes the JSON-LD with the page (with Admin > SEO edits and an article's Article data): keep it.
   const ld = headTag('script[type="application/ld+json"][data-mp]', () => Object.assign(document.createElement("script"), { type: "application/ld+json" }));
-  ld.textContent = meta.missing ? "" : JSON.stringify(structuredData(meta, origin));
+  if (!ld.textContent || meta.missing) ld.textContent = meta.missing ? "" : JSON.stringify(structuredData(meta, origin));
   return () => {
     document.title = previous.title;
     if (previous.description) document.head.querySelector('meta[name="description"]')?.setAttribute("content", previous.description);
@@ -102,7 +110,8 @@ function applyMeta(path, overrides) {
 export default function Marketplace({ path, signedIn }) {
   useEffect(loadSkinFonts, []);
   const [overrides] = useState(readSeoOverrides);     // Admin > SEO edits the server embedded for this page
-  useEffect(() => applyMeta(path, overrides), [path]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [learn] = useState(readLearn);                 // articles from Admin > Learn articles (Learn pages only)
+  useEffect(() => applyMeta(path, overrides, learn), [path]);   // eslint-disable-line react-hooks/exhaustive-deps
   const selected = products.find((product) => path === url(product.slug));
   const selectedCalculator = calculatorGroups.flatMap((group) => group.tools).find(({ slug }) => path === calculatorPath(slug));
   const guideCalculator = selectedCalculator ?? (selected?.slug === "emi-calculator" ? { ...selected, type: "emi" } : null);
@@ -110,7 +119,8 @@ export default function Marketplace({ path, signedIn }) {
   const parentLoan = topic && products.find(({ slug }) => slug === topic.category);
   const bill = billPayments.find(({ slug }) => path === billPath(slug));
   const creditPage = creditPages.find(({ slug }) => path === creditPath(slug));
-  const article = articles.find(({ slug }) => path === articlePath(slug));
+  const article = (learn?.article && path === articlePath(learn.article.slug) ? learn.article : null)
+    ?? articles.find(({ slug }) => path === articlePath(slug));
   const PlanningCalculator = selectedCalculator && planningCalculators[selectedCalculator.type];
   const pageTitle = selectedCalculator?.name ?? selected?.name ?? topic?.label;
   const home = path === "/";
@@ -124,7 +134,7 @@ export default function Marketplace({ path, signedIn }) {
     window.location.assign("/");
   }
   const onAccount = signedIn ? signOut : undefined;
-  return <SeoContext.Provider value={overrides}><div className="mp">
+  return <SeoContext.Provider value={overrides}><LearnContext.Provider value={learn}><div className="mp">
     <header className="mp-header">
       <div className="mp-utility">
         <nav className="mp-header-wrap mp-utility-links" aria-label="Quick links">
@@ -179,5 +189,5 @@ export default function Marketplace({ path, signedIn }) {
       </Suspense>
     </main>
     <MarketplaceFooter accountHref={authHref} signedIn={signedIn} onAccount={onAccount} />
-  </div></SeoContext.Provider>;
+  </div></LearnContext.Provider></SeoContext.Provider>;
 }

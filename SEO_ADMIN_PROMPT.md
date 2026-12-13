@@ -49,7 +49,7 @@ JSON-LD, edits), `frontend/src/components/SeoAdmin.jsx`; tests `tests/test_seo_a
    other than `PUBLIC_BASE_URL` answers 301 to the same path there. `/` is never redirected (partners open the signed-in
    app at `/` on the old host, and a redirect would sign them out).
 
-### Stage 2: section editor (BUILT 2026-12-13, not committed)
+### Stage 2: section editor (BUILT 2026-12-13, committed 8285aef)
 Built as: `<Editable>` / `<Intro>` in `seoContent.jsx` (37 pages, 311 sections; intro on 105 pages),
 `app/services/seo_blocks.py` (section text to HTML and back, find / replace in the page), `blocks` and `texts` in the
 SEO edit, the section editor in `SeoAdmin.jsx`; tests `tests/test_seo_blocks.py`. Sections with cards, timelines,
@@ -58,7 +58,11 @@ Edit the main text blocks of loan and calculator pages (intro paragraph, "What i
 FAQs) in a simple rich-text editor; pages read named blocks from the content API with the code text as fallback.
 Same draft / publish / versions model.
 
-### Stage 3: Learn / blog editor
+### Stage 3: Learn / blog editor (BUILT 2026-12-13, not committed)
+Built as: `app/services/learn_articles.py` (store, article page from the Learn page's shell, list cards, Article JSON-LD),
+`app/api/learn_admin.py` (`/api/admin/learn/*`), `seo_blocks.article_html` (`## ` sections), `dist/learn-articles.json`
+(the code's articles), `LearnAdmin.jsx` + shared `FormattedTextEditor.jsx`, `LearnContext` in Learn.jsx; tests
+`tests/test_learn_articles.py`. A published article with a code article's slug replaces it until unpublished.
 Create, edit and publish guide articles (title, slug, category, summary, body in Markdown, FAQs, related links,
 author / reviewer only if real). Published articles appear in Learn, the sitemap and JSON-LD (`Article`), and are
 pre-rendered by the server from the stored body.

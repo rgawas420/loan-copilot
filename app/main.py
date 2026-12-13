@@ -41,7 +41,7 @@ from app.core.logging import setup_logging
 from app.intelligence import rule_store
 from app.services import (accounts, ads, answer_log, billing, commercial, doc_checklist, feedback, invoices, loan_cases,
                           rag_debug, recommendations, spend, support, teams, usage)
-from app.services import marketplace_seo, seo_admin
+from app.services import learn_articles, marketplace_seo, seo_admin
 from app.services.audit import init_db
 
 setup_logging()
@@ -60,6 +60,7 @@ rag_debug.init_db()
 feedback.init_db()
 ads.init_db()
 seo_admin.init_db()                   # Admin > SEO edits to the public Marketplace pages
+learn_articles.init_db()              # Admin > Learn articles
 recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
 from app.services import chat_settings  # noqa: E402
@@ -259,6 +260,8 @@ from app.api.kg_admin import router as kg_admin_router  # noqa: E402
 app.include_router(kg_admin_router)                   # Admin > Knowledge gaps: verification requests (404 unless KNOWLEDGE_GAPS)
 from app.api.seo_admin import router as seo_admin_router  # noqa: E402
 app.include_router(seo_admin_router)                  # Admin > SEO (SEO_ADMIN_PROMPT.md)
+from app.api.learn_admin import router as learn_admin_router  # noqa: E402
+app.include_router(learn_admin_router)                # Admin > Learn articles (stage 3)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -301,6 +304,11 @@ def marketplace_page(request: Request, page: str = ""):
     meta, listed = marketplace_seo.page_for(REACT_DIST, path)
     if not listed:
         return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # a build without seo-pages.json
+    learn = path == learn_articles.LEARN or path.startswith(learn_articles.LEARN + "/")
+    rest = path[len(learn_articles.LEARN) + 1:]
+    article = learn_articles.published(rest) if learn and rest and "/" not in rest else None
+    if article:                                          # Admin > Learn articles: a new article, or one replacing code
+        meta = learn_articles.page_meta(article)
     settings = get_settings()
     base = (settings.public_base_url or "").strip().rstrip("/")
     if settings.seo_canonical_redirect and base and path != "/" and meta \
@@ -310,9 +318,16 @@ def marketplace_page(request: Request, page: str = ""):
         return RedirectResponse(base + path + query, status_code=301)
     origin = marketplace_seo.site_origin(settings.public_base_url, str(request.base_url))
     overrides = seo_admin.published(path) if meta else None
+    prerendered = marketplace_seo.prerendered_html(REACT_DIST, path) if meta else None
+    if article:
+        prerendered = learn_articles.article_page(marketplace_seo.prerendered_html(REACT_DIST, learn_articles.LEARN), article)
+    elif path == learn_articles.LEARN:
+        prerendered = learn_articles.hub_page(prerendered, REACT_DIST)
     body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path,
-                                  origin=origin, overrides=overrides,
-                                  prerendered=marketplace_seo.prerendered_html(REACT_DIST, path) if meta else None)
+                                  origin=origin, overrides=overrides, prerendered=prerendered,
+                                  extra_ld=[learn_articles.structured(article, origin)] if article else None,
+                                  embeds={"mp-learn": learn_articles.payload(article["slug"] if article else None)}
+                                  if learn and meta else None)
     return HTMLResponse(body, status_code=200 if meta else 404, headers=NO_CACHE)
 
 
@@ -325,6 +340,9 @@ def sitemap():
     if not origin:
         raise HTTPException(404, "Set PUBLIC_BASE_URL to publish a sitemap.")
     hidden = frozenset(p for p, o in seo_admin.published_all().items() if o.get("noindex"))
+    listed = {p["path"] for p in pages}
+    pages = pages + [{"path": learn_articles.path_of(slug)} for slug in learn_articles.published_all()
+                     if learn_articles.path_of(slug) not in listed]      # new Learn articles
     return Response(marketplace_seo.sitemap_xml(pages, origin, hidden), media_type="application/xml")
 
 

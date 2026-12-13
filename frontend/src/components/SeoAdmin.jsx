@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
+import FormattedTextEditor from "./FormattedTextEditor.jsx";
 import "./seoAdmin.css";
 
 // Admin > SEO (SEO_ADMIN_PROMPT.md stage 1): the public Marketplace pages' search text. An admin edits a page's
@@ -9,54 +10,17 @@ import "./seoAdmin.css";
 const EMPTY = { title: "", description: "", h1: "", faq: [], faq_mode: "append", noindex: false, og_image: "", blocks: {}, texts: {} };
 const CHANGE_NAMES = { blocks: "sections", texts: "intro", og_image: "preview image", faq: "FAQs", h1: "H1", noindex: "hidden from search" };
 
-// The toolbar of the section editor: each button wraps the selected text or starts a line (app/services/seo_blocks.py).
-const TOOLS = [
-  ["B", "Bold", (sel) => `**${sel || "bold text"}**`],
-  ["Link", "Link", (sel) => `[${sel || "link text"}](https://)`],
-  ["H3", "Subheading", (sel) => `\n### ${sel || "Subheading"}\n`],
-  ["•", "Bullet list", (sel) => `\n- ${sel || "Item"}\n- Item\n`],
-  ["1.", "Numbered list", (sel) => `\n1. ${sel || "First step"}\n2. Next step\n`],
-  ["Term", "Term list", (sel) => `\n- **${sel || "Term"}:** explanation\n- **Term:** explanation\n`],
-  ["Table", "Table", () => "\n| Heading | Heading |\n|---|---|\n| Row | Cell |\n"],
-  ["Note", "Note", (sel) => `\n> ${sel || "A note"}\n`],
-];
-
 function SectionEditor({ section, value, onDone, onCancel }) {
   const [title, setTitle] = useState(value?.title ?? section.title);
   const [text, setText] = useState(value?.text ?? section.text);
-  const [preview, setPreview] = useState({ html: "", error: "" });
-  const area = useRef(null);
-  useEffect(() => {
-    const timer = setTimeout(() => api.adminSeoPreview(title, text)
-      .then((r) => setPreview({ html: r.html, error: "" })).catch((e) => setPreview((p) => ({ ...p, error: e.message }))), 300);
-    return () => clearTimeout(timer);
-  }, [title, text]);
-  function tool(make) {
-    const el = area.current;
-    const [start, end] = [el.selectionStart, el.selectionEnd];
-    const piece = make(text.slice(start, end));
-    setText(text.slice(0, start) + piece + text.slice(end));
-    requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = start + piece.length; });
-  }
+  const [error, setError] = useState("");
+  const preview = useCallback((body) => api.adminSeoPreview(title, body), [title]);
   return (
     <div className="seo-section-editor">
       <label>Section heading<input maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <div className="seo-tools" role="toolbar" aria-label="Formatting">
-        {TOOLS.map(([label, name, make]) => <button type="button" key={name} title={name} aria-label={name}
-          className="btn btn-ghost btn-sm" onClick={() => tool(make)}>{label}</button>)}
-      </div>
-      <div className="seo-section-grid">
-        <textarea ref={area} rows={16} value={text} onChange={(e) => setText(e.target.value)} aria-label="Section text" spellCheck />
-        <div className="seo-preview" aria-label="Preview">
-          {preview.error ? <p className="err" role="alert">{preview.error}</p> : null}
-          <div dangerouslySetInnerHTML={{ __html: preview.html }} />
-        </div>
-      </div>
-      <p className="hint">An empty line starts a new paragraph. Lines starting with <code>- </code> make a list, <code>1. </code> numbered
-        steps, <code>- **Term:** text</code> a term list, <code>|</code> a table (first row = headings), <code>&gt; </code> a note,
-        <code>### </code> a subheading. Rates, fees and figures must be ones you can source.</p>
+      <FormattedTextEditor text={text} onChange={setText} preview={preview} onError={setError} label="Section text" />
       <div className="row-gap">
-        <button type="button" className="btn btn-primary btn-sm" disabled={!!preview.error || !title.trim()} onClick={() => onDone({ title, text })}>Keep in the draft</button>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!!error || !title.trim()} onClick={() => onDone({ title, text })}>Keep in the draft</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel</button>
       </div>
     </div>

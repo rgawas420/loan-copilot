@@ -1,0 +1,370 @@
+"""Admin > Learn articles: guides written in the admin console (SEO_ADMIN_PROMPT.md stage 3).
+
+One article per slug, served at /marketplace/learn/<slug>. A slug that is also an article in the code
+(frontend/src/marketplace/articles.js, exported to dist/learn-articles.json at build) replaces that article while it is
+published; unpublishing brings the code's article back. A new slug is a new page, listed in Learn, the sitemap and with
+Article / FAQPage JSON-LD; the server writes its HTML from the stored text, so no rebuild is needed.
+
+Fields: title, summary (also the search description), category, body (section text with `## Section` headings:
+app/services/seo_blocks.py), FAQs, related links (tools and pages on this site), author and reviewer. An author or
+reviewer is named only when the admin confirms they are real people who agreed to be named (no invented bylines).
+Same model as Admin > SEO: draft, publish, unpublish, discard, versions with restore; every action in Activity.
+"""
+import html
+import json
+import re
+import sqlite3
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from app.core.config import get_settings
+from app.services import db, seo_admin, seo_blocks
+
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+LEARN = "/marketplace/learn"
+TITLE_RANGE, SUMMARY_RANGE = (10, 110), (50, 300)
+RELATED_MAX, NAME_MAX, CATEGORY_MAX = 8, 80, 30
+WORDS_A_MINUTE = 200
+DISCLAIMER = "General information only, not financial advice. Check the current terms with your lender before you decide."
+
+_cache: Dict[str, object] = {"at": 0.0, "data": None}
+_code_cache: Dict[str, tuple] = {}
+CACHE_SECONDS = 5
+
+
+class ArticleError(Exception):
+    def __init__(self, message: str, code: int = 400):
+        super().__init__(message)
+        self.code = code
+
+
+def _iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _conn():
+    pg = db.postgres()
+    if pg is not None:
+        return pg
+    c = sqlite3.connect(get_settings().audit_db, timeout=db.BUSY_TIMEOUT_S)
+    c.row_factory = sqlite3.Row
+    return db.tune(c)
+
+
+def init_db():
+    with closing(_conn()) as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS learn_articles(slug TEXT PRIMARY KEY, draft TEXT, published TEXT, draft_updated TEXT,
+            draft_by INTEGER, published_at TEXT, published_by INTEGER, first_published TEXT);
+        CREATE TABLE IF NOT EXISTS learn_article_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, ts TEXT,
+            user_id INTEGER, data TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS learn_article_versions_slug ON learn_article_versions(slug, id);
+        """)
+        c.commit()
+
+
+# ------------------------------------------------------------------ the articles in code
+def code_articles(dist: Path) -> List[dict]:
+    """The build's articles from articles.js (dist/learn-articles.json), or [] for an older build."""
+    path = dist / "learn-articles.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return []
+    hit = _code_cache.get(str(path))
+    if not hit or hit[0] != mtime:
+        hit = (mtime, json.loads(path.read_text(encoding="utf-8")))
+        _code_cache[str(path)] = hit
+    return hit[1]
+
+
+def code_article(dist: Path, slug: str) -> Optional[dict]:
+    return next((a for a in code_articles(dist) if a["slug"] == slug), None)
+
+
+def from_code(article: dict) -> dict:
+    """A code article as the editor's fields."""
+    body = "\n\n".join(f"## {heading}\n\n" + "\n\n".join(paragraphs) for heading, paragraphs in article["sections"])
+    return {"title": article["title"], "summary": article["summary"], "category": article["category"], "body": body,
+            "faq": [], "related": [list(r) for r in article.get("related", [])], "author": "", "reviewer": "",
+            "named_ok": False}
+
+
+# ------------------------------------------------------------------ checking an article
+def _words(text: str) -> int:
+    return len(re.sub(r"[#>*|\[\]()-]", " ", text).split())
+
+
+def check_slug(slug: str) -> str:
+    slug = (slug or "").strip().lower()
+    if not SLUG.fullmatch(slug) or len(slug) > 80:
+        raise ArticleError("The address must be lower-case words joined by dashes, e.g. home-loan-tax-benefits.")
+    return slug
+
+
+def clean(data: dict) -> dict:
+    """The article checked and with its HTML made here. Raises ArticleError."""
+    one = lambda key: " ".join(str(data.get(key) or "").split())  # noqa: E731
+    title, summary, category = one("title"), one("summary"), one("category")
+    if not TITLE_RANGE[0] <= len(title) <= TITLE_RANGE[1]:
+        raise ArticleError(f"The title needs {TITLE_RANGE[0]} to {TITLE_RANGE[1]} characters.")
+    if not SUMMARY_RANGE[0] <= len(summary) <= SUMMARY_RANGE[1]:
+        raise ArticleError(f"The summary needs {SUMMARY_RANGE[0]} to {SUMMARY_RANGE[1]} characters: it is also the "
+                           "description search results show.")
+    if not 2 <= len(category) <= CATEGORY_MAX:
+        raise ArticleError(f"Choose a category (up to {CATEGORY_MAX} characters).")
+    body = str(data.get("body") or "").strip()
+    if _words(body) < 50:
+        raise ArticleError("The article needs at least 50 words.")
+    try:
+        body_html = seo_blocks.article_html(body, title)
+    except seo_blocks.BlockError as e:
+        raise ArticleError(str(e))
+    try:
+        faq = seo_admin.clean({"faq": data.get("faq") or []}).get("faq", [])
+    except seo_admin.SeoError as e:
+        raise ArticleError(str(e))
+    related = []
+    for item in data.get("related") or []:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ArticleError("Each related link needs a name and a link.")
+        name, href = (" ".join(str(x or "").split()) for x in item)
+        if not name and not href:
+            continue
+        if not name or len(name) > NAME_MAX or not re.fullmatch(r"/(?!/)[^\s\"'<>]*", href):
+            raise ArticleError("Related links need a name and a path on this site, e.g. /marketplace/emi-calculator.")
+        related.append([name, href])
+    if len(related) > RELATED_MAX:
+        raise ArticleError(f"At most {RELATED_MAX} related links.")
+    author, reviewer = one("author"), one("reviewer")
+    if len(author) > NAME_MAX or len(reviewer) > NAME_MAX:
+        raise ArticleError(f"Names can have {NAME_MAX} characters.")
+    if (author or reviewer) and not data.get("named_ok"):
+        raise ArticleError("Name an author or reviewer only if they are real people who agreed to be named: tick the "
+                           "box to confirm, or leave the names empty.")
+    return {"title": title, "summary": summary, "category": category, "body": body, "html": body_html, "faq": faq,
+            "related": related, "author": author, "reviewer": reviewer, "named_ok": bool(author or reviewer),
+            "minutes": max(1, round(_words(body) / WORDS_A_MINUTE))}
+
+
+# ------------------------------------------------------------------ the store
+def _load(value):
+    return json.loads(value) if value else None
+
+
+def _row(c, slug):
+    return c.execute("SELECT * FROM learn_articles WHERE slug=?", (slug,)).fetchone()
+
+
+def _forget():
+    _cache.update(at=0.0, data=None)
+
+
+def published_all() -> Dict[str, dict]:
+    """Every published article by slug, each with its dates (cached for a few seconds)."""
+    now = time.monotonic()
+    if _cache["data"] is None or now - float(_cache["at"]) > CACHE_SECONDS:
+        with closing(_conn()) as c:
+            rows = c.execute("SELECT slug, published, published_at, first_published FROM learn_articles "
+                             "WHERE published IS NOT NULL").fetchall()
+        _cache.update(at=now, data={r["slug"]: {**json.loads(r["published"]), "slug": r["slug"],
+                                                "updated": r["published_at"], "first_published": r["first_published"]}
+                                    for r in rows})
+    return _cache["data"]          # type: ignore[return-value]
+
+
+def published(slug: str) -> Optional[dict]:
+    return published_all().get(slug)
+
+
+def state(slug: str) -> dict:
+    with closing(_conn()) as c:
+        r = _row(c, slug)
+    if not r:
+        return {"draft": None, "published": None, "draft_updated": None, "published_at": None, "first_published": None}
+    return {"draft": _load(r["draft"]), "published": _load(r["published"]), "draft_updated": r["draft_updated"],
+            "published_at": r["published_at"], "first_published": r["first_published"]}
+
+
+def all_rows() -> List[dict]:
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT slug, draft, published, draft_updated, published_at FROM learn_articles").fetchall()
+    return [{"slug": r["slug"], "draft": _load(r["draft"]), "published": _load(r["published"]),
+             "draft_updated": r["draft_updated"], "published_at": r["published_at"]} for r in rows]
+
+
+def versions(slug: str, limit: int = 30) -> List[dict]:
+    with closing(_conn()) as c:
+        rows = c.execute("""SELECT v.id, v.ts, v.note, v.data, u.email FROM learn_article_versions v
+                            LEFT JOIN users u ON u.id = v.user_id WHERE v.slug=? ORDER BY v.id DESC LIMIT ?""",
+                         (slug, limit)).fetchall()
+    return [{"id": r["id"], "ts": r["ts"], "note": r["note"], "title": (json.loads(r["data"]) or {}).get("title", ""),
+             "by": r["email"] or ""} for r in rows]
+
+
+def save_draft(slug: str, data: dict, user_id: Optional[int]) -> dict:
+    slug = check_slug(slug)
+    article = clean(data)
+    with closing(_conn()) as c:
+        c.execute("""INSERT INTO learn_articles(slug, draft, draft_updated, draft_by) VALUES (?,?,?,?)
+                     ON CONFLICT(slug) DO UPDATE SET draft=excluded.draft, draft_updated=excluded.draft_updated,
+                     draft_by=excluded.draft_by""", (slug, json.dumps(article), _iso(), user_id))
+        c.commit()
+    return article
+
+
+def publish(slug: str, user_id: Optional[int]) -> dict:
+    with closing(_conn()) as c:
+        r = _row(c, slug)
+        if not r or r["draft"] is None:
+            raise ArticleError("There is no draft to publish.", 409)
+        now = _iso()
+        c.execute("UPDATE learn_articles SET published=draft, draft=NULL, draft_updated=NULL, published_at=?, "
+                  "published_by=?, first_published=COALESCE(first_published, ?) WHERE slug=?", (now, user_id, now, slug))
+        c.execute("INSERT INTO learn_article_versions(slug, ts, user_id, data, note) VALUES (?,?,?,?,?)",
+                  (slug, now, user_id, r["draft"], "published"))
+        c.commit()
+    _forget()
+    return json.loads(r["draft"])
+
+
+def unpublish(slug: str, user_id: Optional[int]) -> None:
+    """Take the article off the site (a code article shows its code version again). Kept in the history."""
+    with closing(_conn()) as c:
+        r = _row(c, slug)
+        if not r or r["published"] is None:
+            raise ArticleError("This article is not published.", 409)
+        c.execute("UPDATE learn_articles SET published=NULL, published_at=NULL WHERE slug=?", (slug,))
+        c.execute("INSERT INTO learn_article_versions(slug, ts, user_id, data, note) VALUES (?,?,?,?,?)",
+                  (slug, _iso(), user_id, r["published"], "unpublished"))
+        c.commit()
+    _forget()
+
+
+def discard(slug: str) -> None:
+    with closing(_conn()) as c:
+        r = _row(c, slug)
+        if r and r["published"] is None and r["first_published"] is None:
+            c.execute("DELETE FROM learn_articles WHERE slug=?", (slug,))       # a new article never published
+        else:
+            c.execute("UPDATE learn_articles SET draft=NULL, draft_updated=NULL WHERE slug=?", (slug,))
+        c.commit()
+
+
+def restore(slug: str, version_id: int, user_id: Optional[int]) -> dict:
+    with closing(_conn()) as c:
+        r = c.execute("SELECT data FROM learn_article_versions WHERE id=? AND slug=?", (version_id, slug)).fetchone()
+    if not r:
+        raise ArticleError("Version not found.", 404)
+    return save_draft(slug, json.loads(r["data"]), user_id)
+
+
+# ------------------------------------------------------------------ on the site
+def path_of(slug: str) -> str:
+    return f"{LEARN}/{slug}"
+
+
+def card(a: dict) -> dict:
+    return {k: a[k] for k in ("slug", "title", "summary", "category", "minutes")}
+
+
+def page_meta(a: dict) -> dict:
+    """The page metadata the SEO render uses (as seo-pages.json has for the code's pages)."""
+    return {"path": path_of(a["slug"]), "title": f"{a['title']} | 9paisa", "description": a["summary"],
+            "breadcrumbs": [["Learn & Resources", LEARN], [a["title"], None]], "faq": a["faq"], "h1": a["title"],
+            "words": _words(a["body"])}
+
+
+def for_browser(a: dict) -> dict:
+    """What the browser app needs to show the article (Learn.jsx)."""
+    return {k: a.get(k) for k in ("slug", "title", "summary", "category", "minutes", "html", "faq", "related", "author",
+                                  "reviewer", "updated")}
+
+
+def payload(slug: Optional[str]) -> dict:
+    """Embedded in every Learn page: the published articles' cards, and the article itself on its page."""
+    articles = sorted(published_all().values(), key=lambda a: a.get("first_published") or "", reverse=True)
+    out: dict = {"articles": [card(a) for a in articles]}
+    if slug and slug in published_all():
+        out["article"] = for_browser(published_all()[slug])
+    return out
+
+
+def structured(a: dict, origin: str) -> dict:
+    """Article JSON-LD."""
+    person = lambda name: {"@type": "Person", "name": name}  # noqa: E731
+    org = {"@type": "Organization", "name": "9paisa", "url": origin + "/"}
+    item = {"@context": "https://schema.org", "@type": "Article", "headline": a["title"], "description": a["summary"],
+            "mainEntityOfPage": origin + path_of(a["slug"]), "datePublished": a.get("first_published") or a.get("updated"),
+            "dateModified": a.get("updated"), "author": person(a["author"]) if a.get("author") else org, "publisher": org}
+    if a.get("reviewer"):
+        item["reviewedBy"] = person(a["reviewer"])
+    return item
+
+
+def _date(ts: Optional[str]) -> str:
+    try:
+        return datetime.fromisoformat(ts).strftime("%d %b %Y").lstrip("0") if ts else ""
+    except ValueError:
+        return ""
+
+
+def byline(a: dict) -> str:
+    parts = [f"Written by {a['author']}" if a.get("author") else "By 9paisa"]
+    if a.get("reviewer"):
+        parts.append(f"Reviewed by {a['reviewer']}")
+    if a.get("updated"):
+        parts.append(f"Updated {_date(a['updated'])}")
+    return " · ".join(parts)
+
+
+def _main_html(a: dict) -> str:
+    """The article's part of the page, as Learn.jsx lays it out."""
+    e = lambda s: html.escape(s, quote=True)  # noqa: E731
+    faq = ""
+    if a["faq"]:
+        faq = ('<section><h2>FAQs</h2><div class="mp-faq-items" data-seo-faq="">'
+               + "".join(f"<details><summary>{e(q)}</summary><p>{e(ans)}</p></details>" for q, ans in a["faq"])
+               + "</div></section>")
+    related = ""
+    if a["related"]:
+        related = ('<section class="bp-related"><h2>Tools for this topic</h2><div class="bp-grid">'
+                   + "".join(f'<a class="bp-card" href="{e(href)}"><strong>{e(name)}</strong><em>Open</em></a>'
+                             for name, href in a["related"]) + "</div></section>")
+    return (f'<section class="mp-wrap bp"><nav aria-label="Breadcrumb"><a href="/">Home</a> / '
+            f'<a href="{LEARN}">Learn &amp; Resources</a> / <span>{e(a["title"])}</span></nav>'
+            f'<article class="rs-article"><small>{e(a["category"])} · {a["minutes"]} min read</small>'
+            f'<h1 data-seo-h1="">{e(a["title"])}</h1><p data-seo-text="intro" class="bp-lead">{e(a["summary"])}</p>'
+            f'<p class="rs-byline">{e(byline(a))}</p>{a["html"]}{faq}<p class="rs-disclaimer">{DISCLAIMER}</p></article>'
+            f"{related}</section>")
+
+
+def article_page(hub_html: Optional[str], a: dict) -> Optional[str]:
+    """The pre-rendered page for an article: the Learn page's header and footer around the article."""
+    if not hub_html:
+        return None
+    start, end = hub_html.find("<main>"), hub_html.rfind("</main>")
+    if start == -1 or end == -1:
+        return None
+    return hub_html[:start + len("<main>")] + _main_html(a) + hub_html[end:]
+
+
+def hub_page(hub_html: Optional[str], dist: Path) -> Optional[str]:
+    """The Learn page with the new articles' cards first (articles that replace a code article already have one)."""
+    if not hub_html:
+        return hub_html
+    code = {a["slug"] for a in code_articles(dist)}
+    new = [a for a in payload(None)["articles"] if a["slug"] not in code]
+    marker = '<div class="bp-grid" aria-live="polite">'
+    i = hub_html.find(marker)
+    if not new or i == -1:
+        return hub_html
+    e = lambda s: html.escape(str(s), quote=True)  # noqa: E731
+    cards = "".join(f'<a class="bp-card rs-article-card" href="{path_of(a["slug"])}"><small>{e(a["category"])} · '
+                    f'{a["minutes"]} min read</small><strong>{e(a["title"])}</strong><p>{e(a["summary"])}</p>'
+                    f"<em>Read</em></a>" for a in new)
+    j = i + len(marker)
+    return hub_html[:j] + cards + hub_html[j:]

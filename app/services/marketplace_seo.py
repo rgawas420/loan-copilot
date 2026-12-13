@@ -110,9 +110,11 @@ def apply_edits(body: str, overrides: Optional[dict]) -> str:
 
 
 def render(index_html: str, page: Optional[dict], url: str, origin: str = "", overrides: Optional[dict] = None,
-           prerendered: Optional[str] = None) -> str:
+           prerendered: Optional[str] = None, extra_ld: Optional[List[dict]] = None,
+           embeds: Optional[Dict[str, object]] = None) -> str:
     """index.html with the page's title and description, a canonical link, robots and Open Graph tags, its JSON-LD,
-    the published Admin > SEO edits (overrides) and the pre-rendered page inside #root.
+    the published Admin > SEO edits (overrides) and the pre-rendered page inside #root. extra_ld: more JSON-LD (an
+    Article); embeds: {element id: data} JSON the browser app reads (the Learn articles).
     page None = not a Marketplace page: same HTML, marked noindex."""
     e = lambda s: html.escape(s, quote=True)  # noqa: E731
     if page is None:
@@ -145,9 +147,11 @@ def render(index_html: str, page: Optional[dict], url: str, origin: str = "", ov
         image = meta["og_image"] if meta["og_image"].startswith("https://") else origin + meta["og_image"]
         tags.append(f'<meta property="og:image" content="{e(image)}">')
     if "breadcrumbs" in page:                          # builds from before JSON-LD moved to the server have none
-        tags.append(f'<script type="application/ld+json" data-mp="">{_script_json(structured_data(meta, origin))}</script>')
+        tags.append(f'<script type="application/ld+json" data-mp="">{_script_json(structured_data(meta, origin) + list(extra_ld or []))}</script>')
     if overrides:
         tags.append(f'<script id="mp-seo" type="application/json">{_script_json(overrides)}</script>')
+    for element_id, data in (embeds or {}).items():
+        tags.append(f'<script id="{e(element_id)}" type="application/json">{_script_json(data)}</script>')
     index_html = index_html.replace("</head>", "\n".join(tags) + "\n</head>", 1)
     if prerendered:
         # Kept hidden until the app mounts (createRoot replaces it): its styles load with the app, so showing it

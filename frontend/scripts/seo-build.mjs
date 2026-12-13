@@ -3,6 +3,7 @@
 //    count. The server (app/main.py, app/services/marketplace_seo.py) uses it for each page's <title>, description,
 //    canonical, Open Graph and JSON-LD, to answer unknown /marketplace paths with 404, for sitemap.xml, and as the
 //    defaults Admin > SEO shows (SEO_ADMIN_PROMPT.md), with the page's editable sections and intro.
+//  - dist/learn-articles.json: the Learn articles in code, for Admin > Learn articles (stage 3).
 //  - dist/prerender/<page>.html: the page's HTML as the app first draws it, which the server puts inside #root.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,4 +42,6 @@ for (const { path, title, description, breadcrumbs, faq } of ssr.marketplacePage
     blocks, intro: html.includes('data-seo-text="intro"') });
 }
 writeFileSync(fileURLToPath(new URL("../dist/seo-pages.json", import.meta.url)), JSON.stringify(pages, null, 1));
+// The Learn articles in code (articles.js): Admin > Learn articles shows them and starts an edit from their text.
+writeFileSync(fileURLToPath(new URL("../dist/learn-articles.json", import.meta.url)), JSON.stringify(ssr.articles, null, 1));
 console.log(`seo-pages.json and prerender/: ${pages.length} pages`);

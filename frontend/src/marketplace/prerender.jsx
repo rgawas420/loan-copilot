@@ -6,6 +6,7 @@ import { prerender } from "react-dom/static";
 import Marketplace from "./Marketplace.jsx";
 
 export { marketplacePages, structuredData } from "./seo.js";
+export { articles } from "./articles.js";      // the Learn articles in code: Admin > Learn starts from them
 
 /** The HTML of one Marketplace page, as the browser app first draws it for a signed-out visitor. */
 export async function render(path) {

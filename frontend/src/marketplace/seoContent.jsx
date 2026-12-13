@@ -60,3 +60,16 @@ export function Intro({ children, ...props }) {
 
 /** A section's id on its page: its anchor id when it has one, otherwise its heading in lower case with dashes. */
 export const sectionId = (anchor, title) => anchor || String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+// Stage 3: Learn articles written in Admin > Learn articles. On every Learn page the server embeds
+// <script id="mp-learn" type="application/json">: { articles: [cards of the published ones], article: the one on this
+// page }. An article's html is made by the server from the admin's text (escaped), like a page section.
+export const LearnContext = createContext(null);
+
+/** The Learn articles the server embedded for this page, or null. */
+export function readLearn() {
+  if (typeof document === "undefined") return null;
+  const node = document.getElementById("mp-learn");
+  if (!node) return null;
+  try { return JSON.parse(node.textContent) || null; } catch { return null; }
+}

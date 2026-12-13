@@ -58,3 +58,7 @@
 .seo-preview th, .seo-preview td { padding: 6px 8px; border: 1px solid var(--line, #e2e5ec); text-align: left; vertical-align: top; }
 .seo-preview thead th { background: rgba(90, 70, 224, .08); }
 .seo-preview .blp-note { padding: 8px 12px; border-radius: 8px; background: rgba(90, 70, 224, .07); font-size: 13px; }
+
+/* Stage 3: Learn articles */
+.seo-slug { display: flex; align-items: center; gap: 4px; color: var(--muted, #667); font-size: 13px; }
+.seo-slug input { flex: 1; min-width: 0; }

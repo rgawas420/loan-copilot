@@ -1,8 +1,21 @@
-import { useState } from "react";
-import { articleCategories, articlePath, articles } from "./articles.js";
+import { useContext, useState } from "react";
+import { articlePath, articles as codeArticles } from "./articles.js";
 import "./planningCalculators.css";
 import "./resources.css";
-import { H1, Intro } from "./seoContent.jsx";
+import { FaqItems, H1, Intro, LearnContext } from "./seoContent.jsx";
+
+// Articles from Admin > Learn articles (embedded by the server) come first; one with a code article's slug replaces it.
+function useArticles() {
+  const learn = useContext(LearnContext);
+  const written = learn?.articles ?? [];
+  const slugs = new Set(written.map(({ slug }) => slug));
+  const replaced = codeArticles.map((article) => (slugs.has(article.slug) ? { ...article, ...written.find(({ slug }) => slug === article.slug) } : article));
+  const codeSlugs = new Set(codeArticles.map(({ slug }) => slug));
+  return [...written.filter(({ slug }) => !codeSlugs.has(slug)), ...replaced];
+}
+
+const DISCLAIMER = "General information only, not financial advice. Check the current terms with your lender before you decide.";
+const date = (ts) => (ts ? new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function ArticleCard({ slug, title, summary, category, minutes }) {
   return <a className="bp-card rs-article-card" href={articlePath(slug)}>
@@ -14,6 +27,8 @@ function ArticleCard({ slug, title, summary, category, minutes }) {
 }
 
 export function LearnHub() {
+  const articles = useArticles();
+  const articleCategories = [...new Set(articles.map((article) => article.category))];
   const [category, setCategory] = useState("All");
   const shown = category === "All" ? articles : articles.filter((article) => article.category === category);
   return <section className="mp-wrap bp">
@@ -28,7 +43,10 @@ export function LearnHub() {
 }
 
 export default function Article({ slug }) {
-  const article = articles.find((item) => item.slug === slug);
+  const learn = useContext(LearnContext);
+  const articles = useArticles();
+  const written = learn?.article?.slug === slug ? learn.article : null;      // from Admin > Learn articles
+  const article = written ?? codeArticles.find((item) => item.slug === slug);
   if (!article) return <LearnHub />;
   const more = articles.filter((item) => item.slug !== slug).sort((a, b) => (b.category === article.category) - (a.category === article.category)).slice(0, 3);
   return <section className="mp-wrap bp">
@@ -37,15 +55,21 @@ export default function Article({ slug }) {
       <small>{article.category} · {article.minutes} min read</small>
       <H1>{article.title}</H1>
       <Intro className="bp-lead">{article.summary}</Intro>
-      {article.sections.map(([heading, paragraphs]) => <section key={heading}>
+      {written ? <>
+        <p className="rs-byline">{[written.author ? `Written by ${written.author}` : "By 9paisa",
+          written.reviewer && `Reviewed by ${written.reviewer}`, written.updated && `Updated ${date(written.updated)}`].filter(Boolean).join(" · ")}</p>
+        {/* made by the server from the admin's text, every character escaped (app/services/seo_blocks.py) */}
+        <div className="rs-article-body" dangerouslySetInnerHTML={{ __html: written.html }} />
+        {written.faq?.length > 0 && <section><h2>FAQs</h2><FaqItems items={written.faq} /></section>}
+      </> : article.sections.map(([heading, paragraphs]) => <section key={heading}>
         <h2>{heading}</h2>
         {paragraphs.map((text) => <p key={text}>{text}</p>)}
       </section>)}
-      <p className="rs-disclaimer">General information only, not financial advice. Check the current terms with your lender before you decide.</p>
+      <p className="rs-disclaimer">{DISCLAIMER}</p>
     </article>
-    <section className="bp-related"><h2>Tools for this topic</h2>
+    {article.related?.length > 0 && <section className="bp-related"><h2>Tools for this topic</h2>
       <div className="bp-grid">{article.related.map(([name, href]) => <a key={href} className="bp-card" href={href}><strong>{name}</strong><em>Open <span aria-hidden="true">→</span></em></a>)}</div>
-    </section>
+    </section>}
     <section className="bp-related"><h2>More guides</h2>
       <div className="bp-grid">{more.map((item) => <ArticleCard key={item.slug} {...item} />)}</div>
     </section>

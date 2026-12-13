@@ -59,3 +59,18 @@ They are advice, not blocks.
   loan-guide.e-gp.in) to the same page on `PUBLIC_BASE_URL` with a permanent redirect. `/` is never redirected, so
   partners using the app on the old host stay signed in. Turn it on only once 9paisa.com is the address you want in
   Google.
+
+# Admin > Learn articles
+
+Guides under Learn & Resources (`/marketplace/learn/<address>`), in **Admin > Content > Learn articles**.
+
+- **New article**: title, address (made from the title; fixed once the first draft is saved), category, summary
+  (also the description in search results, 50–300 characters), the article text, optional FAQs, related tools and
+  pages, author and reviewer.
+- **Article text**: the same formatting as page sections, plus `## Heading` to start a section. Live preview beside it.
+- **Edit an article from the code**: the editor starts from its current text. Your version replaces it on the site
+  while it is published; **Unpublish** brings the code's version back.
+- **Publish** puts it on the site at once: its page, first in the Learn list, in the sitemap, with Article and FAQ data
+  for search engines. No rebuild or deploy.
+- **Author / reviewer**: only real people who agreed to be named (tick the box). Empty shows "By 9paisa".
+- Version history with **Restore as draft**; every action is in Admin > Activity.

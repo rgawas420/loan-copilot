@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 from typing import Dict, List, Optional, Tuple
 
 MAX_TEXT = 20000
+MAX_ARTICLE = 60000
 _LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _TERM = re.compile(r"^\*\*(.+?):\*\*\s*(.*)$")
@@ -84,7 +85,27 @@ def to_html(title: str, text: str) -> str:
         raise BlockError("A section needs a heading.")
     if len(text or "") > MAX_TEXT:
         raise BlockError(f"A section can have {MAX_TEXT} characters.")
-    out = [f"<h2>{_inline(title)}</h2>"]
+    return f"<h2>{_inline(title)}</h2>" + "".join(html_part for _, html_part in _render(text, title))
+
+
+def article_html(text: str, caption: str) -> str:
+    """A Learn article's body: `## Heading` lines start sections (<section><h2>...</h2>...</section>), as the code's
+    articles are laid out (Learn.jsx). Text before the first heading is a section without one."""
+    if len(text or "") > MAX_ARTICLE:
+        raise BlockError(f"An article can have {MAX_ARTICLE} characters.")
+    sections: List[List[str]] = []
+    for kind, part in _render(text, caption, h2=True):
+        if kind == "h2" or not sections:
+            sections.append([])
+        sections[-1].append(part)
+    if not sections:
+        raise BlockError("The article has no text.")
+    return "".join("<section>" + "".join(parts) + "</section>" for parts in sections)
+
+
+def _render(text: str, caption: str, h2: bool = False) -> List[Tuple[str, str]]:
+    """(kind, HTML) for each paragraph, list, table ... of the text. h2: `## ` lines are section headings."""
+    out: List[Tuple[str, str]] = []
     lines = (text or "").replace("\r\n", "\n").split("\n")
     i = 0
     while i < len(lines):
@@ -92,8 +113,11 @@ def to_html(title: str, text: str) -> str:
         if not line:
             i += 1
             continue
-        if line.startswith("### "):
-            out.append(f"<h3>{_inline(line[4:].strip())}</h3>")
+        if h2 and line.startswith("## "):
+            out.append(("h2", f"<h2>{_inline(line[3:].strip())}</h2>"))
+            i += 1
+        elif line.startswith("### "):
+            out.append(("h3", f"<h3>{_inline(line[4:].strip())}</h3>"))
             i += 1
         elif line.startswith("|"):
             rows = []
@@ -102,9 +126,9 @@ def to_html(title: str, text: str) -> str:
                 if not all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
                     rows.append(cells)
                 i += 1
-            out.append(_table(rows, title))
+            out.append(("table", _table(rows, caption)))
         elif line.startswith("> "):
-            out.append(f'<p class="blp-note">{_inline(line[2:].strip())}</p>')
+            out.append(("note", f'<p class="blp-note">{_inline(line[2:].strip())}</p>'))
             i += 1
         elif re.match(r"^(- |\d+\. )", line):
             numbered = not line.startswith("- ")
@@ -114,18 +138,20 @@ def to_html(title: str, text: str) -> str:
                 i += 1
             terms = [_TERM.match(x) for x in items]
             if not numbered and all(terms):
-                out.append('<dl class="blp-terms">' + "".join(
-                    f"<div><dt>{_inline(m.group(1))}</dt><dd>{_inline(m.group(2))}</dd></div>" for m in terms) + "</dl>")
+                out.append(("terms", '<dl class="blp-terms">' + "".join(
+                    f"<div><dt>{_inline(m.group(1))}</dt><dd>{_inline(m.group(2))}</dd></div>" for m in terms) + "</dl>"))
             else:
                 tag = "ol" if numbered else "ul"
-                out.append(f"<{tag}>" + "".join(f"<li>{_inline(x)}</li>" for x in items) + f"</{tag}>")
+                out.append((tag, f"<{tag}>" + "".join(f"<li>{_inline(x)}</li>" for x in items) + f"</{tag}>"))
         else:
-            para = []
-            while i < len(lines) and lines[i].strip() and not re.match(r"^(### |\||> |- |\d+\. )", lines[i].strip()):
+            para = [line]                             # always takes this line (in a section "## " is plain text)
+            i += 1
+            stop = r"^(## |### |\||> |- |\d+\. )" if h2 else r"^(### |\||> |- |\d+\. )"
+            while i < len(lines) and lines[i].strip() and not re.match(stop, lines[i].strip()):
                 para.append(lines[i].strip())
                 i += 1
-            out.append(f"<p>{_inline(' '.join(para))}</p>")
-    return "".join(out)
+            out.append(("p", f"<p>{_inline(' '.join(para))}</p>"))
+    return out
 
 
 # ------------------------------------------------------------------ the code's HTML -> section text

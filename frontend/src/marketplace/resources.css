@@ -27,3 +27,22 @@
 .rs-disclaimer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
 @media (max-width: 860px) { .rs-bands { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .rs-bands { grid-template-columns: 1fr; } }
+
+/* Articles from Admin > Learn articles (Learn.jsx) */
+.rs-article-body { display: contents; }
+.rs-byline { margin: 10px 0 0; color: var(--muted); font-size: .85rem; }
+.rs-article section ul, .rs-article section ol { margin: 8px 0 0; padding-left: 22px; color: var(--text-body); line-height: 1.65; }
+.rs-article section h3 { margin: 16px 0 0; font-size: 1.02rem; }
+.rs-article table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.rs-article :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; border: 1px solid var(--table-line, var(--line)); }
+.rs-article thead { background: var(--accent-soft); }
+.rs-article thead th { font-weight: 500; }
+.rs-article tbody th { font-weight: 600; }
+.rs-article .blp-table { overflow-x: auto; margin: 12px 0; border-radius: 8px; }
+.rs-article .blp-table-wide table { min-width: 560px; }
+.rs-article .blp-terms { display: grid; margin: 12px 0 0; }
+.rs-article .blp-terms > div { display: grid; grid-template-columns: minmax(150px, .32fr) minmax(0, 1fr); gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rs-article .blp-terms dt { color: var(--text); font-weight: 600; }
+.rs-article .blp-terms dd { margin: 0; color: var(--text-body); }
+.rs-article .blp-note { padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); color: var(--text-body); font-size: .88rem; }
+@media (max-width: 640px) { .rs-article .blp-terms > div { grid-template-columns: minmax(0, 1fr); } }
