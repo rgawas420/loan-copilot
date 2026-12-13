@@ -75,7 +75,8 @@ function OtpSteps({ step }) {
 }
 
 export default function AuthScreen({ onAuthed }) {
-  const [mode, setMode] = useState("login");
+  // /sign-in?mode=register (the Marketplace "Create free account" button) opens the sign-up form
+  const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : "login");
   const [allowRegister, setAllowRegister] = useState(true);
   const [googleId, setGoogleId] = useState(null);
   const [typesOn, setTypesOn] = useState(false);        // ACCOUNT_TYPES=on: sign-up asks partner or customer

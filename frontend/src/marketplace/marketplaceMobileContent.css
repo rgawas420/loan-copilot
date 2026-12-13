@@ -58,7 +58,7 @@
   .mp .rs-bureaus a { min-height: 44px; }
 
   /* standalone links (not inside a sentence): 44px tall */
-  .mp .mph-text-link, .mp .lap-emi-body > a, .mp .tle-sidebar > a:not(.mp-button) {
+  .mp .lap-emi-body > a, .mp .tle-sidebar > a:not(.mp-button) {
     display: inline-flex;
     align-items: center;
     gap: 6px;

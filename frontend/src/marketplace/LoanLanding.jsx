@@ -1,3 +1,4 @@
+import AccountBand from "./AccountBand.jsx";
 import { useRef } from "react";
 import EmiCalculator from "./EmiCalculator.jsx";
 import { calculatorPath } from "./calculators.js";
@@ -35,7 +36,7 @@ const businessDocuments = [
   "Financial statements, tax returns, or invoices as requested",
 ];
 
-export default function LoanLanding({ accountHref, product, topic }) {
+export default function LoanLanding({ accountHref, signedIn, product, topic }) {
   const business = product.slug === "business-loan";
   const slug = topic?.href.split("/").at(-1);
   const guidance = businessLoanGuidance[slug];
@@ -92,6 +93,7 @@ export default function LoanLanding({ accountHref, product, topic }) {
     </nav>
 
     <div className="mp-wrap bl-content">
+      <AccountBand signedIn={signedIn} loan={title} />
       {content && <section className="bl-about" aria-labelledby="bl-about-heading">
         <h2 id="bl-about-heading">Is this right for you?</h2>
         <p className="bl-suits">{content.suits}</p>

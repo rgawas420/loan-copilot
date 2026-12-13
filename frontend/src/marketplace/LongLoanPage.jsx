@@ -1,3 +1,4 @@
+import AccountBand from "./AccountBand.jsx";
 import EmiCalculator from "./EmiCalculator.jsx";
 import { BottomBar, Cards, Closing, EmiExamples, FeaturesWithHelps, Glance, GoldCheck, Hero, JumpNav, Offers, PointCards, Promise,
   QuickCheck, Table, Terms, Timeline, WhatIs, defaultHelps } from "./LongLoanParts.jsx";
@@ -62,7 +63,7 @@ function Part({ part, accountHref }) {
   }
 }
 
-export default function LongLoanPage({ page, accountHref }) {
+export default function LongLoanPage({ page, accountHref, signedIn }) {
   const [buttonLabel, buttonHref] = page.heroButton ?? ["Check your eligibility", "#blp-quick"];
   return <div className="pl blp">
     <Hero hero={page.hero} buttonLabel={buttonLabel} buttonHref={buttonHref}>
@@ -74,6 +75,7 @@ export default function LongLoanPage({ page, accountHref }) {
       <nav className="pl-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>
         {page.crumbs.map(([label, href]) => <span key={label}> / {href ? <a href={href}>{label}</a> : label}</span>)}
       </nav>
+      <AccountBand signedIn={signedIn} loan={page.name} />
       {page.body.map((part, index) => <Part key={part.id ?? `${part.kind}-${index}`} part={part} accountHref={accountHref} />)}
       <Closing name={page.name} accountHref={accountHref} faq={page.faq} guides={page.guides} next={page.next} />
     </div>

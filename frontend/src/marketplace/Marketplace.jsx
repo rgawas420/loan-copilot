@@ -17,7 +17,6 @@ import { loanTopics } from "./loanNavigation.js";
 import { longLoanPages } from "./longLoanPages.js";
 import './marketplace.css';
 import './marketplaceMobile.css';
-import './marketplaceMobileHome.css';
 import './marketplaceMobilePages.css';
 import './marketplaceMobileCalculators.css';
 import './marketplaceMobileContent.css';
@@ -160,11 +159,11 @@ export default function Marketplace({ path, signedIn }) {
         article ? <Article key={path} slug={article.slug} /> :
         selected?.slug === "learn" ? <LearnHub /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :
-        Object.hasOwn(longLoanPages, path) ? <LongLoanPage key={path} page={longLoanPages[path]} accountHref={accountHref} /> :
+        Object.hasOwn(longLoanPages, path) ? <LongLoanPage key={path} page={longLoanPages[path]} accountHref={accountHref} signedIn={signedIn} /> :
         (selected && !topic && Object.hasOwn(productPages, selected.slug)) ?
           <LoanProductPage key={path} slug={selected.slug} accountHref={accountHref} /> :
         parentLoan || selected?.category === "Loans" ?
-          <LoanLanding key={path} accountHref={accountHref} product={parentLoan ?? selected} topic={topic} /> : <section className="mp-wrap mp-section mp-detail">
+          <LoanLanding key={path} accountHref={accountHref} signedIn={signedIn} product={parentLoan ?? selected} topic={topic} /> : <section className="mp-wrap mp-section mp-detail">
         <nav aria-label="Breadcrumb"><a href="/">Home</a>{pageTitle && <span> / {pageTitle}</span>}</nav>
         <h1>{pageTitle ?? "Page not found"}</h1>
         {selectedCalculator?.type === "emi" ? <><p>Estimate the monthly payment and total interest from your loan amount, interest rate and tenure.</p><EmiCalculator /></> :
