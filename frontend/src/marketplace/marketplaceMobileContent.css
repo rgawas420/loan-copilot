@@ -67,14 +67,14 @@
   .mp .mp-footer-brand { display: inline-flex; align-items: center; min-height: 44px; }
 
   /* ---- FAQ: one white card per question, blue + that turns into − ---- */
-  .mp :is(.mp-faq, .hle-guide-faq, .bp-faq, .bl-faq, .pl-faq) {
+  .mp :is(.mp-faq, .bp-faq, .bl-faq, .pl-faq) {
     display: grid;
     gap: 12px;
     padding: 0;
     border: 0;
     background: none;
   }
-  .mp :is(.mp-faq, .hle-guide-faq, .bp-faq, .bl-faq, .pl-faq) > h2 { margin: 0 0 4px; }
+  .mp :is(.mp-faq, .bp-faq, .bl-faq, .pl-faq) > h2 { margin: 0 0 4px; }
   .mp main details:not(.ple-schedule) {
     margin: 0;
     padding: 0;

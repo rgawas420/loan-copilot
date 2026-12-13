@@ -1,4 +1,4 @@
-/* Personal Loan Eligibility Calculator guide (PersonalLoanEligibilityGuide.jsx): main column + sticky sidebar.
+/* Calculator guides (PersonalLoanEligibilityGuide.jsx, CalculatorGuide.jsx): main column + sticky sidebar.
    Tables, FAQ, cards and check-mark lists come from personalLoan.css and longLoanPage.css. */
 .peg { margin-top: clamp(28px, 5vw, 48px); background: transparent; }
 .peg-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: clamp(20px, 3vw, 36px); align-items: start; }

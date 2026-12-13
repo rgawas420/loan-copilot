@@ -7,6 +7,7 @@ import { productPages } from "./productPages.js";
 import { longLoanPages } from "./longLoanPages.js";
 import { personalEligibility } from "./personalEligibilityContent.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
+import { guideFor } from "./calculatorGuideContent.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
 import { billPayments, billPath } from "./billPayments.js";
@@ -59,7 +60,8 @@ function build() {
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports, ranges and how to improve", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
     else if (product.slug === "bill-payments") add(path, "Bill Payments: guides for card, loan and utility bills", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
     else if (product.slug === "learn") add(path, "Learn & Resources: guides on loans and credit", "Short, practical guides on EMIs, interest rates, credit reports, prepayment, home loan documents and avoiding loan fraud.", [[product.name, path]]);
-    else add(path, product.name, `${product.description} ${product.details}`, [[product.name, path]]);
+    else add(path, product.name, `${product.description} ${product.details}`, [[product.name, path]],
+      product.slug === "emi-calculator" ? guideFor({ slug: product.slug, name: product.name, type: "emi" }).faq : []);
   }
 
   for (const { title, tools } of calculatorGroups) {
@@ -70,7 +72,7 @@ function build() {
           [[title, null], [name, path]], personalEligibility.faq);
         continue;
       }
-      add(path, name, calculatorCopy[type](name), [[title, null], [name, path]]);    // no calculators index page
+      add(path, name, calculatorCopy[type](name), [[title, null], [name, path]], guideFor({ slug, name, type })?.faq ?? []);    // no calculators index page
     }
   }
 

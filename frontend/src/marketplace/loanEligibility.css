@@ -52,17 +52,6 @@
 .mp .hle-results-label { margin: 0 0 2px; color: var(--link); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .hle-personal .hle-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; column-gap: 20px; }
 .hle-personal .hle-controls h2 { grid-column: 1 / -1; }
-.hle-guide { display: grid; gap: 22px; max-width: 88ch; margin-block-start: 36px; }
-.hle-guide-wrap { padding-bottom: 42px; }
-.hle-guide h2 { font-family: var(--font-display); font-size: clamp(18px, 3vw, 22px); }
-.hle-guide p, .hle-guide :is(ul, ol) { margin: 8px 0 0; color: var(--text-body); }
-.hle-guide :is(ul, ol) { padding-inline-start: 24px; }
-.hle-guide li + li { margin-top: 4px; }
-.hle-guide a { color: var(--link); text-underline-offset: 3px; }
-.hle-guide-faq { padding: clamp(14px, 3vw, 22px); border: 1px solid var(--line-accent); border-radius: var(--r); background: var(--accent-soft); }
-.hle-guide-faq details { border-bottom: 1px solid var(--line-accent); padding: 9px 0; }
-.hle-guide-faq details:last-child { border-bottom: 0; }
-.hle-guide-faq summary { font-weight: 600; }
 @media (max-width: 760px) {
   .hle-panel { grid-template-columns: 1fr; }
   .hle-summary { border-left: 0; border-top: 1px solid var(--line-accent); }
