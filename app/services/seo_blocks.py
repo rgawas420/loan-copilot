@@ -284,7 +284,8 @@ def to_text(inner_html: str) -> Tuple[str, str]:
     fixed = []
     for b in blocks:
         if re.match(r"^\d+\. ", b):
-            b = "\n".join(f"{n}. {re.sub(r'^\d+\. ', '', x)}" for n, x in enumerate(b.split("\n"), 1))
+            # Python 3.11 (production) allows no backslash inside an f-string expression.
+            b = "\n".join(str(n) + ". " + re.sub(r"^\d+\. ", "", x) for n, x in enumerate(b.split("\n"), 1))
         fixed.append(b)
     return p.title, "\n\n".join(fixed)
 
