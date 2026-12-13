@@ -4,7 +4,7 @@ import { estimateCardRepayment } from "./calculators.js";
 import { billPath, billPayments } from "./billPayments.js";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
-import { FaqItems, H1, Intro } from "./seoContent.jsx";
+import { Editable, FaqItems, H1, Intro } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -68,6 +68,26 @@ export function BillPaymentsHub() {
     <Intro className="bp-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</Intro>
     <Notice />
     <div className="bp-grid">{billPayments.map((bill) => <BillCard key={bill.slug} {...bill} />)}</div>
+    <div className="bp-sections">
+      <Editable block="bp-ways" label="Ways to pay a bill">
+        <h2>Ways to pay a bill</h2>
+        <ul>
+          <li>The biller's own app or website: your card issuer, lender, power distributor, mobile operator or broadband provider. The payment usually shows on your account fastest this way.</li>
+          <li>Your bank's bill-pay section: add the biller once in net banking or the bank's app, then pay each month or set a standing instruction.</li>
+          <li>Bharat Connect (formerly Bharat BillPay): a bill payment network run under NPCI and used by many banks and payment apps. Look for its logo and keep the reference number it gives you.</li>
+          <li>Auto-pay: an auto-debit or e-mandate from your own account pays on time without reminders. Check each bill before the debit date so a wrong charge is not paid automatically.</li>
+        </ul>
+      </Editable>
+      <Editable block="bp-safely" label="Pay safely">
+        <h2>Pay safely</h2>
+        <ul>
+          <li>Type the biller's or bank's address yourself instead of following links in messages that say a service will be cut off tonight.</li>
+          <li>No genuine biller asks for your OTP, card PIN or CVV over a call, or asks you to install a screen-sharing app.</li>
+          <li>Pay a day or two before the due date. A payment sent on the last day may be credited after it.</li>
+          <li>If money left your account but the bill shows unpaid, raise a complaint with your bank or payment app using the transaction reference, and report fraud on helpline 1930.</li>
+        </ul>
+      </Editable>
+    </div>
   </section>;
 }
 

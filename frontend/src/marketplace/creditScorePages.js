@@ -71,10 +71,18 @@ export const creditPages = [
         "Raise a dispute with the bureau and contact the lender that reported the account.",
         "Consider filing a police complaint if you suspect identity fraud.",
       ]],
+      ["Steps to check your score with PAN", [
+        "Open the bureau's official website by typing its address, and choose the free annual report.",
+        "Enter your name, date of birth, PAN and mobile number exactly as they appear on your PAN card.",
+        "Confirm the one-time password sent to your own mobile, then answer any questions the bureau asks about your loans.",
+        "Download the report, check that the PAN and personal details are yours, and keep the file safe.",
+      ]],
     ],
     faq: [
       ["Can I check my score without PAN?", "Some bureaus accept other identity documents, but PAN is the most reliable match. Check the bureau's own instructions."],
       ["Is a score shown on an app the same as my bureau score?", "Apps show a score from one bureau, sometimes updated less often. For a lending decision, the lender pulls its own report."],
+      ["Does checking my score by PAN lower it?", "No. Checking your own score is a soft enquiry and is not counted against you. Only applications for credit lead to hard enquiries."],
+      ["What if my PAN shows no score?", "You may have too little credit history, often because you have never had a loan or card. A small card used lightly and paid in full can help build a history."],
     ],
   },
   {
@@ -163,10 +171,20 @@ export const creditPages = [
         "Written off: the lender has stopped expecting payment. This is a serious negative.",
         "Suit filed or wilful default: legal action has been reported against the account.",
       ]],
+      ["How to read the payment history", [
+        "Each month is shown as days past due (DPD). '0', '000' or 'STD' means the account was paid on time that month.",
+        "A number such as 30, 60 or 90 means the payment was that many days late. 'SMA' marks an account showing early stress, and 'SUB', 'DBT' or 'LSS' mark accounts classed as non-performing.",
+        "Read the most recent 12 to 24 months first, since lenders weigh them most.",
+      ]],
+      ["How often to check", [
+        "Get your free report from each bureau at least once a year, and before applying for a large loan.",
+        "Check again a month or two after closing a loan or raising a dispute, to confirm the change was reported.",
+      ]],
     ],
     faq: [
       ["How long do late payments stay on the report?", "Payment history is shown for several years. Recent behaviour carries the most weight, so steady on-time payments reduce the effect over time."],
       ["Why is a loan I closed still showing?", "Closed accounts stay on the report as part of your history. If it shows as active after closure, ask the lender to update the bureau."],
+      ["Why do my reports from different bureaus differ?", "Not every lender reports to every bureau at the same time, and each bureau uses its own scoring model. Small differences are normal; a missing or extra account is worth checking."],
     ],
   },
   {
@@ -185,10 +203,23 @@ export const creditPages = [
         "If the lender does not resolve it, you can complain under the RBI's complaint scheme through its official portal.",
         "Keep copies of every message and reference number.",
       ]],
+      ["What you can dispute", [
+        "An account or enquiry that does not belong to you.",
+        "A wrong balance, credit limit or sanctioned amount.",
+        "A late payment reported for a month you paid on time.",
+        "A closed loan still shown as active, or a status of settled where you paid in full.",
+        "Wrong personal details, such as your name, date of birth, PAN or address.",
+      ]],
+      ["Proof to keep ready", [
+        "The no-dues or closure certificate from the lender for a repaid loan.",
+        "Bank statements showing the EMI or card payment on or before the due date.",
+        "Your PAN and an identity proof, in case the bureau needs to confirm who you are.",
+      ]],
     ],
     faq: [
-      ["How long does a dispute take?", "RBI rules set time limits for bureaus and lenders to resolve disputes, and compensation can apply for delays. Check the bureau's page for the current timeline."],
+      ["How long does a dispute take?", "RBI rules set time limits for bureaus and lenders to resolve disputes, and compensation can apply for delays. Under the current framework a complaint should be resolved within 30 days of being raised with the bureau. Check the bureau's page for the current timeline."],
       ["Can a dispute remove an accurate late payment?", "No. Disputes correct errors. Accurate history stays on the report."],
+      ["Does raising a dispute lower my score?", "No. The account may be marked as under dispute while it is checked, but raising a dispute does not count against your score."],
     ],
   },
   {

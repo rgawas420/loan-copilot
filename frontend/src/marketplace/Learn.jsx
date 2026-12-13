@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { articlePath, articles as codeArticles } from "./articles.js";
 import "./planningCalculators.css";
 import "./resources.css";
-import { FaqItems, H1, Intro, LearnContext } from "./seoContent.jsx";
+import { Editable, FaqItems, H1, Intro, LearnContext } from "./seoContent.jsx";
 
 // Articles from Admin > Learn articles (embedded by the server) come first; one with a code article's slug replaces it.
 function useArticles() {
@@ -45,6 +45,22 @@ export function LearnHub() {
       {["All", ...articleCategories].map((name) => <button key={name} type="button" aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
     </div>
     <div className="bp-grid" aria-live="polite">{shown.map((article) => <ArticleCard key={article.slug} {...article} />)}</div>
+    <div className="bp-sections">
+      <Editable block="learn-start" label="Where to start">
+        <h2>Where to start</h2>
+        <ul>
+          <li>Planning a loan: read <a href="/marketplace/learn/what-lenders-check">what lenders check</a> and <a href="/marketplace/learn/how-emi-is-calculated">how your EMI is calculated</a>, then try the <a href="/marketplace/emi-calculator">EMI Calculator</a> with your own figures.</li>
+          <li>Buying a home: keep the <a href="/marketplace/learn/home-loan-documents">home loan documents</a> ready and decide between a <a href="/marketplace/learn/fixed-vs-floating-interest-rate">fixed or floating rate</a> before you compare offers.</li>
+          <li>Fixing your credit: start with <a href="/marketplace/learn/reading-your-credit-report">reading your credit report</a>, then see the <a href="/marketplace/credit-score">Credit Score</a> section for free reports and disputes.</li>
+          <li>Extra money to spare: weigh whether to <a href="/marketplace/learn/prepay-or-invest">prepay your loan or invest</a>.</li>
+        </ul>
+      </Editable>
+      <Editable block="learn-about" label="About these guides">
+        <h2>About these guides</h2>
+        <p>Each guide explains one topic in plain language, with worked examples where numbers help. They describe how loans and credit usually work in India; every lender sets its own rates, fees and rules, so check the key fact statement and current terms before you sign.</p>
+        <p>The guides do not recommend a lender or product. To compare options for your own situation, use the calculators, or ask Loan Copilot after you sign in.</p>
+      </Editable>
+    </div>
   </section>;
 }
 
