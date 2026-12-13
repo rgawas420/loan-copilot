@@ -276,7 +276,8 @@ def test_a_deactivated_account_is_told_to_contact_the_team(at_env, at_page):
 
 @pytest.mark.parametrize("width", [1280, 390])
 def test_a_general_user_applies_to_be_a_channel_partner(at_env, at_page, width):
-    """A General User's Home offers Become a Channel Partner; applying makes the account an applicant at once."""
+    """A General User's Home no longer offers Become a Channel Partner; applying at #/partner-apply still makes the
+    account an applicant at once."""
     from tests.system.harness import Browser
     email = f"geeta-{uuid.uuid4().hex[:6]}@example.com"
     r = Browser(at_env.base).post("/api/auth/register", json={
@@ -284,7 +285,8 @@ def test_a_general_user_applies_to_be_a_channel_partner(at_env, at_page, width):
     assert r.status_code == 200, r.text
     page = at_page(viewport=(width, 860))
     _sign_in_home(page, email)
-    page.get_by_role("button", name=re.compile("Become a Channel Partner")).click()
+    expect(page.get_by_role("button", name=re.compile("Become a Channel Partner"))).to_have_count(0)
+    page.evaluate("location.hash = '#/partner-apply'")
     page.get_by_role("button", name="Apply to be a Channel Partner").click()
     expect(page.get_by_role("alert").filter(has_text="PIN code")).to_be_visible()
     page.get_by_label("PIN code").fill("411001")

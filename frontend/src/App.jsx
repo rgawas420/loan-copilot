@@ -355,7 +355,7 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
         ? <BankerPortal user={user} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go}
                         hasTools={!!tools?.length} />
         : route.page === "home" && typesOn
-        ? <Dashboard user={user} partner={partner} can={can} partnerApply={!!access?.partnerApply} conversations={conversations} docSessions={docsOn ? docSessions : []}
+        ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
         : route.page === "tools"
         ? (tools ? <ToolsPage toolId={route.tool} lesson={route.lesson} tools={tools} canAsk={can("new_chat")}

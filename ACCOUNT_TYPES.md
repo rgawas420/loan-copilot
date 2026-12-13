@@ -32,7 +32,6 @@ The server enforces all of this; the menus only follow it.
   - own AI provider keys
   - the 21-point checklist
   - "Show more bankers"
-  - the "Fill the form" templates
 - **The usage meter stays** (`/api/usage/current`). Users run on the Free plan limits.
 - **In answers:**
   - no bank RM names or numbers (they see: *"Bank RM names and contact numbers are shared by your 9paisa partner…"*)
@@ -74,8 +73,8 @@ A rejected applicant cannot be asked for again.
 - The admins get a push alert for each application, and the applicant gets an email for each decision (D10). The email
   needs SMTP and `PUBLIC_BASE_URL` in production; without them the status page is the only notice.
 - After approval, Home shows "Your Channel Partner account is active." once.
-- A **General User** can tap **Become a Channel Partner** on Home (switch on): the account becomes a waiting applicant
-  at once.
+- A **General User** can apply at `#/partner-apply` (switch on): the account becomes a waiting applicant at once. Home
+  no longer shows a **Become a Channel Partner** card (removed 2026-12-13).
 - An account with no mobile (made before this change, or by an admin) is asked for one on Home. **Skip** asks again
   after 7 days. Nothing is ever blocked for it (D5).
 - A deactivated account is told: "This account is deactivated. Contact the 9paisa team for help."
@@ -154,7 +153,7 @@ With the switch on, opening the app lands on **Home** (`#/home`). `#/` is still 
 3. **Set `PARTNER_APPROVAL=on` and restart.** Then, with a throwaway email and mobile:
    - sign up as a Channel Partner: the form asks the PIN; Home is the status page; `#/billing` and `#/docs` lead back to it; asking "HDFC home loan RM in Pune" is refused;
    - in Admin > Channel Partners: ask for changes, edit and send again as the applicant, then approve: the partner Home appears on the next page load, and "Your Channel Partner account is active." shows once;
-   - sign up a General User, tap Become a Channel Partner, and reject them: the reason and the apply-again date show;
+   - sign up a General User, open `#/partner-apply`, apply, and reject them: the reason and the apply-again date show;
    - deactivate the throwaway accounts at the end.
 4. **Rollback:** set `PARTNER_APPROVAL=off` and restart. New sign-ups are approved at once again. Anyone already
    waiting stays waiting (D13), so decide them in Admin > Channel Partners. No data needs to change.
