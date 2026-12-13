@@ -22,7 +22,7 @@ PAGES = [
      "breadcrumbs": [["Learn & Resources", LEARN], [CODE["title"], None]], "faq": [], "h1": CODE["title"], "words": 300},
 ]
 HUB = ('<div class="mp"><header>H</header><main><section class="mp-wrap bp"><h1 data-seo-h1="">Learn &amp; Resources</h1>'
-       '<div class="bp-grid" aria-live="polite"><a class="bp-card rs-article-card" href="/marketplace/learn/how-emi-is-calculated">'
+       '<div class="lr-grid lr-grid-hub" aria-live="polite"><a class="lr-card lr-cat-loans" href="/marketplace/learn/how-emi-is-calculated">'
        'EMI</a></div></section></main><footer>F</footer></div>')
 BODY = ("Most people pay a fixed EMI every month. " * 8 + "\n\n## What changes it\n\n- A higher **rate**\n- A longer tenure\n\n"
         "## Before you sign\n\n| Check | Why |\n|---|---|\n| Total cost | Fees add up |\n\n> Ask for the Key Facts Statement.")
@@ -156,8 +156,8 @@ def test_new_article_page_list_sitemap_and_json_ld(dist):
     assert page.status_code == 200
     html = page.text
     assert "<title>Home loan tax benefits explained | 9paisa</title>" in html
-    assert '<header>H</header><main><section class="mp-wrap bp">' in html and "<footer>F</footer>" in html
-    assert '<h1 data-seo-h1="">Home loan tax benefits explained</h1>' in html and "<h2>What changes it</h2>" in html
+    assert '<header>H</header><main><section class="mp-wrap lr lr-page">' in html and "<footer>F</footer>" in html
+    assert '<h1 data-seo-h1="">Home loan tax benefits explained</h1>' in html and '<h2 id="what-changes-it">What changes it</h2>' in html and '<a href="#what-changes-it">What changes it</a>' in html
     assert "Written by A. Writer" in html and '<summary>Can both co-owners claim?</summary>' in html
     ld = json.loads(html.split('<script type="application/ld+json" data-mp="">')[1].split("</script>")[0])
     assert [x["@type"] for x in ld] == ["BreadcrumbList", "FAQPage", "Article"]

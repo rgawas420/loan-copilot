@@ -336,10 +336,38 @@ def all_cards(dist: Path) -> List[dict]:
     return [w for w in written if w["slug"] not in code_slugs] + [{**card(a), **by_slug.get(a["slug"], {})} for a in code]
 
 
+def _anchor(text: str) -> str:
+    """A heading's id, as sectionId() in seoContent.jsx: lower case, every run of other characters one dash."""
+    return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+
+
+def _topic(category: str) -> str:
+    """The class that gives a topic its cover (topicClass() in Learn.jsx)."""
+    return f"lr-cat-{_anchor(category)}"
+
+
+def _with_ids(body_html: str):
+    """The article body with an id on every <h2>, and its contents [(id, text)] (withHeadingIds() in Learn.jsx)."""
+    seen: Dict[str, int] = {}
+    toc: List[tuple] = []
+
+    def add_id(m):
+        text = html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
+        base = _anchor(text) or "section"
+        seen[base] = seen.get(base, 0) + 1
+        anchor = f"{base}-{seen[base]}" if seen[base] > 1 else base
+        toc.append((anchor, text))
+        return f'<h2 id="{anchor}">{m.group(1)}</h2>'
+
+    return re.sub(r"<h2>(.*?)</h2>", add_id, body_html or "", flags=re.S), toc
+
+
 def _card_html(a: dict) -> str:
+    """An article's card, as ArticleCard in Learn.jsx draws it."""
     e = lambda s: html.escape(str(s), quote=True)  # noqa: E731
-    return (f'<a class="bp-card rs-article-card" href="{path_of(a["slug"])}"><small>{e(a["category"])} · '
-            f'{a["minutes"]} min read</small><strong>{e(a["title"])}</strong><p>{e(a["summary"])}</p><em>Read</em></a>')
+    return (f'<a class="lr-card {_topic(a["category"])}" href="{path_of(a["slug"])}"><span class="lr-cover" aria-hidden="true"></span>'
+            f'<span class="lr-card-body"><small>{e(a["category"])} · {a["minutes"]} min read</small><strong>{e(a["title"])}</strong>'
+            f'<p>{e(a["summary"])}</p><em>Read guide <span aria-hidden="true">→</span></em></span></a>')
 
 
 def _more(slug: str, category: str, dist: Path) -> List[dict]:
@@ -352,7 +380,7 @@ def code_article_page(page_html: Optional[str], slug: str, dist: Path) -> Option
     article = code_article(dist, slug)
     if not page_html or not article or not published_all():
         return page_html
-    marker = '<h2>More guides</h2><div class="bp-grid">'
+    marker = '<section class="lr-more"><h2>More guides</h2><div class="lr-grid">'
     i = page_html.find(marker)
     j = page_html.find("</div>", i + len(marker)) if i != -1 else -1
     if j == -1:
@@ -361,27 +389,39 @@ def code_article_page(page_html: Optional[str], slug: str, dist: Path) -> Option
 
 
 def _main_html(a: dict, dist: Path) -> str:
-    """The article's part of the page, as Learn.jsx lays it out."""
+    """The article's part of the page, as Article in Learn.jsx lays it out."""
     e = lambda s: html.escape(s, quote=True)  # noqa: E731
+    body, toc = _with_ids(a["html"])
     faq = ""
     if a["faq"]:
-        faq = ('<section><h2>FAQs</h2><div class="mp-faq-items" data-seo-faq="">'
+        faq = ('<section class="lr-faq"><h2>FAQs</h2><div class="mp-faq-items" data-seo-faq="">'
                + "".join(f"<details><summary>{e(q)}</summary><p>{e(ans)}</p></details>" for q, ans in a["faq"])
                + "</div></section>")
     related = ""
     if a["related"]:
-        related = ('<section class="bp-related"><h2>Tools for this topic</h2><div class="bp-grid">'
-                   + "".join(f'<a class="bp-card" href="{e(href)}"><strong>{e(name)}</strong><em>Open</em></a>'
+        related = ('<section class="lr-tools"><h2>Tools for this topic</h2><div class="lr-tool-grid">'
+                   + "".join(f'<a class="lr-tool" href="{e(href)}"><strong>{e(name)}</strong><em>Open <span aria-hidden="true">→</span></em></a>'
                              for name, href in a["related"]) + "</div></section>")
+    contents = "".join(f'<li><a href="#{anchor}">{e(text)}</a></li>' for anchor, text in toc)
+    aside = ('<aside class="lr-aside"><nav class="lr-toc" aria-label="On this page"><p class="lr-aside-title">On this page</p>'
+             f'<ol>{contents}</ol></nav><div class="lr-aside-card"><p class="lr-aside-title">Plan with real numbers</p>'
+             '<p>Try your own amount, rate and tenure before you talk to a lender.</p>'
+             '<a class="mp-button" href="/marketplace/emi-calculator">Open EMI Calculator</a></div>'
+             '<button type="button" class="lr-copy">Copy link</button></aside>')
     more = _more(a["slug"], a["category"], dist)
-    more_html = ('<section class="bp-related"><h2>More guides</h2><div class="bp-grid">'
-                 + "".join(_card_html(x) for x in more) + "</div></section>") if more else ""
-    return (f'<section class="mp-wrap bp"><nav aria-label="Breadcrumb"><a href="/">Home</a> / '
+    more_html = ('<section class="lr-more"><h2>More guides</h2><div class="lr-grid">'
+                 + "".join(_card_html(x) for x in more) + "</div></section>")
+    return (f'<section class="mp-wrap lr lr-page"><div class="lr-progress" aria-hidden="true"><span></span></div>'
+            f'<nav class="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / '
             f'<a href="{LEARN}">Learn &amp; Resources</a> / <span>{e(a["title"])}</span></nav>'
-            f'<article class="rs-article"><small>{e(a["category"])} · {a["minutes"]} min read</small>'
-            f'<h1 data-seo-h1="">{e(a["title"])}</h1><p data-seo-text="intro" class="bp-lead">{e(a["summary"])}</p>'
-            f'<p class="rs-byline">{e(byline(a))}</p>{a["html"]}{faq}<p class="rs-disclaimer">{DISCLAIMER}</p></article>'
-            f"{related}{more_html}</section>")
+            f'<header class="lr-head {_topic(a["category"])}"><div class="lr-head-text"><p class="lr-kicker">'
+            f'<span class="lr-pill">{e(a["category"])}</span><span>{a["minutes"]} min read</span></p>'
+            f'<h1 data-seo-h1="">{e(a["title"])}</h1><p data-seo-text="intro" class="lr-lead">{e(a["summary"])}</p>'
+            f'<p class="rs-byline lr-byline"><span class="lr-avatar" aria-hidden="true"></span>{e(byline(a))}</p></div>'
+            f'<span class="lr-cover lr-cover-lg" aria-hidden="true"></span></header>'
+            f'<div class="lr-layout">{aside}<div class="lr-main"><article class="rs-article lr-body">'
+            f'<div class="rs-article-body">{body}</div>{faq}<p class="rs-disclaimer lr-disclaimer">{DISCLAIMER}</p></article>'
+            f"{related}</div></div>{more_html}</section>")
 
 
 def article_page(hub_html: Optional[str], a: dict, dist: Path) -> Optional[str]:
@@ -404,8 +444,8 @@ def hub_page(hub_html: Optional[str], dist: Path) -> Optional[str]:
     categories = list(dict.fromkeys(c["category"] for c in cards))
     filters = ('<button type="button" aria-pressed="true">All</button>'
                + "".join(f'<button type="button" aria-pressed="false">{e(c)}</button>' for c in categories))
-    for marker, inner in (('<div class="rs-filters" role="group" aria-label="Filter guides by topic">', filters),
-                          ('<div class="bp-grid" aria-live="polite">', "".join(_card_html(c) for c in cards))):
+    for marker, inner in (('<div class="lr-filters" role="group" aria-label="Filter guides by topic">', filters),
+                          ('<div class="lr-grid lr-grid-hub" aria-live="polite">', "".join(_card_html(c) for c in cards))):
         i = hub_html.find(marker)
         j = hub_html.find("</div>", i + len(marker)) if i != -1 else -1     # neither holds a nested <div>
         if j != -1:
