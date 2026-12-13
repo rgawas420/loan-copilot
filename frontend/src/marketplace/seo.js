@@ -4,8 +4,8 @@
 // the HTML it sends, and builds sitemap.xml from the list). Plain JS only: no JSX, CSS or images, so Node can load it.
 import { products, productUrl } from "./marketplaceProducts.js";
 import { productPages } from "./productPages.js";
-import { businessLoanPage } from "./businessLoanPage.js";
-import { homeLoanPage } from "./homeLoanPage.js";
+import { longLoanPages } from "./longLoanPages.js";
+import { personalEligibility } from "./personalEligibilityContent.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
@@ -42,14 +42,19 @@ function build() {
   const add = (path, title, description, crumbs, faq = []) =>
     pages.set(path, { path, title: path === "/" ? title : `${title} | ${SITE_NAME}`, description: short(description), breadcrumbs: [home, ...crumbs], faq });
 
+  // Long-form loan pages: their own title, description, breadcrumbs and FAQs (longLoanPages.js).
+  const addLong = (path) => {
+    const page = longLoanPages[path];
+    add(path, page.seoTitle, page.hero.copy, page.crumbs.map(([label, href]) => [label, href ?? path]), page.faq);
+  };
+
   add("/", `${SITE_NAME}: compare loans, check eligibility and plan EMIs`,
     "Explore personal, business and home loans, estimate EMIs and eligibility with free calculators, and understand your credit score.", []);
 
   for (const product of products) {
     const page = productPages[product.slug];
     const path = productUrl(product.slug);
-    if (product.slug === "business-loan") add(path, "Business Loan: interest rates, eligibility, documents and EMI", businessLoanPage.hero.copy, [[product.name, path]], businessLoanPage.faq);
-    else if (product.slug === "home-loan") add(path, "Home Loan: interest rates, eligibility, documents, EMI and tax benefits", homeLoanPage.hero.copy, [[product.name, path]], homeLoanPage.faq);
+    if (longLoanPages[path]) addLong(path);
     else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports, ranges and how to improve", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
     else if (product.slug === "bill-payments") add(path, "Bill Payments: guides for card, loan and utility bills", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
@@ -60,6 +65,11 @@ function build() {
   for (const { title, tools } of calculatorGroups) {
     for (const { slug, name, type } of tools) {
       const path = calculatorPath(slug);
+      if (slug === "personal-loan-eligibility") {       // the long guide under this calculator has its own FAQs
+        add(path, "Personal Loan Eligibility Calculator: Check Eligibility Online", calculatorCopy[type](name),
+          [[title, null], [name, path]], personalEligibility.faq);
+        continue;
+      }
       add(path, name, calculatorCopy[type](name), [[title, null], [name, path]]);    // no calculators index page
     }
   }
@@ -69,6 +79,7 @@ function build() {
     const parent = products.find(({ slug }) => slug === topic.category);
     const slug = topic.href.split("/").pop();
     const title = labelUses.get(topic.label) > 1 ? `${topic.label} (${parent.name})` : topic.label;   // same name in two loan families
+    if (longLoanPages[topic.href]) { addLong(topic.href); continue; }
     add(topic.href, title,`${topic.label}: ${topic.description}`, [[parent.name, productUrl(parent.slug)], [topic.label, topic.href]], topicContent[slug]?.faq ?? []);
   }
 

@@ -14,14 +14,27 @@ export const homeLoanToValue = (propertyValue) =>
 
 export const homeLoanPage = {
   hero: {
-    title: "Home Loan",
-    copy: "Buy, build or renovate your home. Estimate how much you could borrow, compare sample offers, and see the tax benefits and documents before you apply.",
-    facts: [
-      ["₹", "Loan amount", "Up to 75% to 90% of the property value"],
-      ["%", "Interest rate", "About 7.5% to 10% a year at banks"],
-      ["⏱", "Tenure", "Up to 30 years, by age and lender"],
-      ["↧", "Tax benefits", "On principal and interest, under the old regime"],
+    title: "Plan and apply for a Home Loan up to ₹10 crore",
+    copy: "Buy, build, extend or renovate your home with a loan of up to 30 years. Check how much you could borrow without a credit check, compare sample offers from banks and housing finance companies, and get your documents ready before you apply.",
+    points: [["☺", "Guided by Loan Copilot"], ["⚖", "Sample offers compared"], ["%", "Free calculators"], ["✓", "No credit check"]],
+  },
+
+  glance: [
+    ["Interest rate", "From about 7.5% a year", "%"],
+    ["Loan amount", "Up to ₹10 crore", "₹"],
+    ["Tenure", "Up to 30 years", "▦"],
+  ],
+
+  promise: {
+    title: "Compare before you commit",
+    badge: "✓",
+    copy: "Home loan rates differ more between lenders than most buyers expect. Line up the offers for the same amount and tenure, and compare the full cost, not only the headline rate.",
+    points: [
+      "Compare sample offers from banks and housing finance companies in one place",
+      "Check the APR and every fee in each lender’s Key Facts Statement",
+      "Use every 9paisa calculator free, with no credit check",
     ],
+    note: "Offers on this page are samples. Your rate depends on the lender, your credit profile, income, the property and the loan amount and tenure.",
   },
 
   quickCheck: {
@@ -247,4 +260,55 @@ export const homeLoanPage = {
     ["Home loan eligibility", "Estimate how much you could borrow from your income and EMIs.", calculatorPath("home-loan-eligibility"), "✓"],
     ["Home loan prepayment", "See how much interest a part-prepayment saves.", calculatorPath("home-loan-prepayment"), "↘"],
   ],
+};
+
+// The page as LongLoanPage.jsx renders it.
+const h = homeLoanPage;
+export const homeLoanLong = {
+  name: "Home loan", crumbs: [["Home Loan", null]], seoTitle: "Home Loan: interest rates, eligibility, documents, EMI and tax benefits",
+  hero: h.hero, quickCheck: { ...h.quickCheck, propertyShare: homeLoanToValue },
+  jump: [["blp-offers", "Compare offers"], ["blp-emi", "EMI calculator"], ["blp-types", "Types"], ["blp-rates", "Interest rates"],
+    ["blp-eligibility", "Eligibility"], ["blp-documents", "Documents"], ["blp-fees", "Fees and charges"], ["blp-tax", "Tax benefits"], ["blp-faq", "FAQs"]],
+  body: [
+    { kind: "what", title: "What is a home loan?", paragraphs: h.what },
+    { kind: "glance", title: "Home loan at a glance", intro: "Typical terms across lenders.", items: h.glance },
+    { kind: "promise", ...h.promise },
+    { kind: "offers", title: "Compare home loan offers", list: h.offers,
+      intro: "Sample offers by type of lender, to compare rate, fee and loan size. They are illustrations, not live quotes; your rate depends on your income, credit score and property." },
+    { kind: "features", title: "Features of home loans", intro: "The main terms to compare before you choose a home loan.", items: h.features, helps: h.helps },
+    { kind: "section", id: "blp-emi", className: "pl-emi", title: "Home loan EMI calculator",
+      intro: "Enter the amount, interest rate and repayment period. Try a shorter tenure too: it raises the EMI but saves a lot of interest.",
+      blocks: [{ kind: "emi", presets: [25, 50, 75, 100, 200], start: { amount: 5000000, rate: 8.5, months: 240 }, example: h.emiExample,
+        note: "Illustration only, excluding fees, insurance and taxes." }] },
+    { kind: "section", id: "blp-types", title: "Types of home loans", intro: "Pick the loan that matches what you are buying or building, and how you want to repay it.",
+      blocks: [{ kind: "cards", items: h.types }] },
+    { kind: "section", id: "blp-rates", title: "Home loan interest rates",
+      intro: "Home loans are among the cheapest loans because the property secures them. Your rate depends on the factors below.",
+      blocks: [{ kind: "subtitle", text: "What affects your interest rate" }, { kind: "terms", items: h.rateFactors },
+        { kind: "subtitle", text: "Typical rates by type of lender" },
+        { kind: "table", caption: "Typical home loan rates by type of lender", head: ["Lender type", "Rate a year", "Notes"], rows: h.rateRanges },
+        { kind: "note", text: "Indicative ranges, not quotes; floating rates move with the benchmark. Every lender must give you a Key Facts Statement with the annual percentage rate (APR) and all charges before you sign: compare those." }] },
+    { kind: "section", title: "Floating vs fixed home loan rates", intro: "The rate type decides what happens to your EMI when interest rates change.",
+      blocks: [{ kind: "table", caption: "Floating, fixed and hybrid rates compared", head: h.rateTypes.head.map((cell) => cell || "Feature"), rows: h.rateTypes.rows }] },
+    { kind: "section", id: "blp-eligibility", title: "Home loan eligibility criteria", intro: "Criteria vary by lender. These are the most common.",
+      blocks: [{ kind: "table", caption: "Home loan eligibility", head: ["Criteria", "Usual requirement"], rows: h.eligibility }] },
+    { kind: "section", title: "How much home loan can I get?", intro: "The amount depends on several things together. The quick check at the top of this page gives a first estimate.",
+      blocks: [{ kind: "terms", items: h.amountFactors }, { kind: "link", href: calculatorPath("home-loan-eligibility"), label: "Estimate your amount with the eligibility calculator" }] },
+    { kind: "section", id: "blp-documents", title: "Documents required for a home loan", intro: "You need documents about yourself, your income and the property. Lenders may ask for more.",
+      blocks: [{ kind: "table", caption: "Documents required", head: ["Requirement", "Documents"], rows: h.documents }] },
+    { kind: "section", title: "How to apply for a home loan", blocks: [{ kind: "steps", items: h.apply }] },
+    { kind: "section", title: "Things to know before applying", blocks: [{ kind: "terms", items: h.thingsToKnow }] },
+    { kind: "section", title: "How long does a home loan take?", intro: "Sanction is usually quick; the property checks take longer. Clear property papers are the biggest thing you control.",
+      blocks: [{ kind: "timeline", steps: h.timeline }] },
+    { kind: "section", id: "blp-fees", title: "Home loan fees and charges", intro: "Besides interest, these charges add to the cost. Ask for all of them in writing.",
+      blocks: [{ kind: "table", caption: "Home loan fees and charges", head: ["Charge", "What to expect"], rows: h.fees }] },
+    { kind: "section", id: "blp-tax", title: "Home loan tax benefits", intro: h.tax.intro,
+      blocks: [{ kind: "table", caption: "Home loan tax benefits", head: ["Benefit", "Deduction", "Tax regime"], rows: h.tax.rows }, { kind: "list", items: h.tax.notes },
+        { kind: "highlight", ...h.pmay }] },
+    { kind: "section", title: "Home loans for different borrowers", blocks: [{ kind: "pointCards", items: h.segments }] },
+    { kind: "section", title: "How to choose the right home loan", blocks: [{ kind: "table", caption: "Choosing a home loan", head: ["If your priority is", "Consider"], rows: h.choose }] },
+    { kind: "section", title: "How to improve your approval chances", blocks: [{ kind: "terms", items: h.improve }] },
+  ],
+  faq: h.faq, guides: h.guides, bottom: "Planning a home loan?",
+  next: ["Ready to prepare your home loan application?", "Loan Copilot works through your income and the property with you, lists the documents your lender will ask for and flags gaps before you apply."],
 };

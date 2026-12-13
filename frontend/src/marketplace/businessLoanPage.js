@@ -10,14 +10,27 @@ const loan = (slug) => `/marketplace/loans/${slug}`;
 
 export const businessLoanPage = {
   hero: {
-    title: "Business Loan",
-    copy: "Fund working capital, stock, machinery or expansion. Estimate what your business can borrow, compare sample costs side by side, and get your records ready before you apply.",
-    facts: [
-      ["₹", "Loan amount", "₹50,000 to ₹5 crore+, by lender and security"],
-      ["%", "Interest rate", "About 9% to 30% a year, by profile"],
-      ["⏱", "Tenure", "1 to 5 years unsecured, up to 15 years secured"],
-      ["✓", "Collateral", "Unsecured, secured or CGTMSE-backed options"],
+    title: "Business Loan up to ₹5 crore for working capital and growth",
+    copy: "Fund working capital, stock, machinery or expansion. Estimate what your business can borrow without a credit check, compare sample offers from banks and NBFCs, and get your records ready before you apply.",
+    points: [["☺", "Guided by Loan Copilot"], ["⚖", "Sample offers compared"], ["%", "Free calculators"], ["✓", "No credit check"]],
+  },
+
+  glance: [
+    ["Interest rate", "From about 9% a year", "%"],
+    ["Loan amount", "₹50,000 to ₹5 crore+", "₹"],
+    ["Tenure", "Up to 5 years unsecured", "▦"],
+  ],
+
+  promise: {
+    title: "Compare before you commit",
+    badge: "✓",
+    copy: "Business loan costs vary widely between banks, NBFCs and digital lenders. Compare offers for the same amount and tenure, and look at the full cost, not only the headline rate.",
+    points: [
+      "Compare sample offers from banks, NBFCs and digital lenders in one place",
+      "Check the APR and every fee in each lender’s Key Facts Statement",
+      "Use every 9paisa calculator free, with no credit check",
     ],
+    note: "Offers on this page are samples. Your rate depends on the lender, your business’s turnover and vintage, your credit profile and any security.",
   },
 
   // Sample profiles for the comparison list. `days` = typical working days to disburse, `max` in lakh.
@@ -254,4 +267,60 @@ export const businessLoanPage = {
     ["Business loan eligibility", "Estimate how much you could borrow from your business income.", calculatorPath("business-loan-eligibility"), "✓"],
     ["Business loan interest rates", "What drives your rate and how to compare offers fairly.", loan("business-loan-interest-rates"), "↗"],
   ],
+};
+
+// The page as LongLoanPage.jsx renders it.
+const b = businessLoanPage;
+export const businessLoanLong = {
+  name: "Business loan", crumbs: [["Business Loan", null]], seoTitle: "Business Loan: interest rates, eligibility, documents and EMI",
+  hero: b.hero,
+  quickCheck: { title: "How much could your business borrow?", incomeLabel: "Monthly business profit (₹)", incomeWord: "profit",
+    income: 150000, existing: 20000, years: 3, yearOptions: [1, 2, 3, 4, 5], rate: 16, calculator: "business-loan-eligibility" },
+  jump: [["blp-offers", "Compare offers"], ["blp-emi", "EMI calculator"], ["blp-types", "Types"], ["blp-schemes", "Government schemes"],
+    ["blp-rates", "Interest rates"], ["blp-eligibility", "Eligibility"], ["blp-documents", "Documents"], ["blp-fees", "Fees and charges"], ["blp-faq", "FAQs"]],
+  body: [
+    { kind: "what", title: "What is a business loan?", paragraphs: b.what },
+    { kind: "glance", title: "Business loan at a glance", intro: "Typical terms across lenders.", items: b.glance },
+    { kind: "promise", ...b.promise },
+    { kind: "offers", title: "Compare business loan offers", list: b.offers,
+      intro: "Sample offers by type of lender, to compare cost, size and speed. They are illustrations, not live quotes; your rate depends on your business and credit profile." },
+    { kind: "features", title: "Features of business loans", intro: "The main terms to compare before you choose a business loan.", items: b.features, helps: b.helps },
+    { kind: "section", id: "blp-emi", className: "pl-emi", title: "Business loan EMI calculator",
+      intro: "Enter the amount, interest rate and repayment period. Check the EMI against your slowest trading months, not only your best ones.",
+      blocks: [{ kind: "emi", presets: [5, 10, 25, 50, 100], start: { amount: 1000000, rate: 16, months: 36 }, example: b.emiExample }] },
+    { kind: "section", id: "blp-types", title: "Types of business loans in India",
+      intro: "Lenders offer different products for different needs. Pick the one that matches what the money is for and how you will repay it.",
+      blocks: [{ kind: "cards", items: b.types }] },
+    { kind: "section", title: "Unsecured vs secured business loans", intro: "The main difference is whether you pledge an asset. That changes the amount, rate, tenure and risk.",
+      blocks: [{ kind: "table", caption: "Unsecured and secured business loans compared", head: b.securedVsUnsecured.head.map((cell) => cell || "Feature"), rows: b.securedVsUnsecured.rows }] },
+    { kind: "section", id: "blp-schemes", title: "Government loan schemes for small businesses",
+      intro: "Central government schemes help micro and small businesses borrow with little or no collateral. Banks and other lenders give the loans; the scheme sets who qualifies.",
+      blocks: [{ kind: "table", caption: "Government loan schemes", head: ["Scheme", "Who it is for", "Key benefit"], rows: b.schemes.map((scheme) => scheme.slice(0, 3)) },
+        { kind: "schemeCards", items: b.schemeDetails },
+        { kind: "note", text: "Scheme limits and subsidies change. Confirm current terms with your bank or the scheme’s official portal." },
+        ...b.schemes.filter(([, , , href]) => href).map(([name, , , href]) => ({ kind: "link", href, label: `${name.replace(/ \(.*\)/, "")} guide` }))] },
+    { kind: "section", id: "blp-rates", title: "Business loan interest rates",
+      intro: "Rates range from about 9% a year for secured and scheme-backed loans to 30% or more for small, short unsecured loans. Your rate depends on the factors below.",
+      blocks: [{ kind: "subtitle", text: "What affects your interest rate" }, { kind: "terms", items: b.rateFactors },
+        { kind: "subtitle", text: "Typical rates by type of lender" },
+        { kind: "table", caption: "Typical business loan rates by type of lender", head: ["Lender type", "Rate a year", "Notes"], rows: b.rateRanges },
+        { kind: "note", text: "Indicative ranges, not quotes. Every lender must give you a Key Facts Statement with the annual percentage rate (APR) and all charges before you sign: compare those." }] },
+    { kind: "section", id: "blp-eligibility", title: "Eligibility criteria for a business loan", intro: "Criteria vary by lender and loan type. These are the most common.",
+      blocks: [{ kind: "table", caption: "Business loan eligibility", head: ["Criteria", "Usual requirement"], rows: b.eligibility }] },
+    { kind: "section", title: "How much business loan can I get?", intro: "The amount depends on several things together. The quick check at the top of this page gives a first estimate.",
+      blocks: [{ kind: "terms", items: b.amountFactors }, { kind: "link", href: calculatorPath("business-loan-eligibility"), label: "Estimate your amount with the eligibility calculator" }] },
+    { kind: "section", id: "blp-documents", title: "Documents required for a business loan", intro: "The exact list depends on your business type and the loan. Having these ready speeds up approval.",
+      blocks: [{ kind: "table", caption: "Documents required", head: ["Requirement", "Documents"], rows: b.documents }] },
+    { kind: "section", title: "How to apply for a business loan", blocks: [{ kind: "steps", items: b.apply }] },
+    { kind: "section", title: "Things to know before applying", blocks: [{ kind: "terms", items: b.thingsToKnow }] },
+    { kind: "section", title: "How long does it take to get a business loan?", intro: "Times vary by lender and loan. A complete, consistent file is the biggest thing you control.",
+      blocks: [{ kind: "timeline", steps: b.timeline }] },
+    { kind: "section", id: "blp-fees", title: "Business loan fees and charges", intro: "Besides interest, lenders charge fees that add to the cost. Ask for all of them in writing.",
+      blocks: [{ kind: "table", caption: "Business loan fees and charges", head: ["Charge", "What to expect"], rows: b.fees }] },
+    { kind: "section", title: "Business loans for different businesses", blocks: [{ kind: "pointCards", items: b.segments }] },
+    { kind: "section", title: "How to choose the right business loan", blocks: [{ kind: "table", caption: "Choosing a business loan", head: ["If your priority is", "Consider"], rows: b.choose }] },
+    { kind: "section", title: "How to improve your approval chances", blocks: [{ kind: "terms", items: b.improve }] },
+  ],
+  faq: b.faq, guides: b.guides, bottom: "Planning a business loan?",
+  next: ["Ready to prepare your application?", "Loan Copilot works through your business’s numbers with you, lists the documents your lender will ask for and flags gaps before you apply."],
 };

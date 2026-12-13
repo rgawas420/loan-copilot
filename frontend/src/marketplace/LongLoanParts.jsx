@@ -20,7 +20,8 @@ const toNumber = (value) => (value === "" ? NaN : Number(value));
  * config: { title, incomeLabel, income, existing, years, yearOptions, rate, calculator, incomeWord,
  *           age?: starting age (shows an age field),
  *           propertyShare?: a share, or a function of the property value giving one (shows an optional property value field),
- *           propertyNote?: how the property limit is described in the footnote }
+ *           propertyNote?: how the property limit is described in the footnote,
+ *           propertyLabel?, propertyPlaceholder?: the optional asset-value field's label and example (default: a property) }
  */
 export function QuickCheck({ accountHref, config }) {
   const [income, setIncome] = useState(String(config.income));
@@ -38,7 +39,7 @@ export function QuickCheck({ accountHref, config }) {
       propertyShare: typeof config.propertyShare === "function" ? config.propertyShare(values.property) : config.propertyShare } : {}),
   }) : null;
   const shortened = estimate && estimate.months < Number(years) * 12;
-  return <form className="blp-quick" aria-labelledby="blp-quick-title" onSubmit={(event) => event.preventDefault()}>
+  return <form id="blp-quick" className="blp-quick" aria-labelledby="blp-quick-title" onSubmit={(event) => event.preventDefault()}>
     <p className="blp-quick-tag">Free · no credit check</p>
     <h2 id="blp-quick-title">{config.title}</h2>
     <label>{config.incomeLabel}
@@ -57,8 +58,8 @@ export function QuickCheck({ accountHref, config }) {
         </select>
       </label>
     </div>
-    {config.propertyShare && <label>Property value (₹, optional)
-      <input type="number" min="1" inputMode="numeric" value={property} placeholder="e.g. 7500000" onChange={(event) => setProperty(event.target.value)} />
+    {config.propertyShare && <label>{config.propertyLabel ?? "Property value (₹, optional)"}
+      <input type="number" min="1" inputMode="numeric" value={property} placeholder={config.propertyPlaceholder ?? "e.g. 7500000"} onChange={(event) => setProperty(event.target.value)} />
     </label>}
     <output aria-live="polite">
       {!valid ? `Enter your monthly ${config.incomeWord}, existing EMIs${config.age ? " and an age from 18 to 70" : ""}.` :
@@ -70,6 +71,58 @@ export function QuickCheck({ accountHref, config }) {
     <p className="blp-quick-note">Assumes up to {loanEligibilityAssumptions.debtShare * 100}% of monthly {config.incomeWord} goes to all EMIs{config.propertyShare ? `, and ${config.propertyNote ?? `a loan of up to ${config.propertyShare * 100}% of the property value`}` : ""}. Lenders set their own limits. <a href={calculatorPath(config.calculator)}>Use the full calculator</a></p>
   </form>;
 }
+
+/**
+ * Hero card for gold loans: the loan follows the gold's value, not income. The user enters today's price (no live feed).
+ * config: { title, rate, months, monthOptions, loanFor(goldValue) -> amount, ltvNote, calculator }
+ */
+export function GoldCheck({ accountHref, config }) {
+  const [grams, setGrams] = useState("50");
+  const [purity, setPurity] = useState("22");
+  const [price, setPrice] = useState("");
+  const [months, setMonths] = useState(String(config.months));
+  const g = toNumber(grams), p = toNumber(price);
+  const valid = g > 0 && g <= 100000 && p > 0 && p <= 1000000;
+  const value = valid ? g * (Number(purity) / 24) * p : 0;
+  const amount = valid ? Math.floor(config.loanFor(value)) : 0;
+  const emi = valid ? emiOf(amount, config.rate, Number(months)) : 0;
+  return <form id="blp-quick" className="blp-quick" aria-labelledby="blp-quick-title" onSubmit={(event) => event.preventDefault()}>
+    <p className="blp-quick-tag">Free · no credit check</p>
+    <h2 id="blp-quick-title">{config.title}</h2>
+    <div className="blp-quick-pair">
+      <label>Gold weight (grams)
+        <input type="number" min="1" inputMode="decimal" value={grams} onChange={(event) => setGrams(event.target.value)} />
+      </label>
+      <label>Purity
+        <select value={purity} onChange={(event) => setPurity(event.target.value)}>
+          {[["24", "24 carat"], ["22", "22 carat"], ["18", "18 carat"]].map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+        </select>
+      </label>
+    </div>
+    <label>Today’s 24-carat gold price per gram (₹)
+      <input type="number" min="1" inputMode="decimal" value={price} placeholder="Check today’s rate" onChange={(event) => setPrice(event.target.value)} />
+    </label>
+    <label>Repayment period
+      <select value={months} onChange={(event) => setMonths(event.target.value)}>
+        {config.monthOptions.map((value) => <option key={value} value={value}>{value} months</option>)}
+      </select>
+    </label>
+    <output aria-live="polite">
+      {!valid ? "Enter the gold’s weight and today’s 24-carat price per gram." :
+        <><span>Estimated loan amount</span><strong>{rupees.format(amount)}</strong>
+          <span>Gold value about {rupees.format(value)}; EMI about {rupees.format(emi)} a month at {config.rate}%</span></>}
+    </output>
+    <a className="mp-button" href={accountHref}>Get help with your application <span aria-hidden="true">→</span></a>
+    <p className="blp-quick-note">{config.ltvNote} Lenders test purity and value the gold themselves, net of stones. <a href={calculatorPath(config.calculator)}>Use the full calculator</a></p>
+  </form>;
+}
+
+/** The "How 9paisa helps" box's default points. */
+export const defaultHelps = [
+  ["⚖", "Compare sample costs", "See rate, fee and loan size side by side before you speak to a lender."],
+  ["✎", "Prepare your file", "Loan Copilot lists the documents your lender will ask for and flags gaps before you apply."],
+  ["%", "Free calculators", "EMI and eligibility tools that do not touch your credit score."],
+];
 
 const timeFilters = [["all", "Any time"], ["3", "Up to 3 days"], ["7", "Up to 7 days"], ["longer", "More than 7 days"]];
 const sortOptions = [["default", "Default"], ["rate", "Lowest interest rate"], ["fee", "Lowest processing fee"], ["max", "Highest loan amount"]];
@@ -143,19 +196,22 @@ export function EmiExamples({ rate, amounts, years }) {
     }))} />;
 }
 
-/** Hero: title, copy, four facts and a button on the left; the quick check on the right. */
-export function Hero({ hero, buttonLabel, children }) {
+/** Hero: title, copy, four facts (or, with hero.points, a row of icon features) and a button on the left; the quick
+ * check on the right. */
+export function Hero({ hero, buttonLabel, buttonHref = "#blp-offers", children }) {
   return <section className="pl-hero blp-hero">
     <div className="mp-wrap blp-hero-grid">
       <div className="blp-hero-copy">
         <h1>{hero.title}</h1>
         <p>{hero.copy}</p>
-        <ul className="blp-facts" aria-label={`${hero.title} at a glance`}>
+        {hero.points ? <ul className="blp-points" aria-label="Why plan with 9paisa">
+          {hero.points.map(([icon, label]) => <li key={label}><span aria-hidden="true">{icon}</span>{label}</li>)}
+        </ul> : <ul className="blp-facts" aria-label={`${hero.title} at a glance`}>
           {hero.facts.map(([icon, label, value]) => <li key={label}>
             <span aria-hidden="true">{icon}</span><div><strong>{label}</strong><small>{value}</small></div>
           </li>)}
-        </ul>
-        <a className="mp-button" href="#blp-offers">{buttonLabel} <span aria-hidden="true">→</span></a>
+        </ul>}
+        <a className="mp-button" href={buttonHref}>{buttonLabel} <span aria-hidden="true">→</span></a>
       </div>
       {children}
     </div>
@@ -254,3 +310,28 @@ export function PointCards({ items }) {
 export const Timeline = ({ steps }) => <ol className="blp-timeline">
   {steps.map(([step, text]) => <li key={step}><strong>{step}</strong><p>{text}</p></li>)}
 </ol>;
+
+/** "At a glance" cards: [label, value, icon], each with a large illustrated icon. */
+export function Glance({ title, intro, items }) {
+  return <section className="pl-section blp-glance">
+    <h2>{title}</h2>
+    {intro && <p>{intro}</p>}
+    {/* wrapped: the phone styles mark every list directly inside a section with check marks */}
+    <div><ul>{items.map(([label, value, icon]) => <li key={label}>
+      <div><small>{label}</small><strong>{value}</strong></div><span aria-hidden="true">{icon}</span>
+    </li>)}</ul></div>
+  </section>;
+}
+
+/** Highlighted banner with a badge, a short text and up to three checked points. */
+export function Promise({ title, badge, copy, points, note }) {
+  return <section className="pl-section blp-promise">
+    <span className="blp-promise-badge" aria-hidden="true">{badge}</span>
+    <div>
+      <h2>{title}</h2>
+      <p>{copy}</p>
+      <ul>{points.map((point) => <li key={point}>{point}</li>)}</ul>
+      {note && <p className="blp-note">{note}</p>}
+    </div>
+  </section>;
+}

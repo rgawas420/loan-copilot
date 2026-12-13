@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { estimateLoanEligibility, loanEligibilityAssumptions } from "./calculators.js";
 import PersonalLoanEligibilityGuide from "./PersonalLoanEligibilityGuide.jsx";
 import "./loanEligibility.css";
@@ -105,13 +105,13 @@ export default function LoanEligibility({ accountHref, kind = "home" }) {
   ];
 
   return <section className={personal ? "mp-wrap hle hle-personal" : "mp-wrap hle"}>
-    <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={loanHref}>{loanName}</a></nav>
-    <h1>{loanName} Eligibility Calculator</h1>
-    <p>{other ? other.intro : <>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</>}</p>
+    <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={loanHref}>{loanName}</a>{personal && " / Personal Loan Eligibility"}</nav>
+    <h1>{loanName} Eligibility Calculator{personal && ": Check Eligibility Online"}</h1>
+    <p>{personal ? "Use the 9paisa personal loan eligibility calculator to estimate how much you could borrow from your age, income, existing EMIs, the interest rate and the tenure. It is free, takes a minute and does not affect your credit score." : other ? other.intro : <>Estimate how much of your desired loan fits your monthly income, existing repayments and chosen term.{!personal && " Add a property value if you have selected a home."}</>}</p>
 
     <div className="hle-panel">
       <section className="hle-controls" aria-labelledby="hle-input-heading">
-        <h2 id="hle-input-heading">Your loan details</h2>
+        <h2 id="hle-input-heading">{personal ? "Check Personal Loan Eligibility Online" : "Your loan details"}</h2>
         {kind === "home" && <fieldset className="hle-property">
           <legend>Property finalised</legend>
           {[true, false].map((value) => <button key={String(value)} type="button" aria-pressed={finalised === value}
@@ -123,13 +123,15 @@ export default function LoanEligibility({ accountHref, kind = "home" }) {
           format={key === "tenure" ? period : format} onChange={(value) => setValue(key, value)}>
           {key === "tenure" && tenureUnits}
         </CalculatorSlider>)}
+        {personal && <p className="hle-disclaimer"><strong>Disclaimer:</strong> The results are estimates based on the figures you enter and the assumptions below. They are not a loan offer. Lenders decide after checking your documents and applying their own policies.</p>}
       </section>
 
       <section className="hle-summary" aria-labelledby="hle-summary-heading">
         <div className="hle-result">
           <div className="hle-chart" style={{ "--hle-covered": `${covered}%` }} aria-hidden="true" />
           <div>
-            <h2 id="hle-summary-heading">Estimated loan amount</h2>
+            {personal && <p className="hle-results-label">Results</p>}
+            <h2 id="hle-summary-heading">{personal ? "You are eligible for" : "Estimated loan amount"}</h2>
             <output aria-live="polite">{money(estimate.principal)}</output>
             <p>{Math.round(covered)}% of your requested loan</p>
           </div>
