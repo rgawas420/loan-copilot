@@ -23,6 +23,8 @@ const pages = [];
 const titles = new Map();
 for (const { path, title, description, breadcrumbs, faq } of ssr.marketplacePages()) {
   if (!description) throw new Error(`No description for ${path}`);
+  // Same range as the Admin > SEO health report (TITLE_RANGE in app/services/seo_admin.py).
+  if (title.length < 30 || title.length > 60) throw new Error(`Title on ${path} is ${title.length} characters, keep it 30-60: "${title}"`);
   if (titles.has(title)) throw new Error(`Duplicate title "${title}" on ${path} and ${titles.get(title)}`);
   titles.set(title, path);
   const html = await ssr.render(path);

@@ -39,10 +39,57 @@ const calculatorCopy = {
   rewards: () => "Work out what your credit card reward points are worth in a year, by spend category, after the annual fee.",
 };
 
+// What the page covers, added to names too short to be a useful search title ("Plot Loan" -> "Plot Loan: ...").
+// Keep each full title 30-60 characters including " | 9paisa"; scripts/seo-build.mjs fails the build otherwise.
+const TITLE_DETAIL = {
+  "/marketplace/emi-calculator": "monthly EMI, interest and total",
+  "/marketplace/calculators/gst": "add or remove GST from a price",
+  "/marketplace/calculators/sip": "returns, step-up and goal SIP",
+  "/marketplace/calculators/daily-sip": "small daily investments",
+  "/marketplace/calculators/nps": "corpus, lump sum and pension",
+  "/marketplace/loans/personal-loan-app": "what to check before you apply",
+  "/marketplace/loans/loan-on-credit-card": "limit, cost and repayment",
+  "/marketplace/loans/medical-loan": "costs, insurance and repayment",
+  "/marketplace/loans/travel-loan": "budget your trip before borrowing",
+  "/marketplace/loans/wedding-loan": "budget and repayment planning",
+  "/marketplace/loans/flexi-loan": "drawdown, redraw and interest",
+  "/marketplace/loans/short-term-loan": "fees and higher EMIs",
+  "/marketplace/loans/term-loan": "repayment schedule and rates",
+  "/marketplace/loans/personal-loan-for-students": "income and co-applicants",
+  "/marketplace/loans/personal-loan-for-women": "eligibility and benefits",
+  "/marketplace/loans/msme-loan": "documents and Udyam registration",
+  "/marketplace/loans/business-loan-for-ca": "practice income and documents",
+  "/marketplace/loans/dairy-farming-loan": "costs and project budget",
+  "/marketplace/loans/small-business-loan": "amount and cash flow",
+  "/marketplace/loans/goat-farming-loan": "livestock and project costs",
+  "/marketplace/loans/startup-loan": "projections and eligibility",
+  "/marketplace/loans/poultry-farm-loan": "costs and production cycles",
+  "/marketplace/loans/professional-loan": "registration and income proof",
+  "/marketplace/loans/mudra-loan": "eligibility and permitted uses",
+  "/marketplace/loans/pmegp-loan": "scheme criteria and documents",
+  "/marketplace/loans/letter-of-credit": "how it works for trade",
+  "/marketplace/loans/cgtmse-loan": "guarantee cover for MSME credit",
+  "/marketplace/loans/working-capital-loan": "estimate your funding gap",
+  "/marketplace/loans/home-loan-dsa": "verify the agent first",
+  "/marketplace/loans/home-loan-for-women": "ownership and benefits",
+  "/marketplace/loans/home-renovation-loan": "estimates and eligible work",
+  "/marketplace/loans/plot-loan": "eligible land and build deadlines",
+  "/marketplace/loans/top-up-home-loan": "eligibility, value and uses",
+  "/marketplace/loans/nri-home-loan": "documents, income and repayment",
+  "/marketplace/loans/home-extension-loan": "permits, plans and costs",
+  "/marketplace/credit-score/free-cibil-score": "get it from TransUnion CIBIL",
+  "/marketplace/credit-score/free-experian-score": "get it from Experian India",
+  "/marketplace/credit-score/free-equifax-score": "get it from Equifax India",
+  "/marketplace/credit-score/free-crif-score": "get it from CRIF High Mark",
+  "/marketplace/credit-score/credit-report": "what each section means",
+};
+
 function build() {
   const pages = new Map();
-  const add = (path, title, description, crumbs, faq = []) =>
-    pages.set(path, { path, title: path === "/" ? title : `${title} | ${SITE_NAME}`, description: short(description), breadcrumbs: [home, ...crumbs], faq });
+  const add = (path, title, description, crumbs, faq = []) => {
+    const full = TITLE_DETAIL[path] ? `${title}: ${TITLE_DETAIL[path]}` : title;
+    pages.set(path, { path, title: path === "/" ? full : `${full} | ${SITE_NAME}`, description: short(description), breadcrumbs: [home, ...crumbs], faq });
+  };
 
   // Long-form loan pages: their own title, description, breadcrumbs and FAQs (longLoanPages.js).
   const addLong = (path) => {
