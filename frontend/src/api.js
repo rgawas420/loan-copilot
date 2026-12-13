@@ -627,6 +627,9 @@ export const api = {
   adminLearnDiscard: (slug) => request("/api/admin/learn/discard", { body: { slug } }),
   adminLearnRestore: (slug, versionId) => request("/api/admin/learn/restore", { body: { slug, version_id: versionId } }),
   adminLearnPreview: (title, body) => request("/api/admin/learn/preview", { body: { title, body } }),
+  adminSeoHealth: () => request("/api/admin/seo/health"),
+  adminSeoSettings: () => request("/api/admin/seo/settings"),
+  adminSeoSaveSettings: (settings) => request("/api/admin/seo/settings", { method: "PUT", body: settings }),
   adminSeoPreview: (title, text) => request("/api/admin/seo/preview", { body: { title, text } }),
   adminSeoRestore: (path, versionId) => request("/api/admin/seo/restore", { body: { path, version_id: versionId } }),
 

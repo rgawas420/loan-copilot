@@ -64,6 +64,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS seo_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, ts TEXT,
             user_id INTEGER, data TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
         CREATE INDEX IF NOT EXISTS seo_versions_path ON seo_versions(path, id);
+        CREATE TABLE IF NOT EXISTS seo_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated TEXT, updated_by INTEGER);
         """)
         c.commit()
 
@@ -276,3 +277,66 @@ def page_list(pages: List[dict]) -> List[dict]:
                     "h1": page.get("h1", ""), "words": page.get("words"), "status": status,
                     "noindex": page["noindex"], "warnings": warnings(page, live)})
     return out
+
+
+# ------------------------------------------------------------------ site settings (stage 5)
+# google_verification / bing_verification: the codes Google Search Console and Bing Webmaster Tools give for the
+# "HTML tag" method (the content="..." part); default_og_image: the picture link previews show for pages without
+# their own; twitter_card: "summary_large_image" or "summary"; twitter_site: the site's own @handle on X, if it has one.
+SETTINGS = ("google_verification", "bing_verification", "default_og_image", "twitter_card", "twitter_site")
+_settings_cache: Dict[str, object] = {"at": 0.0, "data": None}
+
+
+def clean_settings(data: dict) -> dict:
+    out = {}
+    for key in ("google_verification", "bing_verification"):
+        value = str(data.get(key) or "").strip()
+        m = re.search(r'content="([^"]+)"', value)            # a whole pasted <meta ...> tag is fine too
+        value = m.group(1) if m else value
+        if value and not re.fullmatch(r"[A-Za-z0-9_\-]{8,100}", value):
+            raise SeoError("A verification code is the content=\"...\" part of the tag: letters, digits, - and _.")
+        out[key] = value
+    image = str(data.get("default_og_image") or "").strip()
+    if image and (len(image) > LIMITS["og_image"] or not re.fullmatch(r"(https://|/(?!/))[^\s\"'<>]+", image)):
+        raise SeoError("The default preview image must be an https:// link or a path on this site.")
+    out["default_og_image"] = image
+    card = str(data.get("twitter_card") or "summary_large_image")
+    if card not in ("summary_large_image", "summary"):
+        raise SeoError("Unknown card type.")
+    out["twitter_card"] = card
+    handle = str(data.get("twitter_site") or "").strip()
+    if handle and not re.fullmatch(r"@[A-Za-z0-9_]{1,15}", handle):
+        raise SeoError("The X handle looks like @name (up to 15 letters, digits or _).")
+    out["twitter_site"] = handle
+    return out
+
+
+def settings() -> dict:
+    """The site settings (cached for a few seconds: read on every page request)."""
+    now = time.monotonic()
+    if _settings_cache["data"] is None or now - float(_settings_cache["at"]) > CACHE_SECONDS:
+        with closing(_conn()) as c:
+            rows = {r["key"]: r["value"] for r in c.execute("SELECT key, value FROM seo_settings").fetchall()}
+        data = {key: rows.get(key, "") for key in SETTINGS}
+        data["twitter_card"] = data["twitter_card"] or "summary_large_image"
+        _settings_cache.update(at=now, data=data)
+    return dict(_settings_cache["data"])    # type: ignore[arg-type]
+
+
+def save_settings(data: dict, user_id: int) -> dict:
+    values = clean_settings(data)
+    with closing(_conn()) as c:
+        for key, value in values.items():
+            c.execute("""INSERT INTO seo_settings(key, value, updated, updated_by) VALUES (?,?,?,?)
+                         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated,
+                         updated_by=excluded.updated_by""", (key, value, _iso(), user_id))
+        c.commit()
+    _settings_cache.update(at=0.0, data=None)
+    return settings()
+
+
+def published_dates() -> Dict[str, str]:
+    """When each path's edits were last published (for the sitemap's lastmod and the health report)."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT path, published_at FROM seo_pages WHERE published_at IS NOT NULL").fetchall()
+    return {r["path"]: r["published_at"] for r in rows}

@@ -48,6 +48,21 @@ Only https:// links, paths on this site and #anchors are accepted. Everything ty
 
 Every action is in Admin > Activity.
 
+## Health (Admin > SEO > Health)
+A report on every public page, read as search engines get it (published edits and articles included):
+- **Fix now**: links to pages or #anchors that do not exist, a page without a title or H1, a page without text in its HTML.
+- **Should fix**: titles outside 30–60 characters, descriptions outside 70–160, the same title or description on two
+  pages, pages under 300 words.
+- **To know**: pages not changed in 90 days (last publish here, or the build date), pages hidden from search.
+Each line has **Open** and **Edit** (Learn articles are edited in their own tab). **Check again** after publishing.
+
+## Settings (Admin > SEO > Settings)
+- **Google Search Console / Bing Webmaster Tools**: add the site there, pick the "HTML tag" method, paste the tag here,
+  save, then press Verify there. Then submit `https://9paisa.com/sitemap.xml` in both.
+- **Default preview image**: the picture WhatsApp, LinkedIn and X show for pages without their own (1200 × 630).
+- **X card** (large or small picture) and the site's **X handle**, only if it has a real account.
+The sitemap gives a `lastmod` date only for pages changed here (published edits and articles).
+
 ## Warnings in the list
 Title or description length, the same title or description as another page, pages under 300 words, and a missing H1.
 They are advice, not blocks.

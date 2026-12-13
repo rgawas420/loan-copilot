@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.api.deps import admin_user
-from app.services import accounts, marketplace_seo, seo_admin, seo_blocks
+from app.services import accounts, marketplace_seo, seo_admin, seo_blocks, seo_health
 
 router = APIRouter(prefix="/api/admin/seo")
 
@@ -153,3 +153,44 @@ def preview(body: PreviewIn, _=Depends(admin_user)):
         return {"html": seo_blocks.to_html(body.title, body.text)}
     except seo_blocks.BlockError as e:
         raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ stage 5: health and site settings
+class SettingsIn(BaseModel):
+    google_verification: str = Field(default="", max_length=400)
+    bing_verification: str = Field(default="", max_length=400)
+    default_og_image: str = Field(default="", max_length=800)
+    twitter_card: Literal["summary_large_image", "summary"] = "summary_large_image"
+    twitter_site: str = Field(default="", max_length=40)
+
+
+@router.get("/health")
+def health(_=Depends(admin_user)):
+    """The health report, read from the HTML each public page is served with."""
+    from datetime import datetime, timezone
+    from app import main
+    _pages()                                             # 409 for a build without a page list
+    origin = marketplace_seo.site_origin(main.get_settings().public_base_url, "https://9paisa.com")
+    built = (main.REACT_DIST / "seo-pages.json").stat().st_mtime
+    result = seo_health.report(main.public_paths(), lambda path: main.marketplace_html(path, origin), main.last_published(),
+                               datetime.fromtimestamp(built, timezone.utc).isoformat(timespec="seconds"))
+    in_seo = {p["path"] for p in _pages()}              # editable here; other pages are Admin > Learn articles
+    for check in result["checks"]:
+        for item in check["items"]:
+            item["editable"] = item["path"] in in_seo
+    return result
+
+
+@router.get("/settings")
+def get_settings_(_=Depends(admin_user)):
+    return seo_admin.settings()
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn, admin=Depends(admin_user)):
+    try:
+        saved = seo_admin.save_settings(body.model_dump(), admin["id"])
+    except seo_admin.SeoError as e:
+        raise HTTPException(e.code, str(e))
+    accounts.log(admin["id"], "seo_settings_saved", ", ".join(k for k, v in saved.items() if v and k != "twitter_card") or "cleared")
+    return saved

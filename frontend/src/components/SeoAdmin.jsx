@@ -193,12 +193,121 @@ function Editor({ path, limits, onChanged, onClose }) {
   );
 }
 
+const SEVERITY = { error: "Fix now", warning: "Should fix", info: "To know" };
+
+/** Stage 5: what to fix, read from the pages as search engines get them. */
+function HealthView({ onEdit }) {
+  const [r, setR] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(() => {
+    setBusy(true); setMsg("");
+    api.adminSeoHealth().then(setR).catch((e) => setMsg(e.message)).finally(() => setBusy(false));
+  }, []);
+  useEffect(() => { run(); }, [run]);
+  if (!r) return <section className="panel"><p className={msg ? "err" : "muted"}>{msg || "Checking every page…"}</p></section>;
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>SEO health <span className="count">{r.pages} pages</span></h2>
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check again"}</button>
+      </div>
+      <p className="hint">Read from each page as search engines get it, with published edits and articles. Checked {when(r.generated)};
+        build of {when(r.build)}.</p>
+      <div className="seo-health-counts">
+        {["error", "warning", "info"].map((sev) => <span key={sev} className={`seo-health-count ${sev}`}><b>{r.counts[sev]}</b> {SEVERITY[sev]}</span>)}
+      </div>
+      {msg && <p className="err" role="alert">{msg}</p>}
+      {r.checks.map((check) => (
+        <details key={check.id} className={`seo-health-check ${check.severity}`} open={check.severity === "error" && check.items.length > 0}>
+          <summary><span className={`seo-dot ${check.items.length ? check.severity : "ok"}`} aria-hidden="true" />
+            {check.label} <span className="count">{check.items.length}</span></summary>
+          {check.items.length === 0 ? <p className="muted small">None.</p> : (
+            <div className="table-wrap"><table className="table">
+              <tbody>{check.items.map((item) => <tr key={item.path + item.detail}>
+                <td className="small"><code>{item.path}</code></td>
+                <td className="small">{item.detail}</td>
+                <td className="actions">
+                  <a className="link small" href={item.path} target="_blank" rel="noreferrer">Open</a>
+                  {item.editable ? <button className="link small" onClick={() => onEdit(item.path)}>Edit</button>
+                    : <span className="muted small">Learn articles tab</span>}
+                </td>
+              </tr>)}</tbody>
+            </table></div>
+          )}
+        </details>
+      ))}
+    </section>
+  );
+}
+
+/** Stage 5: verification codes, the default preview image and X cards. */
+function SettingsView() {
+  const [f, setF] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.adminSeoSettings().then(setF).catch((e) => setMsg(e.message)); }, []);
+  if (!f) return <section className="panel"><p className={msg ? "err" : "muted"}>{msg || "Loading…"}</p></section>;
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true); setMsg("");
+    try { setF(await api.adminSeoSaveSettings(f)); setMsg("Saved. Pages show it within a few seconds."); }
+    catch (x) { setMsg(x.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <form className="panel" onSubmit={save}>
+      <div className="panel-head"><h2>Search and sharing settings</h2></div>
+      <h3 className="sub-h">Site ownership</h3>
+      <p className="hint">In Google Search Console or Bing Webmaster Tools, add the site, choose the <b>HTML tag</b> method and paste the
+        tag (or only its content="…" code) here, save, then press Verify there. Then submit the sitemap: <code>/sitemap.xml</code>.</p>
+      <div className="form-grid seo-form">
+        <label className="span-2">Google Search Console code
+          <input value={f.google_verification} onChange={set("google_verification")} placeholder='<meta name="google-site-verification" content="…">' /></label>
+        <label className="span-2">Bing Webmaster Tools code
+          <input value={f.bing_verification} onChange={set("bing_verification")} placeholder='<meta name="msvalidate.01" content="…">' /></label>
+      </div>
+      <h3 className="sub-h">Link previews</h3>
+      <div className="form-grid seo-form">
+        <label className="span-2">Default preview image (pages without their own; https:// or a path on this site, 1200 × 630)
+          <input value={f.default_og_image} onChange={set("default_og_image")} placeholder="https://9paisa.com/icons/…" /></label>
+        <label>X (Twitter) card
+          <select value={f.twitter_card} onChange={set("twitter_card")}>
+            <option value="summary_large_image">Large picture</option><option value="summary">Small picture</option>
+          </select></label>
+        <label>The site's X handle (only if it has one)
+          <input value={f.twitter_site} onChange={set("twitter_site")} placeholder="@handle" maxLength={16} /></label>
+      </div>
+      <div className="row-gap seo-actions"><button className="btn btn-primary btn-sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button></div>
+      {msg && <p className="hint" role="status">{msg}</p>}
+    </form>
+  );
+}
+
 export default function SeoAdmin() {
+  const [view, setView] = useState("pages");
+  const [openPath, setOpenPath] = useState(null);
+  return (
+    <div className="admin-section">
+      <div className="seo-views" role="tablist" aria-label="SEO">
+        {[["pages", "Pages"], ["health", "Health"], ["settings", "Settings"]].map(([id, label]) =>
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "on" : ""}
+                  onClick={() => { setView(id); setOpenPath(null); }}>{label}</button>)}
+      </div>
+      {view === "pages" && <PagesView key={openPath ?? "list"} initialOpen={openPath} />}
+      {view === "health" && <HealthView onEdit={(path) => { setOpenPath(path); setView("pages"); }} />}
+      {view === "settings" && <SettingsView />}
+    </div>
+  );
+}
+
+function PagesView({ initialOpen }) {
   const [data, setData] = useState(null);
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
   const [only, setOnly] = useState("");
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(initialOpen ?? null);
   const load = useCallback(() => api.adminSeoPages().then(setData).catch((e) => setMsg(e.message)), []);
   useEffect(() => { load(); }, [load]);
 

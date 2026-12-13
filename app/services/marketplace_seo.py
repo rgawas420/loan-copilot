@@ -111,10 +111,11 @@ def apply_edits(body: str, overrides: Optional[dict]) -> str:
 
 def render(index_html: str, page: Optional[dict], url: str, origin: str = "", overrides: Optional[dict] = None,
            prerendered: Optional[str] = None, extra_ld: Optional[List[dict]] = None,
-           embeds: Optional[Dict[str, object]] = None) -> str:
+           embeds: Optional[Dict[str, object]] = None, site_settings: Optional[dict] = None) -> str:
     """index.html with the page's title and description, a canonical link, robots and Open Graph tags, its JSON-LD,
     the published Admin > SEO edits (overrides) and the pre-rendered page inside #root. extra_ld: more JSON-LD (an
-    Article); embeds: {element id: data} JSON the browser app reads (the Learn articles).
+    Article); embeds: {element id: data} JSON the browser app reads (the Learn articles); site_settings: Admin > SEO
+    settings (verification codes, default preview image, X card).
     page None = not a Marketplace page: same HTML, marked noindex."""
     e = lambda s: html.escape(s, quote=True)  # noqa: E731
     if page is None:
@@ -143,9 +144,24 @@ def render(index_html: str, page: Optional[dict], url: str, origin: str = "", ov
     if not origin:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
-    if meta["og_image"]:
-        image = meta["og_image"] if meta["og_image"].startswith("https://") else origin + meta["og_image"]
+    site = site_settings or {}
+    picture = meta["og_image"] or site.get("default_og_image") or ""
+    image = (picture if picture.startswith("https://") else origin + picture) if picture else ""
+    if image:
         tags.append(f'<meta property="og:image" content="{e(image)}">')
+    # X (Twitter) cards; a large picture only when there is one
+    card = site.get("twitter_card") or "summary_large_image"
+    tags.append(f'<meta name="twitter:card" content="{e(card if image else "summary")}">')
+    tags += [f'<meta name="twitter:title" content="{e(title)}">', f'<meta name="twitter:description" content="{e(description)}">']
+    if image:
+        tags.append(f'<meta name="twitter:image" content="{e(image)}">')
+    if site.get("twitter_site"):
+        tags.append(f'<meta name="twitter:site" content="{e(site["twitter_site"])}">')
+    # Search Console / Bing Webmaster Tools ownership checks (the "HTML tag" method)
+    if site.get("google_verification"):
+        tags.append(f'<meta name="google-site-verification" content="{e(site["google_verification"])}">')
+    if site.get("bing_verification"):
+        tags.append(f'<meta name="msvalidate.01" content="{e(site["bing_verification"])}">')
     if "breadcrumbs" in page:                          # builds from before JSON-LD moved to the server have none
         tags.append(f'<script type="application/ld+json" data-mp="">{_script_json(structured_data(meta, origin) + list(extra_ld or []))}</script>')
     if overrides:
@@ -161,10 +177,18 @@ def render(index_html: str, page: Optional[dict], url: str, origin: str = "", ov
     return index_html
 
 
-def sitemap_xml(pages: List[dict], origin: str, hidden: frozenset = frozenset()) -> str:
-    """Every page but those an admin hid from search (hidden: their paths)."""
+def sitemap_xml(pages: List[dict], origin: str, hidden: frozenset = frozenset(),
+                lastmod: Optional[Dict[str, str]] = None) -> str:
+    """Every page but those an admin hid from search (hidden: their paths). lastmod: {path: ISO time} of the last
+    published change; pages without one get no lastmod (a deploy is not a content change)."""
     pages = [p for p in pages if p["path"] not in hidden]
-    rows = "\n".join(f"  <url><loc>{html.escape(origin + p['path'])}</loc></url>" for p in pages)
+    dates = lastmod or {}
+
+    def row(p):
+        when = dates.get(p["path"])
+        extra = f"<lastmod>{html.escape(when[:10])}</lastmod>" if when else ""
+        return f"  <url><loc>{html.escape(origin + p['path'])}</loc>{extra}</url>"
+    rows = "\n".join(row(p) for p in pages)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' f"{rows}\n</urlset>\n")
 

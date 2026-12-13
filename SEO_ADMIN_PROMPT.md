@@ -67,7 +67,7 @@ Create, edit and publish guide articles (title, slug, category, summary, body in
 author / reviewer only if real). Published articles appear in Learn, the sitemap and JSON-LD (`Article`), and are
 pre-rendered by the server from the stored body.
 
-### Stage 4: re-render on publish (BUILT 2026-12-13, not committed)
+### Stage 4: re-render on publish (BUILT 2026-12-13, committed 967a773)
 Server-side rendering of edited sections and articles into the HTML on publish (the Stage 1 pre-render covers the
 build's text; Stage 2 blocks need it too).
 
@@ -79,7 +79,12 @@ pages, new and edited articles, the Learn list and pages without edits. Gaps it 
 written articles; the Learn list's filters and edited cards; "More guides" on code articles once articles are
 published; the byline date (UTC, fixed month names).
 
-### Stage 5: SEO health and Search Console
+### Stage 5: SEO health and Search Console (BUILT 2026-12-13, not committed)
+Built as: `app/services/seo_health.py` (report read from each page as served), `seo_settings` in seo_admin.py,
+`/api/admin/seo/health` and `/settings`, `main.marketplace_html()` (one function for the route and the report),
+Health and Settings views in `SeoAdmin.jsx`; tests `tests/test_seo_health.py`. Pages never edited here get no
+`lastmod` (a deploy is not a content change). First report on the build: 0 errors, 53 titles over 60 characters,
+15 pages under 300 words.
 Admin report: missing or long titles and descriptions, duplicates, thin pages (< 300 words), broken internal links,
 pages not updated in 90 days, noindex list. A field for the Google Search Console and Bing verification codes;
 `lastmod` in the sitemap from the publish dates; default `og:image` and Twitter card.

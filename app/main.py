@@ -293,30 +293,26 @@ def index(request: Request, page: str = ""):
     return templates.TemplateResponse(request, "index.html")
 
 
-@app.get("/")
-@app.get("/marketplace/{page:path}", include_in_schema=False)
-def marketplace_page(request: Request, page: str = ""):
-    """The public Marketplace: the same app, with this page's own title, description and canonical link in the HTML
-    (see app/services/marketplace_seo.py). A /marketplace path that is not a page answers 404."""
-    if not (REACT_DIST / "index.html").exists():
-        return templates.TemplateResponse(request, "index.html")
-    path = request.url.path.rstrip("/") or "/"
-    meta, listed = marketplace_seo.page_for(REACT_DIST, path)
-    if not listed:
-        return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # a build without seo-pages.json
+def _article_for(path: str):
+    """(is a Learn page, the published Admin > Learn article at this path or None)."""
     learn = path == learn_articles.LEARN or path.startswith(learn_articles.LEARN + "/")
     rest = path[len(learn_articles.LEARN) + 1:]
-    article = learn_articles.published(rest) if learn and rest and "/" not in rest else None
-    if article:                                          # Admin > Learn articles: a new article, or one replacing code
-        meta = learn_articles.page_meta(article)
-    settings = get_settings()
-    base = (settings.public_base_url or "").strip().rstrip("/")
-    if settings.seo_canonical_redirect and base and path != "/" and meta \
-            and urlsplit(base).netloc.lower() != (request.headers.get("host") or "").lower():
-        # One address per page for search engines. Never "/": partners open the signed-in app there on the old host.
-        query = f"?{request.url.query}" if request.url.query else ""
-        return RedirectResponse(base + path + query, status_code=301)
-    origin = marketplace_seo.site_origin(settings.public_base_url, str(request.base_url))
+    return learn, (learn_articles.published(rest) if learn and rest and "/" not in rest else None)
+
+
+def marketplace_meta(path: str):
+    """(the page's metadata or None, whether the build has a page list). Also Admin > Learn articles' pages."""
+    meta, listed = marketplace_seo.page_for(REACT_DIST, path)
+    article = _article_for(path)[1]
+    return (learn_articles.page_meta(article) if article else meta), listed
+
+
+def marketplace_html(path: str, origin: str) -> str:
+    """The HTML sent for a Marketplace page: index.html with its head tags, JSON-LD, embedded edits and the
+    pre-rendered page with every published edit (the route below; Admin > SEO > Health reads the same)."""
+    meta = marketplace_meta(path)[0]
+    learn, article = _article_for(path)
+    rest = path[len(learn_articles.LEARN) + 1:]
     overrides = seo_admin.published(path) if meta else None
     prerendered = marketplace_seo.prerendered_html(REACT_DIST, path) if meta else None
     if article:
@@ -326,27 +322,62 @@ def marketplace_page(request: Request, page: str = ""):
         prerendered = learn_articles.hub_page(prerendered, REACT_DIST)
     elif learn and rest:
         prerendered = learn_articles.code_article_page(prerendered, rest, REACT_DIST)
-    body = marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path,
+    return marketplace_seo.render((REACT_DIST / "index.html").read_text(encoding="utf-8"), meta, origin + path,
                                   origin=origin, overrides=overrides, prerendered=prerendered,
                                   extra_ld=[learn_articles.structured(article, origin)] if article else None,
                                   embeds={"mp-learn": learn_articles.payload(article["slug"] if article else None)}
-                                  if learn and meta else None)
-    return HTMLResponse(body, status_code=200 if meta else 404, headers=NO_CACHE)
+                                  if learn and meta else None, site_settings=seo_admin.settings())
+
+
+@app.get("/")
+@app.get("/marketplace/{page:path}", include_in_schema=False)
+def marketplace_page(request: Request, page: str = ""):
+    """The public Marketplace: the same app, with this page's own title, description and canonical link in the HTML
+    (see app/services/marketplace_seo.py). A /marketplace path that is not a page answers 404."""
+    if not (REACT_DIST / "index.html").exists():
+        return templates.TemplateResponse(request, "index.html")
+    path = request.url.path.rstrip("/") or "/"
+    meta, listed = marketplace_meta(path)
+    if not listed:
+        return FileResponse(REACT_DIST / "index.html", headers=NO_CACHE)     # a build without seo-pages.json
+    settings = get_settings()
+    base = (settings.public_base_url or "").strip().rstrip("/")
+    if settings.seo_canonical_redirect and base and path != "/" and meta \
+            and urlsplit(base).netloc.lower() != (request.headers.get("host") or "").lower():
+        # One address per page for search engines. Never "/": partners open the signed-in app there on the old host.
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(base + path + query, status_code=301)
+    origin = marketplace_seo.site_origin(settings.public_base_url, str(request.base_url))
+    return HTMLResponse(marketplace_html(path, origin), status_code=200 if meta else 404, headers=NO_CACHE)
+
+
+def public_paths() -> list:
+    """Every public Marketplace path: the build's pages and new Admin > Learn articles."""
+    pages = marketplace_seo.load_pages(REACT_DIST) or []
+    listed = {p["path"] for p in pages}
+    return [p["path"] for p in pages] + [learn_articles.path_of(slug) for slug in learn_articles.published_all()
+                                         if learn_articles.path_of(slug) not in listed]
+
+
+def last_published() -> dict:
+    """{path: ISO time} of each page's last published change (Admin > SEO edits, Learn articles)."""
+    dates = dict(seo_admin.published_dates())
+    for slug, article in learn_articles.published_all().items():
+        path = learn_articles.path_of(slug)
+        dates[path] = max(filter(None, [dates.get(path), article.get("updated")]))
+    return dates
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap():
-    pages = marketplace_seo.load_pages(REACT_DIST)
-    if pages is None:
+    if marketplace_seo.load_pages(REACT_DIST) is None:
         raise HTTPException(404)
     origin = marketplace_seo.site_origin(get_settings().public_base_url, "")
     if not origin:
         raise HTTPException(404, "Set PUBLIC_BASE_URL to publish a sitemap.")
     hidden = frozenset(p for p, o in seo_admin.published_all().items() if o.get("noindex"))
-    listed = {p["path"] for p in pages}
-    pages = pages + [{"path": learn_articles.path_of(slug)} for slug in learn_articles.published_all()
-                     if learn_articles.path_of(slug) not in listed]      # new Learn articles
-    return Response(marketplace_seo.sitemap_xml(pages, origin, hidden), media_type="application/xml")
+    pages = [{"path": p} for p in public_paths()]
+    return Response(marketplace_seo.sitemap_xml(pages, origin, hidden, last_published()), media_type="application/xml")
 
 
 @app.get("/robots.txt", include_in_schema=False)

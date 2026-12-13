@@ -62,3 +62,22 @@
 /* Stage 3: Learn articles */
 .seo-slug { display: flex; align-items: center; gap: 4px; color: var(--muted, #667); font-size: 13px; }
 .seo-slug input { flex: 1; min-width: 0; }
+
+/* Stage 5: views, health report */
+.seo-views { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.seo-views button { padding: 7px 16px; border: 1px solid var(--line, #e2e5ec); border-radius: 20px; background: transparent;
+  color: inherit; font: inherit; cursor: pointer; }
+.seo-views button.on { border-color: var(--accent, #5a46e0); background: var(--accent-soft, #f3f1ff); color: var(--link, #4b37d1); font-weight: 600; }
+.seo-health-counts { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; }
+.seo-health-count { padding: 8px 14px; border-radius: 10px; background: var(--surface-2, #f5f6f9); font-size: 13px; }
+.seo-health-count b { font-size: 18px; margin-right: 4px; }
+.seo-health-count.error b { color: #c0392b; }
+.seo-health-count.warning b { color: #b25e00; }
+.seo-health-count.info b { color: #3d5a99; }
+.seo-health-check { border-top: 1px solid var(--line, #e2e5ec); padding: 10px 0; }
+.seo-health-check summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.seo-health-check .table-wrap { margin-top: 8px; }
+.seo-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: #1f7a45; }
+.seo-dot.error { background: #c0392b; }
+.seo-dot.warning { background: #e08a00; }
+.seo-dot.info { background: #5b7bd5; }
