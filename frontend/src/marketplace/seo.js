@@ -4,6 +4,7 @@
 // the HTML it sends, and builds sitemap.xml from the list). Plain JS only: no JSX, CSS or images, so Node can load it.
 import { products, productUrl } from "./marketplaceProducts.js";
 import { productPages } from "./productPages.js";
+import { businessLoanPage } from "./businessLoanPage.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
@@ -46,7 +47,8 @@ function build() {
   for (const product of products) {
     const page = productPages[product.slug];
     const path = productUrl(product.slug);
-    if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
+    if (product.slug === "business-loan") add(path, "Business Loan: interest rates, eligibility, documents and EMI", businessLoanPage.hero.copy, [[product.name, path]], businessLoanPage.faq);
+    else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports, ranges and how to improve", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
     else if (product.slug === "bill-payments") add(path, "Bill Payments: guides for card, loan and utility bills", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
     else if (product.slug === "learn") add(path, "Learn & Resources: guides on loans and credit", "Short, practical guides on EMIs, interest rates, credit reports, prepayment, home loan documents and avoiding loan fraud.", [[product.name, path]]);

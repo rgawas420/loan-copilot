@@ -1,0 +1,104 @@
+/* Dedicated Business Loan page (BusinessLoanPage.jsx). Builds on personalLoan.css (.pl); everything here is "blp-". */
+
+/* Hero: copy + facts on the left, quick eligibility check on the right */
+.blp-hero-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: clamp(20px, 5vw, 56px); align-items: center; padding-block: clamp(24px, 5vw, 52px); }
+.blp-hero h1 { margin-bottom: 10px; }
+.blp-hero-copy > p { max-width: 58ch; color: var(--text-body); }
+.mp .blp-hero .mp-button { background: var(--cta); border-radius: var(--r); min-height: 48px; }
+.mp .blp-hero .mp-button:hover { background: var(--cta-hover); }
+.mp .pl-hero .blp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 20px 0 24px; list-style: none; }
+.mp .pl-hero .blp-facts li { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line-accent); border-radius: 12px; background: var(--surface-2);  min-width: 0; border-left: 1px solid var(--line-accent); }
+.mp .pl-hero .blp-facts li > span { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--accent-soft); color: var(--link); font-weight: 700; }
+.blp-facts strong { display: block; color: var(--text); font-size: .88rem; }
+.blp-facts small { display: block; color: var(--text-body); font-size: .8rem; line-height: 1.35; }
+
+.blp-quick { display: grid; gap: 12px; padding: clamp(18px, 3vw, 28px); border: 1px solid var(--line-accent); border-radius: 16px; background: var(--surface-2); box-shadow: var(--menu-shadow); }
+.blp-quick h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; line-height: 1.3; }
+.mp .blp-quick-tag { justify-self: start; margin: 0; padding: 3px 10px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); font-size: .75rem; font-weight: 600; }
+.blp-quick label { display: grid; gap: 4px; color: var(--text); font-size: .85rem; font-weight: 600; }
+.blp-quick output { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--text-body); font-size: .85rem; }
+.blp-quick output strong { color: var(--text); font-size: 1.7rem; line-height: 1.2; }
+.mp .blp-quick .mp-button { justify-content: center; }
+.mp .blp-quick-note { margin: 0; color: var(--muted); font-size: .76rem; }
+
+/* Offer cards: a "Sample" tag next to the lender type */
+.blp-sample { margin-left: auto; padding: 2px 8px; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+/* What is a business loan: text + picture */
+.blp-what { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: clamp(18px, 4vw, 40px); align-items: center; padding: clamp(18px, 3vw, 32px); border-radius: 16px; background: var(--accent-soft); }
+.blp-what img { width: 100%; max-height: 260px; object-fit: cover; border-radius: 12px; }
+.blp-what p:last-child { margin-bottom: 0; }
+
+/* How 9paisa helps (beside the features) */
+.blp-helps { position: sticky; top: 140px; padding: 18px; border: 1px solid var(--line-accent); border-radius: 12px; background: var(--accent-soft); }
+.blp-helps h2 { font-family: var(--font-display); font-size: 1.3rem; }
+.blp-helps ul { display: grid; gap: 10px; padding: 0; margin: 0 0 16px; list-style: none; }
+.blp-helps li { display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: var(--surface-2); }
+.blp-helps li > span { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--accent-soft); color: var(--link); }
+.blp-helps strong { font-size: .9rem; }
+.mp .blp-helps li p { margin: 2px 0 0; font-size: .82rem; }
+.mp .blp-helps .mp-button { width: 100%; justify-content: center; }
+
+/* Term / explanation pairs */
+.blp-terms { display: grid; gap: 0; margin: 12px 0 0; }
+.blp-terms > div { display: grid; grid-template-columns: minmax(150px, .32fr) minmax(0, 1fr); gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.blp-terms > div:first-child { border-top: 1px solid var(--line); }
+.blp-terms dt { color: var(--text); font-weight: 600; }
+.blp-terms dd { margin: 0; color: var(--text-body); }
+
+/* Tables scroll sideways on narrow screens instead of widening the page */
+.blp-table { overflow-x: auto; margin: 12px 0; border-radius: 8px; }
+.blp-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.blp-table-wide table { min-width: 560px; }          /* 3+ columns scroll; 2-column tables wrap to fit */
+.mp .blp-note { color: var(--muted); font-size: .82rem; }
+
+/* Card grids: loan types and business segments */
+.blp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.blp-cards > * { display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: inherit; text-decoration: none; }
+.blp-cards > a:hover { border-color: var(--line-accent); box-shadow: var(--shadow); }
+.blp-cards > a:hover h3 { color: var(--link); }
+.blp-cards h3 { margin: 0 0 6px; font-size: 1rem; }
+.mp .blp-cards p { margin: 0 0 8px; font-size: .88rem; }
+.blp-cards ul { margin: 0 0 8px; padding-left: 18px; font-size: .88rem; color: var(--text-body); }
+.blp-more { margin-top: auto; color: var(--link); font-size: .82rem; font-weight: 600; text-decoration: none; }
+
+/* Scheme detail cards */
+.blp-schemes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.blp-schemes article { padding: 16px; border: 1px solid var(--line-accent); border-radius: 12px; background: var(--accent-soft); }
+.blp-schemes h3 { margin: 0 0 6px; font-size: 1rem; }
+.mp .blp-schemes p { font-size: .88rem; }
+.blp-schemes ul { margin: 0; padding-left: 18px; font-size: .86rem; color: var(--text-body); }
+
+/* Approval timeline */
+.blp-timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 0; margin: 14px 0 0; list-style: none; counter-reset: blp-step; }
+.blp-timeline li { position: relative; padding: 40px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); counter-increment: blp-step; }
+.blp-timeline li::before { content: counter(blp-step); position: absolute; top: 10px; left: 12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: #fff; font-size: .8rem; font-weight: 600; }
+.mp .blp-timeline p { margin: 4px 0 0; font-size: .84rem; }
+
+/* Final call to action */
+.blp-next { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin-bottom: clamp(26px, 5vw, 52px); padding: clamp(18px, 3vw, 28px); }
+.mp .blp-next p { max-width: 62ch; margin-bottom: 0; }
+
+@media (max-width: 960px) {
+  .blp-cards, .blp-schemes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .blp-timeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .blp-helps { position: static; }
+}
+@media (max-width: 760px) {
+  .blp-hero-grid, .blp-what { grid-template-columns: minmax(0, 1fr); }
+  .blp-hero-grid { padding-block: 20px 28px; }
+  .blp-what img { max-height: 200px; }
+  .blp-terms > div { grid-template-columns: minmax(0, 1fr); }
+  .blp-next .mp-button { width: 100%; justify-content: center; }
+  /* the shared phone hero turns its list into one icon row (marketplaceMobilePages.css); keep two cards a row here */
+  .mp .pl-hero .blp-facts { grid-auto-flow: row; gap: 8px; margin: 16px 0 20px; }
+  .mp .pl-hero .blp-facts li { flex-direction: row; gap: 8px; padding: 10px; text-align: left; font-weight: 400; }
+  .mp .pl-hero .blp-facts li > span { width: 30px; height: 30px; border: 0; border-radius: 8px; background: var(--accent-soft); font-size: .95rem; }
+  .mp .blp-quick h2 { font-size: 1.2rem; line-height: 1.3; }
+  /* the shared phone numbered list also matches the timeline; keep the number inside the card, beside the text */
+  .mp .pl-section > .blp-timeline > li { padding: 12px 12px 12px 48px; }
+  .mp .pl-section > .blp-timeline > li::before { top: 12px; left: 12px; }
+}
+@media (max-width: 540px) {
+  .blp-cards, .blp-schemes, .blp-timeline { grid-template-columns: minmax(0, 1fr); }
+}
