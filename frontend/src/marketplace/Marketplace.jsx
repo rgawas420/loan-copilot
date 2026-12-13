@@ -36,6 +36,7 @@ const LoanPrepayment = lazy(() => import("./LoanPrepayment.jsx"));
 const EmiCalculator = lazy(() => import("./EmiCalculator.jsx"));
 const LoanProductPage = lazy(() => import("./LoanProductPage.jsx"));
 const BusinessLoanPage = lazy(() => import("./BusinessLoanPage.jsx"));
+const HomeLoanPage = lazy(() => import("./HomeLoanPage.jsx"));
 const planning = () => import("./PlanningCalculators.jsx");
 const MutualFundCalculator = named(planning, "MutualFundCalculator");
 const RecurringDepositCalculator = named(planning, "RecurringDepositCalculator");
@@ -160,6 +161,7 @@ export default function Marketplace({ path, signedIn }) {
         selected?.slug === "learn" ? <LearnHub /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :
         (selected?.slug === "business-loan" && !topic) ? <BusinessLoanPage key={path} accountHref={accountHref} /> :
+        (selected?.slug === "home-loan" && !topic) ? <HomeLoanPage key={path} accountHref={accountHref} /> :
         (selected && !topic && Object.hasOwn(productPages, selected.slug)) ?
           <LoanProductPage key={path} slug={selected.slug} accountHref={accountHref} /> :
         parentLoan || selected?.category === "Loans" ?

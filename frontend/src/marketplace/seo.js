@@ -5,6 +5,7 @@
 import { products, productUrl } from "./marketplaceProducts.js";
 import { productPages } from "./productPages.js";
 import { businessLoanPage } from "./businessLoanPage.js";
+import { homeLoanPage } from "./homeLoanPage.js";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
@@ -48,6 +49,7 @@ function build() {
     const page = productPages[product.slug];
     const path = productUrl(product.slug);
     if (product.slug === "business-loan") add(path, "Business Loan: interest rates, eligibility, documents and EMI", businessLoanPage.hero.copy, [[product.name, path]], businessLoanPage.faq);
+    else if (product.slug === "home-loan") add(path, "Home Loan: interest rates, eligibility, documents, EMI and tax benefits", homeLoanPage.hero.copy, [[product.name, path]], homeLoanPage.faq);
     else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports, ranges and how to improve", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
     else if (product.slug === "bill-payments") add(path, "Bill Payments: guides for card, loan and utility bills", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);

@@ -1,4 +1,5 @@
-/* Dedicated Business Loan page (BusinessLoanPage.jsx). Builds on personalLoan.css (.pl); everything here is "blp-". */
+/* Long-form loan pages (BusinessLoanPage.jsx, HomeLoanPage.jsx; parts in LongLoanParts.jsx). Builds on personalLoan.css (.pl);
+   everything here is "blp-". */
 
 /* Hero: copy + facts on the left, quick eligibility check on the right */
 .blp-hero-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: clamp(20px, 5vw, 56px); align-items: center; padding-block: clamp(24px, 5vw, 52px); }
@@ -16,6 +17,7 @@
 .blp-quick h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; line-height: 1.3; }
 .mp .blp-quick-tag { justify-self: start; margin: 0; padding: 3px 10px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); font-size: .75rem; font-weight: 600; }
 .blp-quick label { display: grid; gap: 4px; color: var(--text); font-size: .85rem; font-weight: 600; }
+.blp-quick-pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 .blp-quick output { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--text-body); font-size: .85rem; }
 .blp-quick output strong { color: var(--text); font-size: 1.7rem; line-height: 1.2; }
 .mp .blp-quick .mp-button { justify-content: center; }
@@ -67,6 +69,8 @@
 .blp-schemes article { padding: 16px; border: 1px solid var(--line-accent); border-radius: 12px; background: var(--accent-soft); }
 .blp-schemes h3 { margin: 0 0 6px; font-size: 1rem; }
 .mp .blp-schemes p { font-size: .88rem; }
+.blp-schemes-single { display: block; }                 /* one wide scheme card, e.g. PMAY on the home loan page */
+.blp-schemes-single h2 { margin-top: 0; font-family: var(--font-display); }
 .blp-schemes ul { margin: 0; padding-left: 18px; font-size: .86rem; color: var(--text-body); }
 
 /* Approval timeline */
