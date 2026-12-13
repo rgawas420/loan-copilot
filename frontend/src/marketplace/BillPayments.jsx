@@ -2,27 +2,21 @@ import { useState } from "react";
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { estimateCardRepayment } from "./calculators.js";
 import { billPath, billPayments } from "./billPayments.js";
+import { CoverCard, GuideAside, Notice, ReadingProgress, glyph } from "./blogParts.jsx";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
-import { Editable, FaqItems, H1, Intro } from "./seoContent.jsx";
+import { Editable, FaqItems, H1, Intro, sectionId } from "./seoContent.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
 const percent = (value) => `${value}%`;
 
-function Notice() {
-  return <div className="bp-notice" role="note">
-    <span aria-hidden="true">i</span>
-    <p><strong>9paisa does not take bill payments.</strong> This page explains how to pay and what to check. Pay only through your biller, your own bank's app or net banking, or a Bharat Connect channel. Never share your card PIN, CVV or OTP with anyone who calls about a bill.</p>
-  </div>;
+function BillNotice() {
+  return <Notice title="9paisa does not take bill payments.">This page explains how to pay and what to check. Pay only through your biller, your own bank's app or net banking, or a Bharat Connect channel. Never share your card PIN, CVV or OTP with anyone who calls about a bill.</Notice>;
 }
 
 function BillCard({ slug, name, icon, summary }) {
-  return <a className="bp-card" href={billPath(slug)}>
-    <strong><span aria-hidden="true">{icon}</span>{name}</strong>
-    <p>{summary}</p>
-    <em>Read the guide <span aria-hidden="true">→</span></em>
-  </a>;
+  return <CoverCard href={billPath(slug)} topic="lr-cat-bills" symbol={icon} meta="Payment guide" title={name} summary={summary} action="Read the guide" />;
 }
 
 function MinimumDueCalculator() {
@@ -62,14 +56,27 @@ function MinimumDueCalculator() {
 }
 
 export function BillPaymentsHub() {
-  return <section className="mp-wrap bp">
-    <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Bill Payments</span></nav>
-    <H1>Bill Payments</H1>
-    <Intro className="bp-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</Intro>
-    <Notice />
-    <div className="bp-grid">{billPayments.map((bill) => <BillCard key={bill.slug} {...bill} />)}</div>
-    <div className="bp-sections">
-      <Editable block="bp-ways" label="Ways to pay a bill">
+  return <section className="mp-wrap lr lr-hub">
+    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Bill Payments</span></nav>
+    <header className="lr-hero">
+      <div className="lr-hero-text">
+        <p className="lr-eyebrow">9paisa Bills</p>
+        <H1>Bill Payments</H1>
+        <Intro className="lr-lead">Guides for paying common bills on time and spotting charges that should not be there. Choose a bill to see where to pay, what to check and answers to common questions.</Intro>
+        <ul className="lr-hero-points">
+          <li>Where to pay each bill</li>
+          <li>What to check first</li>
+          <li>Answers to common questions</li>
+        </ul>
+      </div>
+      <div className="lr-hero-art" aria-hidden="true">
+        {billPayments.slice(0, 3).map(({ slug, icon }) => <span key={slug} className="lr-cover lr-cat-bills" style={glyph(icon)} />)}
+      </div>
+    </header>
+    <BillNotice />
+    <div className="lr-grid lr-grid-hub">{billPayments.map((bill) => <BillCard key={bill.slug} {...bill} />)}</div>
+    <div className="lr-panels">
+      <Editable block="bp-ways" label="Ways to pay a bill" className="lr-panel">
         <h2>Ways to pay a bill</h2>
         <ul>
           <li>The biller's own app or website: your card issuer, lender, power distributor, mobile operator or broadband provider. The payment usually shows on your account fastest this way.</li>
@@ -78,7 +85,7 @@ export function BillPaymentsHub() {
           <li>Auto-pay: an auto-debit or e-mandate from your own account pays on time without reminders. Check each bill before the debit date so a wrong charge is not paid automatically.</li>
         </ul>
       </Editable>
-      <Editable block="bp-safely" label="Pay safely">
+      <Editable block="bp-safely" label="Pay safely" className="lr-panel">
         <h2>Pay safely</h2>
         <ul>
           <li>Type the biller's or bank's address yourself instead of following links in messages that say a service will be cut off tonight.</li>
@@ -88,30 +95,53 @@ export function BillPaymentsHub() {
         </ul>
       </Editable>
     </div>
+    <section className="lr-cta">
+      <div>
+        <h2>Carrying a card balance?</h2>
+        <p>See what paying only the minimum due costs, and how long the balance takes to clear.</p>
+      </div>
+      <div className="lr-cta-actions">
+        <a className="mp-button" href={`${billPath("credit-card-bill")}#bp-calc-heading`}>Minimum due calculator</a>
+        <a className="lr-cta-ghost" href="/marketplace/learn/avoid-loan-fraud">Spot a payment fraud</a>
+      </div>
+    </section>
   </section>;
 }
 
 export default function BillPaymentPage({ slug }) {
   const bill = billPayments.find((item) => item.slug === slug);
   if (!bill) return <BillPaymentsHub />;
-  return <section className="mp-wrap bp">
-    <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href={billPath()}>Bill Payments</a> / <span>{bill.name}</span></nav>
-    <H1>{bill.name} Payment Guide</H1>
-    <Intro className="bp-lead">{bill.intro}</Intro>
-    <Notice />
-    <div className="bp-sections">
-      <section><h2>How to pay</h2><ol>{bill.how.map((step) => <li key={step}>{step}</li>)}</ol></section>
-      <section><h2>What to check before paying</h2><ul>{bill.checks.map((item) => <li key={item}>{item}</li>)}</ul></section>
-    </div>
-    {bill.calculator && <MinimumDueCalculator />}
-    <section className="bp-faq"><h2>FAQs</h2>
-      <FaqItems items={bill.faq} />
-    </section>
-    <section className="bp-related"><h2>Related tools and guides</h2>
-      <div className="bp-grid">
-        {bill.related.map(([name, href]) => <a key={href} className="bp-card" href={href}><strong>{name}</strong><em>Open <span aria-hidden="true">→</span></em></a>)}
-        {billPayments.filter((item) => item.slug !== slug).slice(0, 2).map((item) => <BillCard key={item.slug} {...item} />)}
+  const toc = [["how-to-pay", "How to pay"], ["what-to-check-before-paying", "What to check before paying"],
+    bill.calculator && ["bp-calc-heading", "Minimum due or total due"], ["faqs", "FAQs"]].filter(Boolean);
+  return <section className="mp-wrap lr lr-page">
+    <ReadingProgress />
+    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <a href={billPath()}>Bill Payments</a> / <span>{bill.name}</span></nav>
+    <header className="lr-head lr-cat-bills" style={glyph(bill.icon)}>
+      <div className="lr-head-text">
+        <p className="lr-kicker"><span className="lr-pill">Bill Payments</span><span>Payment guide</span></p>
+        <H1>{bill.name} Payment Guide</H1>
+        <Intro className="lr-lead">{bill.intro}</Intro>
       </div>
+      <span className="lr-cover lr-cover-lg" aria-hidden="true" />
+    </header>
+    <BillNotice />
+    <div className="lr-layout">
+      <GuideAside toc={toc} card={{ title: "Pay safely", text: "No genuine biller asks for your OTP, card PIN or CVV.",
+        href: "/marketplace/learn/avoid-loan-fraud", action: "Spot a payment fraud" }} />
+      <div className="lr-main">
+        <article className="lr-body">
+          <section><h2 id="how-to-pay">How to pay</h2><ol className="lr-steps">{bill.how.map((step) => <li key={step}>{step}</li>)}</ol></section>
+          <section><h2 id={sectionId(null, "What to check before paying")}>What to check before paying</h2><ul className="lr-checks">{bill.checks.map((item) => <li key={item}>{item}</li>)}</ul></section>
+          {bill.calculator && <MinimumDueCalculator />}
+          <section className="lr-faq"><h2 id="faqs">FAQs</h2><FaqItems items={bill.faq} /></section>
+        </article>
+        <section className="lr-tools"><h2>Related tools</h2>
+          <div className="lr-tool-grid">{bill.related.map(([name, href]) => <a key={href} className="lr-tool" href={href}><strong>{name}</strong><em>Open <span aria-hidden="true">→</span></em></a>)}</div>
+        </section>
+      </div>
+    </div>
+    <section className="lr-more"><h2>More bill guides</h2>
+      <div className="lr-grid">{billPayments.filter((item) => item.slug !== slug).slice(0, 3).map((item) => <BillCard key={item.slug} {...item} />)}</div>
     </section>
   </section>;
 }

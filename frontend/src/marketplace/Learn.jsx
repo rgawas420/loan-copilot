@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useState } from "react";
+import { CopyLink, ReadingProgress, useActiveHeading } from "./blogParts.jsx";
 import { articlePath, articles as codeArticles } from "./articles.js";
 import "./resources.css";
 import "./learn.css";
@@ -120,52 +121,6 @@ export function LearnHub() {
       </div>
     </section>
   </section>;
-}
-
-/** A thin bar under the top of the window that fills as the article is read. */
-function ReadingProgress() {
-  const bar = useRef(null);
-  useEffect(() => {
-    const update = () => {
-      const page = document.documentElement;
-      const max = page.scrollHeight - page.clientHeight;
-      bar.current?.style.setProperty("--lr-read", String(max > 0 ? Math.min(1, Math.max(0, page.scrollTop / max)) : 0));
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => { window.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
-  }, []);
-  return <div className="lr-progress" aria-hidden="true"><span ref={bar} /></div>;
-}
-
-/** The id of the section being read (the last heading above the upper third of the window). */
-function useActiveHeading(ids) {
-  const [active, setActive] = useState(ids[0]);
-  const key = ids.join(" ");
-  useEffect(() => {
-    const update = () => {
-      let current = ids[0];
-      for (const id of ids) {
-        const heading = document.getElementById(id);
-        if (heading && heading.getBoundingClientRect().top < window.innerHeight * 0.3) current = id;
-      }
-      setActive(current);
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return active;
-}
-
-function CopyLink() {
-  const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard?.writeText(window.location.href).then(() => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }).catch(() => {});
-  return <button type="button" className="lr-copy" onClick={copy}>{copied ? "Link copied" : "Copy link"}</button>;
 }
 
 export default function Article({ slug }) {
