@@ -6,7 +6,7 @@ const loan = (slug) => `/marketplace/loans/${slug}`;
 
 export const personalLoanLong = buildLongLoanPage({
   label: "Personal Loan", lower: "personal loan", crumbs: [["Personal Loan", null]], art: "personal",
-  seoTitle: "Personal Loan: interest rates, eligibility, documents and EMI",
+  seoTitle: "Personal Loan: interest rates, eligibility and EMI",
   title: "Plan and apply for a Personal Loan up to ₹40 lakh",
   copy: "Fund a wedding, medical bills, travel, home repairs or debt consolidation without collateral. Check how much you could borrow without a credit check, compare sample offers from banks and NBFCs, and keep your documents ready.",
   quickCheck: { title: "How much personal loan could you get?", incomeLabel: "Monthly take-home income (₹)", incomeWord: "income",

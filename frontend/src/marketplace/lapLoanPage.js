@@ -6,7 +6,7 @@ const loan = (slug) => `/marketplace/loans/${slug}`;
 
 export const lapLoanLong = buildLongLoanPage({
   label: "Loan Against Property", lower: "loan against property", plural: "Loans Against Property", lowerPlural: "loans against property",
-  crumbs: [["Loan Against Property", null]], seoTitle: "Loan Against Property: interest rates, eligibility, documents and EMI",
+  crumbs: [["Loan Against Property", null]], seoTitle: "Loan Against Property: rates, eligibility and EMI",
   title: "Plan and apply for a Loan Against Property up to ₹5 crore",
   copy: "Borrow against a house, flat, shop or office you own, for business, education, medical needs or to repay costlier debt. Check how much you could borrow, compare sample offers and get your property papers ready.",
   quickCheck: { title: "How much could you borrow against your property?", incomeLabel: "Monthly income (₹)", incomeWord: "income",

@@ -265,7 +265,7 @@ export const homeLoanPage = {
 // The page as LongLoanPage.jsx renders it.
 const h = homeLoanPage;
 export const homeLoanLong = {
-  name: "Home loan", crumbs: [["Home Loan", null]], seoTitle: "Home Loan: interest rates, eligibility, documents, EMI and tax benefits",
+  name: "Home loan", crumbs: [["Home Loan", null]], seoTitle: "Home Loan: rates, eligibility, EMI and tax benefits",
   hero: h.hero, quickCheck: { ...h.quickCheck, propertyShare: homeLoanToValue },
   jump: [["blp-offers", "Compare offers"], ["blp-emi", "EMI calculator"], ["blp-types", "Types"], ["blp-rates", "Interest rates"],
     ["blp-eligibility", "Eligibility"], ["blp-documents", "Documents"], ["blp-fees", "Fees and charges"], ["blp-tax", "Tax benefits"], ["blp-faq", "FAQs"]],

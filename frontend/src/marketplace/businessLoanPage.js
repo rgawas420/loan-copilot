@@ -272,7 +272,7 @@ export const businessLoanPage = {
 // The page as LongLoanPage.jsx renders it.
 const b = businessLoanPage;
 export const businessLoanLong = {
-  name: "Business loan", crumbs: [["Business Loan", null]], seoTitle: "Business Loan: interest rates, eligibility, documents and EMI",
+  name: "Business loan", crumbs: [["Business Loan", null]], seoTitle: "Business Loan: interest rates, eligibility and EMI",
   hero: b.hero,
   quickCheck: { title: "How much could your business borrow?", incomeLabel: "Monthly business profit (₹)", incomeWord: "profit",
     income: 150000, existing: 20000, years: 3, yearOptions: [1, 2, 3, 4, 5], rate: 16, calculator: "business-loan-eligibility" },

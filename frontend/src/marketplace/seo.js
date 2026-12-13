@@ -58,8 +58,8 @@ function build() {
     const path = productUrl(product.slug);
     if (longLoanPages[path]) addLong(path);
     else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
-    else if (product.slug === "credit-score") add(path, "Credit Score: free reports, ranges and how to improve", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
-    else if (product.slug === "bill-payments") add(path, "Bill Payments: guides for card, loan and utility bills", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
+    else if (product.slug === "credit-score") add(path, "Credit Score: free reports and how to improve it", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
+    else if (product.slug === "bill-payments") add(path, "Bill Payments: card, loan and utility bill guides", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
     else if (product.slug === "learn") add(path, "Learn & Resources: guides on loans and credit", "Short, practical guides on EMIs, interest rates, credit reports, prepayment, home loan documents and avoiding loan fraud.", [[product.name, path]]);
     else add(path, product.name, `${product.description} ${product.details}`, [[product.name, path]],
       product.slug === "emi-calculator" ? guideFor({ slug: product.slug, name: product.name, type: "emi" }).faq : []);
@@ -69,7 +69,7 @@ function build() {
     for (const { slug, name, type } of tools) {
       const path = calculatorPath(slug);
       if (slug === "personal-loan-eligibility") {       // the long guide under this calculator has its own FAQs
-        add(path, "Personal Loan Eligibility Calculator: Check Eligibility Online", calculatorCopy[type](name),
+        add(path, "Personal Loan Eligibility Calculator: check online", calculatorCopy[type](name),
           [[title, null], [name, path]], personalEligibility.faq);
         continue;
       }

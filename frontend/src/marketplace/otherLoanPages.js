@@ -14,7 +14,7 @@ const vehicleDocs = (extra) => [
 
 /* ------------------------------------------------------------------------------------------------ Car loan */
 export const carLoanLong = buildLongLoanPage({
-  label: "Car Loan", lower: "car loan", crumbs: [["Car Loan", null]], seoTitle: "Car Loan: interest rates, eligibility, documents and EMI",
+  label: "Car Loan", lower: "car loan", crumbs: [["Car Loan", null]], seoTitle: "Car Loan: interest rates, eligibility and EMI",
   title: "Plan and apply for a Car Loan for new and used cars",
   copy: "Finance up to 90% or more of a new car’s on-road price, or a used car, over up to 7 years. Check how much you could borrow, compare sample offers from banks and NBFCs, and keep your documents ready before you visit the dealer.",
   quickCheck: { title: "How much car loan could you get?", incomeLabel: "Monthly take-home income (₹)", incomeWord: "income",
@@ -134,7 +134,7 @@ export const carLoanLong = buildLongLoanPage({
 
 /* ------------------------------------------------------------------------------------------------ Two wheeler loan */
 export const twoWheelerLoanLong = buildLongLoanPage({
-  label: "Two Wheeler Loan", lower: "two wheeler loan", crumbs: [["Two Wheeler Loan", null]], seoTitle: "Two Wheeler Loan: interest rates, eligibility, documents and EMI",
+  label: "Two Wheeler Loan", lower: "two wheeler loan", crumbs: [["Two Wheeler Loan", null]], seoTitle: "Two Wheeler Loan: interest rates, eligibility, EMI",
   title: "Plan and apply for a Two Wheeler Loan for scooters and bikes",
   copy: "Finance up to 95% of a scooter, motorcycle or electric two wheeler’s on-road price over up to 4 years. Check how much you could borrow and compare sample offers before you visit the dealer.",
   quickCheck: { title: "How much two wheeler loan could you get?", incomeLabel: "Monthly take-home income (₹)", incomeWord: "income",
@@ -208,7 +208,7 @@ export function goldLoanFor(value) {
 }
 
 export const goldLoanLong = buildLongLoanPage({
-  label: "Gold Loan", lower: "gold loan", crumbs: [["Gold Loan", null]], seoTitle: "Gold Loan: interest rates, per gram value, eligibility and EMI",
+  label: "Gold Loan", lower: "gold loan", crumbs: [["Gold Loan", null]], seoTitle: "Gold Loan: rates, per gram value and eligibility",
   title: "Get a Gold Loan against your jewellery, often the same day",
   copy: "Borrow against gold jewellery with minimal documents and quick disbursal. Estimate what your gold could fetch, compare sample offers from banks and NBFCs, and understand repayment and auction rules before you pledge.",
   quickCheck: { kind: "gold", title: "How much could your gold fetch?", rate: 10, months: 12, monthOptions: [3, 6, 12, 24, 36], loanFor: goldLoanFor,
@@ -294,7 +294,7 @@ export const goldLoanLong = buildLongLoanPage({
 
 /* ------------------------------------------------------------------------------------------------ Education loan */
 export const educationLoanLong = buildLongLoanPage({
-  label: "Education Loan", lower: "education loan", crumbs: [["Education Loan", null]], seoTitle: "Education Loan: interest rates, eligibility, documents and tax benefit",
+  label: "Education Loan", lower: "education loan", crumbs: [["Education Loan", null]], seoTitle: "Education Loan: rates, eligibility and tax benefit",
   title: "Plan and apply for an Education Loan in India or abroad",
   copy: "Fund tuition, hostel, books, travel and other study costs, with repayment starting after the course. Estimate the EMI after studies, compare sample offers, and see government schemes and tax benefits.",
   quickCheck: { title: "How much could the co-applicant support?", incomeLabel: "Co-applicant’s monthly income (₹)", incomeWord: "income",
@@ -382,7 +382,7 @@ export const educationLoanLong = buildLongLoanPage({
 /* ------------------------------------------------------------------------------------------------ Loan against car */
 export const loanAgainstCarLong = buildLongLoanPage({
   label: "Loan Against Car", lower: "loan against car", plural: "Loans Against Car", lowerPlural: "loans against car",
-  crumbs: [["Loan Against Car", null]], seoTitle: "Loan Against Car: interest rates, eligibility, documents and EMI",
+  crumbs: [["Loan Against Car", null]], seoTitle: "Loan Against Car: interest rates, eligibility, EMI",
   title: "Get a Loan Against Car you already own",
   copy: "Borrow against your car’s value for any personal or business need, and keep driving it. Check how much your car could support and compare sample offers from banks and NBFCs.",
   quickCheck: { title: "How much could your car support?", incomeLabel: "Monthly income (₹)", incomeWord: "income",
@@ -430,7 +430,7 @@ export const loanAgainstCarLong = buildLongLoanPage({
 
 /* ------------------------------------------------------------------------------------------------ Micro loan */
 export const microLoanLong = buildLongLoanPage({
-  label: "Micro Loan", lower: "micro loan", crumbs: [["Micro Loan", null]], seoTitle: "Micro Loan: microfinance rates, eligibility and repayment",
+  label: "Micro Loan", lower: "micro loan", crumbs: [["Micro Loan", null]], seoTitle: "Micro Loan: microfinance rates and eligibility",
   title: "Micro Loans for small earners and household businesses",
   copy: "Small, collateral-free loans for low-income households, repaid weekly, fortnightly or monthly. Understand the rules that protect you, check what you could repay, and compare sample offers.",
   quickCheck: { title: "How much could you repay comfortably?", incomeLabel: "Monthly household income (₹)", incomeWord: "household income",
