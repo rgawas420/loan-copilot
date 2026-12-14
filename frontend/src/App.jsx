@@ -43,6 +43,7 @@ function parseRoute(hash = window.location.hash) {
   if (hash === "#/billing") return { page: "billing" };
   if (hash === "#/keys") return { page: "keys" };
   if (hash === "#/home") return { page: "home" };
+  if (hash === "#/requests") return { page: "requests" };                // a General User's loan requests (LEADS_CRM)
   if (hash === "#/partner-apply") return { page: "partner-apply" };      // a General User applies (CHANNEL_PARTNER stage 4)
   const tool = hash.match(/^#\/tools(?:\/([a-z]+)(?:\/([a-z0-9-]+))?)?$/);   // #/tools/knowledge/<lesson>
   if (tool) return { page: "tools", tool: tool[1] || null, lesson: tool[2] || null };
@@ -65,6 +66,7 @@ const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
 const SupportDesk = lazy(() => import("./components/SupportDesk.jsx"));
 const Dashboard = lazy(() => import("./components/Dashboard.jsx"));
 const ToolsPage = lazy(() => import("./components/ToolsPage.jsx"));
+const MyRequests = lazy(() => import("./components/MyRequests.jsx"));
 const BankerPortal = lazy(() => import("./components/BankerPortal.jsx"));
 const PartnerApplication = lazy(() => import("./components/PartnerApplication.jsx"));
 // The page each route needs (app/core/permissions.py): a page the account may not use opens a new chat instead.
@@ -116,6 +118,12 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
   const applicant = kind === "partner_pending";
   const partner = (!typesOn && !applicant) || kind === "partner";
   const banker = kind === "banker";                   // an approved Banking Partner: the portal is the home page
+  // LEADS_CRM: a General User with at least one loan request gets "My loan requests" in the sidebar
+  const [hasRequests, setHasRequests] = useState(false);
+  useEffect(() => {
+    if (kind !== "customer") { setHasRequests(false); return; }
+    api.myLeads().then((r) => setHasRequests(!!r?.on && r.leads.length > 0)).catch(() => setHasRequests(false));
+  }, [kind]);
   const homeOn = typesOn || banker || applicant;
   const chatsOn = can("new_chat");
   const skinOn = !!access?.designSkin;                // DESIGN_SKIN: the new look, on every page
@@ -357,6 +365,8 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
         : route.page === "home" && typesOn
         ? <Dashboard user={user} partner={partner} can={can} conversations={conversations} docSessions={docsOn ? docSessions : []}
                      usage={usage} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
+        : route.page === "requests" && kind === "customer"
+        ? <MyRequests sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
         : route.page === "tools"
         ? (tools ? <ToolsPage toolId={route.tool} lesson={route.lesson} tools={tools} canAsk={can("new_chat")}
                               sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} go={go} />
@@ -399,6 +409,7 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
                    onDocs={docsOn && can("doc_chat") ? () => go("#/docs") : null} docSessions={docSessions}
                    onHome={homeOn ? () => go("#/home") : null} chats={chatsOn} typeLabel={homeOn ? (banker ? tr("Banking Partner") : applicant ? tr("Channel Partner (applied)") : partner ? tr("Channel Partner") : tr("General User")) : null}
                    onTools={tools?.length ? () => go("#/tools") : null}
+                   onRequests={hasRequests || route.page === "requests" ? () => go("#/requests") : null}
                    onSupport={() => go("#/support")} supportUnread={supportUnread} inboxUnread={inboxUnread}
                    feedbackDue={feedbackDue} onFeedback={() => go("#/admin/rag")}
                    onInbox={() => go("#/admin/support")} onDesk={() => go("#/support-desk")}

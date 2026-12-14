@@ -177,7 +177,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
   - the suggestion and its Move button show;
   - no page overflow or errors. On phones the lender table scrolls sideways inside its box, like the other admin tables.
 
-### Stage 4: board, owners and reminders (built 2026-12-14, not committed)
+### Stage 4: board, owners and reminders (committed 37039b4, 2026-12-14)
 - **Board** (List / Board switch): one column per stage, drag a card to move it.
   - Each card also has a stage picker, for phones.
   - Dropping a card on Lost opens the lead, since Lost needs a reason.
@@ -198,3 +198,22 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - **tests/test_support_manager.py** now checks that every lead route carries `lead_staff`.
 - **Tests:** tests/test_leads.py now has 36. The route-guard tests pass too.
 - **Browser check** (faked data) at 1366 and 390 px: owner change, board drag and the stage picker send the right requests; no overflow, no page errors.
+
+### Stage 5: enquiries into Leads, "My loan requests" (built 2026-12-14, not committed)
+- **Enquiries in Leads (L2):** every General User's or visitor's Loan Health enquiry is now also a case on that person's lead, with source "Enquiry".
+  - This happens for new enquiries, and once at start-up for enquiries sent before the switch was on.
+  - The enquiry form's consent counts, recorded as "on the enquiry form", and asking for help makes the lead Hot.
+  - The 30-day same-person rule joins an enquiry and a New Chat case from the same mobile or email.
+  - Channel Partners' enquiries and staff tests are not leads (L3).
+- **Change from the plan, to avoid two copies:** the enquiry is linked, not copied.
+  - Admin > Enquiries stays as it is, with replies, the private link and partner replies in Help & Support.
+  - The lead page shows the enquiry (topic, message, a link to answer it) and reads its replies, notes and status changes into the lead's history live.
+  - Nothing is duplicated, and nothing can fall out of step.
+- **"My loan requests" (L9):** page `#/requests` for General Users. The sidebar link shows once they have a request.
+  - Each request shows its reference, dates, a simple stage (Received, In touch with you, Collecting documents, With lenders, Sanctioned, Disbursed, Closed) and a progress bar.
+  - It also shows the cases and each lender's simple status (Under review, Lender has a question, Sanctioned with amount, Not approved, Disbursed). Withdrawn lenders are not shown.
+  - "Yes, contact me" is offered where consent wasn't given.
+  - Never shown: owner, notes, calls, Hot, lost reason, email.
+- **Messages from Leads** now carry a link: "My loan requests" for an account, or the enquiry's private link for a visitor.
+- **Tests:** tests/test_leads.py now has 43. The enquiry and Support Manager test files pass too (77 in the run).
+- **Browser check** of "My loan requests" (faked data) at 1366 and 390 px: no overflow, no page errors.

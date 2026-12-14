@@ -53,3 +53,13 @@
 .lda-card p { margin: 4px 0 0; }
 .lda-card-name { font-weight: 600; text-align: left; }
 .lda-card-move { margin-top: 6px; width: 100%; font-size: .8rem; }
+
+/* "My loan requests" (MyRequests.jsx) */
+.mr-wrap { max-width: 760px; }
+.mr-req { margin-bottom: 14px; }
+.mr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mr-head h2 { margin: 0; font-size: 1.05rem; }
+.mr-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 10px 0; padding: 0; list-style: none; }
+.mr-steps li { height: 6px; border-radius: 3px; background: var(--line); }
+.mr-steps li.done { background: var(--accent); }
+.mr-cases, .mr-lenders { margin: 6px 0 10px; padding-left: 18px; font-size: .92rem; line-height: 1.6; }

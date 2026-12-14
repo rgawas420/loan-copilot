@@ -165,6 +165,9 @@ def create(data: dict, user: Optional[dict] = None) -> dict:
         if new_id is None:                                       # Postgres: no lastrowid
             new_id = c.execute("SELECT id FROM enquiries WHERE token=?", (token,)).fetchone()["id"]
         c.commit()
+    if kind == "general":                       # Leads CRM (LEADS_CRM): the enquiry on the person's lead
+        from app.services import leads
+        leads.from_enquiry(new_id)
     return {"ref": ref(new_id), "token": token, "id": new_id, "topic": TOPICS[topic], "kind": kind}
 
 

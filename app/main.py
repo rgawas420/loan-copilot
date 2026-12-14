@@ -203,6 +203,10 @@ async def lifespan(_app):
         site_monitor.start_worker()
         from app.services import leads
         leads.ensure_reminders()          # Leads CRM: each morning's follow-ups due and overdue (LEADS_CRM)
+        try:
+            leads.backfill_enquiries()    # enquiries sent before LEADS_CRM was on, onto leads (once each)
+        except Exception:
+            log.exception("Enquiries into Leads failed")
     drive_stop = None
     if get_settings().drive_sync_enabled:
         from app.services.drive_sync import start_worker

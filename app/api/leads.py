@@ -28,10 +28,11 @@ def consent_text(user=Depends(current_user)):
 
 @router.get("/api/leads/mine")
 def mine(user=Depends(current_user)):
-    """The account's own loan requests (reference and consent only): the card after a reload."""
+    """The account's own loan requests ("My loan requests"): a simple stage, each case and the lenders' simple
+    status. Never the owner, notes, call log or lost reason."""
     if not leads.enabled():
-        return {"leads": []}
-    return {"leads": leads.list_for_user(user["id"])}
+        return {"leads": [], "on": False}
+    return {"leads": leads.for_user(user["id"]), "on": True}
 
 
 @router.post("/api/leads/{lead_id}/contact")

@@ -642,6 +642,7 @@ export const api = {
   enquirySend: (form) => request("/api/enquiries", { body: form }),
   enquiryMe: () => request("/api/enquiries/me"),
   // Leads CRM: a General User's "Yes, contact me" on their case card (LEADS_CRM)
+  myLeads: () => request("/api/leads/mine"),
   leadContact: (id, body) => request(`/api/leads/${encodeURIComponent(id)}/contact`, { body }),
   adminLeads: (params) => request(`/api/admin/leads?${qs(params)}`),
   adminLead: (id) => request(`/api/admin/leads/${encodeURIComponent(id)}`),

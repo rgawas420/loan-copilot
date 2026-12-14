@@ -88,10 +88,14 @@ def init_db():
             lender TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, login_date TEXT,
             status TEXT NOT NULL DEFAULT 'pending', amount_sanctioned INTEGER, note TEXT);
         CREATE INDEX IF NOT EXISTS lead_lenders_lead ON lead_lenders(lead_id, id);
+        CREATE INDEX IF NOT EXISTS lead_cases_source ON lead_cases(source, case_key);
         CREATE TABLE IF NOT EXISTS lead_reminders(day TEXT PRIMARY KEY, sent TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS lead_documents(lead_id INTEGER NOT NULL, item TEXT NOT NULL, received INTEGER NOT NULL,
             ts TEXT NOT NULL, by_name TEXT, PRIMARY KEY(lead_id, item));
         """)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(leads)")}
+        if "consent_source" not in cols:              # Stage 5: "card" (Yes, contact me) or "enquiry" (the form)
+            c.execute("ALTER TABLE leads ADD COLUMN consent_source TEXT")
         c.commit()
 
 
@@ -246,7 +250,7 @@ def _open_lead(c, user: dict):
     since = _iso(datetime.now(timezone.utc) - timedelta(days=SAME_PERSON_DAYS))
     closed = ",".join("?" * len(CLOSED))
     base = f"SELECT * FROM leads WHERE stage NOT IN ({closed}) AND updated >= ? AND "
-    tries = [("user_id=?", user.get("id"))]
+    tries = [("user_id=?", user.get("id"))] if user.get("id") else []        # a visitor's enquiry: no account
     mobile = _mobile(user.get("mobile"))
     if mobile:
         tries.append(("mobile=?", mobile))
@@ -287,7 +291,8 @@ def contact_me(lead_id: int, user: dict, mobile: str = "", consent: bool = False
             raise LeadError("Enter a valid 10-digit mobile number.")
         first = not row["consent_at"]
         now = _iso()
-        c.execute("UPDATE leads SET mobile=?, hot=1, consent_version=?, consent_at=COALESCE(consent_at, ?), updated=? "
+        c.execute("UPDATE leads SET mobile=?, hot=1, consent_version=COALESCE(consent_version, ?), "
+                  "consent_source=COALESCE(consent_source, 'card'), consent_at=COALESCE(consent_at, ?), updated=? "
                   "WHERE id=?", (number, CONSENT_VERSION, now, now, lead_id))
         if first:
             _event(c, lead_id, "consent", "Asked to be contacted", user)
@@ -466,6 +471,9 @@ def get(lead_id: int) -> Dict[str, object]:
                cases=[{**{k: x[k] for k in x.keys() if k != "summary"}, "summary": json.loads(x["summary"] or "{}")}
                       for x in cases],
                events=[{k: e[k] for k in e.keys()} for e in events])
+    enquiry_ids = [int(x["case_key"].split(":")[1]) for x in cases if x["source"] == "enquiry"]
+    if enquiry_ids:                                   # the enquiries' replies, notes and statuses, as they are now
+        out["events"] = sorted(out["events"] + _enquiry_events(enquiry_ids), key=lambda e: (e["ts"], str(e["id"])))
     return out
 
 
@@ -675,7 +683,9 @@ def reply(lead_id: int, admin: dict, text: str, send_email: bool = True, send_wh
     lead = get(lead_id)
     if not lead["consented"]:
         raise LeadError("This person has not agreed to be contacted yet.")
-    values = {"name": lead["name"] or "there", "ref": ref(lead_id), "reply": text, "link": ""}
+    link = _reply_link(lead)
+    values = {"name": lead["name"] or "there", "ref": ref(lead_id), "reply": text,
+              "link": f"\n\nSee your request: {link}" if link else ""}
     states = {"email": "off", "whatsapp": "off"}
     if send_email and lead["email"]:
         try:
@@ -685,7 +695,7 @@ def reply(lead_id: int, admin: dict, text: str, send_email: bool = True, send_wh
             states["email"] = f"failed: {err}"
     if send_whatsapp and lead["mobile"]:
         try:
-            notify.send_whatsapp(lead["mobile"], values)
+            notify.send_whatsapp(lead["mobile"], {**values, "link": link})
             states["whatsapp"] = "sent"
         except notify.WhatsAppManual:
             states["whatsapp"] = "manual"
@@ -883,6 +893,110 @@ def suggested_stage(lead: Dict[str, object]) -> Optional[str]:
     else:
         return None
     return want if STAGE_ORDER[want] > STAGE_ORDER.get(stage, 0) else None
+
+
+# ------------------------------------------------------------------ Loan Health enquiries (Stage 5, L2)
+def _enquiry_events(ids: List[int]) -> List[Dict[str, object]]:
+    from app.services import enquiries
+    with closing(_conn()) as c:
+        rows = c.execute(f"SELECT * FROM enquiry_events WHERE enquiry_id IN ({','.join('?' * len(ids))}) ORDER BY id",
+                         ids).fetchall()
+    return [{"id": f"eq{r['id']}", "lead_id": None, "ts": r["ts"], "kind": f"enquiry_{r['kind']}", "text": r["text"],
+             "by_user": r["by_user"], "by_name": r["by_name"], "enquiry": enquiries.ref(r["enquiry_id"])} for r in rows]
+
+
+def from_enquiry(enquiry_id: int) -> Optional[Dict[str, object]]:
+    """A General User's or a visitor's Loan Health enquiry on their lead (source "enquiry"). The enquiry form's
+    consent counts (recorded as such), and asking for help makes the lead Hot. Channel Partners' enquiries and staff
+    tests are not leads. The enquiry keeps its own replies, notes and private link (Admin > Enquiries); the lead page
+    shows them. None when LEADS_CRM is off, for a partner or staff enquiry, or on an error."""
+    if not enabled():
+        return None
+    try:
+        from app.services import enquiries
+        with closing(_conn()) as c:
+            e = c.execute("SELECT * FROM enquiries WHERE id=?", (enquiry_id,)).fetchone()
+        if e is None or (e["kind"] or "general") != "general":
+            return None
+        account = _account(e["user_id"]) if e["user_id"] else None
+        if account is not None and not _is_customer(account):     # staff testing the form, or a partner
+            return None
+        person = {"id": e["user_id"] if account else None, "name": e["name"], "email": e["email"], "mobile": e["mobile"]}
+        topic = enquiries.TOPICS.get(e["topic"], e["topic"])
+        info = {"loan_type": "", "city": "", "amount_asked": "", "monthly_income": "", "employment": "",
+                "summary": {"topic": topic, "message": (e["message"] or "")[:600], "enquiry_ref": enquiries.ref(e["id"]),
+                            "company": e["company"] or ""}}
+        out = _capture(person, "enquiry", f"enquiry:{e['id']}", info)
+        with closing(_conn()) as c:
+            row = c.execute("SELECT * FROM leads WHERE id=?", (out["id"],)).fetchone()
+            if not row["consent_at"]:
+                c.execute("UPDATE leads SET consent_at=?, consent_version=?, consent_source='enquiry', hot=1, "
+                          "mobile=CASE WHEN mobile='' THEN ? ELSE mobile END WHERE id=?",
+                          (e["consent_at"], e["consent_version"], e["mobile"] or "", out["id"]))
+                _event(c, out["id"], "consent", f"Consent on the enquiry form ({enquiries.ref(e['id'])})")
+            c.commit()
+            return _public(c.execute("SELECT * FROM leads WHERE id=?", (out["id"],)).fetchone())
+    except Exception:
+        log.exception("Lead from an enquiry failed")
+        return None
+
+
+def backfill_enquiries() -> int:
+    """Once LEADS_CRM is on: every General User's or visitor's enquiry not yet on a lead (oldest first, so the
+    30-day rule groups them as they came). Runs at start-up; safe to repeat. Returns how many were added."""
+    if not enabled():
+        return 0
+    with closing(_conn()) as c:
+        done = {r["case_key"] for r in c.execute("SELECT case_key FROM lead_cases WHERE source='enquiry'")}
+        ids = [r["id"] for r in c.execute("SELECT id FROM enquiries WHERE COALESCE(kind, 'general')='general' ORDER BY id")]
+    added = 0
+    for i in ids:
+        if f"enquiry:{i}" not in done and from_enquiry(i):
+            added += 1
+    return added
+
+
+def _reply_link(lead: Dict[str, object]) -> str:
+    """Where the person sees their request: "My loan requests" for an account, else their enquiry's private link."""
+    base = (get_settings().public_base_url or "").rstrip("/")
+    if lead.get("user_id"):
+        return f"{base}/copilot#/requests" if base else ""
+    keys = [x["case_key"] for x in lead.get("cases") or [] if x.get("source") == "enquiry"]
+    if keys:
+        from app.services import enquiries
+        try:
+            return enquiries.status_link(enquiries._token(int(keys[-1].split(":")[1])))
+        except Exception:
+            return ""
+    return ""
+
+
+# ------------------------------------------------------------------ "My loan requests" (Stage 5, L9)
+PUBLIC_STAGE = {"new": "Received", "contacted": "In touch with you", "documents": "Collecting documents",
+                "logged_in": "With lenders", "sanctioned": "Sanctioned", "disbursed": "Disbursed", "lost": "Closed"}
+PUBLIC_LENDER = {"pending": "Under review", "query": "Lender has a question", "sanctioned": "Sanctioned",
+                 "rejected": "Not approved", "disbursed": "Disbursed"}           # withdrawn: not shown
+
+
+def for_user(user_id: int) -> List[Dict[str, object]]:
+    """The account's own loan requests as the person sees them: reference, a simple stage, each case and the
+    lenders with a simple status. Never the owner, internal notes, call log, lost reason or Hot."""
+    with closing(_conn()) as c:
+        ids = [r["id"] for r in c.execute("SELECT id FROM leads WHERE user_id=? ORDER BY id DESC", (user_id,))]
+    out = []
+    for i in ids:
+        lead = get(i)
+        cases = [{"loan_type": x["loan_type"] or (x["summary"] or {}).get("topic") or "Loan", "city": x["city"] or "",
+                  "amount_asked": x["amount_asked"] or "", "date": x["created"],
+                  "source": SOURCES.get(x["source"], x["source"])} for x in reversed(lead["cases"])]
+        logged = [{"lender": x["lender"], "status": PUBLIC_LENDER[x["status"]],
+                    "amount": _rupees(x["amount_sanctioned"]) if x["status"] in ("sanctioned", "disbursed")
+                    and x["amount_sanctioned"] else ""}
+                  for x in lenders(i) if x["status"] in PUBLIC_LENDER]
+        out.append({"id": i, "ref": ref(i), "created": lead["created"], "updated": lead["updated"],
+                    "stage": lead["stage"], "stage_label": PUBLIC_STAGE.get(lead["stage"], lead["stage"]),
+                    "consented": lead["consented"], "has_mobile": bool(lead["mobile"]), "cases": cases, "lenders": logged})
+    return out
 
 
 def list_for_user(user_id: int) -> List[Dict[str, object]]:

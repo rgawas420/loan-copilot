@@ -538,3 +538,112 @@ def test_daily_reminders_per_owner_once_a_day(on):
 
 def test_lead_reminders_thread_is_not_started_in_tests():
     assert get_settings().app_env == "test" or leads._reminder_thread is None or leads._reminder_thread.is_alive()
+
+
+# ------------------------------------------------------------------ Stage 5: enquiries into Leads, "My loan requests"
+from app.services import enquiries  # noqa: E402
+
+EQ = {"name": "Asha Rao", "email": "asha@example.com", "mobile": "9876500000", "topic": "rejection",
+      "message": "My personal loan was rejected last week and I do not know why.", "consent": True}
+
+
+@pytest.fixture
+def no_enquiries():
+    with enquiries.closing(enquiries._conn()) as c:
+        c.executescript("DELETE FROM enquiry_events; DELETE FROM enquiries;")
+        c.commit()
+
+
+def test_a_visitors_enquiry_becomes_a_hot_consented_lead(no_enquiries):
+    saved = enquiries.create(dict(EQ))
+    rows = leads.list_(view="all")["leads"]
+    assert len(rows) == 1
+    lead = leads._admin_get(rows[0]["id"])
+    assert lead["source"] == "enquiry" and lead["user_id"] is None and lead["hot"] and lead["consented"]
+    assert lead["consent_source"] == "enquiry" and lead["mobile"] == "9876500000"
+    case = lead["cases"][0]
+    assert case["case_key"] == f"enquiry:{saved['id']}" and case["summary"]["topic"] == "My loan was rejected"
+    assert case["summary"]["enquiry_ref"] == saved["ref"]
+    assert any(e["kind"] == "consent" and saved["ref"] in e["text"] for e in lead["events"])
+
+
+def test_the_enquirys_own_replies_and_notes_show_on_the_lead(no_enquiries, monkeypatch):
+    monkeypatch.setattr(notify, "send_email", lambda *a: {})
+    saved = enquiries.create(dict(EQ))
+    enquiries.add_note(saved["id"], ADMIN, "Called, no answer.")
+    enquiries.reply(saved["id"], ADMIN, "Wait 3 months before applying again.", send_whatsapp=False)
+    lid = leads.list_(view="all")["leads"][0]["id"]
+    kinds = [e["kind"] for e in leads._admin_get(lid)["events"]]
+    assert "enquiry_note" in kinds and "enquiry_reply" in kinds and "enquiry_status" in kinds
+    assert kinds.index("created") < kinds.index("enquiry_note")                 # in time order
+
+
+def test_an_enquiry_and_a_chat_case_from_the_same_person_share_a_lead(no_enquiries):
+    enquiries.create(dict(EQ))
+    u = _customer(mobile="9876500000")
+    lead = leads.capture(u["id"], "new_chat", "new_chat:x:1", _info(), user=u)
+    assert _n("leads") == 1 and len(leads.get(lead["id"])["cases"]) == 2
+
+
+def test_partner_and_staff_enquiries_are_not_leads(no_enquiries):
+    partner = {"id": 777001, "role": "user", "account_type": "partner", "name": "A Partner",
+               "email": "p@example.com", "mobile": "9876500000"}
+    assert enquiries.create({**EQ, "client_name": "Client", "loan_amount": "500000"}, partner)["kind"] == "partner"
+    _, admin = _staff_client("admin")
+    enquiries.create(dict(EQ), admin)
+    assert _n("leads") == 0
+
+
+def test_off_then_backfill_once(no_enquiries, monkeypatch):
+    monkeypatch.setattr(get_settings(), "leads_crm", "off")
+    enquiries.create(dict(EQ))
+    enquiries.create({**EQ, "mobile": "9876511111", "email": "b@example.com"})
+    assert _n("leads") == 0
+    monkeypatch.setattr(get_settings(), "leads_crm", "on")
+    assert leads.backfill_enquiries() == 2 and leads.backfill_enquiries() == 0
+    assert _n("lead_cases") == 2
+
+
+def test_my_loan_requests_shows_simple_stages_and_never_internal_details(monkeypatch):
+    client = TestClient(main.app)
+    user = _register_customer(client)
+    full = accounts.get_user(user["id"])
+    lid = leads.capture(user["id"], "new_chat", "new_chat:m:1", _info(), user=full)["id"]
+    leads.add_note(lid, ADMIN, "Internal: income looks inflated")
+    leads.assign(lid, ADMIN, None)
+    row = leads.add_lender(lid, ADMIN, "Tata Capital")["lenders"][0]["id"]
+    leads.update_lender(lid, row, ADMIN, status="sanctioned", amount=1800000)
+    w = leads.add_lender(lid, ADMIN, "AU SFB")["lenders"][1]["id"]
+    leads.update_lender(lid, w, ADMIN, status="withdrawn")
+    leads.update(lid, ADMIN, stage="sanctioned")
+    r = client.get("/api/leads/mine").json()
+    assert r["on"] is True and len(r["leads"]) == 1
+    mine = r["leads"][0]
+    assert mine["stage_label"] == "Sanctioned" and mine["cases"][0]["loan_type"] == "Commercial Vehicle"
+    assert mine["lenders"] == [{"lender": "Tata Capital", "status": "Sanctioned", "amount": "₹18.00 lakh"}]
+    text = str(mine)
+    for secret in ("Internal", "owner", "hot", "events", "lost_reason", "note", "email"):
+        assert secret not in text
+    leads.update(lid, ADMIN, stage="lost", lost_reason="not_eligible")
+    assert client.get("/api/leads/mine").json()["leads"][0]["stage_label"] == "Closed"
+    assert "not_eligible" not in str(client.get("/api/leads/mine").json())
+    other = TestClient(main.app)
+    _register_customer(other)
+    assert other.get("/api/leads/mine").json()["leads"] == []
+    monkeypatch.setattr(get_settings(), "leads_crm", "off")
+    assert client.get("/api/leads/mine").json() == {"leads": [], "on": False}
+
+
+def test_messages_link_to_my_loan_requests_or_the_enquiry_link(no_enquiries, monkeypatch):
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://9paisa.example")
+    sent = []
+    monkeypatch.setattr(notify, "send_email", lambda to, t, v: sent.append(v) or {})
+    monkeypatch.setattr(notify, "send_whatsapp", lambda m, v: sent.append(v) or {})
+    lid = _lead(consent=True)
+    leads.reply(lid, ADMIN, "Hello")
+    assert "https://9paisa.example/copilot#/requests" in sent[0]["link"] and sent[1]["link"] == "https://9paisa.example/copilot#/requests"
+    enquiries.create({**EQ, "mobile": "9876522222", "email": "c@example.com"})
+    visitor = [x for x in leads.list_(view="all")["leads"] if x["source"] == "enquiry"][0]["id"]
+    sent.clear()
+    leads.reply(visitor, ADMIN, "Hello")
+    assert "/marketplace/loan-health?enquiry=" in sent[0]["link"]

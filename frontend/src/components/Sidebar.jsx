@@ -193,7 +193,7 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
                                   onLogout, onCollapse, onBilling, onKeys, usage,
                                   onDocs, docSessions = [], activeDocId, onOpenDoc,
                                   onSupport, supportUnread = 0, inboxUnread = 0, onInbox, onDesk,
-                                  feedbackDue = 0, onFeedback, onHome, typeLabel, onTools, chats = true }) {
+                                  feedbackDue = 0, onFeedback, onHome, typeLabel, onTools, onRequests, chats = true }) {
   // chats: false for an account without New Chat (a Banking Partner): no New chat, search or chat list
   const docsPage = page === "docs";
   // VOICE_V2 stage 5: the server marks every chat ("voice": null or its summary) only when voice history is on
@@ -227,6 +227,11 @@ export default function Sidebar({ user, page, conversations, loading, activeId, 
       {onDocs && (
         <button className={`side-link${docsPage ? " active" : ""}`} onClick={onDocs}>
           <Icon name="file" /><span>{tr("Document Chat")}</span>
+        </button>
+      )}
+      {onRequests && (                               // LEADS_CRM: a General User's loan requests
+        <button className={`side-link${page === "requests" ? " active" : ""}`} onClick={onRequests}>
+          <Icon name="file" /><span>{tr("My loan requests")}</span>
         </button>
       )}
       {onTools && (                                  // TOOLS_PAGE: calculators and other tools

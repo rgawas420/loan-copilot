@@ -12,6 +12,7 @@ import "./leads-admin.css";
 const STAGE = { new: "New", contacted: "Contacted", documents: "Documents collected", logged_in: "Logged in",
   sanctioned: "Sanctioned", disbursed: "Disbursed", lost: "Lost" };
 const TONE = { new: "warn", contacted: "", documents: "", logged_in: "", sanctioned: "ok", disbursed: "ok", lost: "off" };
+const CASE_LABEL = (c) => (c?.source === "enquiry" ? (c.summary?.topic || "Enquiry") : (c?.loan_type || "Loan"));
 const VIEWS = [["open", "Open"], ["hot", "Hot"], ["due", "Follow-up today"], ["overdue", "Overdue"],
   ["not_asked", "Not asked to contact"], ["all", "All"]];
 const waLink = (mobile, text) => `https://wa.me/91${mobile}?text=${encodeURIComponent(text)}`;
@@ -48,6 +49,10 @@ function Event({ e, lost }) {
     case "lender_status": return <li className="eqa-ev eqa-meta lda-lender-ev">{head(e.text)}</li>;
     case "lender_removed": return <li className="eqa-ev eqa-meta">{head(`${e.text} removed from the lender log`)}</li>;
     case "document": return <li className="eqa-ev eqa-meta">{head(e.text)}</li>;
+    case "enquiry_reply": return <li className="eqa-ev eqa-reply">{head(`Reply on enquiry ${e.enquiry}`)}<p>{e.text}</p></li>;
+    case "enquiry_note": return <li className="eqa-ev eqa-note">{head(`Note on enquiry ${e.enquiry}`)}<p>{e.text}</p></li>;
+    case "enquiry_status": return <li className="eqa-ev eqa-meta">{head(`Enquiry ${e.enquiry} status: ${e.text}`)}</li>;
+    case "enquiry_follow_up": return <li className="eqa-ev eqa-meta">{head(`Enquiry ${e.enquiry} follow-up ${e.text ? day(e.text) : "cleared"}`)}</li>;
     case "assigned": return <li className="eqa-ev eqa-meta">{head(e.text ? `Assigned to ${e.text}` : "Unassigned")}</li>;
     default: return <li className="eqa-ev eqa-meta">{head(e.kind)}</li>;
   }
@@ -55,6 +60,17 @@ function Event({ e, lost }) {
 
 function CaseBox({ c, n }) {
   const s = c.summary || {};
+  if (c.source === "enquiry") {
+    return (
+      <div className="lda-case">
+        <p className="lda-case-h"><b>Enquiry {s.enquiry_ref}</b> · {s.topic}
+          <span className="muted small"> · Loan Health · {when(c.created)}</span>{n > 1 && <span className="muted small"> · case {n}</span>}</p>
+        {s.company && <p className="small muted">Business: {s.company}</p>}
+        <blockquote className="eqa-msg">{s.message}</blockquote>
+        <p className="small">Its replies and private link stay in <a href="#/admin/enquiries">Admin › Enquiries</a> (search {s.enquiry_ref}).</p>
+      </div>
+    );
+  }
   return (
     <div className="lda-case">
       <p className="lda-case-h"><b>{c.loan_type || "Loan"}</b>{c.city ? ` · ${c.city}` : ""}
@@ -267,7 +283,7 @@ function Detail({ id, meta, onChanged, onClose }) {
         <div><dt>Created</dt><dd>{when(d.created)} · {d.source_label}</dd></div>
         <div><dt>Email</dt><dd>{d.email || "—"}</dd></div>
         <div><dt>Mobile</dt><dd>{d.mobile ? `+91 ${d.mobile}` : "—"}</dd></div>
-        <div><dt>Consent</dt><dd className="small">{ok ? `Given ${when(d.consent_at)} (version ${d.consent_version})` : "Not asked yet"}</dd></div>
+        <div><dt>Consent</dt><dd className="small">{ok ? `Given ${when(d.consent_at)} ${d.consent_source === "enquiry" ? "on the enquiry form" : "with \"Yes, contact me\""} (version ${d.consent_version})` : "Not asked yet"}</dd></div>
       </dl>
 
       <h3 className="eqa-h3">{d.cases.length > 1 ? `Cases (${d.cases.length}, newest first)` : "Case"}</h3>
@@ -373,7 +389,7 @@ function Board({ leads, openId, onOpen, onMove }) {
                        onDragStart={(e) => e.dataTransfer.setData("text/plain", String(x.id))}>
                 <button className="link lda-card-name" onClick={() => onOpen(x.id)}>{x.name || x.email}</button>
                 {x.hot && <span className="tag lda-hot">Hot</span>}
-                <p className="small">{x.case?.loan_type || "Loan"}{x.case?.city ? ` · ${x.case.city}` : ""}
+                <p className="small">{CASE_LABEL(x.case)}{x.case?.city ? ` · ${x.case.city}` : ""}
                   {x.case?.amount_asked && <span className="muted"> · {x.case.amount_asked}</span>}</p>
                 <p className="small muted">{x.ref} · {x.owner_name || "Unassigned"}</p>
                 {x.follow_up && <p className={`small ${followTone(x.follow_up)}`}>Follow up {day(x.follow_up)}</p>}
@@ -467,7 +483,7 @@ export default function LeadsAdmin() {
                     {!x.consented && <span className="tag off lda-tag">Not asked</span>}
                     <div className="small muted">{x.mobile ? `+91 ${x.mobile} · ` : ""}{x.email}</div></td>
                   <td className="small" data-label="Loan">{x.case ? <>
-                    <b>{x.case.loan_type || "Loan"}</b>{x.case.city ? ` · ${x.case.city}` : ""}
+                    <b>{CASE_LABEL(x.case)}</b>{x.case.city ? ` · ${x.case.city}` : ""}
                     <div className="muted">{[x.case.amount_asked && `asked ${x.case.amount_asked}`,
                       x.case.summary?.eligible && `eligible about ${x.case.summary.eligible}`].filter(Boolean).join(" · ")}
                       {x.case.n > 1 ? ` · ${x.case.n} cases` : ""}</div></> : "—"}</td>
