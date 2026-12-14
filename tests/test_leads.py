@@ -1,5 +1,6 @@
-"""Leads CRM Stage 1 (app/services/leads.py, app/api/leads.py, LEADS_CRM_PLAN.md): a General User's case becomes a
-lead, one lead case per chat case, the 30-day same-person rule, "Yes, contact me" consent, and deletion."""
+"""Leads CRM (app/services/leads.py, app/api/leads.py, LEADS_CRM_PLAN.md): a General User's case becomes a lead, one
+lead case per chat case, the 30-day same-person rule, "Yes, contact me" consent and deletion (Stage 1); then the admin
+screens, lender log, owners, enquiries, reports and CSV export (Stages 2-6)."""
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -647,3 +648,77 @@ def test_messages_link_to_my_loan_requests_or_the_enquiry_link(no_enquiries, mon
     sent.clear()
     leads.reply(visitor, ADMIN, "Hello")
     assert "/marketplace/loan-health?enquiry=" in sent[0]["link"]
+
+
+# ------------------------------------------------------------------ Stage 6: reports and CSV export
+def test_report_funnel_counts_reached_stages_and_lenders():
+    a, b, c_, d = _lead(consent=True), _lead(city="Pune"), _lead(), _lead(consent=True)
+    adm = ADMIN | {"role": "admin"}
+    leads.update(a, adm, stage="sanctioned")
+    leads.add_lender(a, adm, "Tata Capital")
+    row = leads.lenders(a)[0]["id"]
+    leads.update_lender(a, row, adm, status="disbursed", amount=1800000)
+    leads.update(a, adm, stage="disbursed")
+    leads.update(b, adm, stage="sanctioned")                        # sanctioned, then lost: still counts as sanctioned
+    leads.update(b, adm, stage="lost", lost_reason="went_elsewhere")
+    leads.update(c_, adm, stage="lost", lost_reason="not_reachable")
+    leads.log_call(d, adm, "answered")
+    r = leads.report(adm, "all")
+    funnel = {f["stage"]: f["n"] for f in r["funnel"]}
+    assert r["total"] == 4 and funnel["new"] == 4 and funnel["sanctioned"] == 2 and funnel["disbursed"] == 1
+    assert funnel["contacted"] == 3 and r["conversion"] == 25.0 and r["lost_total"] == 2
+    assert {x["key"]: x["n"] for x in r["lost_reasons"]} == {"went_elsewhere": 1, "not_reachable": 1}
+    assert r["lost_reasons"][0]["label"] in ("Went elsewhere", "Not reachable")
+    assert {x["key"]: x["n"] for x in r["by_city"]} == {"Mumbai": 3, "Pune": 1}
+    assert r["by_source"] == [{"key": "new_chat", "label": "New Chat", "n": 4}]
+    tata = r["lenders"][0]
+    assert tata["lender"] == "Tata Capital" and tata["disbursed_amount"] == 1800000 and tata["sanctioned"] == 1
+    fc = r["first_contact"]
+    assert fc["contacted"] == 1 and fc["median_hours"] is not None and fc["waiting"] == 0    # a: consented, never called (closed)
+
+
+def test_report_follow_ups_per_owner_period_and_scope(monkeypatch):
+    sm_client, sm = _staff_client("support_manager")
+    adm = ADMIN | {"role": "admin"}
+    mine, other = _lead(), _lead()
+    leads.assign(mine, adm, sm["id"])
+    yesterday = (datetime.now().date() - timedelta(days=1)).isoformat()
+    leads.update(mine, adm, follow_up=yesterday)
+    leads.update(other, adm, follow_up=yesterday)
+    r = leads.report(adm, "all")
+    owners = {o["label"]: o for o in r["follow_ups"]}
+    assert owners["Unassigned"]["overdue"] == 1 and sum(o["overdue"] for o in r["follow_ups"]) == 2
+    old = (datetime.now(timezone.utc) - timedelta(days=200)).isoformat(timespec="seconds")
+    with leads.closing(leads._conn()) as c:
+        c.execute("UPDATE leads SET created=? WHERE id=?", (old, other))
+        c.commit()
+    assert leads.report(adm, "90")["total"] == 1 and leads.report(adm, "365")["total"] == 2
+    assert leads.report(adm, "bogus")["period"] == "90"
+    assert sm_client.get("/api/admin/leads/report", params={"period": "all"}).json()["total"] == 2   # own + unassigned
+    _, admin2 = _staff_client("admin")
+    leads.assign(other, adm, admin2["id"])
+    assert sm_client.get("/api/admin/leads/report", params={"period": "all"}).json()["total"] == 1
+
+
+def test_csv_export_is_admin_only_safe_and_recorded(monkeypatch):
+    lid = _lead(consent=True)
+    with leads.closing(leads._conn()) as c:
+        c.execute("UPDATE leads SET name=? WHERE id=?", ("=HYPERLINK(\"x\")", lid))
+        c.commit()
+    sm_client, _ = _staff_client("support_manager")
+    assert sm_client.get("/api/admin/leads/export.csv").status_code == 403
+    admin, adm = _staff_client("admin")
+    r = admin.get("/api/admin/leads/export.csv", params={"view": "all"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    text = r.content.decode("utf-8-sig")
+    lines = text.strip().splitlines()
+    assert lines[0].startswith("Lead,Created") and len(lines) == 2
+    assert "'=HYPERLINK" in lines[1] and leads.ref(lid) in lines[1]
+    ev = [e for e in leads.get(lid)["events"] if e["kind"] == "exported"]
+    assert len(ev) == 1 and ev[0]["by_user"] == adm["id"]
+    with pytest.raises(leads.LeadError):
+        leads.export_csv({"id": 1, "role": "support_manager"})
+    monkeypatch.setattr(get_settings(), "leads_crm", "off")
+    assert admin.get("/api/admin/leads/export.csv").status_code == 404
+    assert admin.get("/api/admin/leads/report").status_code == 404

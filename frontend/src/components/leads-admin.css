@@ -63,3 +63,36 @@
 .mr-steps li { height: 6px; border-radius: 3px; background: var(--line); }
 .mr-steps li.done { background: var(--accent); }
 .mr-cases, .mr-lenders { margin: 6px 0 10px; padding-left: 18px; font-size: .92rem; line-height: 1.6; }
+
+/* Stage 6: Reports. One measure per chart, one hue (the Traffic series colour, checked for light and dark). */
+.lda-rep { --lda-series: #5a46e0; --lda-track: #eef0f4; display: grid; gap: 16px; margin-top: 12px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lda-rep { --lda-series: #8a7bf5; --lda-track: #2c2c2c; } }
+:root[data-theme="dark"] .lda-rep { --lda-series: #8a7bf5; --lda-track: #2c2c2c; }
+.lda-rep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.lda-seg { display: inline-flex; padding: 3px; border: 1px solid var(--card-line); border-radius: 10px; background: var(--card); }
+.lda-seg button { min-height: 34px; padding: 6px 14px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font: inherit; font-size: .86rem; font-weight: 500; cursor: pointer; }
+.lda-seg button:hover { color: var(--text); }
+.lda-seg button[aria-pressed="true"] { background: var(--lda-series); color: #fff; font-weight: 600; }
+.lda-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.lda-kpi { display: grid; align-content: start; gap: 2px; padding: 12px 14px; border: 1px solid var(--card-line); border-radius: 12px; background: var(--card); }
+.lda-kpi span { color: var(--ink-2); font-size: .82rem; }
+.lda-kpi b { color: var(--text); font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lda-kpi small { color: var(--ink-3); font-size: .78rem; }
+.lda-kpi-warn { border-color: #f0c36d; background: rgba(240, 164, 58, .1); }
+.lda-rep-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.lda-rep-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--card-line); border-radius: 12px; background: var(--card); }
+.lda-rep-card h3 { margin: 0 0 10px; color: var(--text); font-size: .92rem; font-weight: 600; }
+.lda-rep-note { margin: 8px 0 0; }
+.lda-bars { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.lda-bars li { display: grid; grid-template-columns: minmax(90px, 46%) 1fr auto; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 6px; }
+.lda-bars li:hover { background: var(--row-hover); }
+.lda-bar-name { overflow: hidden; color: var(--text); font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
+.lda-bar { height: 10px; border-radius: 0 4px 4px 0; background: var(--lda-track); }
+.lda-bar span { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--lda-series); }
+.lda-bar-num { min-width: 56px; color: var(--text); font-size: .86rem; text-align: right; font-variant-numeric: tabular-nums; }
+.lda-bar-num small { color: var(--ink-3); font-size: .76rem; }
+.lda-rep-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.lda-rep-table th { padding: 6px 8px; border-bottom: 1px solid var(--card-line); color: var(--ink-2); font-weight: 500; text-align: left; }
+.lda-rep-table td { padding: 7px 8px; border-bottom: 1px solid var(--card-line); color: var(--text); font-variant-numeric: tabular-nums; }
+.lda-rep-table th:not(:first-child), .lda-rep-table td:not(:first-child) { text-align: right; }
+@media (max-width: 600px) { .lda-bars li { grid-template-columns: minmax(80px, 34%) 1fr auto; gap: 8px; } }

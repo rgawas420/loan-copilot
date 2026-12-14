@@ -579,7 +579,7 @@ def list_(view: str = "open", q: str = "", stage: str = "", source: str = "", lo
     sql = ("SELECT * FROM leads" + (" WHERE " + " AND ".join(where) if where else "")
            + " ORDER BY hot DESC, updated DESC LIMIT ?")
     with closing(_conn()) as c:
-        rows = c.execute(sql, (*args, max(1, min(int(limit), 500)))).fetchall()
+        rows = c.execute(sql, (*args, max(1, min(int(limit), EXPORT_MAX)))).fetchall()
         cases = _latest_cases(c, [r["id"] for r in rows])
         types = [r["loan_type"] for r in c.execute(
             "SELECT DISTINCT loan_type FROM lead_cases WHERE loan_type IS NOT NULL AND loan_type <> '' ORDER BY loan_type")]
@@ -1023,3 +1023,180 @@ def forget_user(user_id: int, c=None) -> None:
     finally:
         if own:
             c.close()
+
+
+# ------------------------------------------------------------------ reports and CSV export (Stage 6)
+PERIODS = {"30": 30, "90": 90, "365": 365, "all": 0}
+EXPORT_MAX = 5000
+
+
+def _since(period: str) -> Optional[str]:
+    days = PERIODS.get(str(period), 90)
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds") if days else None
+
+
+def _hours(a: str, b: str) -> Optional[float]:
+    try:
+        return (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return None
+
+
+def _median(xs: List[float]) -> Optional[float]:
+    xs = sorted(xs)
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+def _ranked(counter: Dict[str, int], labels: Optional[Dict[str, str]] = None) -> List[Dict[str, object]]:
+    return [{"key": k, "label": (labels or {}).get(k, k), "n": n}
+            for k, n in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def report(viewer: Optional[dict] = None, period: str = "90") -> Dict[str, object]:
+    """Admin > Leads > Reports, over the leads created in the period that the viewer may see:
+    funnel (how many reached each stage, so a lead that was sanctioned and then lost still counts as sanctioned),
+    conversion (disbursed / all), leads by source, loan type and city, time from consent to the first call or
+    message, open follow-ups due and overdue per owner, lost reasons, and logins / sanctions / disbursals by lender."""
+    since = _since(period)
+    where, args = [], []
+    sql, sargs = _scope(viewer)
+    if sql:
+        where.append(sql); args += list(sargs)
+    if since:
+        where.append("created >= ?"); args.append(since)
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM leads" + (" WHERE " + " AND ".join(where) if where else ""), args).fetchall()
+        ids = [r["id"] for r in rows]
+        cases = _latest_cases(c, ids)
+        events: Dict[int, list] = {}
+        banks: list = []
+        for i in range(0, len(ids), 500):           # SQLite caps the number of ? in one query
+            part = ids[i:i + 500]
+            marks = ",".join("?" * len(part))
+            for e in c.execute(f"SELECT lead_id, ts, kind, text FROM lead_events WHERE lead_id IN ({marks}) "
+                               "AND kind IN ('stage', 'call', 'reply') ORDER BY id", part).fetchall():
+                events.setdefault(e["lead_id"], []).append(e)
+            banks += c.execute(f"SELECT lender, status, amount_sanctioned FROM lead_lenders WHERE lead_id IN ({marks})",
+                               part).fetchall()
+    today = date.today().isoformat()
+    names = {s["id"]: s["name"] for s in staff()}
+    reached = [0] * (len(STAGES) - 1)                # new .. disbursed
+    by_source: Dict[str, int] = {}
+    by_type: Dict[str, int] = {}
+    by_city: Dict[str, int] = {}
+    lost: Dict[str, int] = {}
+    owners: Dict[str, Dict[str, object]] = {}
+    waits: List[float] = []
+    waiting = 0
+    for r in rows:
+        evs = events.get(r["id"], [])
+        went = [r["stage"]] + [e["text"].split(":")[0] for e in evs if e["kind"] == "stage"]
+        top = max(STAGE_ORDER[s] for s in went if s in STAGE_ORDER and s != "lost") if any(
+            s in STAGE_ORDER and s != "lost" for s in went) else 0
+        for i in range(top + 1):
+            reached[i] += 1
+        by_source[r["source"]] = by_source.get(r["source"], 0) + 1
+        case = cases.get(r["id"]) or {}
+        lt = (case.get("loan_type") or "").strip() or "Not given"
+        city = (case.get("city") or "").strip() or "Not given"
+        by_type[lt] = by_type.get(lt, 0) + 1
+        by_city[city] = by_city.get(city, 0) + 1
+        if r["stage"] == "lost":
+            lost[r["lost_reason"] or "other"] = lost.get(r["lost_reason"] or "other", 0) + 1
+        if r["consent_at"]:
+            first = next((e["ts"] for e in evs if e["kind"] in ("call", "reply") and e["ts"] >= r["consent_at"]), None)
+            if first:
+                h = _hours(r["consent_at"], first)
+                if h is not None:
+                    waits.append(max(h, 0.0))
+            elif r["stage"] not in CLOSED:
+                waiting += 1
+        if r["stage"] not in CLOSED and r["follow_up"] and r["follow_up"] <= today:
+            key = str(r["owner_id"] or "")
+            o = owners.setdefault(key, {"owner_id": r["owner_id"], "label": names.get(r["owner_id"]) or "Unassigned",
+                                        "due": 0, "overdue": 0})
+            o["due" if r["follow_up"] == today else "overdue"] += 1
+    lenders_out: Dict[str, Dict[str, object]] = {}
+    for b in banks:
+        name = (b["lender"] or "").strip()
+        k = lenders_out.setdefault(name.lower(), {"lender": name, "logins": 0, "sanctioned": 0, "sanctioned_amount": 0,
+                                                  "disbursed": 0, "disbursed_amount": 0})
+        k["logins"] += 1
+        amount = int(b["amount_sanctioned"] or 0)
+        if b["status"] in ("sanctioned", "disbursed"):
+            k["sanctioned"] += 1
+            k["sanctioned_amount"] += amount
+        if b["status"] == "disbursed":
+            k["disbursed"] += 1
+            k["disbursed_amount"] += amount
+    total = len(rows)
+    disbursed = reached[STAGE_ORDER["disbursed"]]
+    return {
+        "period": str(period) if str(period) in PERIODS else "90",
+        "periods": list(PERIODS),
+        "scope": "own" if sql else "all",
+        "total": total,
+        "funnel": [{"stage": s, "n": reached[i]} for i, s in enumerate(STAGES[:-1])],
+        "conversion": round(100 * disbursed / total, 1) if total else None,
+        "lost_total": sum(lost.values()),
+        "by_source": _ranked(by_source, SOURCES),
+        "by_loan_type": _ranked(by_type)[:12],
+        "by_city": _ranked(by_city)[:12],
+        "first_contact": {"median_hours": round(_median(waits), 1) if waits else None, "contacted": len(waits),
+                          "waiting": waiting, "within_day": sum(1 for w in waits if w <= 24)},
+        "follow_ups": sorted(owners.values(), key=lambda o: (-(o["overdue"] + o["due"]), str(o["label"]))),
+        "lost_reasons": _ranked(lost, LOST_REASONS),
+        "lenders": sorted(lenders_out.values(), key=lambda x: (-x["disbursed_amount"], -x["sanctioned_amount"],
+                                                               -x["logins"], x["lender"].lower())),
+    }
+
+
+EXPORT_COLUMNS = ("Lead", "Created", "Updated", "Source", "Name", "Email", "Mobile", "Stage", "Lost reason", "Owner",
+                  "Hot", "Consent", "Follow-up", "Loan type", "City", "Amount asked", "Monthly income", "Employment",
+                  "Lenders")
+
+
+def _cell(v) -> str:
+    """Text a spreadsheet will not run as a formula."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+def export_csv(admin: dict, view: str = "all", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
+               owner: str = "") -> str:
+    """The leads the list shows with these filters, as CSV (admins only: it holds names and phone numbers). Each
+    exported lead gets an "exported" event, so its history shows who took its details out and when."""
+    import csv
+    import io
+    if (admin or {}).get("role") != "admin":
+        raise LeadError("Only an admin can export leads.")
+    rows = list_(view, q, stage, source, loan_type, limit=EXPORT_MAX, viewer=admin, owner=owner)["leads"]
+    ids = [r["id"] for r in rows]
+    logs: Dict[int, List[str]] = {}
+    with closing(_conn()) as c:
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            for b in c.execute(f"SELECT lead_id, lender, status FROM lead_lenders WHERE lead_id IN "
+                               f"({','.join('?' * len(part))}) ORDER BY id", part).fetchall():
+                logs.setdefault(b["lead_id"], []).append(f"{b['lender']} ({LENDER_STATUSES.get(b['status'], b['status'])})")
+        now = _iso()
+        by_name = _clean(admin.get("name") or admin.get("email"), NAME_MAX)
+        for lead_id in ids:
+            c.execute("INSERT INTO lead_events(lead_id, ts, kind, text, by_user, by_name) VALUES (?,?,?,?,?,?)",
+                      (lead_id, now, "exported", "CSV export", admin.get("id"), by_name))
+        c.commit()
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(EXPORT_COLUMNS)
+    for r in rows:
+        case = r.get("case") or {}
+        w.writerow([_cell(x) for x in (
+            r["ref"], r["created"], r["updated"], r["source_label"], r["name"], r["email"], r["mobile"], r["stage"],
+            LOST_REASONS.get(r["lost_reason"], r["lost_reason"] or ""), r.get("owner_name") or "",
+            "yes" if r["hot"] else "", r["consent_at"] or "", r["follow_up"] or "", case.get("loan_type"),
+            case.get("city"), case.get("amount_asked"), case.get("monthly_income"), case.get("employment"),
+            "; ".join(logs.get(r["id"], [])))])
+    return out.getvalue()

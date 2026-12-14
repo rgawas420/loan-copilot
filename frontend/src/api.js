@@ -646,6 +646,18 @@ export const api = {
   leadContact: (id, body) => request(`/api/leads/${encodeURIComponent(id)}/contact`, { body }),
   adminLeads: (params) => request(`/api/admin/leads?${qs(params)}`),
   adminLead: (id) => request(`/api/admin/leads/${encodeURIComponent(id)}`),
+  adminLeadsReport: (period) => request(`/api/admin/leads/report?${qs({ period })}`),
+  // admins only: the list with these filters as CSV: { blob, name }
+  adminLeadsCsv: async (params) => {
+    const res = await fetch(`/api/admin/leads/export.csv?${qs(params)}`, { credentials: "same-origin" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) onUnauthorized();
+      throw httpError(res.status, data.detail);
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "9paisa-leads.csv";
+    return { blob: await res.blob(), name };
+  },
   adminLeadUpdate: (id, body) => request(`/api/admin/leads/${encodeURIComponent(id)}`, { method: "PATCH", body }),
   adminLeadNote: (id, text) => request(`/api/admin/leads/${encodeURIComponent(id)}/notes`, { body: { text } }),
   adminLeadCall: (id, outcome, note) => request(`/api/admin/leads/${encodeURIComponent(id)}/calls`, { body: { outcome, note } }),

@@ -53,6 +53,7 @@ function Event({ e, lost }) {
     case "enquiry_note": return <li className="eqa-ev eqa-note">{head(`Note on enquiry ${e.enquiry}`)}<p>{e.text}</p></li>;
     case "enquiry_status": return <li className="eqa-ev eqa-meta">{head(`Enquiry ${e.enquiry} status: ${e.text}`)}</li>;
     case "enquiry_follow_up": return <li className="eqa-ev eqa-meta">{head(`Enquiry ${e.enquiry} follow-up ${e.text ? day(e.text) : "cleared"}`)}</li>;
+    case "exported": return <li className="eqa-ev eqa-meta">{head("Details exported to CSV")}</li>;
     case "assigned": return <li className="eqa-ev eqa-meta">{head(e.text ? `Assigned to ${e.text}` : "Unassigned")}</li>;
     default: return <li className="eqa-ev eqa-meta">{head(e.kind)}</li>;
   }
@@ -405,6 +406,120 @@ function Board({ leads, openId, onOpen, onMove }) {
   );
 }
 
+const PERIODS = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["all", "All time"]];
+
+function inr(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e7) return `₹${(v / 1e7).toFixed(2).replace(/\.?0+$/, "")} crore`;
+  if (v >= 1e5) return `₹${(v / 1e5).toFixed(1).replace(/\.0$/, "")} lakh`;
+  return `₹${v.toLocaleString("en-IN")}`;
+}
+
+function hours(h) {
+  if (h == null) return "—";
+  if (h < 1) return "Under 1 hour";
+  if (h < 48) return `${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"}`;
+  return `${Math.round(h / 24)} days`;
+}
+
+// one measure per chart, so one hue; the number is written on every row (the chart is also its own table)
+function Bars({ title, rows, total, empty = "None yet.", note }) {
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return (
+    <div className="lda-rep-card">
+      <h3>{title}</h3>
+      {rows.length === 0 ? <p className="muted small">{empty}</p> : (
+        <ul className="lda-bars">
+          {rows.map((r) => {
+            const pct = total ? Math.round((100 * r.n) / total) : null;
+            return (
+              <li key={r.key ?? r.label} title={`${r.label}: ${r.n}${pct != null ? ` (${pct}% of ${total})` : ""}`}>
+                <span className="lda-bar-name">{r.label}</span>
+                <span className="lda-bar" aria-hidden="true"><span style={{ width: `${(100 * r.n) / max}%` }} /></span>
+                <span className="lda-bar-num">{r.n}{pct != null && <small> {pct}%</small>}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {note && <p className="muted small lda-rep-note">{note}</p>}
+    </div>
+  );
+}
+
+function Reports() {
+  const [period, setPeriod] = useState("90");
+  const [r, setR] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.adminLeadsReport(period).then((d) => { if (live) { setR(d); setError(""); } })
+      .catch((e) => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [period]);
+  const fc = r?.first_contact || {};
+  return (
+    <div className="lda-rep">
+      <div className="lda-rep-head">
+        <div className="lda-seg" role="group" aria-label="Period">
+          {PERIODS.map(([k, label]) => (
+            <button key={k} aria-pressed={period === k} onClick={() => setPeriod(k)}>{label}</button>
+          ))}
+        </div>
+        <span className="muted small">Leads created in this period{r?.scope === "own" ? ": yours and unassigned ones" : ", whole team"}.</span>
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {r && (<>
+        <div className="lda-kpis">
+          <div className="lda-kpi"><span>Leads</span><b>{r.total}</b></div>
+          <div className="lda-kpi"><span>Disbursed</span><b>{r.conversion == null ? "—" : `${r.conversion}%`}</b>
+            <small>{r.funnel.at(-1)?.n ?? 0} of {r.total}</small></div>
+          <div className="lda-kpi"><span>First contact (median)</span><b>{hours(fc.median_hours)}</b>
+            <small>{fc.contacted ? `${fc.within_day} of ${fc.contacted} within a day` : "No calls or messages yet"}</small></div>
+          <div className={`lda-kpi ${fc.waiting ? "lda-kpi-warn" : ""}`}><span>Asked, not contacted yet</span><b>{fc.waiting ?? 0}</b>
+            <small>Open leads with consent</small></div>
+        </div>
+        <div className="lda-rep-grid">
+          <Bars title="Funnel: leads that reached each stage" total={r.total}
+                rows={r.funnel.map((f) => ({ key: f.stage, label: STAGE[f.stage], n: f.n }))}
+                note="A lead sanctioned and later lost still counts as sanctioned." />
+          <Bars title={`Lost reasons (${r.lost_total})`} rows={r.lost_reasons} total={r.lost_total} empty="No lost leads." />
+          <Bars title="By source" rows={r.by_source} total={r.total} />
+          <Bars title="By loan type" rows={r.by_loan_type} total={r.total} />
+          <Bars title="By city" rows={r.by_city} total={r.total} />
+          <div className="lda-rep-card">
+            <h3>Follow-ups due today and overdue (open leads)</h3>
+            {r.follow_ups.length === 0 ? <p className="muted small">Nothing due.</p> : (
+              <table className="lda-rep-table">
+                <thead><tr><th>Owner</th><th>Overdue</th><th>Today</th></tr></thead>
+                <tbody>{r.follow_ups.map((o) => (
+                  <tr key={o.owner_id ?? "none"}><td>{o.label}</td>
+                    <td className={o.overdue ? "err" : ""}>{o.overdue}</td><td>{o.due}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+          </div>
+        </div>
+        <div className="lda-rep-card">
+          <h3>Lenders: logins, sanctions and disbursals</h3>
+          {r.lenders.length === 0 ? <p className="muted small">No lender logins yet.</p> : (
+            <div className="table-wrap">
+              <table className="lda-rep-table">
+                <thead><tr><th>Lender</th><th>Logins</th><th>Sanctioned</th><th>Amount sanctioned</th><th>Disbursed</th><th>Amount disbursed</th></tr></thead>
+                <tbody>{r.lenders.map((x) => (
+                  <tr key={x.lender}><td>{x.lender}</td><td>{x.logins}</td><td>{x.sanctioned}</td>
+                    <td>{x.sanctioned_amount ? inr(x.sanctioned_amount) : "—"}</td><td>{x.disbursed}</td>
+                    <td>{x.disbursed_amount ? inr(x.disbursed_amount) : "—"}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </>)}
+    </div>
+  );
+}
+
 export default function LeadsAdmin() {
   const [view, setView] = useState("open");
   const [stage, setStage] = useState("");
@@ -416,6 +531,7 @@ export default function LeadsAdmin() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const latest = useRef(0);
   const load = useCallback(() => {
     const n = ++latest.current;
@@ -426,6 +542,23 @@ export default function LeadsAdmin() {
   useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q]);
   const c = data?.counts || {};
   const pick = (v) => { setView(v); setOpen(null); };
+  const reports = layout === "reports";
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      const { blob, name } = await api.adminLeadsCsv({ view, stage, source, loan_type: loanType, q: q.trim(), owner });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <>
       <section className="panel">
@@ -434,9 +567,16 @@ export default function LeadsAdmin() {
           <div className="eqa-tabs" role="tablist" aria-label="Layout">
             <button role="tab" aria-selected={layout === "list"} className={layout === "list" ? "on" : ""} onClick={() => setLayout("list")}>List</button>
             <button role="tab" aria-selected={layout === "board"} className={layout === "board" ? "on" : ""} onClick={() => setLayout("board")}>Board</button>
+            <button role="tab" aria-selected={reports} className={reports ? "on" : ""} onClick={() => { setLayout("reports"); setOpen(null); }}>Reports</button>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
+          {!reports && data?.me?.admin && (
+            <button className="btn btn-ghost btn-sm" onClick={exportCsv} disabled={exporting}
+                    title="Download the leads in this view, with these filters, as a spreadsheet (CSV). Each lead's history records the export.">
+              {exporting ? "Exporting…" : "Export CSV"}</button>
+          )}
+          {!reports && <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>}
         </div>
+        {reports ? <Reports /> : (<>
         <div className="lda-chips" role="tablist" aria-label="Lead views">
           {VIEWS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={view === k} className={`lda-chip ${view === k ? "on" : ""} ${k === "overdue" && c.overdue ? "lda-chip-warn" : ""}`}
@@ -495,6 +635,7 @@ export default function LeadsAdmin() {
             </table>
           </div>
         ))}
+        </>)}
       </section>
       {open && <Detail id={open} meta={data} onChanged={load} onClose={() => setOpen(null)} />}
     </>

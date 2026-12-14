@@ -4,7 +4,7 @@ off. Admins always; Support Managers with LEADS_CRM=on, and then only their own 
 answers 404)."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import current_user
@@ -104,6 +104,24 @@ def admin_list(view: str = "open", q: str = "", stage: str = "", source: str = "
             "me": {"id": admin["id"], "admin": is_admin},
             "staff": leads.staff() if is_admin else [{"id": admin["id"], "name": admin.get("name") or admin.get("email"),
                                                      "role": admin.get("role")}]}
+
+
+@router.get("/api/admin/leads/report")
+def admin_report(period: str = "90", admin=Depends(lead_staff)):
+    """Reports over the leads the viewer may see (a Support Manager: their own and unassigned)."""
+    return leads.report(admin, period)
+
+
+@router.get("/api/admin/leads/export.csv")
+def admin_export(view: str = "all", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
+                 owner: str = "", admin=Depends(lead_staff)):
+    """Admins only: the list with these filters as CSV. Each exported lead's history records the export."""
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Only an admin can export leads.")
+    body = leads.export_csv(admin, view, q, stage, source, loan_type, owner)
+    name = f"9paisa-leads-{leads.date.today().isoformat()}.csv"
+    return Response("﻿" + body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @router.get("/api/admin/leads/{lead_id}")

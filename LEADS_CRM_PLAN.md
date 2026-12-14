@@ -199,7 +199,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - **Tests:** tests/test_leads.py now has 36. The route-guard tests pass too.
 - **Browser check** (faked data) at 1366 and 390 px: owner change, board drag and the stage picker send the right requests; no overflow, no page errors.
 
-### Stage 5: enquiries into Leads, "My loan requests" (built 2026-12-14, not committed)
+### Stage 5: enquiries into Leads, "My loan requests" (committed 81fa5b8, 2026-12-14)
 - **Enquiries in Leads (L2):** every General User's or visitor's Loan Health enquiry is now also a case on that person's lead, with source "Enquiry".
   - This happens for new enquiries, and once at start-up for enquiries sent before the switch was on.
   - The enquiry form's consent counts, recorded as "on the enquiry form", and asking for help makes the lead Hot.
@@ -217,3 +217,22 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - **Messages from Leads** now carry a link: "My loan requests" for an account, or the enquiry's private link for a visitor.
 - **Tests:** tests/test_leads.py now has 43. The enquiry and Support Manager test files pass too (77 in the run).
 - **Browser check** of "My loan requests" (faked data) at 1366 and 390 px: no overflow, no page errors.
+
+### Stage 6: reports and export (built 2026-12-14, not committed)
+- **Reports** (`leads.report`, `GET /api/admin/leads/report?period=30|90|365|all`; Leads › Reports):
+  - over the leads created in the period, scoped like the list (a Support Manager: own and unassigned);
+  - the funnel counts the stages each lead *reached* (from its stage history), so a sanctioned-then-lost lead still counts as sanctioned;
+  - conversion = reached Disbursed / all;
+  - leads by source, loan type and city (top 12);
+  - time to first contact: median hours from consent to the first call or message, how many within a day, and open consented leads not contacted yet;
+  - follow-ups due today and overdue, per owner (open leads);
+  - lost reasons;
+  - per lender: logins, sanctions and disbursals with amounts.
+- **CSV export** (`leads.export_csv`, `GET /api/admin/leads/export.csv`; Export CSV button): admins only (a Support Manager gets 403).
+  - It exports the list's current view and filters, up to 5,000 leads.
+  - Cells that a spreadsheet would run as formulas are prefixed with `'`.
+  - Each exported lead gets an "exported" event with who and when.
+- **Charts:** plain CSS bars with one hue (the Traffic purple, checked for light and dark). The number and share are written on each row.
+- **Guide:** `LEADS_CRM.md` for the team: how to work a lead, reports, export, and the switch.
+- **Tests:** tests/test_leads.py now has 46. Leads + enquiries + Support Manager + accounts: 80 passed.
+- **Browser check** of Reports and the export (faked data) at 1366 and 390 px, light and dark: no overflow, no page errors.
