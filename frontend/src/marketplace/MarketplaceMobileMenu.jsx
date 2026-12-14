@@ -5,6 +5,7 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanNavigation } from "./loanNavigation.js";
 import { billPath, billPayments } from "./billPayments.js";
 import { creditGroups, creditPages, creditPath } from "./creditScorePages.js";
+import { healthGroups, healthPages, healthPath } from "./loanHealthPages.js";
 import { articlePath, articles } from "./articles.js";
 
 // Phones (760px and below): ☰ opens a drawer from the left. Level 1 lists the sections; tapping one shows level 2: a
@@ -14,6 +15,7 @@ import { articlePath, articles } from "./articles.js";
 // Our own outline icons, 24px, drawn with the current text colour.
 const PATHS = {
   credit: "M4 17a8 8 0 1 1 16 0M12 17l4-5M3 17h2M19 17h2M12 7V5",
+  health: "M3 12h4l2.5-6 4 12 2.5-6H21",
   "personal-loan": "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 21a7.5 7.5 0 0 1 15 0",
   "business-loan": "M3.5 8h17v11h-17zM9 8V5.5h6V8M3.5 13h17",
   "home-loan": "M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5",
@@ -44,6 +46,12 @@ export default function MarketplaceMobileMenu({ products, productUrl, currentPat
     { title: null, links: [link(productUrl("credit-score"), `${credit.name} overview`)] },
     ...creditGroups.map((group) => ({ title: group,
       links: creditPages.filter((p) => p.group === group).map(({ slug, name }) => link(creditPath(slug), name)) })),
+  ] });
+  const loanHealth = product("loan-health");
+  if (loanHealth) sections.push({ id: "loan-health", icon: "health", label: "Loan Health", groups: [
+    { title: null, links: [link(productUrl("loan-health"), `${loanHealth.name} overview`)] },
+    ...healthGroups.map((group) => ({ title: group,
+      links: healthPages.filter((p) => p.group === group).map(({ slug, name }) => link(healthPath(slug), name)) })),
   ] });
   for (const [slug, label] of LOANS) {
     const p = product(slug);

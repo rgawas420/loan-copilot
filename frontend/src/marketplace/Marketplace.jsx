@@ -9,6 +9,7 @@ import MarketplaceFooter from './MarketplaceFooter.jsx';
 import { productPages } from './productPages.js';
 import { billPath, billPayments } from "./billPayments.js";
 import { creditPages, creditPath } from "./creditScorePages.js";
+import { healthPages, healthPath } from "./loanHealthPages.js";
 import { articlePath, articles } from "./articles.js";
 import { calculatorGroups, calculatorPath, loanEmiProfiles } from "./calculators.js";
 import { products, productUrl } from "./marketplaceProducts.js";
@@ -49,6 +50,9 @@ const BillPaymentsHub = named(bills, "BillPaymentsHub");
 const credit = () => import("./CreditScore.jsx");
 const CreditScorePage = lazy(credit);
 const CreditScoreHub = named(credit, "CreditScoreHub");
+const health = () => import("./LoanHealth.jsx");
+const LoanHealthPage = lazy(health);
+const LoanHealthHub = named(health, "LoanHealthHub");
 const learn = () => import("./Learn.jsx");
 const Article = lazy(learn);
 const LearnHub = named(learn, "LearnHub");
@@ -121,6 +125,7 @@ export default function Marketplace({ path, signedIn, seoOverrides, learnData })
   const parentLoan = topic && products.find(({ slug }) => slug === topic.category);
   const bill = billPayments.find(({ slug }) => path === billPath(slug));
   const creditPage = creditPages.find(({ slug }) => path === creditPath(slug));
+  const healthPage = healthPages.find(({ slug }) => path === healthPath(slug));
   const article = (learn?.article && path === articlePath(learn.article.slug) ? learn.article : null)
     ?? articles.find(({ slug }) => path === articlePath(slug));
   const PlanningCalculator = selectedCalculator && planningCalculators[selectedCalculator.type];
@@ -173,6 +178,8 @@ export default function Marketplace({ path, signedIn, seoOverrides, learnData })
         selected?.slug === "bill-payments" ? <BillPaymentsHub /> :
         creditPage ? <CreditScorePage key={path} slug={creditPage.slug} /> :
         selected?.slug === "credit-score" ? <CreditScoreHub /> :
+        healthPage ? <LoanHealthPage key={path} slug={healthPage.slug} /> :
+        selected?.slug === "loan-health" ? <LoanHealthHub /> :
         article ? <Article key={path} slug={article.slug} /> :
         selected?.slug === "learn" ? <LearnHub /> :
         selectedCalculator?.type === "prepayment" ? <LoanPrepayment key={path} accountHref={accountHref} personal={selectedCalculator.slug === "personal-loan-prepayment"} /> :

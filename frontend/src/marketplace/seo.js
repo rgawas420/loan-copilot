@@ -12,6 +12,7 @@ import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
 import { billPayments, billPath } from "./billPayments.js";
 import { creditPages, creditPath } from "./creditScorePages.js";
+import { healthPages, healthPath } from "./loanHealthPages.js";
 import { articles, articlePath } from "./articles.js";
 import { homeFaq } from "./homeContent.js";
 
@@ -82,6 +83,7 @@ const TITLE_DETAIL = {
   "/marketplace/credit-score/free-equifax-score": "get it from Equifax India",
   "/marketplace/credit-score/free-crif-score": "get it from CRIF High Mark",
   "/marketplace/credit-score/credit-report": "what each section means",
+  "/marketplace/loan-health/loan-readiness-check": "before you apply",
 };
 
 function build() {
@@ -106,6 +108,7 @@ function build() {
     if (longLoanPages[path]) addLong(path);
     else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports and how to improve it", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
+    else if (product.slug === "loan-health") add(path, "Loan Health: readiness, EMI burden, rejection help", "Check whether you are ready for a loan, how much of your income goes to EMIs and what to do after a rejection. Free checks that run in your browser.", [[product.name, path]]);
     else if (product.slug === "bill-payments") add(path, "Bill Payments: card, loan and utility bill guides", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
     else if (product.slug === "learn") add(path, "Learn & Resources: guides on loans and credit", "Short, practical guides on EMIs, interest rates, credit reports, prepayment, home loan documents and avoiding loan fraud.", [[product.name, path]]);
     else add(path, product.name, `${product.description} ${product.details}`, [[product.name, path]],
@@ -138,6 +141,9 @@ function build() {
   }
   for (const page of creditPages) {
     add(creditPath(page.slug), page.name, `${page.summary} ${page.intro}`, [["Credit Score", creditPath()], [page.name, creditPath(page.slug)]], page.faq);
+  }
+  for (const page of healthPages) {
+    add(healthPath(page.slug), page.name, `${page.summary} ${page.intro}`, [["Loan Health", healthPath()], [page.name, healthPath(page.slug)]], page.faq);
   }
   for (const article of articles) {
     add(articlePath(article.slug), article.title, article.summary + " " + article.sections[0][1][0], [["Learn & Resources", articlePath()], [article.title, articlePath(article.slug)]]);

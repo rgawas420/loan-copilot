@@ -4,9 +4,11 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { loanCategory, loanNavigation } from "./loanNavigation.js";
 import { billPath, billPayments } from "./billPayments.js";
 import { creditGroups, creditPages, creditPath } from "./creditScorePages.js";
+import { healthGroups, healthPages, healthPath } from "./loanHealthPages.js";
 
 const navigation = [
   { key: "credit-score", label: "Credit Score", products: ["credit-score"] },
+  { key: "loan-health", label: "Loan Health", products: ["loan-health"] },
   { key: "loans", label: "Loans", products: ["personal-loan", "business-loan", "home-loan", "loan-against-property"] },
   { key: "calculators", label: "Calculators", products: ["emi-calculator"] },
   { key: "bill-payments", label: "Bill Payments", products: ["bill-payments"] },
@@ -21,7 +23,8 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
   const currentMenu = navigation.find((item) => item.key === open);
   const isLoans = open === "loans";
   const isCredit = open === "credit-score";
-  const isCalculators = open === "calculators" || isCredit;
+  const isHealth = open === "loan-health";
+  const isCalculators = open === "calculators" || isCredit || isHealth;
   const menuProducts = currentMenu ? currentMenu.products.map((slug) => products.find((product) => product.slug === slug)) : [];
   const selected = menuProducts.find((product) => product.slug === activeLoan) ?? menuProducts[0];
   const otherLoans = isLoans && selected?.slug === "loan-against-property";
@@ -42,6 +45,11 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
 
   function creditLink({ slug, name }) {
     const href = creditPath(slug);
+    return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
+  }
+
+  function healthLink({ slug, name }) {
+    const href = healthPath(slug);
     return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
   }
 
@@ -114,6 +122,12 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
               <h2>{group}</h2>
               {creditPages.filter((page) => page.group === group).map(creditLink)}
             </div>)}
+          </section>)}
+        </div> : isHealth ? <div className="mp-mega-columns">
+          {healthGroups.map((group, index) => <section key={group}>
+            <h2>{index === 0 && <span className="mp-calculator-icon" aria-hidden="true">✓</span>}{group}</h2>
+            {index === 0 && pageLink(selected)}
+            {healthPages.filter((page) => page.group === group).map(healthLink)}
           </section>)}
         </div> : isCalculators ? <div className="mp-mega-columns">
           {calculatorGroups.map(({ title, icon, tools }) => <section key={title}>

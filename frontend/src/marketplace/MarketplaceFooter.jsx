@@ -3,6 +3,7 @@ import logoMark from "../assets/logo-mark.png";
 import { analyticsState, onAnalyticsChange, setConsent } from "../traffic.js";
 import { calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
+import { healthPath } from "./loanHealthPages.js";
 import { articlePath } from "./articles.js";
 import { billPath } from "./billPayments.js";
 import "./marketplaceFooter.css";
@@ -21,6 +22,7 @@ const creditLinks = [
   ["How to Increase CIBIL Score", creditPath("how-to-increase-cibil-score")],
   ["Credit Report", creditPath("credit-report")],
   ["Dispute Resolution", creditPath("credit-score-dispute-resolution")],
+  ["Loan Readiness Check", healthPath("loan-readiness-check")],
 ];
 
 const calculatorLinks = [
