@@ -34,6 +34,8 @@
 }
 .mp .eq-consent input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--link); }
 .mp .eq-consent strong { color: var(--text); }
+.mp .eq-partner { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 8px; background: var(--accent-soft); font-size: .9rem; line-height: 1.5; }
+.mp .eq-partner strong { display: block; color: var(--text); }
 .mp .eq-safe { margin: 0; color: var(--muted); font-size: .82rem; }
 .mp .eq-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fdecec; color: #b02a2a; font-size: .9rem; }
 .mp .eq-submit { justify-content: center; min-height: 48px; font-size: 1rem; }

@@ -271,6 +271,13 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""                              # secret
     smtp_from: str = ""                                  # "9paisa <no-reply@9paisa.com>": the domain needs SPF and DKIM
+    # WhatsApp replies to enquiries (ENQUIRIES.md). link: the admin sends from their own WhatsApp in one click (no setup);
+    # meta: sent automatically through the WhatsApp Business Cloud API with an approved template; mock: tests only.
+    notify_whatsapp_provider: str = "link"
+    whatsapp_token: str = ""                             # secret: the Cloud API access token
+    whatsapp_phone_number_id: str = ""                   # the sending number's id in Meta's WhatsApp Manager
+    whatsapp_reply_template: str = "enquiry_reply"       # approved template: {{1}} name, {{2}} ref, {{3}} reply, {{4}} link
+    whatsapp_template_language: str = "en"
     public_base_url: str = ""                            # https://9paisa.com: the sign-in link in emails (none if empty)
     seo_canonical_redirect: bool = False                 # on: /marketplace/* on another host -> 301 to PUBLIC_BASE_URL
     # Admin > Traffic (TRAFFIC.md): "on" = every page view is counted on this server (no cookie, no IP kept: a visitor

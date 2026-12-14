@@ -23,6 +23,8 @@ class EnquiryIn(BaseModel):
     company: str = Field(default="", max_length=200)
     page: str = Field(default="", max_length=400)
     consent: bool = False
+    client_name: str = Field(default="", max_length=200)      # Channel Partners: the client asked about
+    loan_amount: str = Field(default="", max_length=20)
     website: str = Field(default="", max_length=200)          # hidden field: only bots fill it
 
 
@@ -34,11 +36,20 @@ class UpdateIn(BaseModel):
 class TextIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     send_email: bool = True
+    send_whatsapp: bool = True
 
 
 @router.get("/api/enquiries/topics")
 def topics():
     return {"topics": [{"key": k, "label": v} for k, v in enquiries.TOPICS.items()], "consent": enquiries.CONSENT_TEXT}
+
+
+@router.get("/api/enquiries/me")
+def me(user=Depends(optional_user)):
+    """Which form to show: a signed-in Channel Partner's (replies in Help & Support) or the general one, with the
+    signed-in account's name and email to fill in."""
+    kind = enquiries.kind_of(user)
+    return {"kind": kind, "name": (user or {}).get("name") or "", "email": (user or {}).get("email") or ""}
 
 
 @router.post("/api/enquiries")
@@ -53,9 +64,10 @@ def create(body: EnquiryIn, request: Request, user=Depends(optional_user)):
         saved = enquiries.create(body.model_dump(), user)
     except enquiries.EnquiryError as e:
         raise HTTPException(400, str(e))
-    admin_push.notify("New Loan Health enquiry", f"{saved['ref']}: {saved['topic']}", "/copilot#/admin/enquiries",
+    who = "Channel Partner enquiry" if saved["kind"] == "partner" else "New Loan Health enquiry"
+    admin_push.notify(who, f"{saved['ref']}: {saved['topic']}", "/copilot#/admin/enquiries",
                       f"enq-{saved['id']}")
-    return {"ref": saved["ref"], "token": saved["token"]}
+    return {"ref": saved["ref"], "token": saved["token"], "kind": saved["kind"]}
 
 
 @router.get("/api/enquiries/{token}")
@@ -67,8 +79,8 @@ def view(token: str):
 
 
 @router.get("/api/admin/enquiries")
-def admin_list(status: str = "open", q: str = "", _=Depends(admin_user)):
-    return {"enquiries": enquiries.list_(status, q), "counts": enquiries.counts(),
+def admin_list(status: str = "open", q: str = "", kind: str = "", _=Depends(admin_user)):
+    return {"enquiries": enquiries.list_(status, q, kind=kind), "counts": enquiries.counts(),
             "statuses": list(enquiries.STATUSES), "topics": enquiries.TOPICS}
 
 
@@ -98,4 +110,4 @@ def admin_note(enquiry_id: int, body: TextIn, admin=Depends(admin_user)):
 
 @router.post("/api/admin/enquiries/{enquiry_id}/replies")
 def admin_reply(enquiry_id: int, body: TextIn, admin=Depends(admin_user)):
-    return _call(enquiries.reply, enquiry_id, admin, body.text, body.send_email)
+    return _call(enquiries.reply, enquiry_id, admin, body.text, body.send_email, body.send_whatsapp)

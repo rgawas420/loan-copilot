@@ -57,7 +57,7 @@ def test_form_saves_an_enquiry_and_the_private_link_shows_only_replies():
     admin.post(f"/api/admin/enquiries/{e['id']}/notes", json={"text": "Called, no answer."})
     out = admin.post(f"/api/admin/enquiries/{e['id']}/replies",
                      json={"text": "Your report shows 5 enquiries in 3 months. Wait 3 months before applying again."}).json()
-    assert out["status"] == "contacted" and out["email"] == "sent"
+    assert out["status"] == "contacted" and out["delivery"]["email"] == "sent"
     mail = notify.outbox()[-1]
     assert mail["to"] == "asha@example.com" and "Wait 3 months" in mail["text"] and token in mail["text"]
     view = c.get(f"/api/enquiries/{token}").json()
@@ -103,4 +103,62 @@ def test_reply_is_kept_when_email_is_not_set_up(monkeypatch):
         raise notify.NotifyError("Email sending is not set up yet.")
     monkeypatch.setattr(notify, "send_email", refuse)
     out = admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "We will call you today."}).json()
-    assert out["email"].startswith("failed") and out["events"][-2]["kind"] == "reply" and out["events"][-2]["emailed"] == 0
+    assert out["delivery"]["email"].startswith("failed") and out["events"][-2]["kind"] == "reply" and out["events"][-2]["emailed"] == 0
+
+
+def _signed_in(account_type):
+    c = TestClient(main.app)
+    r = c.post("/api/auth/register", json={"email": f"{account_type}-{uuid.uuid4().hex[:8]}@example.com", "name": "Ravi Agent",
+                                           "password": "correct-horse", "account_type": account_type})
+    return c, r.json()["user"]
+
+
+def test_general_reply_goes_by_email_and_whatsapp(monkeypatch):
+    monkeypatch.setattr(get_settings(), "notify_whatsapp_provider", "mock")
+    c, _ = _signed_in("customer")                      # a signed-in User is a general enquirer
+    assert c.get("/api/enquiries/me").json()["kind"] == "general"
+    token = c.post("/api/enquiries", json=FORM).json()["token"]
+    admin = _admin()
+    e = admin.get("/api/admin/enquiries", params={"kind": "general"}).json()["enquiries"][0]
+    assert e["kind"] == "general"
+    out = admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "Wait three months,\nthen apply once."}).json()
+    d = out["delivery"]
+    assert d["email"] == "sent" and d["whatsapp"] == "sent" and "support" not in d and out["email"] == "asha@example.com"
+    wa = [m for m in notify.outbox() if m["channel"] == "whatsapp"][-1]
+    assert wa["to"] == "9876543210" and "three months" in wa["text"]
+    off = admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "Only on the link.", "send_email": False,
+                                                                      "send_whatsapp": False}).json()
+    assert off["delivery"] == {"email": "off", "whatsapp": "off"}
+    assert len(c.get(f"/api/enquiries/{token}").json()["replies"]) == 2
+
+
+def test_whatsapp_without_a_provider_is_sent_by_hand(monkeypatch):
+    monkeypatch.setattr(get_settings(), "notify_whatsapp_provider", "link")
+    TestClient(main.app).post("/api/enquiries", json=FORM)
+    admin = _admin()
+    e = admin.get("/api/admin/enquiries").json()["enquiries"][0]
+    assert admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "Call us."}).json()["delivery"]["whatsapp"] == "manual"
+    assert notify._wa_param("a\n\nb    c", 10) == {"type": "text", "text": "a b c"}
+
+
+def test_channel_partner_enquiry_is_answered_in_help_and_support():
+    from app.services import support
+    c, partner = _signed_in("partner")
+    assert c.get("/api/enquiries/me").json()["kind"] == "partner"
+    form = {"topic": "rejection", "message": "Client's home loan was rejected by two banks last month.",
+            "client_name": "Meena Shah", "loan_amount": "45,00,000", "consent": True,
+            "name": "Someone Else", "email": "spoof@example.com", "mobile": "9999999999"}
+    assert c.post("/api/enquiries", json={**form, "client_name": ""}).status_code == 400
+    r = c.post("/api/enquiries", json=form)
+    assert r.status_code == 200 and r.json()["kind"] == "partner"
+    admin = _admin()
+    listed = admin.get("/api/admin/enquiries", params={"kind": "partner"}).json()
+    e = listed["enquiries"][0]
+    assert listed["counts"]["open_partner"] == 1
+    assert (e["email"], e["client_name"], e["loan_amount"]) == (partner["email"], "Meena Shah", 4500000)   # the account, not the form
+    out = admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "Share the rejection letters, please."}).json()
+    assert out["delivery"] == {"support": "sent"} and out["support_id"]
+    admin.post(f"/api/admin/enquiries/{e['id']}/replies", json={"text": "Thanks, checking now."})
+    inbox = support.list_for_user(partner["id"])
+    assert len(inbox) == 1 and "Meena Shah" in inbox[0]["subject"]
+    assert TestClient(main.app).get("/api/enquiries/me").json()["kind"] == "general"     # signed out: general

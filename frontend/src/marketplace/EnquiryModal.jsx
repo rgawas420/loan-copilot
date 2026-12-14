@@ -31,8 +31,13 @@ function Field({ label, children, wide }) {
   return <label className={`eq-field${wide ? " eq-wide" : ""}`}><span>{label}</span>{children}</label>;
 }
 
-function Form({ slug, topic, onSent }) {
-  const [form, setForm] = useState({ name: "", email: "", mobile: "", topic: topic || PAGE_TOPIC[slug] || "", message: "", company: "", consent: false, website: "" });
+const PARTNER_CONSENT = "I confirm my client agreed that I share these details with 9paisa for this enquiry.";
+
+/** who: {kind: "general" | "partner", name, email} of the signed-in account (GET /api/enquiries/me). */
+function Form({ slug, topic, who, onSent }) {
+  const partner = who.kind === "partner";
+  const [form, setForm] = useState({ name: who.name || "", email: who.email || "", mobile: "", topic: topic || PAGE_TOPIC[slug] || "",
+    message: "", company: "", client_name: "", loan_amount: "", consent: false, website: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
@@ -48,41 +53,53 @@ function Form({ slug, topic, onSent }) {
       setBusy(false);
     }
   }
-  return <form className="eq-form" onSubmit={submit} noValidate={false}>
-    <Field label="Full name *" wide><input required autoComplete="name" maxLength={80} value={form.name} onChange={set("name")} placeholder="Your name" /></Field>
-    <Field label="Email *"><input required type="email" autoComplete="email" maxLength={120} value={form.email} onChange={set("email")} placeholder="you@example.com" /></Field>
-    <Field label="Mobile number *"><input required type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={form.mobile} onChange={set("mobile")} placeholder="10-digit mobile" /></Field>
+  return <form className="eq-form" onSubmit={submit}>
+    {partner ? <>
+      <p className="eq-partner eq-wide"><strong>Channel Partner: {who.name || who.email}</strong> Our reply will come to <b>Help &amp; Support</b> in your 9paisa account, where you can answer back.</p>
+      <Field label="Client's name *"><input required maxLength={80} value={form.client_name} onChange={set("client_name")} placeholder="Who the loan is for" /></Field>
+      <Field label="Loan amount (₹)"><input inputMode="numeric" maxLength={14} value={form.loan_amount} onChange={set("loan_amount")} placeholder="For example 25,00,000" /></Field>
+    </> : <>
+      <Field label="Full name *" wide><input required autoComplete="name" maxLength={80} value={form.name} onChange={set("name")} placeholder="Your name" /></Field>
+      <Field label="Email *"><input required type="email" autoComplete="email" maxLength={120} value={form.email} onChange={set("email")} placeholder="you@example.com" /></Field>
+      <Field label="Mobile number *"><input required type="tel" inputMode="tel" autoComplete="tel" maxLength={16} value={form.mobile} onChange={set("mobile")} placeholder="10-digit mobile" /></Field>
+    </>}
     <Field label="What do you need help with? *" wide>
       <select required value={form.topic} onChange={set("topic")}>
         <option value="" disabled>Choose a topic</option>
         {TOPICS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
     </Field>
-    <Field label="Tell us your problem *" wide>
+    <Field label={partner ? "Describe the client's case *" : "Tell us your problem *"} wide>
       <textarea required rows={4} minLength={10} maxLength={2000} value={form.message} onChange={set("message")}
-        placeholder="For example: my personal loan was rejected last week and the bank did not say why." />
+        placeholder={partner ? "For example: salaried, ₹60,000 a month, home loan rejected by two banks for a low score." : "For example: my personal loan was rejected last week and the bank did not say why."} />
     </Field>
     {form.topic === "business" && <Field label="Business name (optional)" wide><input maxLength={120} value={form.company} onChange={set("company")} placeholder="Company or shop name" /></Field>}
     <input className="eq-trap" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={set("website")} />
     <label className="eq-consent eq-wide">
       <input type="checkbox" required checked={form.consent} onChange={set("consent")} />
-      <span><strong>Consent:</strong> {CONSENT}</span>
+      <span><strong>Consent:</strong> {partner ? PARTNER_CONSENT : CONSENT}</span>
     </label>
-    <p className="eq-safe eq-wide">Never share an OTP, password or card PIN. 9paisa does not charge any fee to talk to our team.</p>
+    {!partner && <p className="eq-safe eq-wide">We reply by email and WhatsApp. Never share an OTP, password or card PIN; 9paisa does not charge any fee to talk to our team.</p>}
     {error && <p className="eq-error eq-wide" role="alert">{error}</p>}
-    <button className="mp-button eq-submit eq-wide" disabled={busy}>{busy ? "Sending…" : "Request a callback"}</button>
+    <button className="mp-button eq-submit eq-wide" disabled={busy}>{busy ? "Sending…" : partner ? "Send to 9paisa" : "Request a callback"}</button>
   </form>;
 }
 
 function Sent({ sent }) {
   const link = `${window.location.origin}/marketplace/loan-health?enquiry=${sent.token}`;
   const [copied, setCopied] = useState(false);
+  if (sent.kind === "partner") return <div className="eq-done">
+    <span className="eq-tick" aria-hidden="true">✓</span>
+    <h3>Sent to the 9paisa team</h3>
+    <p>Your reference is <strong>{sent.ref}</strong>. Our reply will come to <strong>Help &amp; Support</strong> in your 9paisa account, usually within one working day.</p>
+    <a className="mp-button eq-submit" href="/copilot#/support">Open Help &amp; Support</a>
+  </div>;
   return <div className="eq-done">
     <span className="eq-tick" aria-hidden="true">✓</span>
     <h3>We have your enquiry</h3>
-    <p>Your reference is <strong>{sent.ref}</strong>. Our team will call or WhatsApp you, usually within one working day.</p>
+    <p>Your reference is <strong>{sent.ref}</strong>. We will reply by email and WhatsApp, and may call you, usually within one working day.</p>
     {sent.token && <>
-      <p>Our written reply will appear on your private link. Save it; anyone with the link can read the reply.</p>
+      <p>Every reply also appears on your private link. Save it; anyone with the link can read the reply.</p>
       <div className="eq-link"><input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Your private enquiry link" />
         <button type="button" onClick={() => navigator.clipboard?.writeText(link).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</button></div>
     </>}
@@ -112,7 +129,8 @@ function Status({ token }) {
 export default function EnquiryModal({ slug }) {
   const [mode, setMode] = useState(null);           // null, "form" or {token}
   const [sent, setSent] = useState(null);
-  const [topic, setTopic] = useState("");          // a link's data-topic (the hub's help tracks)
+  const [topic, setTopic] = useState("");
+  const [who, setWho] = useState(null);              // the signed-in account's kind: partner or general          // a link's data-topic (the hub's help tracks)
   const box = useRef(null);
   const opener = useRef(null);
 
@@ -135,6 +153,10 @@ export default function EnquiryModal({ slug }) {
     document.addEventListener("click", click);
     return () => { window.removeEventListener("hashchange", open); document.removeEventListener("click", click); };
   }, []);
+
+  useEffect(() => {
+    if (mode === "form" && !who) api.enquiryMe().then(setWho, () => setWho({ kind: "general" }));
+  }, [mode, who]);
 
   useEffect(() => {
     if (!mode) return undefined;
@@ -170,8 +192,10 @@ export default function EnquiryModal({ slug }) {
       <button type="button" className="eq-close" onClick={close} aria-label="Close">×</button>
       <p className="eq-eyebrow"><span aria-hidden="true">☏</span> {status ? "Your enquiry" : "Loan Health callback"}</p>
       <h2 id="eq-title">{status ? "Your enquiry with 9paisa" : "Talk to a 9paisa loan expert"}</h2>
-      {!status && !sent && <p className="eq-sub">Tell us what is going wrong with your loan or credit. A 9paisa expert will call or WhatsApp you and suggest what to do next. Free, with no obligation.</p>}
-      {status ? <Status token={mode.token} /> : sent ? <Sent sent={sent} /> : <Form key={topic} slug={slug} topic={topic} onSent={setSent} />}
+      {!status && !sent && <p className="eq-sub">{who?.kind === "partner"
+        ? "Send a client's case to the 9paisa team. An expert looks at it and replies with the next steps."
+        : "Tell us what is going wrong with your loan or credit. A 9paisa expert will reply by email and WhatsApp and suggest what to do next. Free, with no obligation."}</p>}
+      {status ? <Status token={mode.token} /> : sent ? <Sent sent={sent} /> : who ? <Form key={`${topic}-${who.kind}`} slug={slug} topic={topic} who={who} onSent={setSent} /> : <p className="eq-muted">Loading…</p>}
     </div>
   </div>;
 }

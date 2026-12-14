@@ -228,6 +228,51 @@ def _msg91(mobile: str, template: str, values: dict) -> dict:
     return {"provider": "msg91"}
 
 
+# ------------------------------------------------------------------ WhatsApp (enquiry replies only)
+class WhatsAppManual(NotifyError):
+    """No WhatsApp provider here: the admin sends the message from their own WhatsApp (a wa.me link)."""
+
+
+WHATSAPP_API = "https://graph.facebook.com/v21.0/{number_id}/messages"
+
+
+def _wa_param(text: str, limit: int) -> dict:
+    # Meta refuses template values with new lines, tabs or more than 4 spaces in a row
+    return {"type": "text", "text": " ".join(str(text or "").split())[:limit] or "-"}
+
+
+def send_whatsapp(mobile: str, values: dict) -> dict:
+    """The enquiry reply on WhatsApp. values: name, ref, reply, link. Raises WhatsAppManual when no provider is set up
+    (NOTIFY_WHATSAPP_PROVIDER=link, the default), NotifyError when sending fails. Never logs the text or the number."""
+    s = get_settings()
+    provider = (s.notify_whatsapp_provider or "link").strip().lower()
+    digits = "".join(ch for ch in str(mobile) if ch.isdigit())[-10:]
+    if provider == "mock":
+        _refuse_mock_in_production("whatsapp")
+        _keep("whatsapp", digits, "enquiry_reply", values.get("reply", ""))
+        return {"provider": "mock"}
+    if provider != "meta" or not (s.whatsapp_token and s.whatsapp_phone_number_id):
+        raise WhatsAppManual("WhatsApp sending is not set up: send it from your own WhatsApp.")
+    import httpx
+    body = {"messaging_product": "whatsapp", "to": "91" + digits, "type": "template",
+            "template": {"name": s.whatsapp_reply_template or "enquiry_reply",
+                         "language": {"code": s.whatsapp_template_language or "en"},
+                         "components": [{"type": "body", "parameters": [
+                             _wa_param(values.get("name"), 60), _wa_param(values.get("ref"), 20),
+                             _wa_param(values.get("reply"), 900), _wa_param(values.get("link") or "-", 200)]}]}}
+    try:
+        r = httpx.post(WHATSAPP_API.format(number_id=s.whatsapp_phone_number_id), json=body, timeout=15,
+                       headers={"Authorization": f"Bearer {s.whatsapp_token}"})
+    except httpx.HTTPError as e:
+        log.warning("notify: whatsapp to %s failed: %s", _mask(digits), type(e).__name__)
+        raise NotifyError("The WhatsApp message could not be sent. Try again in a minute.")
+    if r.status_code >= 300:
+        log.warning("notify: whatsapp to %s refused by Meta (HTTP %s)", _mask(digits), r.status_code)
+        raise NotifyError("WhatsApp refused the message (is the template approved?).")
+    log.info("notify: whatsapp enquiry_reply to %s (meta)", _mask(digits))
+    return {"provider": "meta"}
+
+
 # ------------------------------------------------------------------ email
 def send_email(to: str, template: str, values: dict) -> dict:
     subject = _render(template, "email_subject", values)

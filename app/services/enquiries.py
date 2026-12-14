@@ -7,6 +7,14 @@ its status and the team's replies, never the internal notes. Admins follow up: s
 and replies. A reply is emailed too when email sending is set up (notify.py, template "enquiry_reply"); otherwise it
 is only on the private link, and the admin can also answer by phone or WhatsApp from the admin screen.
 
+Two kinds of sender, two ways of replying:
+  general  a visitor, or a signed-in User (customer) account: the reply goes by email and WhatsApp (sent through the
+           WhatsApp Business API when set up, else from the admin's own WhatsApp in one click) and stays on the
+           private link.
+  partner  a signed-in Channel Partner (decided by the session only, never by the email or mobile typed in): name,
+           email and mobile come from the account, the form adds the client's name and loan amount, and the reply
+           goes into the partner's Help & Support inbox as a conversation they can answer.
+
 Nothing here logs a name, email, mobile or message.
 """
 import re
@@ -31,6 +39,7 @@ TOPICS = {
     "employer": "Credit wellness for my employees",
     "other": "Something else",
 }
+KINDS = ("general", "partner")
 CONSENT_VERSION = 1
 CONSENT_TEXT = ("I agree that 9paisa may use these details to contact me about this enquiry by call, WhatsApp or "
                 "email. I can withdraw this consent at any time.")
@@ -72,6 +81,11 @@ def init_db():
             ts TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, by_user INTEGER, by_name TEXT, emailed INTEGER);
         CREATE INDEX IF NOT EXISTS enquiry_events_enquiry ON enquiry_events(enquiry_id, id);
         """)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(enquiries)")}
+        for col, sql in (("kind", "kind TEXT NOT NULL DEFAULT 'general'"), ("client_name", "client_name TEXT"),
+                         ("loan_amount", "loan_amount INTEGER"), ("support_id", "support_id INTEGER")):
+            if col not in cols:                      # added after the first version
+                c.execute(f"ALTER TABLE enquiries ADD COLUMN {sql}")
         c.commit()
 
 
@@ -94,19 +108,44 @@ def mobile_of(text: str) -> Optional[str]:
 
 
 # ------------------------------------------------------------------ the public form
+def kind_of(user: Optional[dict]) -> str:
+    """partner for a signed-in Channel Partner (approved or still under review: both have Help & Support), else
+    general. Staff count as general (they test the form)."""
+    from app.core import permissions
+    if not user or user.get("role") in permissions.STAFF_ROLES or (user.get("account_type") or "partner") != "partner":
+        return "general"
+    return "partner" if permissions.effective_type(user) in (permissions.PARTNER, permissions.PARTNER_PENDING) else "general"
+
+
 def create(data: dict, user: Optional[dict] = None) -> dict:
-    """Save one enquiry from the public form. Returns {"ref", "token"}."""
-    name = _clean(data.get("name"), NAME_MAX)
-    email = _clean(data.get("email"), EMAIL_MAX).lower()
-    mobile = mobile_of(data.get("mobile"))
+    """Save one enquiry from the public form. Returns {"ref", "token", "kind"}."""
+    kind = kind_of(user)
     topic = str(data.get("topic") or "")
     message = _clean(data.get("message"), MESSAGE_MAX)
-    if len(name) < 2:
-        raise EnquiryError("Enter your full name.")
-    if not EMAIL.match(email):
-        raise EnquiryError("Enter a valid email address.")
-    if not mobile:
-        raise EnquiryError("Enter a valid 10-digit mobile number.")
+    client, amount = "", None
+    if kind == "partner":                        # the account's own details; the form adds the client
+        name = _clean(user.get("name") or user.get("email"), NAME_MAX)
+        email = _clean(user.get("email"), EMAIL_MAX).lower()
+        mobile = mobile_of(user.get("mobile") or data.get("mobile")) or ""
+        client = _clean(data.get("client_name"), NAME_MAX)
+        if len(client) < 2:
+            raise EnquiryError("Enter your client's name.")
+        try:
+            amount = int(float(str(data.get("loan_amount") or "0").replace(",", ""))) or None
+        except ValueError:
+            raise EnquiryError("Enter the loan amount in rupees.")
+        if amount is not None and not 1000 <= amount <= 10_000_000_000:
+            raise EnquiryError("Enter the loan amount in rupees.")
+    else:
+        name = _clean(data.get("name"), NAME_MAX)
+        email = _clean(data.get("email"), EMAIL_MAX).lower()
+        mobile = mobile_of(data.get("mobile"))
+        if len(name) < 2:
+            raise EnquiryError("Enter your full name.")
+        if not EMAIL.match(email):
+            raise EnquiryError("Enter a valid email address.")
+        if not mobile:
+            raise EnquiryError("Enter a valid 10-digit mobile number.")
     if topic not in TOPICS:
         raise EnquiryError("Choose what you need help with.")
     if len(message) < 10:
@@ -118,14 +157,15 @@ def create(data: dict, user: Optional[dict] = None) -> dict:
     page = page if page.startswith("/marketplace") else ""
     with closing(_conn()) as c:
         cur = c.execute("""INSERT INTO enquiries(token, created, updated, name, email, mobile, topic, message, company, page,
-                           user_id, consent_version, consent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                           user_id, consent_version, consent_at, kind, client_name, loan_amount)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (token, now, now, name, email, mobile, topic, message, _clean(data.get("company"), COMPANY_MAX),
-                         page, user["id"] if user else None, CONSENT_VERSION, now))
+                         page, user["id"] if user else None, CONSENT_VERSION, now, kind, client or None, amount))
         new_id = cur.lastrowid
         if new_id is None:                                       # Postgres: no lastrowid
             new_id = c.execute("SELECT id FROM enquiries WHERE token=?", (token,)).fetchone()["id"]
         c.commit()
-    return {"ref": ref(new_id), "token": token, "id": new_id, "topic": TOPICS[topic]}
+    return {"ref": ref(new_id), "token": token, "id": new_id, "topic": TOPICS[topic], "kind": kind}
 
 
 def status_link(token: str) -> str:
@@ -165,14 +205,23 @@ def counts() -> Dict[str, int]:
     out = {s: 0 for s in STATUSES}
     out.update({r["status"]: r["n"] for r in rows})
     out["open"] = sum(out[s] for s in OPEN)
+    with closing(_conn()) as c:
+        kinds = {r["kind"]: r["n"] for r in c.execute(
+            f"SELECT kind, COUNT(*) AS n FROM enquiries WHERE status IN ({','.join('?' * len(OPEN))}) GROUP BY kind",
+            OPEN).fetchall()}
+    out["open_general"], out["open_partner"] = kinds.get("general", 0), kinds.get("partner", 0)
     out["due"] = due
     out["all"] = sum(out[s] for s in STATUSES)
     return out
 
 
-def list_(status: str = "open", q: str = "", limit: int = 200) -> List[dict]:
-    """Newest first. status: open (new + contacted + follow-up), due (follow-up date today or earlier), all, or one."""
+def list_(status: str = "open", q: str = "", limit: int = 200, kind: str = "") -> List[dict]:
+    """Newest first. status: open (new + contacted + follow-up), due (follow-up date today or earlier), all, or one.
+    kind: general / partner, or "" for both."""
     where, args = [], []
+    if kind in KINDS:
+        where.append("kind=?")
+        args.append(kind)
     if status == "open":
         where.append(f"status IN ({','.join('?' * len(OPEN))})")
         args += OPEN
@@ -191,8 +240,8 @@ def list_(status: str = "open", q: str = "", limit: int = 200) -> List[dict]:
         else:
             like = f"%{q.lower()}%"
             where.append("(LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR mobile LIKE ? OR LOWER(message) LIKE ? "
-                         "OR LOWER(COALESCE(company,'')) LIKE ?)")
-            args += [like] * 5
+                         "OR LOWER(COALESCE(company,'')) LIKE ? OR LOWER(COALESCE(client_name,'')) LIKE ?)")
+            args += [like] * 6
     sql = "SELECT * FROM enquiries" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT ?"
     with closing(_conn()) as c:
         rows = c.execute(sql, (*args, max(1, min(int(limit), 500)))).fetchall()
@@ -259,32 +308,58 @@ def add_note(enquiry_id: int, admin: dict, text: str) -> dict:
     return get(enquiry_id)
 
 
-def reply(enquiry_id: int, admin: dict, text: str, send_email: bool = True) -> dict:
-    """Save a reply the visitor sees on their private link; email it too when asked and email is set up. A new
-    enquiry becomes "contacted". Returns the enquiry plus {"email": "sent" | "off" | "failed: ..."}."""
-    from app.services import notify
+def reply(enquiry_id: int, admin: dict, text: str, send_email: bool = True, send_whatsapp: bool = True) -> dict:
+    """Reply to the enquiry. A partner's reply goes into their Help & Support inbox (the first reply opens the
+    conversation, later ones add to it). A general enquirer's reply stays on their private link and goes by email
+    and WhatsApp when asked. A new enquiry becomes "contacted". Returns the enquiry plus where the reply went,
+    "delivery": {"email": "sent" | "off" | "failed: ...", "whatsapp": "sent" | "manual" | "off" | "failed: ...",
+     "support": "sent" | "failed: ..." (partners)}."""
+    from app.services import notify, support
     text = (text or "").strip()[:NOTE_MAX]
     if not text:
         raise EnquiryError("Write the reply first.")
     e = get(enquiry_id)
-    mailed, email_state = False, "off"
-    if send_email:
+    states: dict = {}
+    mailed = False
+    if e["kind"] == "partner" and e["user_id"]:
         try:
-            link = status_link(_token(enquiry_id))
-            notify.send_email(e["email"], "enquiry_reply", {
-                "name": e["name"], "ref": e["ref"], "reply": text,
-                "link": f"\n\nSee your enquiry and our replies: {link}" if link else ""})
-            mailed, email_state = True, "sent"
-        except notify.NotifyError as err:
-            email_state = f"failed: {err}"
+            if e["support_id"]:
+                support.send(e["support_id"], admin, text, as_admin=True)
+                sid = e["support_id"]
+            else:
+                about = f"{e['ref']}: {e['topic_label']}" + (f" for {e['client_name']}" if e["client_name"] else "")
+                sid = support.start_for_partner(admin, e["user_id"], about, text, category="other")
+            states["support"] = "sent"
+        except support.SupportError as err:
+            raise EnquiryError(f"The reply could not reach the partner's Help & Support inbox: {err}")
+    else:
+        sid = None
+        link = status_link(_token(enquiry_id))
+        values = {"name": e["name"], "ref": e["ref"], "reply": text, "link": link}
+        states["email"] = states["whatsapp"] = "off"
+        if send_email:
+            try:
+                notify.send_email(e["email"], "enquiry_reply", {**values, "link": f"\n\nSee your enquiry and our replies: {link}" if link else ""})
+                mailed, states["email"] = True, "sent"
+            except notify.NotifyError as err:
+                states["email"] = f"failed: {err}"
+        if send_whatsapp and e["mobile"]:
+            try:
+                notify.send_whatsapp(e["mobile"], values)
+                states["whatsapp"] = "sent"
+            except notify.WhatsAppManual:
+                states["whatsapp"] = "manual"
+            except notify.NotifyError as err:
+                states["whatsapp"] = f"failed: {err}"
     with closing(_conn()) as c:
         _event(c, enquiry_id, "reply", text, admin, emailed=mailed)
         status = "contacted" if e["status"] == "new" else e["status"]
-        c.execute("UPDATE enquiries SET updated=?, last_reply=?, status=? WHERE id=?", (_iso(), _iso(), status, enquiry_id))
+        c.execute("UPDATE enquiries SET updated=?, last_reply=?, status=?, support_id=COALESCE(support_id, ?) WHERE id=?",
+                  (_iso(), _iso(), status, sid, enquiry_id))
         if status != e["status"]:
             _event(c, enquiry_id, "status", status, admin)
         c.commit()
-    return {**get(enquiry_id), "email": email_state}
+    return {**get(enquiry_id), "delivery": states}
 
 
 def _token(enquiry_id: int) -> str:
