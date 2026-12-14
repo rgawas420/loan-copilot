@@ -281,18 +281,25 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
     except Exception as e:
         log.exception("Recommendation failed")
         raise HTTPException(500, f"Recommendation failed: {type(e).__name__}. Check server logs.")
-    _with_rms(result, case)
+    _with_rms(result, case, user)
     _audit(body.case_id, case, result, user)
     _note_result_gaps(user, case, result)
     _with_next_action(user, case, result, _ui_language(user, body.language))
     return source_policy.result_for(user, result)
 
 
-def _with_rms(result, case) -> None:
+def _with_rms(result, case, user=None) -> None:
     """The suggested lender's (and the next suitable lenders') RMs for the case's city: app/rag/result_bankers.py."""
     if isinstance(result, dict) and result.get("top_lender"):
+        from app.core import permissions
+        if user is not None and permissions.effective_type(user) not in permissions.FEATURES["rm_contacts"]:
+            return                    # a customer, banker or partner awaiting approval: no RM lookup at all
         from app.rag import result_bankers
         result["rm_contacts"] = result_bankers.for_result(result, case)
+        from app.rag import decision_card               # PARTNER_CARD: the card above the result
+        card = decision_card.for_result(result, user)
+        if card:
+            result["decision"] = card
 
 
 @router.post("/recommend/stream", dependencies=[Depends(rate_limited)])
@@ -311,7 +318,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
         try:
             for kind, payload in gen:
                 if kind == "result":
-                    _with_rms(payload, case)
+                    _with_rms(payload, case, user)
                     _audit(body.case_id, case, payload, user)
                     _with_next_action(user, case, payload, _ui_language(user, body.language))
                     status, result = "completed", payload

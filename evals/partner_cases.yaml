@@ -1,0 +1,205 @@
+# Partner case test set (PARTNER_ANSWERS_PLAN.md, Stage 6).
+#
+# Typical Channel Partner cases, written as the app holds them after reading the partner's message (the fields),
+# with what the decision card must say. The card is built by code, so this set runs without any AI model:
+#   scripts/partner_cases_check.py            (amount, what to clear first, missing details; fast)
+#   scripts/partner_cases_check.py --bankers  (also the lenders and RMs from the local RM lists; slow first load)
+#   tests/test_partner_cases.py               (the first form, in the normal test run)
+#
+# expect:
+#   status:        within | above | unknown | no_amount | not_calculated
+#   max_loan:      [low, high] in lakh: the indicative maximum must fall in this band (checked by hand, see notes)
+#   clear_first:   text the "clear first" line must contain ("" = nothing should stand out)
+#   missing:       texts that must appear in the missing details
+#   min_lenders:   with --bankers only: lenders the card must show (RM lists differ between this PC and production)
+#
+# Names, numbers and places are made up. No real customer is in this file.
+cases:
+
+# --- Salaried home loans -------------------------------------------------------------------------------------------
+- id: hl-salaried-pune-fits
+  note: "1.2 L income, 15k EMI, 60 L asked on 80 L property"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "1,20,000", loan_amount: 60 lakh, cibil: "760",
+           existing_emi: "15000", property_location: Pune, property_value: 80 lakh}
+  expect: {status: within, max_loan: [61.5, 62.5], clear_first: "", min_lenders: 3}
+
+- id: hl-salaried-mumbai-short
+  note: "75k income, no EMIs, 70 L asked on 1.1 Cr property"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "75,000", loan_amount: 70 lakh, cibil: "780",
+           existing_emi: none, property_location: Mumbai, property_value: 1.1 crore}
+  expect: {status: above, max_loan: [49.5, 50.5], clear_first: "above the indicative maximum", min_lenders: 3}
+
+- id: hl-salaried-ltv-over
+  note: "1 Cr asked on an 80 L property: LTV warning comes before the gap"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "3,00,000", loan_amount: 1 crore, cibil: "790",
+           existing_emi: none, property_location: Pune, property_value: 80 lakh}
+  expect: {status: within, clear_first: "LTV"}
+
+- id: hl-no-emi-info
+  note: "EMIs not mentioned: amount shown, flagged as not deducted, asked for"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "90,000", loan_amount: 40 lakh, cibil: "750",
+           property_location: Nashik, property_value: 60 lakh}
+  expect: {status: within, missing: ["EMI"]}
+
+- id: hl-running-loan-emi-unknown
+  note: "a car loan is running but its EMI was not given"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "1,00,000", loan_amount: 45 lakh, cibil: "740",
+           existing_loans: car loan running, property_location: Nagpur, property_value: 65 lakh}
+  expect: {status: unknown, clear_first: "existing loan's EMI"}
+
+- id: hl-no-cibil
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "1,50,000", loan_amount: 50 lakh,
+           existing_emi: "20000", property_location: Thane, property_value: 90 lakh}
+  expect: {status: within, missing: ["CIBIL"]}
+
+- id: hl-no-amount
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "1,10,000", cibil: "770", existing_emi: none,
+           property_location: Pune, property_value: 70 lakh}
+  expect: {status: no_amount}
+
+- id: hl-no-income
+  fields: {loan_type: Home Loan, employment: Salaried, loan_amount: 35 lakh, cibil: "760", existing_emi: none,
+           property_location: Aurangabad, property_value: 50 lakh}
+  expect: {status: not_calculated, clear_first: "monthly net income", missing: ["monthly net income"]}
+
+- id: hl-high-emis
+  note: "existing EMIs use most of the limit"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "80,000", loan_amount: 30 lakh, cibil: "720",
+           existing_emi: "38000", property_location: Kolhapur, property_value: 45 lakh}
+  expect: {status: above, clear_first: "above the indicative maximum"}
+
+- id: hl-co-applicant
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "60,000", co_applicant_income: "40,000",
+           loan_amount: 35 lakh, cibil: "765", existing_emi: none, property_location: Pune, property_value: 55 lakh}
+  expect: {}
+
+- id: hl-small-town
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "45,000", loan_amount: 18 lakh, cibil: "740",
+           existing_emi: none, property_location: Baramati, property_value: 25 lakh}
+  expect: {status: within}
+
+# --- Self-employed home loans and LAP --------------------------------------------------------------------------------
+- id: hl-self-employed
+  fields: {loan_type: Home Loan, employment: Self-employed, monthly_income: "2,00,000", loan_amount: 80 lakh,
+           cibil: "750", existing_emi: "30000", property_location: Pune, property_value: 1.2 crore}
+  expect: {status: within}
+
+- id: lap-self-employed-fits
+  fields: {loan_type: LAP, employment: Self-employed, monthly_income: "2,50,000", loan_amount: 75 lakh, cibil: "740",
+           existing_emi: "40000", property_location: Pune, property_value: 2 crore}
+  expect: {status: within, min_lenders: 3}
+
+- id: lap-turnover-margin-only
+  note: "turnover and a stated margin only: never counted as income"
+  fields: {loan_type: LAP, employment: Self-employed, annual_turnover: 2.5 crore, profit_margin: 12%,
+           loan_amount: 1 crore, cibil: "730", existing_emi: none, property_location: Mumbai, property_value: 3 crore}
+  expect: {status: not_calculated, clear_first: "net profit"}
+
+- id: lap-turnover-only
+  fields: {loan_type: LAP, employment: Self-employed, annual_turnover: 1.5 crore, loan_amount: 60 lakh, cibil: "745",
+           existing_emi: none, property_location: Nashik, property_value: 1.5 crore}
+  expect: {status: not_calculated, missing: ["net profit"]}
+
+- id: lap-big-ticket
+  fields: {loan_type: LAP, employment: Self-employed, monthly_income: "8,00,000", loan_amount: 3 crore, cibil: "780",
+           existing_emi: "1,50,000", property_location: Mumbai, property_value: 8 crore}
+  expect: {status: within}
+
+# --- Balance transfers -----------------------------------------------------------------------------------------------
+- id: bt-home-loan-complete
+  note: "BT with outstanding, rate and remaining tenure"
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: "1,40,000", loan_amount: 40 lakh, cibil: "780",
+           existing_emi: "38000", existing_loans: home loan with SBI to be transferred, existing_outstanding: 40 lakh,
+           interest_rate: 9.6%, remaining_tenure: 15 years, property_location: Pune, property_value: 90 lakh}
+  expect: {}
+
+- id: bt-lap-missing-loan-details
+  note: "takeover without outstanding / EMI / tenure"
+  fields: {loan_type: LAP, employment: Self-employed, monthly_income: "3,00,000", loan_amount: 70 lakh, cibil: "760",
+           existing_loans: LAP balance transfer from a private bank, property_location: Pune, property_value: 2 crore}
+  expect: {missing: ["existing loan's"]}
+
+# --- Business, personal, professional -------------------------------------------------------------------------------
+- id: bl-proprietor
+  note: "25 L asked, about 24.70 L indicative: slightly above, said plainly (the app's table says the same)"
+  fields: {loan_type: Business Loan, employment: Self-employed, monthly_income: "1,50,000", loan_amount: 25 lakh,
+           cibil: "740", existing_emi: "20000", property_location: Pune, business_details: "trading, 6 years"}
+  expect: {status: above, max_loan: [24, 25.5], min_lenders: 2}
+
+- id: bl-above
+  fields: {loan_type: Business Loan, employment: Self-employed, monthly_income: "60,000", loan_amount: 40 lakh,
+           cibil: "720", existing_emi: "15000", property_location: Solapur}
+  expect: {status: above, clear_first: "above the indicative maximum"}
+
+- id: pl-salaried
+  fields: {loan_type: Personal Loan, employment: Salaried, monthly_income: "85,000", loan_amount: 10 lakh, cibil: "770",
+           existing_emi: "10000", property_location: Pune}
+  expect: {status: within, min_lenders: 3}
+
+- id: pl-heavy-emis
+  note: "existing EMIs use the whole limit: the card says nil, never 'income not given'"
+  fields: {loan_type: Personal Loan, employment: Salaried, monthly_income: "50,000", loan_amount: 8 lakh, cibil: "710",
+           existing_emi: "25000", property_location: Mumbai}
+  expect: {status: above, max_loan: [0, 0]}
+
+- id: pl-no-cibil-no-emi
+  fields: {loan_type: Personal Loan, employment: Salaried, monthly_income: "70,000", loan_amount: 5 lakh,
+           property_location: Pune}
+  expect: {missing: ["EMI", "CIBIL"]}
+
+- id: professional-doctor
+  fields: {loan_type: Professional Loan, employment: Self-employed, monthly_income: "3,00,000", loan_amount: 40 lakh,
+           cibil: "790", existing_emi: "50000", property_location: Pune, business_details: "MBBS doctor, own clinic"}
+  expect: {status: within}
+
+# --- Vehicles and education -----------------------------------------------------------------------------------------
+- id: new-car-salaried
+  fields: {loan_type: New Car, employment: Salaried, monthly_income: "90,000", loan_amount: 9 lakh, cibil: "760",
+           existing_emi: none, property_location: Pune}
+  expect: {status: within}
+
+- id: used-car
+  fields: {loan_type: Used Car, employment: Self-employed, monthly_income: "70,000", loan_amount: 5 lakh, cibil: "730",
+           existing_emi: "8000", property_location: Nashik}
+  expect: {status: within}
+
+- id: commercial-vehicle
+  fields: {loan_type: Commercial Vehicle, employment: Self-employed, monthly_income: "1,20,000", loan_amount: 25 lakh,
+           cibil: "720", existing_emi: "30000", property_location: Pune}
+  expect: {}
+
+- id: education-loan
+  fields: {loan_type: Education Loan, employment: Salaried, monthly_income: "1,00,000", loan_amount: 30 lakh,
+           cibil: "770", existing_emi: none, property_location: Pune}
+  expect: {}
+
+# --- Special segments ------------------------------------------------------------------------------------------------
+- id: school-lap
+  note: "a school: who borrows comes first"
+  fields: {loan_type: LAP, employment: Self-employed, annual_turnover: 2.5 crore, profit_margin: 50%,
+           loan_amount: 3 crore, cibil: "750", existing_emi: none, property_location: Pune, property_value: 8 crore,
+           business_details: school business}
+  question: "Customer runs a school business, turnover 2.5 cr, 50% margin, needs 3 crore LAP in Pune"
+  expect: {status: not_calculated, clear_first: "Who borrows"}
+
+- id: hospital-lap
+  fields: {loan_type: LAP, employment: Self-employed, monthly_income: "6,00,000", loan_amount: 2 crore, cibil: "770",
+           existing_emi: "1,00,000", property_location: Nashik, property_value: 6 crore, business_details: hospital}
+  question: "Doctor owns a hospital in Nashik, income 6 lakh a month, wants 2 crore LAP on the hospital building"
+  expect: {}
+
+- id: agri-land
+  fields: {loan_type: LAP, employment: Self-employed, monthly_income: "1,00,000", loan_amount: 30 lakh, cibil: "720",
+           existing_emi: none, property_location: Satara, property_value: 1 crore, property_type: agricultural land}
+  question: "Farmer with agricultural land in Satara wants 30 lakh LAP, income 1 lakh a month"
+  expect: {}
+
+# --- Missing basics --------------------------------------------------------------------------------------------------
+- id: only-amount-and-city
+  fields: {loan_type: Home Loan, loan_amount: 50 lakh, property_location: Pune}
+  expect: {status: not_calculated, missing: ["monthly net income"]}
+
+- id: hl-unknown-income
+  fields: {loan_type: Home Loan, employment: Salaried, monthly_income: Unknown, loan_amount: 40 lakh, cibil: "760",
+           existing_emi: none, property_location: Pune}
+  expect: {status: not_calculated}

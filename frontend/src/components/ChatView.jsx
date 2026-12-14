@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { withoutCites } from "../sources.js";
 import { takeAsk } from "../askHandoff.js";
 import CaseSheet from "./CaseSheet.jsx";
+import DecisionCard from "./DecisionCard.jsx";
 import CaseForm from "./CaseForm.jsx";
 import ChecklistPanel, { PanelTabs } from "./ChecklistPanel.jsx";
 import Composer from "./Composer.jsx";
@@ -428,7 +429,7 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
   const [citeSrc, setCiteSrc] = useState(null);
   const citable = isAdmin && !m.streaming && (m.sources || []).some((s) => s.ref && !s.web && !s.attachment);
   const openCite = useCallback((ref) => setCiteSrc((m.sources || []).find((s) => s.ref === ref) || null), [m.sources]);
-  const thinking = m.streaming && !m.text;
+  const thinking = m.streaming && !m.text && !m.decision;
   const text = isAdmin ? m.text : userText(m.text);
   const sources = isAdmin ? m.sources : (m.sources || []).filter((s) => s.web && !s.attachment);   // public pages only
   return (
@@ -437,6 +438,11 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
       <div className="msg-body">
         {thinking && !m.stages?.length && <p className="thinking" role="status"><span className="dots"><i /><i /><i /></span>{tr("Thinking")}</p>}
         {thinking && m.stages?.length > 0 && <Stages stages={m.stages} />}
+        {m.decision && (
+          <DecisionCard card={m.decision} disabled={!!busy || !isLast}
+                        onAsk={!m.error ? (a) => actions.suggest(a, m.mode) : null} />
+        )}
+        {m.decision && m.streaming && !m.text && m.stages?.length > 0 && <Stages stages={m.stages} />}
         {(m.places?.places?.length > 0 || m.places?.missing?.length > 0) && <PlacesMap places={m.places} />}
         {text && <Markdown text={text} streaming={m.streaming} onCite={citable ? openCite : null} />}
         {loanQuestion != null && text && !m.streaming && !m.error && !m.limit && !m.stopped && !m.interrupted && (
@@ -703,7 +709,8 @@ function Message({ m, active, c, last, onSuggest, isAdmin, actions, supportLink,
     <div className={`msg assistant kind-${m.kind}${Date.now() - (m.ts || 0) < 4000 ? " enter" : ""}`}>
       <span className="logo" aria-hidden="true"></span>
       <div className="msg-body">
-        {m.kind === "result" ? <ResultView result={m.result} isAdmin={isAdmin} /> :
+        {m.kind === "result" ? <ResultView result={m.result} isAdmin={isAdmin}
+                                           onAsk={last && !c.busy && c.resultCurrent ? (a) => onSuggest(a.text) : null} /> :
          m.kind === "question" ? <>
            {m.heading && <p className="q-heading">{m.heading}</p>}
            <p className="q-text">{m.text}</p>

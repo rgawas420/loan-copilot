@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "../format.js";
 import NextActionCard from "./NextActionCard.jsx";
 import ScreeningView from "./ScreeningView.jsx";
+import DecisionCard from "./DecisionCard.jsx";
 
 // The recommendation, in the same seven sections as a typed customer case (app/rag/profile.py PROFILE_RULES): case
 // summary, missing information, eligibility calculation, suitable lenders, documents required, banker contacts and
@@ -428,7 +429,7 @@ export function resultSpeechText(r) {
   return lines.join("\n");
 }
 
-export default function ResultView({ result: r, isAdmin = false }) {
+export default function ResultView({ result: r, isAdmin = false, onAsk = null }) {
   const textOnly = r.evidence_source === "private_kb";
   const concerns = (r.concerns_or_deviations || []).filter((c) => !TEXT_ONLY.test(c));
   const ruledOut = (r.alternative_lenders || []).filter((a) => a.status === "Not Suitable");
@@ -450,6 +451,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
   return (
     <section className="result md" aria-label="Recommendation">
       <p className="res-status"><span className={`res-dot ${badgeClass(r.status)}`} aria-hidden="true" />{statusText}</p>
+      {r.decision && <DecisionCard card={r.decision} disabled={!onAsk} onAsk={onAsk} />}
 
       <h3 className="md-h">Case summary</h3>
       {r.top_lender ? (
@@ -458,7 +460,10 @@ export default function ResultView({ result: r, isAdmin = false }) {
           {r.status === "Strong Match" ? "." : ", subject to the conditions below."}
         </p>
       ) : r.message && <p className="res-lead">{r.message}</p>}
-      {r.top_lender && <SuggestedRms c={r.rm_contacts} />}
+      {r.top_lender && (r.decision
+        ? r.rm_contacts?.lenders?.some((l) => l.bankers.length > 0) && (
+          <Fold title="All suggested RMs for these lenders"><SuggestedRms c={r.rm_contacts} /></Fold>)
+        : <SuggestedRms c={r.rm_contacts} />)}
       {r.summary && <p>{r.summary}</p>}
       {textOnly && (
         <blockquote>
@@ -525,7 +530,7 @@ export default function ResultView({ result: r, isAdmin = false }) {
       {r.top_lender && <Commercial c={r.commercial} />}
 
       <Documents d={r.documents} />
-      {r.top_lender && <Bankers r={r} />}
+      {r.top_lender && !r.contacts_hidden && <Bankers r={r} />}
       <Sources r={r} isAdmin={isAdmin} />
 
       {(r.comparison?.length > 0 || r.trace?.length > 0) && (

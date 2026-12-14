@@ -11,7 +11,7 @@ import { label } from "./format.js";
 // message, when it is created on the server.
 //
 // AI answer message: { id, role: "assistant", kind: "answer", mode, text, streaming, stages: [{text, done}],
-//   checking, sources, verification, places, ad, replyTo, stopped, interrupted, error, limit, feedback, feedbackReason, confidence }
+//   checking, sources, verification, places, decision, ad, replyTo, stopped, interrupted, error, limit, feedback, feedbackReason, confidence }
 // checking: the answer is being checked against the sources (the text of the step); a rewrite replaces text.
 // confidence: {level: high / medium / low, reasons} from the claim check, shown under the answer.
 // state: {state, retry, notice, actions} from the server (app/rag/states.py): the notice, a retry button and the
@@ -240,7 +240,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
     const ctrl = new AbortController();
     patch(key, () => ({ abort: ctrl }));
     updateMsg(key, msgId, () => ({ streaming: true, checking: false, stages: [], error: null, limit: null, stopped: false, interrupted: false,
-                                    ...(continueFrom ? {} : { text: "", sources: null, verification: null, places: null, ad: null, confidence: null, state: null, errorState: null, feedback: null, feedbackReason: null, moreBankers: null }) }));
+                                    ...(continueFrom ? {} : { text: "", sources: null, verification: null, places: null, ad: null, confidence: null, state: null, errorState: null, feedback: null, feedbackReason: null, moreBankers: null, decision: null }) }));
     const e = get(key);
     const msgs = e.data.messages;
     const reply = msgs.find((m) => m.id === msgId);
@@ -282,6 +282,7 @@ export function useConversation({ onCreated, onSaved, onUsage }) {
         onState: (s) => updateMsg(key, msgId, () => ({ state: s })),
         onPlaces: (p) => updateMsg(key, msgId, () => ({ places: p })),
         onNextAction: (n) => updateMsg(key, msgId, () => ({ nextAction: n })),
+        onDecision: (d) => updateMsg(key, msgId, () => ({ decision: d })),
         // the loan case this chat is on (subject only; the server keeps the details), shown above the composer
         onCase: (lc) => patch(key, (e) => ({ data: { ...e.data, loanCase: lc } })),
         onAd: (ad) => updateMsg(key, msgId, () => ({ ad })),

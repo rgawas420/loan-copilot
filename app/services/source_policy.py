@@ -39,6 +39,28 @@ def text_for(user: Optional[dict], text: str) -> str:
     return text if is_admin(user) or not text else CITE_MARKERS.sub("", text)
 
 
+# A recommendation's partner-only parts: RM contacts (rm_contacts) and the code book / payout grid
+# (partner_documents). Removed here, on the way out, because the result is built where the request's account is
+# not known to every step (the RM block is added after the metered run, where metering counts anyone as a partner).
+RM_KEYS = ("rm_contacts", "banker_rm", "mobile", "decision")
+PARTNER_DOC_KEYS = ("urban_money_code", "commercial")
+
+
+def partner_material_for(user: Optional[dict], result: dict) -> dict:
+    """The result without what this account may not see: a customer, a banker and a partner awaiting approval get
+    no RM names or numbers, no UM codes and no payout."""
+    from app.core import permissions
+    kind = permissions.effective_type(user)
+    drop = ((RM_KEYS if kind not in permissions.FEATURES["rm_contacts"] else ()) +
+            (PARTNER_DOC_KEYS if kind not in permissions.FEATURES["partner_documents"] else ()))
+    if not drop:
+        return result
+    out = {k: v for k, v in result.items() if k not in drop}
+    if "rm_contacts" in drop:
+        out["contacts_hidden"] = True
+    return out
+
+
 def result_for(user: Optional[dict], result: dict) -> dict:
     """A recommendation result without its document citations (for non-admins), and with the lender screening
     block only for those who may see it (app/services/screening.py for_user: LENDER_RULES)."""
@@ -46,6 +68,7 @@ def result_for(user: Optional[dict], result: dict) -> dict:
         return result
     from app.core import permissions
     from app.rag.bankers import CHANNEL_PARTNER_CONTACT_LIMIT
+    result = partner_material_for(user, result)
     contacts = result.get("rm_contacts")
     if permissions.is_channel_partner(user) and isinstance(contacts, dict) and isinstance(contacts.get("lenders"), list):
         remaining = CHANNEL_PARTNER_CONTACT_LIMIT
@@ -100,9 +123,7 @@ def conversation_for(user: Optional[dict], data):
             state = m.get("state")
             if isinstance(state, dict) and "more_bankers" in state:
                 m = {**m, "state": {k: v for k, v in state.items() if k != "more_bankers"}, "moreBankers": None}
-        if isinstance(m, dict) and (m.get("sources") or (isinstance(m.get("result"), dict) and
-                                                          ("citations" in m["result"] or "screening" in m["result"]
-                                                           or "rm_contacts" in m["result"]))):
+        if isinstance(m, dict) and (m.get("sources") or isinstance(m.get("result"), dict)):
             m = dict(m)
             if m.get("sources"):
                 m["sources"] = sources_for(user, m["sources"])

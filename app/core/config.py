@@ -174,6 +174,10 @@ class Settings(BaseSettings):
     # is never counted as zero (app/rag/detail_states.py). off = answers and case memory exactly as before; admins =
     # only answers an admin asks for (the rollout's first week); on = everyone.
     natural_answers: str = "off"
+    # Partner decision card (app/rag/decision_card.py, PARTNER_ANSWERS_PLAN.md Stage 1): a customer-case answer starts
+    # with an app-built card (eligible amount, three lenders with an RM each, the one thing to clear first) sent before
+    # the model writes. off = answers exactly as before; admins = only answers an admin asks for; on = partners + staff.
+    partner_card: str = "off"
     # Multilingual (app/services/multilingual.py, MULTILINGUAL_PROMPT.md): the conversation keeps its language, the
     # account sets a preferred one. off = each message's own language, as before; shadow = decided and logged only.
     multilingual: str = "off"

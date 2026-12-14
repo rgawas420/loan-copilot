@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
 
-from app.rag import (attachment_search, bankers, calc_question, case_memory, drafting, localise, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
+from app.rag import (attachment_search, bankers, calc_question, case_memory, decision_card, drafting, localise, evidence, evidence_router, financials, followup, language, grounding, lender_eligibility, live_check, lookup, profile as profiles, statement, survey,
                      official_answer, policy_gap, retrieval, smalltalk, states, typed_calc, websearch)
 from langchain_core.documents import Document
 
@@ -193,6 +193,7 @@ class Prepared:
         self.report_figures = None          # a follow-up about the case: the report's figures again
         self.case_rm = None                 # a banker request answered from the loan case (_case_bankers)
         self.banker_note = ""               # how the case's place was resolved ("Mohol" -> its district city)
+        self.card = None                    # PARTNER_CARD: the app-built decision card (app/rag/decision_card.py)
         # A customer profile without a loan type or city: the app asks for them (nothing is searched or guessed).
         self.direct = profile.ask_answer() if profile and profile.missing_for_bankers() else ""
         if self.direct:
@@ -253,6 +254,7 @@ class Prepared:
             else:
                 self.retrieval = retrieval.retrieve(profile.search, [], profile.loan_type or loan_type, use_llm,
                                                     supporting=True)
+                self.card = decision_card.build(profile, self.bankers)
         else:
             lt = loan_type or self.case.get("loan_type") or (self.memory.loan_type() if self.memory else "") or None
             plan = retrieval.understand(question, self.history, lt, use_llm,
@@ -434,6 +436,7 @@ class Prepared:
         sections = (([held] if held else []) + ([self.report_figures] if self.report_figures else [])
                     + (_ask_sections(self.case, self._result or {}) if self.mode == "ask" else [])
                     + (profile.sections(self.bankers) if profile else [])
+                    + [x for x in [decision_card.prompt_section(self.card)] if x]
                     + ([self.report.section] if self.report else [])
                     + ([self.calculation.section()] if self.calculation else [])
                     + ([self.statement.section()] if self.statement else [])
@@ -1489,6 +1492,11 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         if prep.next_action:
             yield "next_action", _card(prep.next_action, lang, turn)
         return
+    codes = None
+    if prep.card:                                 # PARTNER_CARD: the app's result before the model writes
+        yield "decision", prep.card
+        if prep.card.get("codes") and prep.card.get("lenders"):         # its UM codes, looked up meanwhile
+            codes = _PLACES_POOL.submit(decision_card.with_codes, prep.card)
     places = _start_places(prep)                  # looked up while the answer is written
     yield "status", {"stage": "write", "text": "Preparing answer"}
     parts, done, t0 = [], False, time.perf_counter()
@@ -1544,6 +1552,10 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
         found = _finish_places(places)
         if found:
             yield "places", found
+    if codes is not None:
+        card = _finish_places(codes)              # same wait limit; None = the card stays without codes
+        if card:
+            yield "decision", card
     if post["unsupported_figures"] or post["contact_mismatches"]:
         yield "verification", {"unsupported": post["unsupported_figures"] + post["contact_mismatches"],
                                **({"contact_mismatches": post["contact_mismatches"]} if post["contact_mismatches"] else {})}
