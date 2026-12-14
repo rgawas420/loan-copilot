@@ -117,3 +117,43 @@ def admin_call(lead_id: int, body: CallIn, admin=Depends(admin_user)):
 @router.post("/api/admin/leads/{lead_id}/replies")
 def admin_reply(lead_id: int, body: ReplyIn, admin=Depends(admin_user)):
     return _call(leads.reply, lead_id, admin, body.text, body.send_email, body.send_whatsapp)
+
+
+# ------------------------------------------------------------------ lender log and documents (Stage 3)
+class LenderIn(BaseModel):
+    lender: str = Field(min_length=1, max_length=120)
+    login_date: Optional[str] = Field(default=None, max_length=20)
+    note: str = Field(default="", max_length=400)
+
+
+class LenderUpdateIn(BaseModel):
+    status: Optional[str] = Field(default=None, max_length=20)
+    amount: Optional[int] = None
+    login_date: Optional[str] = Field(default="-", max_length=20)
+    note: Optional[str] = Field(default=None, max_length=400)
+
+
+class DocumentIn(BaseModel):
+    item: str = Field(min_length=1, max_length=400)
+    received: bool = True
+
+
+@router.post("/api/admin/leads/{lead_id}/lenders")
+def admin_add_lender(lead_id: int, body: LenderIn, admin=Depends(admin_user)):
+    return _call(leads.add_lender, lead_id, admin, body.lender, body.login_date, body.note)
+
+
+@router.patch("/api/admin/leads/{lead_id}/lenders/{row_id}")
+def admin_update_lender(lead_id: int, row_id: int, body: LenderUpdateIn, admin=Depends(admin_user)):
+    return _call(leads.update_lender, lead_id, row_id, admin, status=body.status, amount=body.amount,
+                 login_date=body.login_date, note=body.note)
+
+
+@router.delete("/api/admin/leads/{lead_id}/lenders/{row_id}")
+def admin_remove_lender(lead_id: int, row_id: int, admin=Depends(admin_user)):
+    return _call(leads.remove_lender, lead_id, row_id, admin)
+
+
+@router.put("/api/admin/leads/{lead_id}/documents")
+def admin_tick_document(lead_id: int, body: DocumentIn, admin=Depends(admin_user)):
+    return _call(leads.tick_document, lead_id, admin, body.item, body.received)

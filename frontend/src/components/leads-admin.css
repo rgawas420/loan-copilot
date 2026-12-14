@@ -20,6 +20,24 @@
 .lda-call { padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid #12b76a; border-radius: 8px; }
 .lda-consent-ev span { color: #b42318; font-weight: 600; }
 .eqa-tabs button:disabled { opacity: .45; cursor: not-allowed; }
+
+.lda-block { margin-top: 6px; }
+.lda-lenders select { max-width: 160px; }
+.lda-amount { width: 130px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; }
+.lda-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.lda-add input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; }
+.lda-add input:not([type=date]) { flex: 1 1 180px; min-width: 0; }
+.lda-docs summary { cursor: pointer; list-style: revert; }
+.lda-docs summary h3 { display: inline; }
+.lda-docgroup { margin: 8px 0; }
+.lda-doc { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; font-size: .9rem; }
+.lda-doc input { margin-top: 3px; flex: none; }
+.lda-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }
+.lda-lender-ev span { color: var(--text); font-weight: 600; }
 @media (max-width: 640px) {
   .lda-filters select { flex: 1 1 45%; min-width: 0; }
 }
+.lda-grp { margin: 0 0 2px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.lda-st-sanctioned, .lda-st-disbursed { border-color: #12b76a !important; color: #067647; font-weight: 600; }
+.lda-st-query { border-color: #f0a43a !important; }
+.lda-st-rejected, .lda-st-withdrawn { color: var(--muted); }

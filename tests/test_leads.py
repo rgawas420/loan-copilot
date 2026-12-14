@@ -29,7 +29,8 @@ def on(monkeypatch):
     monkeypatch.setattr(s, "leads_crm", "on")
     monkeypatch.setattr(s, "account_types", "on")
     with leads.closing(leads._conn()) as c:
-        c.executescript("DELETE FROM lead_events; DELETE FROM lead_cases; DELETE FROM leads;")
+        c.executescript("DELETE FROM lead_events; DELETE FROM lead_cases; DELETE FROM lead_lenders; "
+                        "DELETE FROM lead_documents; DELETE FROM leads;")
         c.commit()
     ratelimit._hits.clear()
     pushed = []
@@ -365,3 +366,87 @@ def test_admin_routes_are_for_admins_and_off_answers_404(monkeypatch):
     monkeypatch.setattr(get_settings(), "leads_crm", "off")
     assert admin.get("/api/admin/leads").status_code == 404
     assert admin.get(f"/api/admin/leads/{lid}").status_code == 404
+
+
+# ------------------------------------------------------------------ Stage 3: lender log, documents, suggested stage
+def test_lender_log_statuses_amounts_and_the_suggested_stage():
+    lid = _lead(consent=True)
+    out = leads.add_lender(lid, ADMIN, "Tata Capital", "2026-12-10", "Logged via DSA desk")
+    assert out["lenders"][0]["status"] == "pending" and out["lenders"][0]["login_date"] == "2026-12-10"
+    assert out["suggested_stage"] == "logged_in"
+    with pytest.raises(leads.LeadError):
+        leads.add_lender(lid, ADMIN, "tata capital")                       # already logged in there
+    with pytest.raises(leads.LeadError):
+        leads.add_lender(lid, ADMIN, "AU SFB", "soon")
+    row = out["lenders"][0]["id"]
+    with pytest.raises(leads.LeadError):
+        leads.update_lender(lid, row, ADMIN, status="sanctioned")          # no amount
+    with pytest.raises(leads.LeadError):
+        leads.update_lender(lid, row, ADMIN, status="approved")
+    with pytest.raises(leads.NotFound):
+        leads.update_lender(lid, 999999, ADMIN, status="query")
+    out = leads.update_lender(lid, row, ADMIN, status="sanctioned", amount=1800000)
+    assert out["lenders"][0]["amount_sanctioned"] == 1800000 and out["suggested_stage"] == "sanctioned"
+    assert any(e["kind"] == "lender_status" and "Sanctioned" in e["text"] and "18" in e["text"] for e in out["events"])
+    out = leads.update(lid, ADMIN, stage="sanctioned")
+    assert out["suggested_stage"] is None                                  # nothing further yet
+    out = leads.update_lender(lid, row, ADMIN, status="disbursed")         # keeps the sanctioned amount
+    assert out["lenders"][0]["amount_sanctioned"] == 1800000 and out["suggested_stage"] == "disbursed"
+    leads.update(lid, ADMIN, stage="disbursed")
+    assert leads._admin_get(lid)["suggested_stage"] is None                # closed: the team decides
+    out = leads.remove_lender(lid, row, ADMIN)
+    assert out["lenders"] == [] and out["events"][-1]["kind"] == "lender_removed"
+
+
+def test_withdrawn_only_does_not_suggest_logged_in_and_lost_never_suggests():
+    lid = _lead()
+    row = leads.add_lender(lid, ADMIN, "AU SFB")["lenders"][0]["id"]
+    assert leads.update_lender(lid, row, ADMIN, status="withdrawn")["suggested_stage"] is None
+    leads.update(lid, ADMIN, stage="lost", lost_reason="other")
+    leads.update_lender(lid, row, ADMIN, status="sanctioned", amount=100000)
+    assert leads._admin_get(lid)["suggested_stage"] is None
+
+
+def test_documents_follow_the_loan_type_and_employment_checklist():
+    lid = _lead(employment="Salaried", loan_type="Home Loan")
+    docs = leads._admin_get(lid)["documents"]
+    items = [i["item"] for g in docs["groups"] for i in g["items"]]
+    assert docs["total"] == len(items) > 3 and docs["received"] == 0
+    assert any("Salary slips" in i for i in items) and not any("ITR with computation" in i for i in items)
+    se = leads._admin_get(_lead(employment="Self-employed"))["documents"]
+    assert any("ITR with computation" in i["item"] for g in se["groups"] for i in g["items"])
+    out = leads.tick_document(lid, ADMIN, items[0], True)
+    assert out["documents"]["received"] == 1 and out["events"][-1]["text"] == f"Received: {items[0]}"
+    out = leads.tick_document(lid, ADMIN, items[0], False)
+    assert out["documents"]["received"] == 0
+    for i in items:
+        out = leads.tick_document(lid, ADMIN, i, True)
+    assert out["suggested_stage"] == "documents"
+    out = leads.tick_document(lid, ADMIN, "Old sanction letter", True)       # not on the list: kept under Other
+    assert out["documents"]["groups"][-1]["group"] == "Other"
+
+
+def test_profile_mapping():
+    assert leads._profile_of("Salaried") == "Salaried"
+    assert leads._profile_of("Self-employed") == "Self-Employed Business"
+    assert leads._profile_of("Self-Employed Professional") == "Self-Employed Professional"
+    assert leads._profile_of("") is None
+
+
+def test_lender_routes_and_deletion_removes_the_log(monkeypatch):
+    client = TestClient(main.app)
+    user = _register_customer(client)
+    lid = leads.capture(user["id"], "new_chat", "new_chat:c9:k", _info(), user=accounts.get_user(user["id"]))["id"]
+    admin = TestClient(main.app)
+    a = _register(admin)
+    accounts.update_user(a["id"], -1, role="admin")
+    r = admin.post(f"/api/admin/leads/{lid}/lenders", json={"lender": "Equitas SFB"})
+    assert r.status_code == 200
+    row = r.json()["lenders"][0]["id"]
+    assert admin.patch(f"/api/admin/leads/{lid}/lenders/{row}", json={"status": "sanctioned"}).status_code == 400
+    assert admin.patch(f"/api/admin/leads/{lid}/lenders/{row}", json={"status": "query"}).json()["lenders"][0]["status"] == "query"
+    item = r.json()["documents"]["groups"][0]["items"][0]["item"]
+    assert admin.put(f"/api/admin/leads/{lid}/documents", json={"item": item}).json()["documents"]["received"] == 1
+    assert client.post(f"/api/admin/leads/{lid}/lenders", json={"lender": "X Bank"}).status_code == 403
+    accounts.delete_user(user["id"], -1)
+    assert _n("lead_lenders") == 0 and _n("lead_documents") == 0

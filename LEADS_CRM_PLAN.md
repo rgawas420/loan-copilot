@@ -129,7 +129,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - Tests: tests/test_leads.py, 19 tests. Related files: 317 pass, with the 2 known failures that were there before.
 - Browser check (faked stream) at 1366 and 390 px: Send stays disabled until the box is ticked, the thank-you shows the reference, no overflow, no page errors.
 
-### Stage 2: Admin > Leads (built 2026-12-14, not committed)
+### Stage 2: Admin > Leads (committed 98e9358, 2026-12-14)
 - Admin > Customers > Leads (`LeadsAdmin.jsx`), listed only while LEADS_CRM is not off.
 - **List:**
   - view chips with counts: Open, Hot, Follow-up today, Overdue, Not asked to contact, All;
@@ -152,3 +152,27 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
   - the lists, lead page, call log and Lost reason work;
   - a lead without consent shows no call links and a note explaining why;
   - no overflow, no page errors.
+
+### Stage 3: lender log and documents (built 2026-12-14, not committed)
+- **Lender log** (table `lead_lenders`):
+  - one row per lender: login date, status, sanctioned amount and a note;
+  - statuses: Pending, Query raised, Sanctioned, Rejected, Disbursed, Withdrawn;
+  - Sanctioned and Disbursed need an amount, and Disbursed keeps the sanctioned one;
+  - the case's suggested lenders are offered as one-click buttons, and any other lender can be typed in;
+  - each lender can be logged once per lead;
+  - every change goes on the history, including the amount ("Tata Capital: Sanctioned ₹18.00 lakh").
+- **Documents** (table `lead_documents`):
+  - the standard checklist from Admin's document checklist, for the latest case's loan type and the profile read from its employment (Salaried, Self-Employed Business or Self-Employed Professional);
+  - the team ticks each document received, with who ticked it;
+  - ticks of items no longer on the checklist are kept under "Other".
+- **Suggested stage:**
+  - a disbursed lender suggests Disbursed, a sanctioned one Sanctioned, any lender logged in (not only withdrawn ones) Logged in, and every document received Documents collected;
+  - it is offered only when it is further on than the current stage, never for Lost or Disbursed leads;
+  - a "Move to …" button applies it, so the team decides.
+- **Routes:** `POST/PATCH/DELETE /api/admin/leads/{id}/lenders[/{row}]` and `PUT /api/admin/leads/{id}/documents`, admins only.
+- **Account deletion** also removes the lead's lender log and document ticks.
+- **Tests:** tests/test_leads.py now has 31.
+- **Browser check** (faked data) at 1366 and 390 px:
+  - status, amount, add lender and document ticks send the right requests;
+  - the suggestion and its Move button show;
+  - no page overflow or errors. On phones the lender table scrolls sideways inside its box, like the other admin tables.

@@ -44,6 +44,10 @@ function Event({ e, lost }) {
     case "created": return <li className="eqa-ev eqa-meta">{head(`Lead created from ${e.text}`)}</li>;
     case "case_added": return <li className="eqa-ev eqa-meta">{head(`Another case added from ${e.text}`)}</li>;
     case "case_updated": return <li className="eqa-ev eqa-meta">{head("Case details updated in the chat")}</li>;
+    case "lender_added": return <li className="eqa-ev eqa-meta">{head(`Logged in with ${e.text}`)}</li>;
+    case "lender_status": return <li className="eqa-ev eqa-meta lda-lender-ev">{head(e.text)}</li>;
+    case "lender_removed": return <li className="eqa-ev eqa-meta">{head(`${e.text} removed from the lender log`)}</li>;
+    case "document": return <li className="eqa-ev eqa-meta">{head(e.text)}</li>;
     default: return <li className="eqa-ev eqa-meta">{head(e.kind)}</li>;
   }
 }
@@ -66,6 +70,97 @@ function CaseBox({ c, n }) {
       {s.clear_first && <p className="small lda-clear"><b>Clear first:</b> {s.clear_first}</p>}
       {s.missing?.length > 0 && <p className="small"><b>Still missing:</b> {s.missing.join("; ")}</p>}
     </div>
+  );
+}
+
+const LENDER_STATUS = { pending: "Pending", query: "Query raised", sanctioned: "Sanctioned", rejected: "Rejected",
+  disbursed: "Disbursed", withdrawn: "Withdrawn" };
+const rupees = (n) => (n ? `₹${Number(n).toLocaleString("en-IN")}` : "");
+
+function LenderRow({ x, busy, onSave, onRemove }) {
+  const [status, setStatus] = useState(x.status);
+  const [amount, setAmount] = useState(x.amount_sanctioned ? String(x.amount_sanctioned) : "");
+  useEffect(() => { setStatus(x.status); setAmount(x.amount_sanctioned ? String(x.amount_sanctioned) : ""); }, [x]);
+  const needsAmount = status === "sanctioned" || status === "disbursed";
+  const changed = status !== x.status || (needsAmount && amount !== String(x.amount_sanctioned || ""));
+  const digits = amount.replace(/[^0-9]/g, "");
+  return (
+    <tr>
+      <td data-label="Lender"><b>{x.lender}</b>{x.note && <div className="small muted">{x.note}</div>}</td>
+      <td className="small nowrap" data-label="Logged in">{day(x.login_date) || "—"}</td>
+      <td data-label="Status">
+        <select className={`lda-st-${status}`} value={status} disabled={busy} onChange={(e) => setStatus(e.target.value)} aria-label={`${x.lender} status`}>
+          {Object.entries(LENDER_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </td>
+      <td data-label="Amount">
+        {needsAmount
+          ? <input className="lda-amount" inputMode="numeric" value={amount} placeholder="Amount in ₹" aria-label={`${x.lender} amount`}
+                   onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+          : <span className="small muted">{rupees(x.amount_sanctioned) || "—"}</span>}
+        {needsAmount && digits && <div className="small muted">{rupees(digits)}</div>}
+      </td>
+      <td className="nowrap" data-label="">
+        {changed && <button className="btn btn-primary btn-sm" disabled={busy || (needsAmount && !digits)}
+                            onClick={() => onSave(x.id, { status, ...(needsAmount ? { amount: Number(digits) } : {}) })}>Save</button>}
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onRemove(x)} aria-label={`Remove ${x.lender}`}>Remove</button>
+      </td>
+    </tr>
+  );
+}
+
+function LenderLog({ d, busy, run }) {
+  const [name, setName] = useState("");
+  const [when_, setWhen] = useState(today());
+  const added = new Set((d.lenders || []).map((x) => x.lender.toLowerCase()));
+  const suggested = [...new Set((d.cases || []).flatMap((c) => c.summary?.lenders || []))].filter((l) => !added.has(l.toLowerCase()));
+  const add = (lender) => run(() => api.adminLeadAddLender(d.id, { lender, login_date: when_ }), () => { setName(""); return `${lender} added.`; });
+  return (
+    <div className="lda-block">
+      <h3 className="eqa-h3">Lenders logged in {d.lenders?.length > 0 && <span className="muted small">({d.lenders.length})</span>}</h3>
+      {d.lenders?.length > 0 ? (
+        <div className="table-wrap">
+          <table className="table lda-lenders">
+            <thead><tr><th>Lender</th><th>Logged in</th><th>Status</th><th>Amount</th><th></th></tr></thead>
+            <tbody>{d.lenders.map((x) => (
+              <LenderRow key={x.id} x={x} busy={busy}
+                         onSave={(row, body) => run(() => api.adminLeadUpdateLender(d.id, row, body), () => "Lender updated.")}
+                         onRemove={(row) => { if (window.confirm(`Remove ${row.lender} from this lead's lender log?`)) run(() => api.adminLeadRemoveLender(d.id, row.id), () => "Removed."); }} />
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="small muted">Not logged in with any lender yet.</p>}
+      <div className="lda-add">
+        {suggested.length > 0 && <span className="small muted">Suggested:</span>}
+        {suggested.map((l) => <button key={l} className="btn btn-ghost btn-sm" disabled={busy} onClick={() => add(l)}>+ {l}</button>)}
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Another lender" maxLength={80} aria-label="Lender name" />
+        <input type="date" value={when_} onChange={(e) => setWhen(e.target.value)} aria-label="Login date" />
+        <button className="btn btn-primary btn-sm" disabled={busy || name.trim().length < 2} onClick={() => add(name.trim())}>Add lender</button>
+      </div>
+    </div>
+  );
+}
+
+function Documents({ d, busy, run }) {
+  const docs = d.documents || { groups: [], received: 0, total: 0 };
+  if (!docs.total) return null;
+  return (
+    <details className="lda-block lda-docs" open={docs.received < docs.total}>
+      <summary><h3 className="eqa-h3">Documents <span className="muted small">{docs.received} of {docs.total} received</span></h3></summary>
+      <p className="hint">The standard checklist for this loan type (Admin's document checklist). Confirm each lender's own list.</p>
+      {docs.groups.map((g) => (
+        <div key={g.group} className="lda-docgroup">
+          <p className="lda-grp">{g.group}</p>
+          {g.items.map((it) => (
+            <label key={it.item} className="lda-doc">
+              <input type="checkbox" checked={it.received} disabled={busy}
+                     onChange={(e) => run(() => api.adminLeadDocument(d.id, it.item, e.target.checked), () => "Saved.")} />
+              <span>{it.item}{it.received && it.by_name && <span className="muted small"> · {it.by_name}</span>}</span>
+            </label>
+          ))}
+        </div>
+      ))}
+    </details>
   );
 }
 
@@ -151,6 +246,14 @@ function Detail({ id, meta, onChanged, onClose }) {
       <h3 className="eqa-h3">{d.cases.length > 1 ? `Cases (${d.cases.length}, newest first)` : "Case"}</h3>
       {[...d.cases].reverse().map((c, i) => <CaseBox key={c.id} c={c} n={d.cases.length > 1 ? d.cases.length - i : 0} />)}
 
+      <LenderLog d={d} busy={busy} run={run} />
+      <Documents d={d} busy={busy} run={run} />
+
+      {d.suggested_stage && (
+        <p className="lda-suggest" role="status">The lender log and documents point to <b>{STAGE[d.suggested_stage]}</b>.
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => update({ stage: d.suggested_stage }, `Moved to ${STAGE[d.suggested_stage]}.`)}>
+            Move to {STAGE[d.suggested_stage]}</button></p>
+      )}
       <div className="eqa-controls">
         <label>Stage
           <select value={askLost ? "lost" : d.stage} disabled={busy} onChange={(e) => changeStage(e.target.value)}>

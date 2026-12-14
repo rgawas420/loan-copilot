@@ -648,6 +648,10 @@ export const api = {
   adminLeadUpdate: (id, body) => request(`/api/admin/leads/${encodeURIComponent(id)}`, { method: "PATCH", body }),
   adminLeadNote: (id, text) => request(`/api/admin/leads/${encodeURIComponent(id)}/notes`, { body: { text } }),
   adminLeadCall: (id, outcome, note) => request(`/api/admin/leads/${encodeURIComponent(id)}/calls`, { body: { outcome, note } }),
+  adminLeadAddLender: (id, body) => request(`/api/admin/leads/${encodeURIComponent(id)}/lenders`, { body }),
+  adminLeadUpdateLender: (id, row, body) => request(`/api/admin/leads/${encodeURIComponent(id)}/lenders/${encodeURIComponent(row)}`, { method: "PATCH", body }),
+  adminLeadRemoveLender: (id, row) => request(`/api/admin/leads/${encodeURIComponent(id)}/lenders/${encodeURIComponent(row)}`, { method: "DELETE" }),
+  adminLeadDocument: (id, item, received) => request(`/api/admin/leads/${encodeURIComponent(id)}/documents`, { method: "PUT", body: { item, received } }),
   adminLeadReply: (id, text, send_email, send_whatsapp) =>
     request(`/api/admin/leads/${encodeURIComponent(id)}/replies`, { body: { text, send_email, send_whatsapp } }),
   enquiryStatus: (token) => request(`/api/enquiries/${encodeURIComponent(token)}`),

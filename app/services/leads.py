@@ -84,6 +84,12 @@ def init_db():
         CREATE TABLE IF NOT EXISTS lead_events(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL,
             ts TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', by_user INTEGER, by_name TEXT);
         CREATE INDEX IF NOT EXISTS lead_events_lead ON lead_events(lead_id, id);
+        CREATE TABLE IF NOT EXISTS lead_lenders(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL,
+            lender TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, login_date TEXT,
+            status TEXT NOT NULL DEFAULT 'pending', amount_sanctioned INTEGER, note TEXT);
+        CREATE INDEX IF NOT EXISTS lead_lenders_lead ON lead_lenders(lead_id, id);
+        CREATE TABLE IF NOT EXISTS lead_documents(lead_id INTEGER NOT NULL, item TEXT NOT NULL, received INTEGER NOT NULL,
+            ts TEXT NOT NULL, by_name TEXT, PRIMARY KEY(lead_id, item));
         """)
         c.commit()
 
@@ -417,6 +423,9 @@ def list_(view: str = "open", q: str = "", stage: str = "", source: str = "", lo
 def _admin_get(lead_id: int) -> Dict[str, object]:
     out = get(lead_id)
     out["source_label"] = SOURCES.get(out["source"], out["source"])
+    out["lenders"] = lenders(lead_id)
+    out["documents"] = documents(out)
+    out["suggested_stage"] = suggested_stage(out)
     return out
 
 
@@ -530,6 +539,191 @@ def reply(lead_id: int, admin: dict, text: str, send_email: bool = True, send_wh
     return {**_admin_get(lead_id), "delivery": states}
 
 
+# ------------------------------------------------------------------ lender log and documents (Stage 3)
+LENDER_STATUSES = {"pending": "Pending", "query": "Query raised", "sanctioned": "Sanctioned", "rejected": "Rejected",
+                   "disbursed": "Disbursed", "withdrawn": "Withdrawn"}
+LENDER_MAX, AMOUNT_MAX = 80, 10_000_000_000
+STAGE_ORDER = {s: i for i, s in enumerate(STAGES)}
+
+
+def lenders(lead_id: int) -> List[Dict[str, object]]:
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT * FROM lead_lenders WHERE lead_id=? ORDER BY id", (lead_id,)).fetchall()
+    return [{**{k: r[k] for k in r.keys()}, "status_label": LENDER_STATUSES.get(r["status"], r["status"])} for r in rows]
+
+
+def _rupees(n) -> str:
+    from app.rag.profile import lakh
+    return lakh(float(n))
+
+
+def _date_or_none(value: Optional[str]) -> Optional[str]:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise LeadError("The login date must be a date.")
+
+
+def add_lender(lead_id: int, admin: dict, lender: str, login_date: Optional[str] = None, note: str = "") -> Dict[str, object]:
+    """The case was logged in with this lender (one row per lender)."""
+    name = _clean(lender, LENDER_MAX)
+    if len(name) < 2:
+        raise LeadError("Enter the lender's name.")
+    get(lead_id)
+    when_ = _date_or_none(login_date) or date.today().isoformat()
+    now = _iso()
+    with closing(_conn()) as c:
+        if c.execute("SELECT 1 FROM lead_lenders WHERE lead_id=? AND LOWER(lender)=?", (lead_id, name.lower())).fetchone():
+            raise LeadError(f"{name} is already in this lead's lender log.")
+        c.execute("INSERT INTO lead_lenders(lead_id, lender, created, updated, login_date, status, note) "
+                  "VALUES (?,?,?,?,?,?,?)", (lead_id, name, now, now, when_, "pending", _clean(note, TEXT_MAX) or None))
+        _event(c, lead_id, "lender_added", name, admin)
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (now, lead_id))
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def update_lender(lead_id: int, row_id: int, admin: dict, status: Optional[str] = None, amount: Optional[int] = None,
+                  login_date: Optional[str] = "-", note: Optional[str] = None) -> Dict[str, object]:
+    """A lender's status (sanctioned and disbursed keep the amount), login date or note."""
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM lead_lenders WHERE id=? AND lead_id=?", (row_id, lead_id)).fetchone()
+    if row is None:
+        raise NotFound("Lender not found on this lead.")
+    sets, args = [], []
+    status = status if status is not None else row["status"]
+    if status not in LENDER_STATUSES:
+        raise LeadError("Unknown lender status.")
+    if amount is not None:
+        try:
+            amount = int(amount)
+        except (TypeError, ValueError):
+            raise LeadError("Enter the amount in rupees.")
+        if not 0 < amount <= AMOUNT_MAX:
+            raise LeadError("Enter the amount in rupees.")
+    elif status in ("sanctioned", "disbursed") and row["amount_sanctioned"] is None:
+        raise LeadError("Enter the sanctioned amount.")
+    sets += ["status=?"]
+    args += [status]
+    if amount is not None:
+        sets.append("amount_sanctioned=?")
+        args.append(amount)
+    if login_date != "-":
+        sets.append("login_date=?")
+        args.append(_date_or_none(login_date))
+    if note is not None:
+        sets.append("note=?")
+        args.append(_clean(note, TEXT_MAX) or None)
+    now = _iso()
+    with closing(_conn()) as c:
+        c.execute(f"UPDATE lead_lenders SET {', '.join(sets)}, updated=? WHERE id=?", (*args, now, row_id))
+        if status != row["status"] or (amount is not None and amount != row["amount_sanctioned"]):
+            shown = amount if amount is not None else row["amount_sanctioned"]
+            text = f"{row['lender']}: {LENDER_STATUSES[status]}" + (
+                f" {_rupees(shown)}" if status in ("sanctioned", "disbursed") and shown else "")
+            _event(c, lead_id, "lender_status", text, admin)
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (now, lead_id))
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def remove_lender(lead_id: int, row_id: int, admin: dict) -> Dict[str, object]:
+    with closing(_conn()) as c:
+        row = c.execute("SELECT * FROM lead_lenders WHERE id=? AND lead_id=?", (row_id, lead_id)).fetchone()
+        if row is None:
+            raise NotFound("Lender not found on this lead.")
+        c.execute("DELETE FROM lead_lenders WHERE id=?", (row_id,))
+        _event(c, lead_id, "lender_removed", row["lender"], admin)
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def _profile_of(employment: str) -> Optional[str]:
+    """The checklist's applicant profile (app/services/doc_checklist.py) from the case's employment words."""
+    e = (employment or "").lower()
+    if "salar" in e:
+        return "Salaried"
+    if "professional" in e or any(w in e for w in ("doctor", "ca ", "chartered", "architect", "lawyer")):
+        return "Self-Employed Professional"
+    if "self" in e or "business" in e:
+        return "Self-Employed Business"
+    return None
+
+
+def documents(lead: Dict[str, object]) -> Dict[str, object]:
+    """The standard document checklist for the lead's latest case (Admin's document checklist templates), with what
+    the team has ticked as received: {"groups": [{"group", "items": [{"item", "received", "ts", "by_name"}]}],
+    "received", "total"}. Ticks of items no longer on the list are kept (shown under "Other")."""
+    cases = lead.get("cases") or []
+    latest = max(cases, key=lambda x: (x.get("updated") or "", x.get("id") or 0)) if cases else {}
+    groups: Dict[str, List[str]] = {}
+    if latest:
+        try:
+            from app.services import doc_checklist
+            groups = doc_checklist.for_case({"loan_type": latest.get("loan_type"),
+                                             "profile": _profile_of(str(latest.get("employment") or ""))})
+        except Exception:
+            log.exception("Lead document checklist unavailable")
+    with closing(_conn()) as c:
+        ticks = {r["item"]: r for r in c.execute("SELECT * FROM lead_documents WHERE lead_id=?", (lead["id"],))}
+    listed = {i for items in groups.values() for i in items}
+    other = [i for i in ticks if i not in listed]
+    if other:
+        groups = {**groups, "Other": other}
+    out, received, total = [], 0, 0
+    for g, items in groups.items():
+        rows = []
+        for i in items:
+            t = ticks.get(i)
+            got = bool(t and t["received"])
+            received += got
+            total += 1
+            rows.append({"item": i, "received": got, "ts": t["ts"] if t else None, "by_name": t["by_name"] if t else None})
+        out.append({"group": g, "items": rows})
+    return {"groups": out, "received": received, "total": total}
+
+
+def tick_document(lead_id: int, admin: dict, item: str, received: bool) -> Dict[str, object]:
+    item = _clean(item, TEXT_MAX)
+    if not item:
+        raise LeadError("Which document?")
+    get(lead_id)
+    now = _iso()
+    by = _clean(admin.get("name") or admin.get("email"), NAME_MAX)
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO lead_documents(lead_id, item, received, ts, by_name) VALUES (?,?,?,?,?) "
+                  "ON CONFLICT(lead_id, item) DO UPDATE SET received=excluded.received, ts=excluded.ts, "
+                  "by_name=excluded.by_name", (lead_id, item, int(bool(received)), now, by))
+        _event(c, lead_id, "document", ("Received: " if received else "Not received: ") + item, admin)
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (now, lead_id))
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def suggested_stage(lead: Dict[str, object]) -> Optional[str]:
+    """The stage the lender log and documents point to, when it is further on than the lead's stage: a lender
+    disbursed -> Disbursed; sanctioned -> Sanctioned; any lender logged in -> Logged in; every document received ->
+    Documents collected. Never for a Lost or Disbursed lead (the team decides those)."""
+    stage = str(lead.get("stage") or "new")
+    if stage in CLOSED:
+        return None
+    statuses = {x["status"] for x in lead.get("lenders") or []}
+    docs = lead.get("documents") or {}
+    if "disbursed" in statuses:
+        want = "disbursed"
+    elif "sanctioned" in statuses:
+        want = "sanctioned"
+    elif statuses - {"withdrawn"}:
+        want = "logged_in"
+    elif docs.get("total") and docs.get("received") == docs.get("total"):
+        want = "documents"
+    else:
+        return None
+    return want if STAGE_ORDER[want] > STAGE_ORDER.get(stage, 0) else None
+
+
 def list_for_user(user_id: int) -> List[Dict[str, object]]:
     """The person's own leads (ids and consent only): the card uses it after a reload."""
     with closing(_conn()) as c:
@@ -538,7 +732,7 @@ def list_for_user(user_id: int) -> List[Dict[str, object]]:
 
 
 def forget_user(user_id: int, c=None) -> None:
-    """Delete the account's leads, their cases and timelines (L10)."""
+    """Delete the account's leads, their cases, lender log, documents and timelines (L10)."""
     own = c is None
     c = c or _conn()
     try:
@@ -546,6 +740,8 @@ def forget_user(user_id: int, c=None) -> None:
         for lead_id in ids:
             c.execute("DELETE FROM lead_events WHERE lead_id=?", (lead_id,))
             c.execute("DELETE FROM lead_cases WHERE lead_id=?", (lead_id,))
+            c.execute("DELETE FROM lead_lenders WHERE lead_id=?", (lead_id,))
+            c.execute("DELETE FROM lead_documents WHERE lead_id=?", (lead_id,))
         c.execute("DELETE FROM leads WHERE user_id=?", (user_id,))
         if own:
             c.commit()
