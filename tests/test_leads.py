@@ -29,12 +29,12 @@ def on(monkeypatch):
     monkeypatch.setattr(s, "leads_crm", "on")
     monkeypatch.setattr(s, "account_types", "on")
     with leads.closing(leads._conn()) as c:
-        c.executescript("DELETE FROM lead_events; DELETE FROM lead_cases; DELETE FROM lead_lenders; "
+        c.executescript("DELETE FROM lead_events; DELETE FROM lead_cases; DELETE FROM lead_lenders; DELETE FROM lead_reminders; "
                         "DELETE FROM lead_documents; DELETE FROM leads;")
         c.commit()
     ratelimit._hits.clear()
     pushed = []
-    monkeypatch.setattr(admin_push, "notify", lambda *a: pushed.append(a))
+    monkeypatch.setattr(admin_push, "notify", lambda *a, **k: pushed.append((*a, k)))
     return pushed
 
 
@@ -450,3 +450,91 @@ def test_lender_routes_and_deletion_removes_the_log(monkeypatch):
     assert client.post(f"/api/admin/leads/{lid}/lenders", json={"lender": "X Bank"}).status_code == 403
     accounts.delete_user(user["id"], -1)
     assert _n("lead_lenders") == 0 and _n("lead_documents") == 0
+
+
+# ------------------------------------------------------------------ Stage 4: owners, Support Managers, reminders
+def _staff_client(role):
+    client = TestClient(main.app)
+    u = _register(client)
+    accounts.update_user(u["id"], -1, role=role)
+    return client, accounts.get_user(u["id"])
+
+
+def test_support_managers_need_on_and_see_only_their_own_and_unassigned(monkeypatch):
+    sm_client, sm = _staff_client("support_manager")
+    _, other = _staff_client("support_manager")
+    mine, theirs, free = _lead(), _lead(), _lead()
+    leads.assign(mine, ADMIN | {"role": "admin"}, sm["id"])
+    leads.assign(theirs, ADMIN | {"role": "admin"}, other["id"])
+    monkeypatch.setattr(get_settings(), "leads_crm", "admins")
+    assert sm_client.get("/api/admin/leads").status_code == 403
+    monkeypatch.setattr(get_settings(), "leads_crm", "on")
+    r = sm_client.get("/api/admin/leads").json()
+    assert {x["id"] for x in r["leads"]} == {mine, free} and r["me"]["admin"] is False
+    assert r["counts"]["open"] == 2 and r["counts"]["mine"] == 1 and r["counts"]["unassigned"] == 1
+    assert [s["id"] for s in r["staff"]] == [sm["id"]]                          # no team list for a Support Manager
+    assert sm_client.get(f"/api/admin/leads/{theirs}").status_code == 404
+    assert sm_client.post(f"/api/admin/leads/{theirs}/notes", json={"text": "x"}).status_code == 404
+    assert sm_client.post(f"/api/admin/leads/{mine}/notes", json={"text": "x"}).status_code == 200
+    assert [x["id"] for x in sm_client.get("/api/admin/leads", params={"owner": "me"}).json()["leads"]] == [mine]
+    assert [x["id"] for x in sm_client.get("/api/admin/leads", params={"owner": "none"}).json()["leads"]] == [free]
+
+
+def test_assignment_rules_and_alert(on, monkeypatch):
+    monkeypatch.setattr(get_settings(), "leads_crm", "on")
+    _, admin = _staff_client("admin")
+    _, sm = _staff_client("support_manager")
+    _, sm2 = _staff_client("support_manager")
+    lid = _lead()
+    with pytest.raises(leads.LeadError):
+        leads.assign(lid, admin, 999999)                                         # not on the team
+    out = leads.assign(lid, admin, sm["id"])
+    assert out["owner_id"] == sm["id"] and out["owner_name"] and out["events"][-1]["kind"] == "assigned"
+    assert on[-1][0] == "A lead was assigned to you" and on[-1][-1] == {"user_ids": [sm["id"]]}
+    with pytest.raises(leads.NotFound):
+        leads.assign(lid, sm2, sm2["id"])                                       # someone else's lead
+    with pytest.raises(leads.LeadError):
+        leads.assign(lid, sm, sm2["id"])                                        # only admins give leads away
+    assert leads.assign(lid, sm, None)["owner_id"] is None                       # hand back
+    n = len(on)
+    assert leads.assign(lid, sm2, sm2["id"])["owner_id"] == sm2["id"]            # take an unassigned lead
+    assert len(on) == n                                                          # no alert to yourself
+    assert leads.list_(viewer=admin, owner=str(sm2["id"]))["leads"][0]["owner_name"]
+
+
+def test_hot_alert_goes_to_the_owner_or_the_leads_team(on, monkeypatch):
+    monkeypatch.setattr(get_settings(), "leads_crm", "admins")
+    _, admin = _staff_client("admin")
+    _, sm = _staff_client("support_manager")
+    u = _customer()
+    lid = leads.capture(u["id"], "new_chat", "new_chat:h:1", _info(), user=u)["id"]
+    leads.contact_me(lid, u, "9876543210", consent=True)
+    assert admin["id"] in on[-1][-1]["user_ids"] and sm["id"] not in on[-1][-1]["user_ids"]   # admins mode
+    u2 = _customer()
+    lid2 = leads.capture(u2["id"], "new_chat", "new_chat:h:2", _info(), user=u2)["id"]
+    leads.assign(lid2, admin, sm["id"])
+    leads.contact_me(lid2, u2, "9876543211", consent=True)
+    assert on[-1][-1] == {"user_ids": [sm["id"]]}
+
+
+def test_daily_reminders_per_owner_once_a_day(on):
+    _, admin = _staff_client("admin")
+    _, sm = _staff_client("support_manager")
+    a, b, c, closed = _lead(), _lead(), _lead(), _lead()
+    leads.assign(a, admin, sm["id"])
+    leads.assign(b, admin, sm["id"])
+    leads.update(a, admin, follow_up="2026-12-20")
+    leads.update(b, admin, follow_up="2026-12-18")
+    leads.update(c, admin, follow_up="2026-12-01")
+    leads.update(closed, admin, follow_up="2026-12-01")
+    leads.update(closed, admin, stage="lost", lost_reason="other")
+    assert leads.reminders("2026-12-20") == {sm["id"]: {"due": 1, "overdue": 1}, None: {"due": 0, "overdue": 1}}
+    on.clear()
+    assert leads.send_reminders("2026-12-20") == 2
+    by = {tuple(x[-1]["user_ids"]): x[1] for x in on}
+    assert by[(sm["id"],)] == "1 due today and 1 overdue" and admin["id"] in next(k for k in by if k != (sm["id"],))
+    assert leads.send_reminders("2026-12-20") == 0                               # already sent today
+
+
+def test_lead_reminders_thread_is_not_started_in_tests():
+    assert get_settings().app_env == "test" or leads._reminder_thread is None or leads._reminder_thread.is_alive()

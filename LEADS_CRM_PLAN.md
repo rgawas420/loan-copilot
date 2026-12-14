@@ -153,7 +153,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
   - a lead without consent shows no call links and a note explaining why;
   - no overflow, no page errors.
 
-### Stage 3: lender log and documents (built 2026-12-14, not committed)
+### Stage 3: lender log and documents (committed e923cec, 2026-12-14)
 - **Lender log** (table `lead_lenders`):
   - one row per lender: login date, status, sanctioned amount and a note;
   - statuses: Pending, Query raised, Sanctioned, Rejected, Disbursed, Withdrawn;
@@ -176,3 +176,25 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
   - status, amount, add lender and document ticks send the right requests;
   - the suggestion and its Move button show;
   - no page overflow or errors. On phones the lender table scrolls sideways inside its box, like the other admin tables.
+
+### Stage 4: board, owners and reminders (built 2026-12-14, not committed)
+- **Board** (List / Board switch): one column per stage, drag a card to move it.
+  - Each card also has a stage picker, for phones.
+  - Dropping a card on Lost opens the lead, since Lost needs a reason.
+- **Owners:** a lead belongs to an admin or a Support Manager, or is unassigned.
+  - An admin assigns anyone ("Assign to me" is one click).
+  - A Support Manager can take an unassigned lead ("Take this lead") or hand their own back. They cannot give a lead to someone else.
+  - Every change goes on the history, and the new owner gets a push alert.
+- **Who sees leads:**
+  - Admins, whenever LEADS_CRM is admins or on.
+  - Support Managers only with LEADS_CRM=on, in a Leads tab on their Support desk, and then only their own and unassigned leads. Another person's lead answers "not found", so it doesn't reveal that the lead exists.
+  - Counts and lists cover only what the viewer may see.
+  - Owner filter: My leads, Unassigned, and (for admins) each team member.
+- **Hot lead alert** goes to the lead's owner, or, for an unassigned lead, to the people who see Leads. With LEADS_CRM=admins that means admins only.
+- **Daily reminder** at 9:00 India time: each owner gets one push alert with their follow-ups due today and overdue; unassigned ones go to the admins.
+  - Table `lead_reminders` holds one row per day, so a restart or several server processes send it only once.
+  - The check runs every 10 minutes in a background thread started with the app, never in tests.
+- **Routes** use a new guard `lead_staff`. `PUT /api/admin/leads/{id}/owner` assigns.
+- **tests/test_support_manager.py** now checks that every lead route carries `lead_staff`.
+- **Tests:** tests/test_leads.py now has 36. The route-guard tests pass too.
+- **Browser check** (faked data) at 1366 and 390 px: owner change, board drag and the stage picker send the right requests; no overflow, no page errors.

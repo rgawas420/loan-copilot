@@ -48,6 +48,7 @@ function Event({ e, lost }) {
     case "lender_status": return <li className="eqa-ev eqa-meta lda-lender-ev">{head(e.text)}</li>;
     case "lender_removed": return <li className="eqa-ev eqa-meta">{head(`${e.text} removed from the lender log`)}</li>;
     case "document": return <li className="eqa-ev eqa-meta">{head(e.text)}</li>;
+    case "assigned": return <li className="eqa-ev eqa-meta">{head(e.text ? `Assigned to ${e.text}` : "Unassigned")}</li>;
     default: return <li className="eqa-ev eqa-meta">{head(e.kind)}</li>;
   }
 }
@@ -164,6 +165,31 @@ function Documents({ d, busy, run }) {
   );
 }
 
+// Who works the lead: an admin picks anyone on the team; a Support Manager takes an unassigned lead or hands theirs back.
+function Owner({ d, meta, busy, run }) {
+  const me = meta?.me || {};
+  const assign = (owner) => run(() => api.adminLeadAssign(d.id, owner), () => (owner ? "Assigned." : "Unassigned."));
+  if (me.admin) {
+    return (
+      <p className="lda-owner">
+        <label>Owner{" "}
+          <select value={d.owner_id || ""} disabled={busy} onChange={(e) => assign(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Unassigned</option>
+            {(meta?.staff || []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.role === "support_manager" ? " (Support)" : ""}{s.id === me.id ? " (you)" : ""}</option>)}
+          </select>
+        </label>
+        {d.owner_id !== me.id && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => assign(me.id)}>Assign to me</button>}
+      </p>
+    );
+  }
+  return (
+    <p className="lda-owner">
+      {d.owner_id === me.id ? <>Yours. <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => assign(null)}>Hand back</button></>
+        : <>Unassigned. <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => assign(me.id)}>Take this lead</button></>}
+    </p>
+  );
+}
+
 function Detail({ id, meta, onChanged, onClose }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -224,6 +250,7 @@ function Detail({ id, meta, onChanged, onClose }) {
           {d.hot && <span className="tag lda-hot">Hot</span>}</h2>
         <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
+      <Owner d={d} meta={meta} busy={busy} run={run} />
 
       {ok ? (
         <div className="eqa-contact">
@@ -323,22 +350,63 @@ function Detail({ id, meta, onChanged, onClose }) {
   );
 }
 
+// The board: one column per stage; drag a card to another column (or pick the stage on the card, on a phone).
+// Lost needs a reason, so dropping on Lost opens the lead.
+function Board({ leads, openId, onOpen, onMove }) {
+  const [over, setOver] = useState("");
+  const drop = (e, s) => {
+    e.preventDefault(); setOver("");
+    const id = Number(e.dataTransfer.getData("text/plain"));
+    const lead = leads.find((x) => x.id === id);
+    if (lead && lead.stage !== s) onMove(id, s);
+  };
+  return (
+    <div className="lda-board" aria-label="Leads by stage">
+      {Object.entries(STAGE).map(([s, label]) => {
+        const col = leads.filter((x) => x.stage === s);
+        return (
+          <section key={s} className={`lda-col ${over === s ? "over" : ""}`} aria-label={label}
+                   onDragOver={(e) => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver("")} onDrop={(e) => drop(e, s)}>
+            <p className="lda-col-h"><span className={`tag ${TONE[s] || ""}`}>{label}</span> <b>{col.length}</b></p>
+            {col.map((x) => (
+              <article key={x.id} className={`lda-card ${openId === x.id ? "on" : ""}`} draggable
+                       onDragStart={(e) => e.dataTransfer.setData("text/plain", String(x.id))}>
+                <button className="link lda-card-name" onClick={() => onOpen(x.id)}>{x.name || x.email}</button>
+                {x.hot && <span className="tag lda-hot">Hot</span>}
+                <p className="small">{x.case?.loan_type || "Loan"}{x.case?.city ? ` · ${x.case.city}` : ""}
+                  {x.case?.amount_asked && <span className="muted"> · {x.case.amount_asked}</span>}</p>
+                <p className="small muted">{x.ref} · {x.owner_name || "Unassigned"}</p>
+                {x.follow_up && <p className={`small ${followTone(x.follow_up)}`}>Follow up {day(x.follow_up)}</p>}
+                <select className="lda-card-move" value={x.stage} aria-label={`Move ${x.ref}`} onChange={(e) => onMove(x.id, e.target.value)}>
+                  {Object.entries(STAGE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </article>
+            ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function LeadsAdmin() {
   const [view, setView] = useState("open");
   const [stage, setStage] = useState("");
   const [source, setSource] = useState("");
   const [loanType, setLoanType] = useState("");
   const [q, setQ] = useState("");
+  const [owner, setOwner] = useState("");
+  const [layout, setLayout] = useState("list");       // list | board
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(null);
   const latest = useRef(0);
   const load = useCallback(() => {
     const n = ++latest.current;
-    return api.adminLeads({ view, stage, source, loan_type: loanType, q: q.trim() })
+    return api.adminLeads({ view, stage, source, loan_type: loanType, q: q.trim(), owner })
       .then((d) => { if (n === latest.current) { setData(d); setError(""); } })
       .catch((e) => { if (n === latest.current) setError(e.message); });
-  }, [view, stage, source, loanType, q]);
+  }, [view, stage, source, loanType, q, owner]);
   useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q]);
   const c = data?.counts || {};
   const pick = (v) => { setView(v); setOpen(null); };
@@ -347,6 +415,10 @@ export default function LeadsAdmin() {
       <section className="panel">
         <div className="panel-head">
           <h2>Leads {c.hot > 0 && <span className="count">{c.hot} hot</span>}</h2>
+          <div className="eqa-tabs" role="tablist" aria-label="Layout">
+            <button role="tab" aria-selected={layout === "list"} className={layout === "list" ? "on" : ""} onClick={() => setLayout("list")}>List</button>
+            <button role="tab" aria-selected={layout === "board"} className={layout === "board" ? "on" : ""} onClick={() => setLayout("board")}>Board</button>
+          </div>
           <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
         </div>
         <div className="lda-chips" role="tablist" aria-label="Lead views">
@@ -368,6 +440,12 @@ export default function LeadsAdmin() {
             <option value="">Every loan type</option>
             {(data?.loan_types || []).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+          <select value={owner} onChange={(e) => { setOwner(e.target.value); setOpen(null); }} aria-label="Owner">
+            <option value="">{data?.me?.admin ? "Everyone's leads" : "Mine and unassigned"}</option>
+            <option value="me">My leads ({c.mine ?? 0})</option>
+            <option value="none">Unassigned ({c.unassigned ?? 0})</option>
+            {data?.me?.admin && (data?.staff || []).filter((s) => s.id !== data.me.id).map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+          </select>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="LD-0001, name, mobile, email, city"
                  aria-label="Search leads" maxLength={80} />
         </div>
@@ -375,10 +453,12 @@ export default function LeadsAdmin() {
           "Yes, contact me". Call or message only those who asked to be contacted.
           {data?.mode === "admins" && " Only admins see this list (LEADS_CRM=admins)."}</p>
         {error && <p className="err" role="alert">{error}</p>}
-        {data && (data.leads.length === 0 ? <p className="empty">Nothing here.</p> : (
+        {data && layout === "board" && <Board leads={data.leads} openId={open} onOpen={setOpen}
+          onMove={(id, s) => (s === "lost" ? setOpen(id) : api.adminLeadUpdate(id, { stage: s }).then(load).catch((e) => setError(e.message)))} />}
+        {data && layout === "list" && (data.leads.length === 0 ? <p className="empty">Nothing here.</p> : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Last activity</th><th>Customer</th><th>Loan</th><th>Source</th><th>Stage</th></tr></thead>
+              <thead><tr><th>Last activity</th><th>Customer</th><th>Loan</th><th>Owner</th><th>Stage</th></tr></thead>
               <tbody>{data.leads.map((x) => (
                 <tr key={x.id} className={open === x.id ? "on" : ""}>
                   <td className="small nowrap" data-label="Last activity">{when(x.updated)}<div className="muted">{x.ref}</div></td>
@@ -391,7 +471,7 @@ export default function LeadsAdmin() {
                     <div className="muted">{[x.case.amount_asked && `asked ${x.case.amount_asked}`,
                       x.case.summary?.eligible && `eligible about ${x.case.summary.eligible}`].filter(Boolean).join(" · ")}
                       {x.case.n > 1 ? ` · ${x.case.n} cases` : ""}</div></> : "—"}</td>
-                  <td className="small" data-label="Source">{x.source_label}</td>
+                  <td className="small" data-label="Owner">{x.owner_name || <span className="muted">Unassigned</span>}<div className="muted">{x.source_label}</div></td>
                   <td className="small" data-label="Stage"><span className={`tag ${TONE[x.stage] || ""}`}>{STAGE[x.stage]}</span>
                     {x.follow_up && <div className={followTone(x.follow_up)}>Follow up {day(x.follow_up)}</div>}</td>
                 </tr>

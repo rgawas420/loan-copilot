@@ -8,6 +8,7 @@ import { api } from "../api.js";
 import AdminSupport from "./AdminSupport.jsx";
 import BankerReview from "./BankerReview.jsx";
 import Icon from "./Icon.jsx";
+import LeadsAdmin from "./LeadsAdmin.jsx";
 import PartnerReview from "./PartnerReview.jsx";
 import { VerificationRequests } from "./KnowledgeGaps.jsx";
 import { FeedbackReview } from "./RagQuality.jsx";
@@ -17,6 +18,8 @@ export default function SupportDesk({ me, ticket, sidebarOpen, onOpenSidebar }) 
   const [view, setView] = useState("inbox");
   const [bankers, setBankers] = useState(false);
   const [kg, setKg] = useState(false);                 // KNOWLEDGE_GAPS=on: verification requests (404 otherwise)
+  const [leads, setLeads] = useState(false);           // LEADS_CRM=on: their own and unassigned leads (404 / 403 otherwise)
+  useEffect(() => { api.adminLeads({ view: "hot" }).then(() => setLeads(true)).catch(() => {}); }, []);
   useEffect(() => { api.adminBankers().then(() => setBankers(true)).catch(() => {}); }, []);
   useEffect(() => { api.kgRequests({ status: "open" }).then(() => setKg(true)).catch(() => {}); }, []);
   const tab = (id, label) => (
@@ -33,10 +36,13 @@ export default function SupportDesk({ me, ticket, sidebarOpen, onOpenSidebar }) 
           {tab("partners", "Channel Partners")}
           {bankers && tab("bankers", "Banking Partners")}
           {kg && tab("kg", "Verification requests")}
+          {leads && tab("leads", "Leads")}
         </div>
       </header>
       {view === "inbox"
         ? <div className="sup-desk-body"><AdminSupport me={me} ticket={ticket} /></div>
+        : view === "leads"
+        ? <div className="sup-desk-body admin-main" style={{ overflow: "auto", padding: 16 }}><LeadsAdmin /></div>
         : view === "kg"
         ? <div className="sup-desk-body admin-main" style={{ overflow: "auto", padding: 16 }}><VerificationRequests /></div>
         : view === "partners"

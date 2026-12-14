@@ -116,6 +116,8 @@ def test_the_support_guard_is_on_the_support_routes_and_nowhere_else():
         assert ("support_staff" in guards) == inbox, path
         if inbox:
             assert not {"admin_user", "require_admin"} & guards, path
+        elif path.startswith("/api/admin/leads"):          # Leads CRM: admins; Support Managers with LEADS_CRM=on
+            assert "lead_staff" in guards, path           # (their own and unassigned leads: tests/test_leads.py)
         elif "/admin" in path:
             assert {"admin_user", "require_admin"} & guards, f"{path} has no admin guard"
 

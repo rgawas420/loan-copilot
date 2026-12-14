@@ -124,10 +124,14 @@ def _start(rows: List[dict], payload: dict):
     threading.Thread(target=_deliver, args=(rows, payload), daemon=True, name="admin-push").start()
 
 
-def notify(title: str, body: str, url: str, tag: str):
-    """Alert every admin's browsers. Never raises and never waits: the partner's request goes on regardless."""
+def notify(title: str, body: str, url: str, tag: str, user_ids=None):
+    """Alert every admin's browsers (or only these staff members' with user_ids). Never raises and never waits:
+    the partner's request goes on regardless."""
     try:
         rows = _rows()
+        if user_ids is not None:
+            wanted = {int(u) for u in user_ids}
+            rows = [r for r in rows if int(r["user_id"]) in wanted]
         if rows:
             _start(rows, {"title": title, "body": body[:160], "url": url, "tag": tag})
     except Exception as e:

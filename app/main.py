@@ -201,6 +201,8 @@ async def lifespan(_app):
     if get_settings().app_env != "test":      # institution page monitor: queued scans; scheduled only if switched on
         from app.services import site_monitor
         site_monitor.start_worker()
+        from app.services import leads
+        leads.ensure_reminders()          # Leads CRM: each morning's follow-ups due and overdue (LEADS_CRM)
     drive_stop = None
     if get_settings().drive_sync_enabled:
         from app.services.drive_sync import start_worker

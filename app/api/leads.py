@@ -1,12 +1,13 @@
 """Leads CRM (app/services/leads.py, LEADS_CRM_PLAN.md): a General User's "Yes, contact me" on their case card, and
 Admin > Leads (list, lead page, stage, follow-up, notes, calls, messages). Admin routes answer 404 while LEADS_CRM is
-off. Admins only for now: Support Managers get their own leads with assignment (Stage 4)."""
+off. Admins always; Support Managers with LEADS_CRM=on, and then only their own and unassigned leads (another's lead
+answers 404)."""
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import admin_user, current_user
+from app.api.deps import current_user
 from app.core import ratelimit
 from app.services import leads
 
@@ -74,6 +75,14 @@ def _on():
         raise HTTPException(404, "Leads are switched off (LEADS_CRM).")
 
 
+def lead_staff(user=Depends(current_user)):
+    """Who works leads: admins; Support Managers with LEADS_CRM=on. 404 while the switch is off."""
+    _on()
+    if not leads.can_use(user):
+        raise HTTPException(403, "Leads are for the 9paisa team only.")
+    return user
+
+
 def _call(fn, *args, **kwargs):
     _on()
     try:
@@ -86,36 +95,44 @@ def _call(fn, *args, **kwargs):
 
 @router.get("/api/admin/leads")
 def admin_list(view: str = "open", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
-               _=Depends(admin_user)):
-    _on()
-    out = leads.list_(view, q, stage, source, loan_type)
-    return {**out, "counts": leads.counts(), "stages": list(leads.STAGES), "sources": leads.SOURCES,
-            "lost_reasons": leads.LOST_REASONS, "call_outcomes": leads.CALL_OUTCOMES, "mode": leads.mode()}
+               owner: str = "", admin=Depends(lead_staff)):
+    out = leads.list_(view, q, stage, source, loan_type, viewer=admin, owner=owner)
+    is_admin = admin.get("role") == "admin"
+    return {**out, "counts": leads.counts(admin), "stages": list(leads.STAGES), "sources": leads.SOURCES,
+            "lost_reasons": leads.LOST_REASONS, "call_outcomes": leads.CALL_OUTCOMES, "mode": leads.mode(),
+            "me": {"id": admin["id"], "admin": is_admin},
+            "staff": leads.staff() if is_admin else [{"id": admin["id"], "name": admin.get("name") or admin.get("email"),
+                                                     "role": admin.get("role")}]}
 
 
 @router.get("/api/admin/leads/{lead_id}")
-def admin_get(lead_id: int, _=Depends(admin_user)):
+def admin_get(lead_id: int, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads._admin_get, lead_id)
 
 
 @router.patch("/api/admin/leads/{lead_id}")
-def admin_update(lead_id: int, body: UpdateIn, admin=Depends(admin_user)):
+def admin_update(lead_id: int, body: UpdateIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.update, lead_id, admin, stage=body.stage, lost_reason=body.lost_reason,
                  follow_up=body.follow_up, hot=body.hot)
 
 
 @router.post("/api/admin/leads/{lead_id}/notes")
-def admin_note(lead_id: int, body: NoteIn, admin=Depends(admin_user)):
+def admin_note(lead_id: int, body: NoteIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.add_note, lead_id, admin, body.text)
 
 
 @router.post("/api/admin/leads/{lead_id}/calls")
-def admin_call(lead_id: int, body: CallIn, admin=Depends(admin_user)):
+def admin_call(lead_id: int, body: CallIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.log_call, lead_id, admin, body.outcome, body.note)
 
 
 @router.post("/api/admin/leads/{lead_id}/replies")
-def admin_reply(lead_id: int, body: ReplyIn, admin=Depends(admin_user)):
+def admin_reply(lead_id: int, body: ReplyIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.reply, lead_id, admin, body.text, body.send_email, body.send_whatsapp)
 
 
@@ -139,21 +156,35 @@ class DocumentIn(BaseModel):
 
 
 @router.post("/api/admin/leads/{lead_id}/lenders")
-def admin_add_lender(lead_id: int, body: LenderIn, admin=Depends(admin_user)):
+def admin_add_lender(lead_id: int, body: LenderIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.add_lender, lead_id, admin, body.lender, body.login_date, body.note)
 
 
 @router.patch("/api/admin/leads/{lead_id}/lenders/{row_id}")
-def admin_update_lender(lead_id: int, row_id: int, body: LenderUpdateIn, admin=Depends(admin_user)):
+def admin_update_lender(lead_id: int, row_id: int, body: LenderUpdateIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.update_lender, lead_id, row_id, admin, status=body.status, amount=body.amount,
                  login_date=body.login_date, note=body.note)
 
 
 @router.delete("/api/admin/leads/{lead_id}/lenders/{row_id}")
-def admin_remove_lender(lead_id: int, row_id: int, admin=Depends(admin_user)):
+def admin_remove_lender(lead_id: int, row_id: int, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.remove_lender, lead_id, row_id, admin)
 
 
 @router.put("/api/admin/leads/{lead_id}/documents")
-def admin_tick_document(lead_id: int, body: DocumentIn, admin=Depends(admin_user)):
+def admin_tick_document(lead_id: int, body: DocumentIn, admin=Depends(lead_staff)):
+    _call(leads.check_access, lead_id, admin)
     return _call(leads.tick_document, lead_id, admin, body.item, body.received)
+
+
+# ------------------------------------------------------------------ assignment (Stage 4)
+class AssignIn(BaseModel):
+    owner_id: Optional[int] = None
+
+
+@router.put("/api/admin/leads/{lead_id}/owner")
+def admin_assign(lead_id: int, body: AssignIn, admin=Depends(lead_staff)):
+    return _call(leads.assign, lead_id, admin, body.owner_id)

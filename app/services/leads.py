@@ -88,6 +88,7 @@ def init_db():
             lender TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, login_date TEXT,
             status TEXT NOT NULL DEFAULT 'pending', amount_sanctioned INTEGER, note TEXT);
         CREATE INDEX IF NOT EXISTS lead_lenders_lead ON lead_lenders(lead_id, id);
+        CREATE TABLE IF NOT EXISTS lead_reminders(day TEXT PRIMARY KEY, sent TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS lead_documents(lead_id INTEGER NOT NULL, item TEXT NOT NULL, received INTEGER NOT NULL,
             ts TEXT NOT NULL, by_name TEXT, PRIMARY KEY(lead_id, item));
         """)
@@ -300,14 +301,156 @@ def contact_me(lead_id: int, user: dict, mobile: str = "", consent: bool = False
 
 
 def _alert_hot(lead_id: int, case) -> None:
-    """Web Push to admins: a Hot lead (loan type and city only, never the person's details)."""
+    """Web Push: a Hot lead (loan type and city only, never the person's details), to its owner when it has one,
+    else to the people who see Leads (admins; Support Managers too with LEADS_CRM=on)."""
     try:
         from app.services import admin_push
         what = ", ".join(x for x in ((case["loan_type"], case["city"]) if case else ()) if x) or "Loan request"
-        admin_push.notify("Hot lead: asked to be contacted", f"{ref(lead_id)}: {what}", "/copilot#/admin/leads",
-                          f"lead-{lead_id}")
+        with closing(_conn()) as c:
+            owner = c.execute("SELECT owner_id FROM leads WHERE id=?", (lead_id,)).fetchone()["owner_id"]
+        to = [owner] if owner else [s["id"] for s in staff() if s["role"] == "admin" or mode() == "on"]
+        admin_push.notify("Hot lead: asked to be contacted", f"{ref(lead_id)}: {what}", _lead_url(lead_id),
+                          f"lead-{lead_id}", user_ids=to)
     except Exception:
         log.exception("Hot lead alert failed")
+
+
+def _lead_url(lead_id: Optional[int] = None) -> str:
+    return "/copilot#/admin/leads"
+
+
+# ------------------------------------------------------------------ who sees which leads (Stage 4)
+STAFF_ROLES = ("admin", "support_manager")
+
+
+def can_use(user: Optional[dict]) -> bool:
+    """Admins while LEADS_CRM is admins or on; Support Managers only with on (their own and unassigned leads)."""
+    if not user or not enabled():
+        return False
+    return user.get("role") == "admin" or (user.get("role") == "support_manager" and mode() == "on")
+
+
+def _scope(viewer: Optional[dict]):
+    """SQL limiting leads to what the viewer may see: everything for admins (and internal calls with no viewer),
+    a Support Manager's own leads plus unassigned ones."""
+    if viewer is None or viewer.get("role") == "admin":
+        return "", ()
+    return "(owner_id=? OR owner_id IS NULL)", (viewer.get("id"),)
+
+
+def check_access(lead_id: int, viewer: Optional[dict]) -> None:
+    """NotFound (never "forbidden": it does not say the lead exists) when the viewer may not open this lead."""
+    sql, args = _scope(viewer)
+    with closing(_conn()) as c:
+        row = c.execute("SELECT id FROM leads WHERE id=?" + (f" AND {sql}" if sql else ""), (lead_id, *args)).fetchone()
+    if row is None:
+        raise NotFound("Lead not found.")
+
+
+def staff() -> List[Dict[str, object]]:
+    """Active admins and Support Managers: who a lead can be assigned to."""
+    with closing(_conn()) as c:
+        rows = c.execute("SELECT id, name, email, role FROM users WHERE role IN ('admin', 'support_manager') AND active=1 "
+                         "ORDER BY role, name").fetchall()
+    return [{"id": r["id"], "name": r["name"] or r["email"], "role": r["role"]} for r in rows]
+
+
+def assign(lead_id: int, actor: dict, owner_id: Optional[int]) -> Dict[str, object]:
+    """Give the lead to an admin or Support Manager (None: unassigned). An admin assigns anyone; a Support Manager
+    can only take an unassigned lead for themselves or hand their own back."""
+    check_access(lead_id, actor)
+    lead = get(lead_id)
+    team = {s["id"]: s for s in staff()}
+    if owner_id is not None and owner_id not in team:
+        raise LeadError("Choose an admin or a Support Manager.")
+    if actor.get("role") != "admin":
+        mine, me = lead["owner_id"], actor.get("id")
+        if not ((mine is None and owner_id == me) or (mine == me and owner_id is None)):
+            raise LeadError("Only an admin can give a lead to someone else.")
+    if owner_id == lead["owner_id"]:
+        return _admin_get(lead_id)
+    with closing(_conn()) as c:
+        c.execute("UPDATE leads SET owner_id=?, updated=? WHERE id=?", (owner_id, _iso(), lead_id))
+        _event(c, lead_id, "assigned", str(team[owner_id]["name"]) if owner_id else "", actor)
+        c.commit()
+    if owner_id and owner_id != actor.get("id"):
+        try:
+            from app.services import admin_push
+            case = (lead.get("cases") or [{}])[-1]
+            what = ", ".join(x for x in (case.get("loan_type"), case.get("city")) if x) or "Loan request"
+            admin_push.notify("A lead was assigned to you", f"{ref(lead_id)}: {what}", _lead_url(lead_id),
+                              f"lead-{lead_id}", user_ids=[owner_id])
+        except Exception:
+            log.exception("Lead assignment alert failed")
+    return _admin_get(lead_id)
+
+
+# ------------------------------------------------------------------ daily follow-up reminders (Stage 4)
+REMINDER_HOUR = 9                     # India time: the morning list of follow-ups due today and overdue
+IST = timezone(timedelta(hours=5, minutes=30))
+_reminder_thread = None
+
+
+def reminders(today: Optional[str] = None) -> Dict[Optional[int], Dict[str, int]]:
+    """Open leads with a follow-up due today or overdue, per owner (None: unassigned)."""
+    today = today or datetime.now(IST).date().isoformat()
+    closed = ",".join("?" * len(CLOSED))
+    with closing(_conn()) as c:
+        rows = c.execute(f"SELECT owner_id, follow_up FROM leads WHERE stage NOT IN ({closed}) AND follow_up IS NOT NULL "
+                         "AND follow_up <= ?", (*CLOSED, today)).fetchall()
+    out: Dict[Optional[int], Dict[str, int]] = {}
+    for r in rows:
+        k = out.setdefault(r["owner_id"], {"due": 0, "overdue": 0})
+        k["due" if r["follow_up"] == today else "overdue"] += 1
+    return out
+
+
+def send_reminders(today: Optional[str] = None) -> int:
+    """Once a day (the first process to claim the day sends; the others skip): each owner gets their count;
+    unassigned leads go to the admins. Returns the number of alerts started."""
+    today = today or datetime.now(IST).date().isoformat()
+    with closing(_conn()) as c:
+        try:
+            c.execute("INSERT INTO lead_reminders(day, sent) VALUES (?, ?)", (today, _iso()))
+            c.commit()
+        except Exception:                      # already claimed today (another process, or a restart)
+            return 0
+    from app.services import admin_push
+    sent = 0
+    team = staff()
+    admins = [s["id"] for s in team if s["role"] == "admin"]
+    active = {s["id"] for s in team}
+    for owner, n in reminders(today).items():
+        to = [owner] if owner in active else admins
+        if not to:
+            continue
+        who = "Unassigned leads" if owner not in active else "Your leads"
+        parts = [f"{n['due']} due today" if n["due"] else "", f"{n['overdue']} overdue" if n["overdue"] else ""]
+        admin_push.notify(f"{who}: follow-ups", " and ".join(p for p in parts if p), _lead_url(), f"lead-due-{owner}",
+                          user_ids=to)
+        sent += 1
+    return sent
+
+
+def ensure_reminders() -> None:
+    """Start the daily reminder check once per process (app start-up; never in tests)."""
+    global _reminder_thread
+    if _reminder_thread is not None and _reminder_thread.is_alive():
+        return
+
+    def run():
+        import time
+        while True:
+            try:
+                if enabled() and datetime.now(IST).hour >= REMINDER_HOUR:
+                    send_reminders()
+            except Exception:
+                log.exception("Lead reminders failed")
+            time.sleep(600)
+
+    import threading
+    _reminder_thread = threading.Thread(target=run, name="lead-reminders", daemon=True)
+    _reminder_thread.start()
 
 
 # ------------------------------------------------------------------ reading (admin screens build on these)
@@ -326,18 +469,22 @@ def get(lead_id: int) -> Dict[str, object]:
     return out
 
 
-def counts() -> Dict[str, int]:
-    """Leads per stage, plus open, Hot (open), consent not asked (open), follow-ups due today and overdue, all."""
+def counts(viewer: Optional[dict] = None) -> Dict[str, int]:
+    """Leads per stage, plus open, Hot (open), consent not asked (open), follow-ups due today and overdue, all;
+    and the viewer's own open leads ("mine") and the open unassigned ones. Only what the viewer may see."""
     today = date.today().isoformat()
     closed = ",".join("?" * len(CLOSED))
+    sql, sargs = _scope(viewer)
+    scope = f" AND {sql}" if sql else ""
     with closing(_conn()) as c:
-        rows = c.execute("SELECT stage, COUNT(*) AS n FROM leads GROUP BY stage").fetchall()
+        rows = c.execute("SELECT stage, COUNT(*) AS n FROM leads WHERE 1=1" + scope + " GROUP BY stage", sargs).fetchall()
 
         def n(where: str, *args) -> int:
-            return c.execute(f"SELECT COUNT(*) AS n FROM leads WHERE stage NOT IN ({closed}) AND {where}",
-                             (*CLOSED, *args)).fetchone()["n"]
+            return c.execute(f"SELECT COUNT(*) AS n FROM leads WHERE stage NOT IN ({closed}) AND {where}{scope}",
+                             (*CLOSED, *args, *sargs)).fetchone()["n"]
         extra = {"hot": n("hot=1"), "not_asked": n("consent_at IS NULL"),
-                 "due": n("follow_up = ?", today), "overdue": n("follow_up IS NOT NULL AND follow_up < ?", today)}
+                 "due": n("follow_up = ?", today), "overdue": n("follow_up IS NOT NULL AND follow_up < ?", today),
+                 "mine": n("owner_id = ?", (viewer or {}).get("id") or 0), "unassigned": n("owner_id IS NULL")}
     out = {s: 0 for s in STAGES}
     out.update({r["stage"]: r["n"] for r in rows})
     out["all"] = sum(out[s] for s in STAGES)
@@ -369,19 +516,30 @@ def _latest_cases(c, ids: List[int]) -> Dict[int, dict]:
     return out
 
 
-def _row(r, case: Optional[dict]) -> Dict[str, object]:
+def _row(r, case: Optional[dict], names: Optional[Dict[int, str]] = None) -> Dict[str, object]:
     out = {k: r[k] for k in r.keys()}
     out.update(ref=ref(r["id"]), hot=bool(r["hot"]), consented=bool(r["consent_at"]), case=case,
-               source_label=SOURCES.get(r["source"], r["source"]))
+               source_label=SOURCES.get(r["source"], r["source"]),
+               owner_name=(names or {}).get(r["owner_id"]) if r["owner_id"] else None)
     return out
 
 
 def list_(view: str = "open", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
-          limit: int = 200) -> Dict[str, object]:
+          limit: int = 200, viewer: Optional[dict] = None, owner: str = "") -> Dict[str, object]:
     """Admin > Leads: Hot first, then the most recently active. view: open / hot / due (follow-up today) /
     overdue / not_asked (no consent yet) / all; stage, source and loan type narrow it; q finds LD-0001, a name,
-    email, mobile, city or loan type. Returns {"leads", "loan_types"}."""
+    email, mobile, city or loan type; owner: "me", "none" (unassigned) or a staff id. Only the leads the viewer
+    may see (_scope). Returns {"leads", "loan_types"}."""
     where, args = [], []
+    sql, sargs = _scope(viewer)
+    if sql:
+        where.append(sql); args += sargs
+    if owner == "me":
+        where.append("owner_id=?"); args.append((viewer or {}).get("id") or 0)
+    elif owner == "none":
+        where.append("owner_id IS NULL")
+    elif owner.isdigit():
+        where.append("owner_id=?"); args.append(int(owner))
     closed = f"stage NOT IN ({','.join('?' * len(CLOSED))})"
     today = date.today().isoformat()
     if view == "open":
@@ -417,7 +575,8 @@ def list_(view: str = "open", q: str = "", stage: str = "", source: str = "", lo
         cases = _latest_cases(c, [r["id"] for r in rows])
         types = [r["loan_type"] for r in c.execute(
             "SELECT DISTINCT loan_type FROM lead_cases WHERE loan_type IS NOT NULL AND loan_type <> '' ORDER BY loan_type")]
-    return {"leads": [_row(r, cases.get(r["id"])) for r in rows], "loan_types": types}
+    names = {s["id"]: s["name"] for s in staff()}
+    return {"leads": [_row(r, cases.get(r["id"]), names) for r in rows], "loan_types": types}
 
 
 def _admin_get(lead_id: int) -> Dict[str, object]:
@@ -426,6 +585,8 @@ def _admin_get(lead_id: int) -> Dict[str, object]:
     out["lenders"] = lenders(lead_id)
     out["documents"] = documents(out)
     out["suggested_stage"] = suggested_stage(out)
+    names = {s["id"]: s["name"] for s in staff()}
+    out["owner_name"] = names.get(out["owner_id"]) if out["owner_id"] else None
     return out
 
 

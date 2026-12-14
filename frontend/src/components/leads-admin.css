@@ -41,3 +41,15 @@
 .lda-st-sanctioned, .lda-st-disbursed { border-color: #12b76a !important; color: #067647; font-weight: 600; }
 .lda-st-query { border-color: #f0a43a !important; }
 .lda-st-rejected, .lda-st-withdrawn { color: var(--muted); }
+
+.lda-owner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: .9rem; }
+.lda-owner select { margin-left: 4px; }
+.lda-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.lda-col { min-height: 120px; padding: 8px; border-radius: 10px; background: var(--surface); border: 1px dashed transparent; }
+.lda-col.over { border-color: var(--accent); background: var(--accent-soft); }
+.lda-col-h { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+.lda-card { margin: 0 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2, var(--bg)); cursor: grab; }
+.lda-card.on { border-color: var(--accent); }
+.lda-card p { margin: 4px 0 0; }
+.lda-card-name { font-weight: 600; text-align: left; }
+.lda-card-move { margin-top: 6px; width: 100%; font-size: .8rem; }
