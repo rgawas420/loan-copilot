@@ -638,6 +638,14 @@ export const api = {
   adminTrafficAccount: (id) => request(`/api/admin/traffic/accounts/${id}`),
   adminTrafficSettings: () => request("/api/admin/traffic/settings"),
   adminTrafficSaveSettings: (settings) => request("/api/admin/traffic/settings", { method: "PUT", body: settings }),
+  // Loan Health enquiries: the public "Talk to a loan expert" form and Admin > Enquiries
+  enquirySend: (form) => request("/api/enquiries", { body: form }),
+  enquiryStatus: (token) => request(`/api/enquiries/${encodeURIComponent(token)}`),
+  adminEnquiries: (status, q) => request(`/api/admin/enquiries?${qs({ status, q })}`),
+  adminEnquiry: (id) => request(`/api/admin/enquiries/${id}`),
+  adminEnquiryUpdate: (id, body) => request(`/api/admin/enquiries/${id}`, { method: "PATCH", body }),
+  adminEnquiryNote: (id, text) => request(`/api/admin/enquiries/${id}/notes`, { body: { text } }),
+  adminEnquiryReply: (id, text, sendEmail) => request(`/api/admin/enquiries/${id}/replies`, { body: { text, send_email: sendEmail } }),
 
   // RAG quality (admin role): traces, test bench, golden tests, configuration
   ragConfig: () => request("/api/admin/rag/config"),

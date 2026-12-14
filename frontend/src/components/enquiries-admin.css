@@ -1,0 +1,20 @@
+/* Admin > Enquiries (EnquiriesAdmin.jsx). Panels, tables, tags and buttons come from styles.css / admin-console.css. */
+.eqa-snip { max-width: 340px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.eqa-contact { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.eqa-contact a { text-decoration: none; }
+.eqa-msg { margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--surface); white-space: pre-wrap; line-height: 1.55; }
+.eqa-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin: 14px 0; }
+.eqa-controls label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; }
+.eqa-write { padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.eqa-write textarea { width: 100%; box-sizing: border-box; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--input-line, var(--line)); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.eqa-tabs { display: flex; gap: 6px; }
+.eqa-tabs button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-body); font: inherit; font-size: .85rem; cursor: pointer; }
+.eqa-tabs button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--link); font-weight: 600; }
+.eqa-h3 { margin: 20px 0 8px; font-size: 1rem; }
+.eqa-timeline { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.eqa-ev span { color: var(--muted); font-size: .8rem; }
+.eqa-ev p { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.5; }
+.eqa-reply, .eqa-note { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.eqa-reply { border-left: 4px solid var(--accent); }
+.eqa-note { border-left: 4px solid #f0a43a; background: var(--surface); }
+.eqa-meta { padding: 0 12px; }

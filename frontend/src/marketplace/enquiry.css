@@ -1,0 +1,83 @@
+/* "Talk to a loan expert" popup (EnquiryModal.jsx). Shared Marketplace tokens; the button is .mp-button. */
+.mp .eq-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: rgba(11, 18, 45, .55); backdrop-filter: blur(3px);
+}
+.mp .eq-dialog {
+  position: relative; width: min(600px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+  padding: 30px 32px 28px; border-radius: 16px; background: var(--bg); color: var(--text-body);
+  box-shadow: 0 24px 60px rgba(11, 18, 45, .28);
+}
+.mp .eq-close {
+  position: absolute; top: 12px; right: 14px; width: 36px; height: 36px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted); font-size: 1.6rem; line-height: 1; cursor: pointer;
+}
+.mp .eq-close:hover { background: var(--surface); color: var(--text); }
+.mp .eq-eyebrow { margin: 0 0 6px; color: var(--link); font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.mp .eq-dialog h2 { margin: 0; padding-right: 30px; color: var(--text); font-family: var(--font-display); font-size: clamp(1.35rem, 3vw, 1.7rem); line-height: 1.25; }
+.mp .eq-sub { margin: 8px 0 0; color: var(--muted); line-height: 1.55; }
+
+.mp .eq-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-top: 20px; }
+.mp .eq-wide { grid-column: 1 / -1; }
+.mp .eq-field { display: grid; gap: 6px; min-width: 0; }
+.mp .eq-field > span { color: var(--text); font-size: .9rem; font-weight: 600; }
+.mp .eq-field input, .mp .eq-field select, .mp .eq-field textarea {
+  width: 100%; box-sizing: border-box; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: .95rem;
+}
+.mp .eq-field textarea { resize: vertical; min-height: 96px; }
+.mp .eq-field :is(input, select, textarea):focus { outline: 2px solid var(--link); outline-offset: 0; border-color: var(--link); }
+.mp .eq-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.mp .eq-consent {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); font-size: .86rem; line-height: 1.5; cursor: pointer;
+}
+.mp .eq-consent input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--link); }
+.mp .eq-consent strong { color: var(--text); }
+.mp .eq-safe { margin: 0; color: var(--muted); font-size: .82rem; }
+.mp .eq-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fdecec; color: #b02a2a; font-size: .9rem; }
+.mp .eq-submit { justify-content: center; min-height: 48px; font-size: 1rem; }
+.mp .eq-submit:disabled { opacity: .7; cursor: wait; }
+
+.mp .eq-done { margin-top: 18px; text-align: center; }
+.mp .eq-tick { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: #e3f4ea; color: #1a7f37; font-size: 1.6rem; }
+.mp .eq-done h3 { margin: 12px 0 6px; color: var(--text); font-family: var(--font-display); }
+.mp .eq-done p { margin: 8px 0; line-height: 1.55; }
+.mp .eq-link { display: flex; gap: 8px; margin-top: 12px; }
+.mp .eq-link input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .85rem; }
+.mp .eq-link button { padding: 0 16px; border: 1px solid var(--link); border-radius: 8px; background: transparent; color: var(--link); font: inherit; font-weight: 600; cursor: pointer; }
+
+.mp .eq-status { margin-top: 16px; }
+.mp .eq-status-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: .88rem; }
+.mp .eq-badge { padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--link); font-size: .8rem; }
+.mp .eq-badge.eq-resolved { background: #e3f4ea; color: #1a7f37; }
+.mp .eq-badge.eq-closed { background: var(--surface); color: var(--muted); }
+.mp .eq-topic { margin: 12px 0 6px; color: var(--text); font-weight: 600; }
+.mp .eq-status blockquote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--line); background: var(--surface); border-radius: 0 8px 8px 0; white-space: pre-wrap; }
+.mp .eq-status h3 { margin: 20px 0 8px; color: var(--text); font-size: 1rem; }
+.mp .eq-reply { margin-bottom: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 8px; }
+.mp .eq-reply span { color: var(--muted); font-size: .8rem; }
+.mp .eq-reply p { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.55; }
+.mp .eq-muted { color: var(--muted); }
+
+/* The "Talk to an expert" band on Loan Health pages. */
+.mp .lh-expert {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 32px 0 0;
+  padding: 20px 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--accent-soft);
+}
+.mp .lh-expert h2 { margin: 0; font-family: var(--font-display); font-size: 1.25rem; }
+.mp .lh-expert p { margin: 4px 0 0; color: var(--text-body); }
+/* The hero's right column: the art with the button under it; on phones the art hides and the button stays. */
+.mp .lh-head-side { display: grid; gap: 18px; align-content: center; }
+.mp .lh-expert-btn { justify-content: center; gap: 8px; min-height: 50px; font-size: 1rem; }
+.mp .lr-hero .lh-head-side .lr-hero-art { height: auto; min-height: 140px; }
+.mp.mp .lr-hero .lh-expert-btn { background: #fff; color: #0b1d4d; box-shadow: 0 10px 24px -12px rgba(0, 0, 0, .5); }
+.mp.mp .lr-hero .lh-expert-btn:hover { background: #f2f4ff; }
+
+@media (max-width: 760px) {
+  .mp .eq-backdrop { place-items: end center; padding: 0; }
+  .mp .eq-dialog { width: 100%; max-height: 92vh; padding: 24px 18px 20px; border-radius: 16px 16px 0 0; }
+  .mp .eq-form { grid-template-columns: 1fr; }
+  .mp .lh-expert { padding: 18px; }
+  .mp .lh-expert .mp-button { width: 100%; justify-content: center; }
+}

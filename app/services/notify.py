@@ -106,6 +106,14 @@ TEMPLATES: Dict[str, dict] = {
                       "If you think this is a mistake, reply through Help & Support or contact the 9paisa team."
                       "{link}\n\n9paisa Loan Copilot",
     },
+    # Loan Health enquiries (app/services/enquiries.py): the team's reply, in its own words. Email only.
+    # Values: {name}, {ref}, {reply}, {link} (the line with the private enquiry link, or empty).
+    "enquiry_reply": {
+        "version": 1,
+        "email_subject": "Reply to your 9paisa enquiry {ref}",
+        "email_body": "Dear {name},\n\nThe 9paisa team has replied to your enquiry {ref}:\n\n{reply}{link}\n\n"
+                      "9paisa does not ask for OTPs, passwords or advance fees.\n\n9paisa",
+    },
 }
 
 _outbox: List[dict] = []

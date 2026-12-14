@@ -2,12 +2,16 @@ import { useState } from "react";
 import CalculatorSlider from "./CalculatorSlider.jsx";
 import { healthGroups, healthPages, healthPath } from "./loanHealthPages.js";
 import { creditPath } from "./creditScorePages.js";
+import { calculatorPath } from "./calculators.js";
+import { capabilities, included, rights, stages, steps, tracks } from "./loanHealthHub.js";
+import HIcon from "./healthIcons.jsx";
 import { CoverCard, GuideAside, Notice, ReadingProgress, glyph } from "./blogParts.jsx";
 import "./loanEligibility.css";
 import "./planningCalculators.css";
 import "./resources.css";
 import "./loanHealth.css";
 import { FaqItems, H1, Intro, sectionId } from "./seoContent.jsx";
+import EnquiryModal, { ENQUIRY_HASH } from "./EnquiryModal.jsx";
 
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const money = (value) => rupees.format(value);
@@ -134,31 +138,232 @@ function BurdenTool() {
 
 const TOOLS = { readiness: ["lh-ready", "Check your loan readiness"], burden: ["lh-burden", "EMI burden (FOIR) check"] };
 
+/** The hero's "Talk to a loan expert" button (right side, under the art). */
+function ExpertButton() {
+  return <a className="mp-button lh-expert-btn" href={ENQUIRY_HASH}>
+    <HIcon name="phone" size={18} /> Talk to a loan expert
+  </a>;
+}
+
+/** The band that opens the "Talk to a loan expert" popup. */
+function ExpertBand() {
+  return <section className="lh-expert">
+    <div>
+      <h2>Need help with your loan?</h2>
+      <p>Tell us the problem. A 9paisa expert will call or WhatsApp you with the next steps, free.</p>
+    </div>
+    <a className="mp-button" href={ENQUIRY_HASH}>Talk to a loan expert</a>
+  </section>;
+}
+
 function PageCard({ slug, name, summary, group }) {
   return <CoverCard href={healthPath(slug)} topic="lr-cat-credit" symbol={GROUPS[group]?.[1]} meta={group} title={name} summary={summary} action="Read more" />;
 }
 
+// ------------------------------------------------------------------ the hub
+/** The hero's right side: a sample readiness snapshot (labelled as a sample), then the expert button. */
+function Snapshot() {
+  return <div className="lhh-snap" aria-label="Sample loan readiness snapshot">
+    <div className="lhh-snap-head"><span>Loan readiness snapshot</span><em>Sample</em></div>
+    <div className="lhh-snap-verdicts" aria-hidden="true"><b className="on">Apply now</b><b>Improve first</b><b>Fix issues first</b></div>
+    <div className="lhh-snap-tiles">
+      <div><span>Credit score band</span><strong>750+</strong></div>
+      <div><span>EMI burden (FOIR)</span><strong>32%</strong><small>Comfortable</small></div>
+    </div>
+    <p className="lhh-snap-label">Bureaus we explain</p>
+    <ul className="lhh-snap-bureaus"><li>TransUnion CIBIL</li><li>Experian</li><li>CRIF High Mark</li><li>Equifax</li></ul>
+  </div>;
+}
+
+function SectionHead({ eyebrow, title, text, id }) {
+  return <div className="lhh-head">
+    <p className="lhh-eyebrow">{eyebrow}</p>
+    <h2 id={id}>{title}</h2>
+    {text && <p>{text}</p>}
+  </div>;
+}
+
+function Track({ track }) {
+  return <article className={`lhh-track${track.popular ? " is-popular" : ""}`}>
+    {track.popular && <span className="lhh-badge">Most asked</span>}
+    <span className="lhh-track-ico"><HIcon name={track.icon} /></span>
+    <h3>{track.name}</h3>
+    <p className="lhh-who">{track.who}</p>
+    <p className="lhh-free"><strong>Free</strong><span>Guidance, checks and a callback</span></p>
+    <ul>{track.points.map((point) => <li key={point}>{point}</li>)}</ul>
+    <a className="mp-button" href={ENQUIRY_HASH} data-topic={track.topic}>Get started <span aria-hidden="true">→</span></a>
+  </article>;
+}
+
+function Explorer() {
+  const [active, setActive] = useState(tracks[0].key);
+  const track = tracks.find(({ key }) => key === active);
+  return <section className="lhh-section" aria-labelledby="lhh-explore">
+    <SectionHead eyebrow="Explore the help" id="lhh-explore" title="Everything each help track covers" text="Pick a track to see what is included." />
+    <div className="lhh-tabs" role="group" aria-label="Help track">
+      {tracks.map(({ key, name }) => <button key={key} type="button" aria-pressed={active === key} onClick={() => setActive(key)}>{name}</button>)}
+    </div>
+    <p className="lhh-track-line"><strong>Free</strong> · {track.who}</p>
+    <div className="lhh-caps">{capabilities[active].map(([icon, area, points]) => <div key={area} className="lhh-cap">
+      <h3><span><HIcon name={icon} size={18} /></span>{area}</h3>
+      <ul>{points.map((point) => Array.isArray(point)
+        ? <li key={point[0]}><a href={point[1]}>{point[0]}</a></li>
+        : <li key={point}>{point}</li>)}</ul>
+    </div>)}</div>
+  </section>;
+}
+
+function FoirMini() {
+  const [income, setIncome] = useState(120000);
+  const [emis, setEmis] = useState(24000);
+  const foir = income ? emis / income * 100 : 0;
+  const [label, tone] = foir <= 40 ? ["Comfortable", "ok"] : foir <= 55 ? ["Manageable", "warn"] : ["Stretched", "bad"];
+  const room = Math.max(0, income * 0.5 - emis);
+  return <div className="lhh-calc">
+    <h3>FOIR calculator</h3>
+    <p className="lhh-calc-sub">Monthly EMIs as a share of income</p>
+    <CalculatorSlider label="Net monthly income" value={income} min={15000} max={1000000} step={5000} format={money} onChange={setIncome} />
+    <CalculatorSlider label="Total monthly EMIs" value={emis} min={0} max={500000} step={1000} format={money} onChange={setEmis} />
+    <div className="lhh-gauge" aria-hidden="true">
+      <div className="lhh-gauge-arc" />
+      <div className="lhh-gauge-needle" style={{ "--lhh-turn": `${Math.min(100, foir) * 1.8 - 90}deg` }} />
+      <div className="lhh-gauge-scale"><span>0%</span><span>40%</span><span>55%</span><span>100%</span></div>
+    </div>
+    <div className="lhh-calc-out">
+      <div><span>Your FOIR</span><output aria-live="polite">{foir.toFixed(0)}%</output></div>
+      <div><span>Room for a new EMI (50% limit)</span><output>{money(room)}</output></div>
+      <b className={`lhh-pill lhh-${tone}`}>{label}</b>
+    </div>
+    <a className="lhh-calc-link" href={healthPath("emi-burden-check")}>Full EMI burden check <span aria-hidden="true">→</span></a>
+  </div>;
+}
+
+/** Remaining months for a balance at a monthly rate and EMI (Infinity when the EMI does not cover the interest). */
+function monthsLeft(balance, monthly, emi) {
+  if (balance <= 0) return 0;
+  if (!monthly) return balance / emi;
+  const x = 1 - (monthly * balance) / emi;
+  return x > 0 ? -Math.log(x) / Math.log(1 + monthly) : Infinity;
+}
+
+function PrepayMini() {
+  const [balance, setBalance] = useState(2500000);
+  const [rate, setRate] = useState(8.5);
+  const [years, setYears] = useState(15);
+  const [lump, setLump] = useState(300000);
+  const monthly = rate / 1200, n = years * 12;
+  const emi = monthly ? balance * monthly / (1 - (1 + monthly) ** -n) : balance / n;
+  const paid = Math.min(lump, balance);
+  const after = monthsLeft(balance - paid, monthly, emi);
+  const saved = Math.max(0, emi * n - paid - emi * after);
+  const monthsSaved = Math.max(0, n - Math.ceil(after));
+  return <div className="lhh-calc lhh-calc-dark">
+    <h3>Prepayment impact</h3>
+    <p className="lhh-calc-sub">Pay a lump sum now and keep the same EMI</p>
+    <CalculatorSlider label="Outstanding principal" value={balance} min={100000} max={20000000} step={50000} format={money} onChange={setBalance} />
+    <div className="lhh-calc-two">
+      <CalculatorSlider label="Interest rate" value={rate} min={6} max={20} step={0.1} format={(v) => `${v.toFixed(1)}%`} onChange={setRate} />
+      <CalculatorSlider label="Years left" value={years} min={1} max={30} step={1} format={(v) => `${v} yrs`} onChange={setYears} />
+    </div>
+    <CalculatorSlider label="Lump-sum prepayment" value={lump} min={0} max={Math.max(100000, balance)} step={10000} format={money} onChange={setLump} />
+    <div className="lhh-calc-out">
+      <div><span>Interest saved</span><output aria-live="polite">{money(saved)}</output></div>
+      <div><span>Loan ends sooner by</span><output>{Math.floor(monthsSaved / 12)} yrs {monthsSaved % 12} mo</output></div>
+    </div>
+    <a className="lhh-calc-link" href={calculatorPath("prepayment")}>Full prepayment calculator <span aria-hidden="true">→</span></a>
+  </div>;
+}
+
 export function LoanHealthHub() {
-  return <section className="mp-wrap lr lr-hub">
+  return <section className="mp-wrap lr lr-hub lhh">
     <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Loan Health</span></nav>
-    <header className="lr-hero">
+    <header className="lr-hero lhh-hero">
       <div className="lr-hero-text">
         <p className="lr-eyebrow">9paisa Loan Health</p>
         <H1>Loan Health</H1>
-        <Intro className="lr-lead">Know whether you are ready for a loan before you apply, recover well from a rejection and keep every running loan healthy until it closes cleanly. Free checks and plain-language guides, with nothing to sign up for.</Intro>
-        <ul className="lr-hero-points">
-          <li>Loan readiness check</li>
-          <li>EMI burden (FOIR) check</li>
-          <li>Rejection recovery plan</li>
+        <Intro className="lr-lead">Check your credit health before you apply, fix what holds a loan back and keep every running loan on track. Free checks, plain-language guides and a callback from a 9paisa expert.</Intro>
+        <div className="lhh-hero-actions">
+          <a className="mp-button" href="#tracks">Explore help tracks</a>
+          <a className="lhh-ghost" href={healthPath("loan-readiness-check")}>Check loan readiness</a>
+        </div>
+        <ul className="lhh-trust">
+          <li><HIcon name="check" size={16} />Free, no sign-up</li>
+          <li><HIcon name="lock" size={16} />Checks stay in your browser</li>
+          <li><HIcon name="shield" size={16} />We never ask for an OTP</li>
         </ul>
       </div>
-      <div className="lr-hero-art lh-hero-art" aria-hidden="true"><span className="lh-pulse" /></div>
+      <div className="lh-head-side">
+        <Snapshot />
+        <ExpertButton />
+      </div>
     </header>
     <HealthNotice />
-    {healthGroups.map((group) => <section key={group} className="lr-group">
-      <div className="lr-group-head"><h2>{group}</h2>{GROUPS[group] && <p>{GROUPS[group][0]}</p>}</div>
-      <div className="lr-grid lr-grid-compact">{healthPages.filter((page) => page.group === group).map((page) => <PageCard key={page.slug} {...page} />)}</div>
-    </section>)}
+
+    <section className="lhh-section" aria-labelledby="lhh-how">
+      <SectionHead eyebrow="How it works" id="lhh-how" title="Three steps to a healthier loan" />
+      <ol className="lhh-steps">{steps.map(([icon, title, text], i) => <li key={title}>
+        <span className="lhh-step-ico"><HIcon name={icon} size={24} /><b>{i + 1}</b></span>
+        <h3>{title}</h3><p>{text}</p>
+      </li>)}</ol>
+    </section>
+
+    <section className="lhh-section" aria-labelledby="lhh-included">
+      <SectionHead eyebrow="Included in every track" id="lhh-included" title="What you get, free" />
+      <div className="lhh-included">
+        <div className="lhh-feature-grid">{included.map(([icon, title, text]) => <div key={title} className="lhh-feature">
+          <span><HIcon name={icon} /></span><div><h3>{title}</h3><p>{text}</p></div>
+        </div>)}</div>
+        <aside className="lhh-expert-card">
+          <span className="lhh-expert-art"><HIcon name="phone" size={30} /></span>
+          <p className="lhh-eyebrow">9paisa experts</p>
+          <h3>Talk it through with a person</h3>
+          <p>Share the problem once. We call or WhatsApp you, and the written answer stays on your private link.</p>
+          <a className="mp-button" href={ENQUIRY_HASH}>Talk to a loan expert</a>
+        </aside>
+      </div>
+    </section>
+
+    <section className="lhh-section lhh-band" id="tracks" aria-labelledby="lhh-tracks">
+      <SectionHead eyebrow="Help tracks" id="lhh-tracks" title="Choose the help that fits you" text="Every track is free. Pick one and a 9paisa expert starts with your situation." />
+      <div className="lhh-tracks">{tracks.map((track) => <Track key={track.key} track={track} />)}</div>
+    </section>
+
+    <Explorer />
+
+    <section className="lhh-section" aria-labelledby="lhh-calcs">
+      <SectionHead eyebrow="Free tools" id="lhh-calcs" title="Loan readiness calculators" text="Two quick checks. Nothing you enter leaves this page." />
+      <div className="lhh-calcs"><FoirMini /><PrepayMini /></div>
+    </section>
+
+    <section className="lhh-section" aria-labelledby="lhh-guides">
+      <SectionHead eyebrow="Guides" id="lhh-guides" title="Guides for every stage of a loan" text="Plain-language guides, each with the steps to take and answers to common questions." />
+      <div className="lhh-stages">{healthGroups.map((group) => <div key={group} className="lhh-stage">
+        <div className="lhh-stage-head"><span><HIcon name={stages[group]?.[0]} /></span><div><h3>{group}</h3><p>{stages[group]?.[1]}</p></div></div>
+        <ul>{healthPages.filter((page) => page.group === group).map((page) => <li key={page.slug}>
+          <a href={healthPath(page.slug)}><strong>{page.name}</strong><span>{page.summary}</span></a>
+        </li>)}</ul>
+      </div>)}</div>
+    </section>
+
+    <section className="lhh-section" aria-labelledby="lhh-privacy">
+      <SectionHead eyebrow="Privacy and consent" id="lhh-privacy" title="Your data, your consent, your rights" />
+      <div className="lhh-privacy">
+        <div className="lhh-pcard"><h3><span><HIcon name="lock" /></span>Privacy and consent</h3>
+          <p>The checks on these pages run in your browser and nothing you enter in them is sent to us. When you ask for a callback, we use your name, email, mobile and problem only to contact you about it, with your consent. We do not pull your credit report, and we do not share your enquiry with lenders or anyone else without asking you first.</p></div>
+        <div className="lhh-pcard"><h3><span><HIcon name="scale" /></span>Important to know</h3>
+          <p>9paisa gives guidance. Loan approvals rest with lenders, and report corrections and scores with the credit bureaus. No particular result is guaranteed, and 9paisa never asks for an OTP, password or an advance fee.</p></div>
+      </div>
+      <div className="lhh-rights">
+        <div className="lhh-rights-head">
+          <span className="lhh-rights-ico"><HIcon name="user" /></span>
+          <div className="lhh-grow"><h3>Your rights under the Digital Personal Data Protection Act, 2023</h3><p>Your details are used only for the purpose you gave them for</p></div>
+          <a className="lhh-rights-ask" href={ENQUIRY_HASH} data-topic="other">Make a request</a>
+        </div>
+        <div className="lhh-rights-grid">{rights.map(([title, text]) => <div key={title}><h4><HIcon name="shield" size={18} />{title}</h4><p>{text}</p></div>)}</div>
+        <p className="lhh-rights-how">To use any of these rights, send a request through <a href={ENQUIRY_HASH} data-topic="other">Talk to a loan expert</a> and choose "Something else". We reply on your private link.</p>
+      </div>
+    </section>
+
     <section className="lr-cta">
       <div>
         <h2>Check your credit report first</h2>
@@ -166,9 +371,10 @@ export function LoanHealthHub() {
       </div>
       <div className="lr-cta-actions">
         <a className="mp-button" href={creditPath("free-cibil-score")}>Free CIBIL Score</a>
-        <a className="lr-cta-ghost" href={healthPath("loan-readiness-check")}>Loan readiness check</a>
+        <a className="lr-cta-ghost" href={ENQUIRY_HASH}>Talk to a loan expert</a>
       </div>
     </section>
+    <EnquiryModal />
   </section>;
 }
 
@@ -187,7 +393,10 @@ export default function LoanHealthPage({ slug }) {
         <H1>{page.name}</H1>
         <Intro className="lr-lead">{page.intro}</Intro>
       </div>
-      <span className="lr-cover lr-cover-lg" aria-hidden="true" />
+      <div className="lh-head-side">
+        <span className="lr-cover lr-cover-lg" aria-hidden="true" />
+        <ExpertButton />
+      </div>
     </header>
     <HealthNotice />
     <div className="lr-layout">
@@ -203,6 +412,7 @@ export default function LoanHealthPage({ slug }) {
             <ul className="lr-checks">{items.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>)}
           <section className="lr-faq"><h2 id="faqs">FAQs</h2><FaqItems items={page.faq} /></section>
+          <ExpertBand />
         </article>
         {page.related?.length > 0 && <section className="lr-tools"><h2>Tools for this topic</h2>
           <div className="lr-tool-grid">{page.related.map(([name, href]) => <a key={href} className="lr-tool" href={href}><strong>{name}</strong><em>Open <span aria-hidden="true">→</span></em></a>)}</div>
@@ -210,5 +420,6 @@ export default function LoanHealthPage({ slug }) {
       </div>
     </div>
     <section className="lr-more"><h2>Related pages</h2><div className="lr-grid">{more.map((item) => <PageCard key={item.slug} {...item} />)}</div></section>
+    <EnquiryModal slug={page.slug} />
   </section>;
 }

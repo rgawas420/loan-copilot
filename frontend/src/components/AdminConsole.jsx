@@ -10,6 +10,7 @@ import DataQuality from "./DataQuality.jsx";
 import AdsAdmin from "./AdsAdmin.jsx";
 import SeoAdmin from "./SeoAdmin.jsx";
 import TrafficAdmin from "./TrafficAdmin.jsx";
+import EnquiriesAdmin from "./EnquiriesAdmin.jsx";
 import LearnAdmin from "./LearnAdmin.jsx";
 import DocChatAdmin from "./DocChatAdmin.jsx";
 import NewChatAdmin from "./NewChatAdmin.jsx";
@@ -45,6 +46,8 @@ const GROUPS = [
     { id: "bankers", label: "Banking Partners", icon: "check", flag: "bankers",
       desc: "Bank and NBFC employees' registrations: check, approve, reject or ask for changes; add an approved policy to the Knowledge Base." },
     { id: "support", label: "Support", icon: "chat", desc: "Conversations with partners from Help & Support." },
+    { id: "enquiries", label: "Enquiries", icon: "users",
+      desc: "\"Talk to a loan expert\" requests from the Loan Health pages: call or WhatsApp, follow up, and reply with the solution." },
     { id: "billing", label: "Billing & usage", icon: "card", desc: "Plans, AI spend, seats and invoices." },
   ] },
   { label: "Loan management", tabs: [
@@ -600,6 +603,7 @@ export default function AdminConsole({ me, sidebarOpen, onOpenSidebar, initialTa
               {tab === "ads" && <AdsAdmin />}
               {tab === "seo" && <SeoAdmin />}
               {tab === "traffic" && <TrafficAdmin />}
+              {tab === "enquiries" && <EnquiriesAdmin />}
               {tab === "learn" && <LearnAdmin />}
               {tab === "activity" && <Activity user={activityUser} onClear={() => setActivityUser(null)} />}
               {tab === "policies" && <AdminPage />}

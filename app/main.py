@@ -63,6 +63,8 @@ seo_admin.init_db()                   # Admin > SEO edits to the public Marketpl
 learn_articles.init_db()              # Admin > Learn articles
 from app.services import traffic  # noqa: E402
 traffic.init_db()                     # Admin > Traffic: page views and the Google Analytics ID
+from app.services import enquiries  # noqa: E402
+enquiries.init_db()                   # Loan Health enquiries (Admin > Enquiries)
 recommendations.init_db()
 loan_cases.init_db()                  # New Chat loan case memory
 from app.services import chat_settings  # noqa: E402
@@ -224,6 +226,8 @@ app.include_router(router)
 app.include_router(accounts_router)
 from app.api.traffic import router as traffic_router  # noqa: E402
 app.include_router(traffic_router)                  # Admin > Traffic and the page-view beacon
+from app.api.enquiries import router as enquiries_router  # noqa: E402
+app.include_router(enquiries_router)                # Loan Health enquiry form and Admin > Enquiries
 app.include_router(billing_router)
 app.include_router(kb_admin_router)
 app.include_router(rag_admin_router)
