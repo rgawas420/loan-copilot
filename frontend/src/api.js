@@ -641,6 +641,8 @@ export const api = {
   // Loan Health enquiries: the public "Talk to a loan expert" form and Admin > Enquiries
   enquirySend: (form) => request("/api/enquiries", { body: form }),
   enquiryMe: () => request("/api/enquiries/me"),
+  // Leads CRM: a General User's "Yes, contact me" on their case card (LEADS_CRM)
+  leadContact: (id, body) => request(`/api/leads/${encodeURIComponent(id)}/contact`, { body }),
   enquiryStatus: (token) => request(`/api/enquiries/${encodeURIComponent(token)}`),
   adminEnquiries: (status, q, kind) => request(`/api/admin/enquiries?${qs({ status, q, kind })}`),
   adminEnquiry: (id) => request(`/api/admin/enquiries/${id}`),

@@ -1285,6 +1285,20 @@ def _remember(prep: "Prepared", user_id: Optional[int]) -> Optional[str]:
         **({"scores": prof.bank.record()} if prof.bank is not None else {}))
 
 
+def _lead_for(card: dict, profile, memory, user_id: Optional[int]) -> Optional[dict]:
+    """Record a General User's case on their lead (app/services/leads.py); the card's "Yes, contact me" uses the
+    result. A what-if is never recorded as the case: it only finds the lead the case already has. None when
+    LEADS_CRM is off, on any error, or without a stored conversation."""
+    from app.services import leads
+    if not leads.enabled():
+        return None
+    case_id = memory.case.id if memory is not None and memory.case is not None else None
+    key = leads.chat_case_key(_conversation_id(), case_id)
+    info = leads.case_summary_from_card(card, profile.fields if profile is not None else None)
+    info["conversation_id"] = _conversation_id()
+    return leads.capture(user_id, "new_chat", key, info, record=not card.get("scenario"))
+
+
 def _start_places(prep: Prepared):
     """For a customer profile with a city: start looking up the lenders' branches (map and place cards)."""
     if not (prep.profile and prep.profile.city):
@@ -1494,6 +1508,10 @@ def stream(mode: str, question: str, case: Optional[dict] = None, result: Option
             yield "next_action", _card(prep.next_action, lang, turn)
         return
     codes = None
+    if prep.card and prep.card.get("general"):    # a General User's case: a lead for the 9paisa team (LEADS_CRM)
+        lead = _lead_for(prep.card, prep.profile, memory, user_id)
+        if lead:
+            prep.card = {**prep.card, "lead": lead}
     if prep.card:                                 # PARTNER_CARD: the app's result before the model writes
         yield "decision", prep.card
         if prep.card.get("codes") and prep.card.get("lenders"):         # its UM codes, looked up meanwhile

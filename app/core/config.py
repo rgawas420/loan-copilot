@@ -182,6 +182,9 @@ class Settings(BaseSettings):
     # eligibility and layout as a partner's, without RM names / numbers, UM codes or payout, and is told to contact
     # the 9paisa team (numbers from Admin > customer contact numbers). off = as before (no lenders for customers).
     customer_case_answers: str = "off"
+    # Leads CRM (LEADS_CRM_PLAN.md): General Users' loan requests become leads for the 9paisa team. off = nothing
+    # recorded; admins = recorded, only admins see Admin > Leads; on = Support Managers too.
+    leads_crm: str = "off"
     # Multilingual (app/services/multilingual.py, MULTILINGUAL_PROMPT.md): the conversation keeps its language, the
     # account sets a preferred one. off = each message's own language, as before; shadow = decided and logged only.
     multilingual: str = "off"

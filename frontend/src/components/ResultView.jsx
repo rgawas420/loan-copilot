@@ -3,6 +3,7 @@ import { CHECK_LABEL, CHECK_MARK, badgeClass, label, money, statusLabel } from "
 import NextActionCard from "./NextActionCard.jsx";
 import ScreeningView from "./ScreeningView.jsx";
 import DecisionCard from "./DecisionCard.jsx";
+import LeadContact from "./LeadContact.jsx";
 
 // The recommendation, in the same seven sections as a typed customer case (app/rag/profile.py PROFILE_RULES): case
 // summary, missing information, eligibility calculation, suitable lenders, documents required, banker contacts and
@@ -452,6 +453,12 @@ export default function ResultView({ result: r, isAdmin = false, onAsk = null })
     <section className="result md" aria-label="Recommendation">
       <p className="res-status"><span className={`res-dot ${badgeClass(r.status)}`} aria-hidden="true" />{statusText}</p>
       {r.decision && <DecisionCard card={r.decision} disabled={!onAsk} onAsk={onAsk} />}
+      {r.lead && !r.decision && (
+        <div className="dc-team">
+          <p><b>Want the 9paisa team to help with this loan?</b></p>
+          <LeadContact lead={r.lead} />
+        </div>
+      )}
 
       <h3 className="md-h">Case summary</h3>
       {r.top_lender ? (

@@ -282,6 +282,7 @@ def recommend(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = 
         log.exception("Recommendation failed")
         raise HTTPException(500, f"Recommendation failed: {type(e).__name__}. Check server logs.")
     _with_rms(result, case, user)
+    _with_lead(result, case, user, body.case_id)
     _audit(body.case_id, case, result, user)
     _note_result_gaps(user, case, result)
     _with_next_action(user, case, result, _ui_language(user, body.language))
@@ -302,6 +303,22 @@ def _with_rms(result, case, user=None) -> None:
             result["decision"] = card
 
 
+def _with_lead(result, case, user, case_id=None) -> None:
+    """A General User's "Find suitable banks" result: the case on their lead for the 9paisa team, and the lead for
+    the result's "Yes, contact me" (LEADS_CRM, app/services/leads.py). Partners and staff never get one."""
+    from app.services import leads
+    if not leads.enabled() or not user or not isinstance(result, dict) or not result.get("top_lender"):
+        return
+    try:
+        info = leads.case_summary_from_result(result, case)
+        lead = leads.capture(user["id"], "find_banks", leads.result_case_key(user["id"], case_id, info), info, user=user)
+    except Exception:
+        log.exception("Lead from a result failed")
+        return
+    if lead:
+        result["lead"] = lead
+
+
 @router.post("/recommend/stream", dependencies=[Depends(rate_limited)])
 def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | None = Cookie(default=None)):
     """Server-sent events: 'step' for each agent step as it happens, then 'result' (or 'error')."""
@@ -319,6 +336,7 @@ def recommend_stream(body: CaseIn, user=Depends(CHAT_CALLER), um_session: str | 
             for kind, payload in gen:
                 if kind == "result":
                     _with_rms(payload, case, user)
+                    _with_lead(payload, case, user, body.case_id)
                     _audit(body.case_id, case, payload, user)
                     _with_next_action(user, case, payload, _ui_language(user, body.language))
                     status, result = "completed", payload

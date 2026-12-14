@@ -507,6 +507,8 @@ def delete_user(user_id: int, actor_id: int) -> dict:
         partner_review.forget_user(user_id)                         # a Channel Partner applicant's PIN, firm, referrer
         from app.services import loan_cases
         loan_cases.forget_user(user_id, c)                          # loan case memory of their chats
+        from app.services import leads
+        leads.forget_user(user_id, c)                               # their leads (Leads CRM), cases and timelines
         from app.services import multilingual
         multilingual.forget_user(user_id, c)                        # language preference, chats' languages
         from app.services import voice_history

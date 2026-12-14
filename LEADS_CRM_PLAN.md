@@ -110,3 +110,21 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - Sending leads to lenders' systems or APIs.
 - Automatic WhatsApp campaigns or bulk messages.
 - Partner leads (L3).
+
+## 8. Progress
+
+### Stage 1: lead capture (built 2026-12-14, not committed)
+- `app/services/leads.py`: tables `leads`, `lead_cases`, `lead_events`. `lead_lenders` is left to Stage 3.
+- New Chat: `chat._lead_for` records the case when a General User's card is built. One lead case per chat case (`new_chat:<conversation>:<case>`). A what-if never changes the case. The card gets `lead` (id, ref, consented, has_mobile).
+- "Find suitable banks": `routes._with_lead` records a General User's result. The result gets `lead`, and the result filter keeps it.
+- Same person (L6): an open lead active in the last 30 days, matched by account, then mobile, then email. A closed or older lead starts a new one.
+- "Yes, contact me" (`LeadContact.jsx`, `POST /api/leads/{id}/contact`):
+  - asks for the mobile only when neither the lead nor the account has one;
+  - requires the consent tick, and records consent version 1 and the time;
+  - marks the lead Hot.
+- The first consent sends a Web Push alert to admins with the reference, loan type and city only. This was planned for Stage 2 and moved forward, because it is one call.
+- `GET /api/leads/mine` returns the account's own leads (id and consent only).
+- Deleting the account deletes its leads (`accounts.delete_user` → `leads.forget_user`).
+- Switch `LEADS_CRM` = off / admins / on (off by default). Both admins and on record leads.
+- Tests: tests/test_leads.py, 19 tests. Related files: 317 pass, with the 2 known failures that were there before.
+- Browser check (faked stream) at 1366 and 390 px: Send stays disabled until the box is ticked, the thank-you shows the reference, no overflow, no page errors.

@@ -39,3 +39,13 @@
 }
 .dc-team{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--accent-soft)}
 .dc-team-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:6px}
+/* Leads CRM: "Yes, contact me" (LeadContact.jsx) */
+.lead-ask{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px 0 2px}
+.lead-form{display:grid;gap:8px;margin:8px 0 2px;max-width:520px}
+.lead-field{display:grid;gap:4px;font-size:.9em}
+.lead-field input{max-width:220px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit}
+.lead-consent{display:flex;gap:8px;align-items:flex-start;font-size:.88em;line-height:1.4}
+.lead-consent input{margin-top:3px;flex:none}
+.lead-buttons{display:flex;gap:8px}
+.lead-error{color:var(--danger,#b42318);font-size:.88em;margin:0}
+.lead-done{margin:6px 0 2px;font-size:.92em}

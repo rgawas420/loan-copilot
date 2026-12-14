@@ -1,4 +1,5 @@
 import Icon from "./Icon.jsx";
+import LeadContact from "./LeadContact.jsx";
 import { t as tr } from "../i18n.js";
 import "./decision-card.css";
 
@@ -36,10 +37,11 @@ function Lender({ l, i, city, general }) {
 }
 
 // A General User's card (CUSTOMER_CASE_ANSWERS): no RM anywhere; the 9paisa team's numbers and Help & Support.
-function TeamContact({ c, onSupport }) {
+function TeamContact({ c, onSupport, lead }) {
   return (
     <div className="dc-team">
       <p><b>{tr("To apply, contact the 9paisa team")}</b></p>
+      {lead && <LeadContact lead={lead} />}
       <div className="dc-team-actions">
         {c?.phone && <a className="dc-call" href={`tel:${c.tel || c.phone}`}>{c.product ? `${tr(c.product)} · ` : ""}{c.phone}</a>}
         {c?.customer_care && <a className="dc-call" href={`tel:${c.customer_care_tel || c.customer_care}`}>{tr("Customer care")} · {c.customer_care}</a>}
@@ -85,7 +87,7 @@ export default function DecisionCard({ card, disabled, onAsk, onSupport }) {
         <p className="dc-missing"><b>{tr("Still missing")}:</b> {card.missing.join("; ")}</p>
       )}
       {card.note && <p className="dc-missing muted">{card.note}</p>}
-      {card.general && <TeamContact c={card.contact} onSupport={onSupport} />}
+      {card.general && <TeamContact c={card.contact} onSupport={onSupport} lead={card.lead} />}
 
       {onAsk && card.actions?.length > 0 && (
         <div className="dc-actions">
