@@ -187,3 +187,17 @@ Not yet known: how soon the card appears in production. It is sent after the ban
 search, before the model; Stage 5 will measure it.
 
 Release: PARTNER_CARD=admins on the server for a week (P6), then on.
+
+**2026-12-14 later (not committed):**
+- From a real case (commercial vehicle, no ITR, only Udyam): the card now puts a missing ITR / cash salary / no
+  income proof first in "Clear first", marks the eligible amount as based on unverified income, and a message that
+  describes only a business is read as self-employed. Case `cv-no-itr-udyam-only` added (34 cases).
+- General User case answers (`CUSTOMER_CASE_ANSWERS` = off / on, default off; the owner's request, replacing P9's
+  "later"): a customer account's case answer gets the same lenders, eligibility and layout as a partner's. The
+  banker search runs (`bankers.find_for_case`) and every RM name, number, email, branch and note is removed before
+  anything reaches the answer or the model (`without_contacts`); no RM-list passage is sent, no UM code is looked up.
+  The table is "### Lenders for this case" (lender | Through the 9paisa team), the model gets GENERAL_USER_RULES
+  (no "ask the RM", the 9paisa team takes the case to the lenders, a closing "To apply, contact the 9paisa team"
+  line), and the card shows the 9paisa numbers for the loan type, customer care and Help & Support (Admin >
+  customer contact numbers). A customer's direct RM question is still refused as before.
+  Tests: `tests/test_general_user_case.py` (15).

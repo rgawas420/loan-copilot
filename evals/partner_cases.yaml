@@ -163,6 +163,13 @@ cases:
            existing_emi: "8000", property_location: Nashik}
   expect: {status: within}
 
+- id: cv-no-itr-udyam-only
+  note: "real partner question 2026-12-14 (details changed): no ITR, only Udyam; the missing ITR comes first"
+  fields: {loan_type: Commercial Vehicle, employment: Self-employed, monthly_income: "1,20,000", loan_amount: 20 lakh,
+           property_location: Mumbai, business_vintage: 7 years, existing_fleet: one CV bought 5 years ago}
+  question: "CV purchase in Mumbai, 20 lakh, income 1.2 lakh a month. Customer haven't filed ITR, only Udyam. 7 years in business."
+  expect: {status: within, clear_first: "No ITR filed", min_lenders: 3}
+
 - id: commercial-vehicle
   fields: {loan_type: Commercial Vehicle, employment: Self-employed, monthly_income: "1,20,000", loan_amount: 25 lakh,
            cibil: "720", existing_emi: "30000", property_location: Pune}

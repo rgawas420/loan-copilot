@@ -225,10 +225,11 @@ class Prepared:
         elif profile:      # a customer profile: the app picks the bankers; a focused query finds the product's policy
             lt = profile.loan_type or loan_type or ""
             fit = [] if profile.lenders else profile.find_fit()     # "school business": lenders that fund schools
-            self.bankers = (bankers.find(lt, profile.city, profile.lenders or None, profile.exclude or None)
-                            if profile.lenders or profile.exclude else bankers.find(lt, profile.city))
+            # a General User (CUSTOMER_CASE_ANSWERS=on): the same ranking, lenders only (bankers.find_for_case)
+            self.bankers = (bankers.find_for_case(lt, profile.city, profile.lenders or None, profile.exclude or None)
+                            if profile.lenders or profile.exclude else bankers.find_for_case(lt, profile.city))
             if fit:            # the fitting lenders' RMs first; the city's other bankers stay in "Also check"
-                first = bankers.find(lt, profile.city, fit, profile.exclude or None)
+                first = bankers.find_for_case(lt, profile.city, fit, profile.exclude or None)
                 if first.top:
                     first.also = [l for l in dict.fromkeys(first.also + self.bankers.lenders + self.bankers.also)
                                   if l not in first.lenders]

@@ -271,5 +271,6 @@ def keep_anchors(answer: str, profile, match) -> str:
         extra.append(f"**Customer Profile**\n\n{profile.profile_table()}")
     if match is not None and getattr(match, "top", None) and not followup.read_lenders(answer)[0]:
         where = f"{profile.city} " if profile.city else ""
-        extra.append(f"### {where}bankers\n\n{bankers_table(match)}")
+        head = "### Lenders for this case" if getattr(match, "contacts_hidden", False) else f"### {where}bankers"
+        extra.append(f"{head}\n\n{bankers_table(match)}")
     return "\n\n".join([answer.rstrip(), *extra]) if extra else answer

@@ -440,12 +440,13 @@ const AnswerMessage = memo(function AnswerMessage({ m, isLast, busy, isAdmin, ac
         {thinking && m.stages?.length > 0 && <Stages stages={m.stages} />}
         {m.decision && (
           <DecisionCard card={m.decision} disabled={!!busy || !isLast}
-                        onAsk={!m.error ? (a) => actions.suggest(a, m.mode) : null} />
+                        onAsk={!m.error ? (a) => actions.suggest(a, m.mode) : null}
+                        onSupport={m.id && actions.askSupport && !supportLink ? () => actions.askSupport(m.id) : null} />
         )}
         {m.decision && m.streaming && !m.text && m.stages?.length > 0 && <Stages stages={m.stages} />}
         {(m.places?.places?.length > 0 || m.places?.missing?.length > 0) && <PlacesMap places={m.places} />}
         {text && <Markdown text={text} streaming={m.streaming} onCite={citable ? openCite : null} />}
-        {loanQuestion != null && text && !m.streaming && !m.error && !m.limit && !m.stopped && !m.interrupted && (
+        {loanQuestion != null && !m.decision?.general && text && !m.streaming && !m.error && !m.limit && !m.stopped && !m.interrupted && (
           <LoanContactOptions question={loanQuestion} products={m.state?.loan_products || EMPTY_LOAN_PRODUCTS}
                               bankerHandoff={m.state?.state === "BANKER_CONTACT_HANDOFF"}
                               onAskSupport={m.id && actions.askSupport && !supportLink ? () => actions.askSupport(m.id) : null} />

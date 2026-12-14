@@ -44,7 +44,11 @@ def mode() -> str:
 
 
 def is_on() -> bool:
-    """For the answer being prepared: the switch allows it and the account may see RM contacts."""
+    """For the answer being prepared: the switch allows it and the account may see RM contacts; or a General User
+    with CUSTOMER_CASE_ANSWERS=on (their card has no RM, and the 9paisa team's numbers instead)."""
+    from app.rag import bankers
+    if bankers.customer_lenders_on():
+        return True
     m = mode()
     if m == "off":
         return False
@@ -60,6 +64,23 @@ def _tel(phone: str) -> str:
     d = re.sub(r"[\s()\-]", "", phone or "")
     d = re.sub(r"^(\+91|0091|0)", "", d)
     return f"+91{d}" if re.fullmatch(r"[6-9]\d{9}", d) else ""
+
+
+# Income nobody can document yet: no ITR filed, cash salary, no income proof. The partner's own words (message,
+# profile and other details). The amount is then only as good as the stated income, and the card says so first.
+_NO_ITR = re.compile(r"(?i)(?:\b(?:no|not|never|haven'?t|hasn'?t|havent|hasnt|didn'?t|without|nil|zero)\b[^.;,|\n]{0,30}"
+                     r"\bitrs?\b|\bitrs?\b[^.;,|\n]{0,25}\b(?:not|never|nahi|nahin|nil|pending)\b)")
+_NO_PROOF = re.compile(r"(?i)\b(?:cash salary|salary (?:in|by) cash|no income proof|without (?:any )?income proof|"
+                       r"no (?:salary slips?|payslips?|form ?16))\b")
+
+
+def income_proof_gap(profile) -> str:
+    """"no ITR" / "cash salary" / "no income proof" when the partner said so, else ""."""
+    text = profile.case_text
+    if _NO_ITR.search(text):
+        return "no ITR"
+    m = _NO_PROOF.search(text)
+    return m.group(0).lower() if m else ""
 
 
 def _amount(profile) -> Dict[str, object]:
@@ -97,10 +118,13 @@ def _amount(profile) -> Dict[str, object]:
         out.update(status="above", gap=lakh(gap), text=f"About {lakh(gap)} above the indicative maximum.")
     if not out["emi_known"] and out["status"] != "unknown":
         out["text"] = str(out["text"]) + " Existing EMIs not deducted."
+    if income_proof_gap(profile):
+        out["income_unverified"] = True
+        out["text"] = str(out["text"]) + " Based on the stated income, which no document supports yet."
     return out
 
 
-def _clear_first(profile, amount: Dict[str, object]) -> str:
+def _clear_first(profile, amount: Dict[str, object], general: bool = False) -> str:
     """The one thing to clear first: the case's own check, the calculation's warning, the amount gap, then the
     most decisive missing detail. "" when nothing stands out."""
     checks = profile.case_checks()
@@ -109,6 +133,17 @@ def _clear_first(profile, amount: Dict[str, object]) -> str:
     warnings = (profile.calc or {}).get("warnings") or []
     if warnings:
         return str(warnings[0])[:1].upper() + str(warnings[0])[1:]
+    gap = income_proof_gap(profile)
+    if gap:
+        from app.rag.profile import rupees
+        inc = (profile.calc or {}).get("income")
+        stated = f"the stated {rupees(float(inc))} a month" if inc else "the stated income"
+        what = "No ITR filed" if gap == "no ITR" else gap[:1].upper() + gap[1:]
+        if general:
+            return (f"{what}: lenders may not accept {stated}. The 9paisa team can check which income proof each "
+                    "lender accepts instead (for example bank statements or GST returns).")
+        return (f"{what}: lenders may not accept {stated}. Ask each RM which income proof they accept "
+                "instead (for example bank statements, GST returns or a surrogate program) before login.")
     if amount.get("status") == "above":
         return (f"The amount asked is about {amount['gap']} above the indicative maximum: a lower amount, a longer "
                 "tenure or a co-applicant's income would close the gap.")
@@ -126,13 +161,15 @@ def _lenders(profile, match) -> List[Dict[str, object]]:
     out: List[Dict[str, object]] = []
     seen = set()
     fit = set(getattr(profile, "fit", {}) or {})
+    hidden = getattr(match, "contacts_hidden", False)        # a General User: lenders only
     for b in getattr(match, "top", []) or []:
         if b.lender in seen:
             continue
         seen.add(b.lender)
         out.append({"lender": b.lender, "fit": b.lender in fit,
-                    "rm": {"name": b.name, "phone": b.phone, "tel": _tel(b.phone),
-                           "designation": b.designation or "", "branch": b.branch or ""}})
+                    "rm": None if hidden or not b.name else
+                    {"name": b.name, "phone": b.phone, "tel": _tel(b.phone),
+                     "designation": b.designation or "", "branch": b.branch or ""}})
         if len(out) == LENDERS:
             break
     if len(out) < LENDERS:
@@ -182,7 +219,7 @@ def build(profile, match) -> Optional[Dict[str, object]]:
             "amount": amount,
             "lenders": _lenders(profile, match),
             "codes": metering.shows("partner_documents"),         # UM codes follow (with_codes), partners only
-            "clear_first": _clear_first(profile, amount),
+            "clear_first": _clear_first(profile, amount, getattr(match, "contacts_hidden", False)),
             "missing": profile.missing_for_eligibility()[:MISSING],
             "basis": profile.ranking_basis(),
             "more": bool(profile.exclude),                       # a "more lenders" follow-up
@@ -191,10 +228,27 @@ def build(profile, match) -> Optional[Dict[str, object]]:
         }
         if match.error:
             card["note"] = "The RM lists could not be read just now, so the lender list may be incomplete."
+        if getattr(match, "contacts_hidden", False):          # a General User: the 9paisa team instead of RMs
+            card.update(codes=False, general=True, contact=team_contact(profile.loan_type),
+                        basis="the lenders the app ranks for this case; the 9paisa team contacts them for you")
         return card
     except Exception:
         log.exception("Decision card failed")
         return None
+
+
+def team_contact(loan_type: str) -> Dict[str, str]:
+    """The 9paisa team's numbers for this loan type and customer care (Admin > customer contact numbers)."""
+    try:
+        from app.services import support
+        numbers = support.contact_numbers()
+    except Exception:
+        log.exception("9paisa contact numbers unavailable")
+        numbers = {}
+    phone = numbers.get(loan_type) or (numbers.get("Car Loan") if loan_type in ("New Car", "Used Car") else "") or ""
+    care = numbers.get("customer_care") or ""
+    return {"product": loan_type if phone else "", "phone": phone, "tel": _tel(phone) or phone,
+            "customer_care": care, "customer_care_tel": _tel(care) or care}
 
 
 def prompt_section(card: Optional[Dict[str, object]]):

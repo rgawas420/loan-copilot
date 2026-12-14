@@ -37,3 +37,5 @@
   .dc{padding:10px 11px}
   .dc-rm{flex-direction:column}
 }
+.dc-team{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--accent-soft)}
+.dc-team-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:6px}

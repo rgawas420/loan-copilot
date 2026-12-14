@@ -490,7 +490,15 @@ class Profile:
         if self.exclude:
             out.append(("ALREADY SHOWN for this customer (excluded from this search; say the list below has "
                         "additional lenders beyond these)", ", ".join(self.exclude)))
-        if match is not None:
+        if match is not None and getattr(match, "contacts_hidden", False):     # a General User: lenders only
+            where = self.city or "the location"
+            out.append((f"LENDERS TABLE for {where} (chosen and ranked by the app; this reader is a General User, who "
+                        "never gets RM names or numbers; copy exactly)", bankers_table(match)))
+            out.append(("RANKING BASIS (state it in one short line under the lenders table)", self.ranking_basis()))
+            out.append(("ALSO CHECK (more lenders in the knowledge base)", ", ".join(also_check(match)) or "(none)"))
+            out.append(("GENERAL USER (these rules replace anything above about RMs, bankers, UM codes or payout)",
+                        GENERAL_USER_RULES))
+        elif match is not None:
             where = " ".join(x for x in [self.city] if x) + (f" at {', '.join(self.lenders)}" if self.lenders else "")
             codes = (um_codes(list(dict.fromkeys(b.lender for b in match.top[:TOP_SHOWN])), self.loan_type)
                      if match.top and _ASKS_CODE.search(self.question) else None)
@@ -527,9 +535,24 @@ class Profile:
                 "eligibility": {k: v for k, v in self.calc.items() if k not in ("table", "verdict")}}
 
 
+GENERAL_USER_RULES = """The person reading is a General User (the borrower or someone helping them), not a loan partner.
+- Same parts and order as for a partner, with these changes. Part 10 is "### Lenders for this case": the LENDERS
+  TABLE exactly, the RANKING BASIS line and "**Also check:**". There are no RM names, phone numbers, UM codes or
+  payout for this reader: never write or invent one, and never mention RM lists or codes.
+- Never tell the reader to call, ask or approach an RM, a banker or a lender themselves, and never say "in parallel".
+  Instead: the 9paisa team takes the case to these lenders, confirms their criteria and comes back. Write the
+  placement and the next step that way ("the 9paisa team can check this with ...").
+- Speak to the reader about "the customer" or "you" as fits the message; plain words, no partner jargon.
+- End the answer with exactly this line: "**To apply, contact the 9paisa team:** call the number shown below this
+  answer, or use Help & Support in the app." """
+
+
 def bankers_table(match, codes: Optional[Dict[str, str]] = None) -> str:
     """The first TOP_SHOWN bankers of the app's match; with an Urban Money code column when codes are given. The
-    leading # column is what followup.read_lenders reads back."""
+    leading # column is what followup.read_lenders reads back. A General User's match: lenders only."""
+    if getattr(match, "contacts_hidden", False):
+        from app.rag.bankers import lenders_table
+        return lenders_table(match)
     if not match.top:
         return match.table()
     head = "| # | Lender | Banker / RM | Contact |" + (" UM code |" if codes is not None else "")
@@ -751,6 +774,7 @@ Return JSON only, with exactly these keys:
         if lt in business_intake.TYPES:
             fields["loan_type"] = lt
     _fix_turnover(question, fields)
+    _infer_employment(question, fields)
     if not fields.get("loan_type") and _TRANSFER.search(question) and (fields.get("property_value") or
                                                                        _SECURED.search(question)):
         fields["loan_type"] = "LAP"                  # a takeover of a loan secured on property
@@ -772,6 +796,21 @@ Return JSON only, with exactly these keys:
 _TURNOVER = re.compile(r"(?i)\b(?:turn ?over|sales|receipts|fee collection)\b\D{0,25}(\d[\d,.]*\s*"
                        r"(?:crores?|cr|lakhs?|lacs?|l)?)")
 _MARGIN = re.compile(r"(?i)(\d+(?:\.\d+)?)\s*%\s*(?:net\s+|profit\s+)*margin|margin\D{0,15}(\d+(?:\.\d+)?)\s*%")
+
+
+_BUSINESS = re.compile(r"(?i)\b(?:udyam|udyog aadhaar|business|proprietor\w*|partnership firm|shop|trader|trading|"
+                       r"transporter|transport|fleet|gst|turnover|self[- ]?employed|own (?:firm|company|clinic|factory))\b")
+_SALARIED = re.compile(r"(?i)\b(?:salar\w*|employee|payslips?|salary slips?|form ?16|job)\b")
+
+
+def _infer_employment(question: str, fields: Dict[str, str]) -> None:
+    """A case that describes only a business (Udyam, a shop, a fleet, turnover) and never a job or salary is
+    self-employed, though the message did not use the word. Nothing is set when salary or a job is mentioned."""
+    if fields.get("employment"):
+        return
+    text = " ".join([question or "", fields.get("business_details") or "", fields.get("existing_fleet") or ""])
+    if _BUSINESS.search(text) and not _SALARIED.search(text):
+        fields["employment"] = "Self-employed"
 
 
 def _fix_turnover(question: str, fields: Dict[str, str]):

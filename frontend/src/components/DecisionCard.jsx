@@ -7,7 +7,7 @@ import "./decision-card.css";
 // one thing to clear first and the follow-ups partners ask most. Shown above the written answer.
 const STATUS_CLASS = { within: "ok", above: "warn", unknown: "info", no_amount: "info", not_calculated: "info" };
 
-function Lender({ l, i, city }) {
+function Lender({ l, i, city, general }) {
   const rm = l.rm;
   return (
     <li className="dc-lender">
@@ -25,6 +25,8 @@ function Lender({ l, i, city }) {
               ? <a className="dc-call" href={`tel:${rm.tel}`} aria-label={`${tr("Call")} ${rm.name} ${rm.phone}`}>{rm.phone}</a>
               : <span className="dc-phone">{rm.phone}{rm.phone && <span className="muted"> ({tr("verify number")})</span>}</span>}
           </p>
+        ) : general ? (
+          <p className="dc-rm muted">{tr("Through the 9paisa team")}</p>
         ) : (
           <p className="dc-rm muted">{city ? `${tr("No RM for")} ${city} ${tr("in the lists")}` : tr("No RM in the lists")}</p>
         )}
@@ -33,7 +35,23 @@ function Lender({ l, i, city }) {
   );
 }
 
-export default function DecisionCard({ card, disabled, onAsk }) {
+// A General User's card (CUSTOMER_CASE_ANSWERS): no RM anywhere; the 9paisa team's numbers and Help & Support.
+function TeamContact({ c, onSupport }) {
+  return (
+    <div className="dc-team">
+      <p><b>{tr("To apply, contact the 9paisa team")}</b></p>
+      <div className="dc-team-actions">
+        {c?.phone && <a className="dc-call" href={`tel:${c.tel || c.phone}`}>{c.product ? `${tr(c.product)} · ` : ""}{c.phone}</a>}
+        {c?.customer_care && <a className="dc-call" href={`tel:${c.customer_care_tel || c.customer_care}`}>{tr("Customer care")} · {c.customer_care}</a>}
+        {onSupport
+          ? <button type="button" className="btn btn-primary btn-sm" onClick={onSupport}>{tr("Help & Support")}</button>
+          : <a className="btn btn-primary btn-sm" href="#/support">{tr("Help & Support")}</a>}
+      </div>
+    </div>
+  );
+}
+
+export default function DecisionCard({ card, disabled, onAsk, onSupport }) {
   if (!card) return null;
   const a = card.amount || {};
   const title = card.scenario ? `${tr("What-if")}: ${card.scenario}` : card.more ? tr("More lenders") : tr("Decision");
@@ -55,7 +73,7 @@ export default function DecisionCard({ card, disabled, onAsk }) {
       {card.lenders?.length > 0 && (
         <div className="dc-block">
           <p className="dc-label">{card.more ? tr("Next lenders") : tr("Start with")}</p>
-          <ol className="dc-lenders">{card.lenders.map((l, i) => <Lender key={l.lender} l={l} i={i} city={card.city} />)}</ol>
+          <ol className="dc-lenders">{card.lenders.map((l, i) => <Lender key={l.lender} l={l} i={i} city={card.city} general={card.general} />)}</ol>
           {card.basis && <p className="dc-basis">{tr("Order")}: {card.basis}</p>}
         </div>
       )}
@@ -67,6 +85,7 @@ export default function DecisionCard({ card, disabled, onAsk }) {
         <p className="dc-missing"><b>{tr("Still missing")}:</b> {card.missing.join("; ")}</p>
       )}
       {card.note && <p className="dc-missing muted">{card.note}</p>}
+      {card.general && <TeamContact c={card.contact} onSupport={onSupport} />}
 
       {onAsk && card.actions?.length > 0 && (
         <div className="dc-actions">

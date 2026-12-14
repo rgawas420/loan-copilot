@@ -199,6 +199,7 @@ class Match:
     listed_as: str = ""                                       # the RM lists' product used for a business loan type
     order: str = ""                                           # how the rows are ordered, when not the usual ranking
     hidden: bool = False                                      # a customer's request: RM contacts are partners' only
+    contacts_hidden: bool = False                             # lenders only, no RM: a General User's case answer
 
     @property
     def lenders(self) -> List[str]:
@@ -207,7 +208,7 @@ class Match:
     def more(self) -> Optional[dict]:
         """The search behind "Show more bankers" (sent with the answer's state): the UI sends it back to page
         through self.rest with more_page(). None when every matched banker is already shown."""
-        if not self.rest:
+        if not self.rest or self.contacts_hidden:
             return None
         return {"products": self.products, "city": self.city, "lenders": self.lenders_filter,
                 "exclude": self.excluded, "shown": len(self.top), "remaining": len(self.rest), "page": PAGE}
@@ -222,6 +223,8 @@ class Match:
 
     def documents(self) -> List[Document]:
         """One passage per source list, with the chosen bankers' rows (so the answer can cite [S#])."""
+        if self.contacts_hidden:          # a General User: no RM list passage ever reaches the model
+            return []
         by_path: Dict[str, List[Banker]] = {}
         for b in self.top:
             by_path.setdefault(b.path, []).append(b)
@@ -247,6 +250,8 @@ class Match:
     def table(self) -> str:
         if self.hidden:
             return HIDDEN
+        if self.contacts_hidden:
+            return lenders_table(self)
         if not self.top:
             return NOT_FOUND
         out = ["| # | Bank / Lender | Banker / RM | Phone | Match |", "|---|---|---|---|---|"]
@@ -288,6 +293,58 @@ def find(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude
     from app.rag import metering
     if not metering.shows("rm_contacts"):
         return Match(loan_type, city, lenders_filter=list(lenders or []), hidden=True)
+    return _search(loan_type, city, lenders, exclude, top)
+
+
+def customer_lenders_on() -> bool:
+    """CUSTOMER_CASE_ANSWERS=on and the request is a General User's (a customer account): their case answer gets the
+    lenders the app ranks, without any RM contact."""
+    from app.core import permissions
+    from app.core.config import get_settings
+    from app.rag import metering
+    return ((get_settings().customer_case_answers or "off").strip().lower() == "on"
+            and metering.account_type() == permissions.CUSTOMER)
+
+
+def find_for_case(loan_type: str, city: str, lenders: Optional[List[str]] = None,
+                  exclude: Optional[List[str]] = None, top: int = TOP) -> Match:
+    """find() for a customer-case answer. A partner gets the bankers as before; a General User (with
+    CUSTOMER_CASE_ANSWERS=on) gets the same ranking with every RM name, number, email, branch and note removed
+    (lenders only, one row each). Every other customer request still gets the hidden match."""
+    if not customer_lenders_on():         # exactly the call the case answer made before (a partner's bankers)
+        args = [loan_type, city, lenders, exclude] + ([top] if top != TOP else [])
+        while len(args) > 2 and args[-1] is None:
+            args.pop()
+        return find(*args)
+    return without_contacts(_search(loan_type, city, lenders, exclude, top))
+
+
+def without_contacts(m: Match) -> Match:
+    """The match with lenders only: one row per lender in the ranked order, no RM name, phone, email, designation,
+    branch or note, nothing left to page through."""
+    seen, rows = set(), []
+    for b in m.top:
+        if b.lender not in seen:
+            seen.add(b.lender)
+            rows.append(replace(b, name="", phone="", email="", designation="", branch="", notes=[], ref=""))
+    also = [l for l in dict.fromkeys([*(b.lender for b in m.rest), *m.also]) if l not in seen]
+    return replace(m, top=rows, rest=[], also=also, contacts_hidden=True, conflicts=0, duplicates=0)
+
+
+LENDERS_SHOWN = 5                    # as many as a partner's banker table (profile.TOP_SHOWN); the rest go to "Also check"
+
+
+def lenders_table(m: Match) -> str:
+    """A General User's lender table: the ranked lenders, contacted through the 9paisa team."""
+    if not m.top:
+        return NOT_FOUND
+    out = ["| # | Lender | Contact |", "|---|---|---|"]
+    out += [f"| {i} | {b.lender} | Through the 9paisa team |" for i, b in enumerate(m.top[:LENDERS_SHOWN], 1)]
+    return "\n".join(out)
+
+
+def _search(loan_type: str, city: str, lenders: Optional[List[str]] = None, exclude: Optional[List[str]] = None,
+            top: int = TOP) -> Match:
     from app.rag import business_intake
     tries = business_intake.rm_products(loan_type)
     if tries:
@@ -483,7 +540,7 @@ def answer(match: Match, pending: bool = False) -> str:
     each banker cites its list [S#] (admins open it; partners never see it). The "Bankers" heading and the "Also
     check:" line are what followup.read_lenders reads back for "other than above". pending: a list is not yet
     approved by an admin."""
-    if match.hidden:
+    if match.hidden or match.contacts_hidden:
         return HIDDEN
     cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ").strip()
     what = f"{match.loan_type} bankers".capitalize() if match.loan_type else "Bankers"

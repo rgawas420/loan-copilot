@@ -178,6 +178,10 @@ class Settings(BaseSettings):
     # with an app-built card (eligible amount, three lenders with an RM each, the one thing to clear first) sent before
     # the model writes. off = answers exactly as before; admins = only answers an admin asks for; on = partners + staff.
     partner_card: str = "off"
+    # General User case answers (PARTNER_ANSWERS_PLAN.md): a customer account's case answer gets the same lenders,
+    # eligibility and layout as a partner's, without RM names / numbers, UM codes or payout, and is told to contact
+    # the 9paisa team (numbers from Admin > customer contact numbers). off = as before (no lenders for customers).
+    customer_case_answers: str = "off"
     # Multilingual (app/services/multilingual.py, MULTILINGUAL_PROMPT.md): the conversation keeps its language, the
     # account sets a preferred one. off = each message's own language, as before; shadow = decided and logged only.
     multilingual: str = "off"

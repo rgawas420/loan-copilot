@@ -307,3 +307,62 @@ def test_result_card_never_for_customers_or_bankers(on, monkeypatch):
 
 def test_result_without_a_lender_gets_no_card(on):
     assert decision_card.for_result({"status": "More Information Required"}, PARTNER) is None
+
+
+# --- income nobody can document yet (2026-12-14, commercial vehicle case: "haven't filed ITR, only Udyam") -----------
+
+CV_Q = ("Commercial vehicle purchase in Mumbai, loan 20 lakh, monthly income 1,20,000. Customer haven't filed ITR, "
+        "only has Udyam as business proof. 7 years in business.")
+
+
+def _cv(question=CV_Q, **fields):
+    p = _profile(loan_type="Commercial Vehicle", employment=None, property_value=None, existing_emi=None,
+                 loan_amount="20 lakh", property_location="Mumbai", **fields)
+    p.question = question
+    return p
+
+
+@pytest.mark.parametrize("text", ["Customer haven't filed ITR", "no ITR", "ITR not filed", "has not filed ITRs yet",
+                                  "ITR nahi hai", "without ITR", "salary in cash", "no income proof"])
+def test_income_proof_gaps_are_found(text):
+    assert decision_card.income_proof_gap(_cv(question=f"HL case. {text}."))
+
+
+@pytest.mark.parametrize("text", ["ITR for 3 years available", "2 years ITR filed", "ITR income 14 lakh",
+                                  "salaried, Form 16 available"])
+def test_filed_itrs_are_not_a_gap(text):
+    assert decision_card.income_proof_gap(_cv(question=f"HL case. {text}.")) == ""
+
+
+def test_no_itr_comes_first_and_the_amount_says_unverified(on):
+    card = decision_card.build(_cv(), _match("Tata Capital"))
+    assert card["clear_first"].startswith("No ITR filed: lenders may not accept the stated ")
+    assert "Ask each RM which income proof" in card["clear_first"]
+    assert card["amount"]["income_unverified"] is True and card["amount"]["text"].endswith("no document supports yet.")
+
+
+def test_a_documented_case_is_unchanged(on):
+    card = decision_card.build(_profile(), _match("HDFC Bank"))
+    assert "income_unverified" not in card["amount"] and card["clear_first"] == ""
+
+
+# --- employment read from a business description ------------------------------------------------------------------
+
+@pytest.mark.parametrize("question,expected", [
+    (CV_Q, "Self-employed"),
+    ("Customer runs a kirana shop in Pune for 10 years, needs 5 lakh", "Self-employed"),
+    ("Transporter with a fleet of 3 trucks wants a CV loan", "Self-employed"),
+    ("Salaried customer, salary 80k, also has a small side business", None),
+    ("Customer has a job at TCS, wants a home loan", None),
+    ("Customer wants a 40 lakh home loan in Pune", None),
+])
+def test_employment_is_read_from_a_business_description(question, expected):
+    fields = {}
+    P._infer_employment(question, fields)
+    assert fields.get("employment") == expected
+
+
+def test_a_stated_employment_is_never_replaced():
+    fields = {"employment": "Salaried"}
+    P._infer_employment("Udyam registered business", fields)
+    assert fields["employment"] == "Salaried"

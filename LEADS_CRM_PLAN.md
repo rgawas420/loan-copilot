@@ -1,0 +1,112 @@
+# Leads CRM plan
+
+Written 2026-12-14. Status: plan only, nothing built. All decisions below use the recommended option, as the owner asked.
+
+## 1. Goal
+
+When a General User (customer account) asks about a loan case in New Chat, the request becomes a **lead**.
+The 9paisa team then works the lead in one place, from first call to disbursal:
+- who it is assigned to;
+- the next follow-up and when it is due;
+- each lender the case was logged in with, and the status there;
+- every call, note and reply.
+
+Channel Partners are not leads: they work their own clients (decision L3).
+
+## 2. What already exists and is reused
+
+| Piece | Where | Used for |
+|---|---|---|
+| Enquiries: statuses, follow-up date, notes, timeline, email + WhatsApp replies, private status link | app/services/enquiries.py, app/api/enquiries.py, EnquiriesAdmin.jsx | The lead record and follow-up tools are built on the same pattern. Enquiries move into Leads (L2). |
+| Loan case memory, one case per chat | app/services/loan_cases.py | The lead's key: one lead per case, so a follow-up in the same chat updates the lead. |
+| General User case answer and card | app/rag/decision_card.py (`general` card), bankers.find_for_case | The lead's summary: loan type, amount, city, income, employment, 3 lenders, eligibility, "clear first". |
+| Customer contact numbers, "To apply, contact the 9paisa team" | support.contact_numbers(), DecisionCard TeamContact | Where the "Yes, contact me" button goes. |
+| Web Push alerts, Support Manager role | notify.py, permissions.STAFF_ROLES | New-lead and due-follow-up alerts; team members who work leads. |
+| Help & Support chat | app/services/support.py | A lead can open a conversation with the user. |
+
+## 3. Decisions (all on the recommended option)
+
+| # | Question | Decision |
+|---|---|---|
+| L1 | Consent | Every case question from a User creates a lead, but the team contacts the user only after consent. Consent is the **"Yes, contact me"** button on the card, with the same consent text as Enquiries (versioned, time-stamped). A lead without consent is listed as **Not asked** and its phone and WhatsApp buttons are disabled. |
+| L2 | Loan Health enquiries | Moved into Leads, source "Enquiry". Admin > Enquiries becomes a filter of Admin > Leads; existing enquiries are copied over once, with their timeline. The public enquiry link keeps working. |
+| L3 | Partner cases | Not leads. Partners already get RM contacts and do their own follow-up. |
+| L4 | Assignment | Manual: an admin assigns each lead to an admin or Support Manager. Round-robin is a later setting, not in this plan. |
+| L5 | Mobile number | A User who signed in with Google may have no mobile. "Yes, contact me" asks for the mobile when the account has none, and saves it to the lead only (not the account). |
+| L6 | Duplicates | Matched on mobile, then email. A new case from the same person within 30 days is added to the open lead as another case, not a new lead. |
+| L7 | Where leads come from | New Chat case answers (General User card), "Find suitable banks" results for Users, Loan Health enquiries. Each lead shows its source. |
+| L8 | Switch | `LEADS_CRM` = off / admins / on, off by default. "admins" means only admins see Admin > Leads while leads are being captured. |
+| L9 | What the user sees | A "My loan requests" page showing the stage of each request (stage names are simplified for the user). Internal notes, owner and lost reasons are never shown. |
+| L10 | Privacy | Nothing logs a name, email, mobile or message (same rule as Enquiries). Deleting a User account deletes its leads. CSV export is admin-only and every export is recorded in the timeline. |
+
+## 4. The lead
+
+**Fields:**
+- reference (LD-0001), created, updated, source (new_chat / find_banks / enquiry), user id;
+- name, email, mobile (from the account, or given with "Yes, contact me");
+- consent: version, time, or "not asked";
+- case: loan type, amount asked, city, monthly income, employment, indicative maximum, amount status, the 3 lenders, "clear first", missing details, link to the chat;
+- stage, owner, Hot flag, follow-up date, lost reason;
+- lender log: one row per lender the case is logged in with: lender, login date, status (pending / query / sanctioned / rejected / disbursed), amount sanctioned, note.
+
+**Stages:**
+New → Contacted → Documents collected → Logged in → Sanctioned → Disbursed, or Lost (reason: not reachable, not eligible, went elsewhere, not interested, duplicate, other).
+
+**Hot:** the user tapped "Yes, contact me". Hot leads sort first.
+
+**Timeline events:** created, case added, consent given, stage changed, assigned, follow-up set, note, call logged, WhatsApp sent, email reply, lender login, lender status changed, exported.
+
+## 5. Stages of work
+
+Each stage is committed on its own, with tests, behind `LEADS_CRM`.
+
+### Stage 1: lead capture
+- New `app/services/leads.py`: tables `leads`, `lead_events`, `lead_lenders` (SQLite and Postgres, as Enquiries).
+- After a General User case answer in New Chat, `create_or_update(user, case_id, card)` runs once the card is built. It never blocks or slows the answer; a failure is logged without personal data.
+- "Find suitable banks" results for Users create a lead the same way.
+- "Yes, contact me" on the card: `POST /api/leads/contact`, asks for the mobile when the account has none, records consent and marks the lead Hot.
+- Tests: one lead per case, follow-up updates it, the 30-day duplicate rule, partners and staff create none, switch off creates none, nothing personal in the logs.
+
+### Stage 2: Admin > Leads list and lead page
+- List: search, filters (stage, source, loan type, city, owner, Hot, consent), counts per stage, "Due today" and "Overdue".
+- Lead page: the case summary, stage, owner, follow-up date, notes, and the timeline.
+- Phone and WhatsApp buttons (disabled without consent), email reply (reuses the Enquiries reply code and notify.py).
+- Push alert to admins for each new Hot lead.
+
+### Stage 3: lender log and documents
+- Add lenders the case is logged in with (the 3 suggested ones are offered first), each with status and amount.
+- Document checklist per loan type (from the existing loan-type document lists), ticked by the team.
+- Stage changes suggested from the lender log (for example, any lender sanctioned → suggest "Sanctioned").
+
+### Stage 4: board, assignment and reminders
+- Kanban board by stage, drag to move.
+- Assign to an admin or Support Manager. "My leads" filter. A Support Manager sees only leads assigned to them, plus unassigned ones.
+- Daily push alert to each owner for follow-ups due today and overdue.
+
+### Stage 5: enquiries into Leads, and the user's page
+- One-time copy of enquiries into leads, with their timeline; new enquiries create leads directly.
+- Admin > Enquiries becomes the "Enquiry" source filter in Leads.
+- "My loan requests" page for Users, with simplified stages.
+
+### Stage 6: reports and export
+- Funnel from New to Disbursed and conversion rate.
+- Leads by source, loan type and city.
+- Time to first contact, and overdue follow-ups per owner.
+- Lost reasons; sanctioned and disbursed amounts by lender.
+- CSV export (admin only, recorded in the timeline).
+- Guide `LEADS_CRM.md` for the team: how to work a lead, and how to switch the CRM on.
+
+## 6. Release
+
+1. Deploy with `LEADS_CRM=admins` once Stages 1 and 2 are done: leads start building up and only admins see them.
+2. Check a week of real leads: one lead per case, no duplicates, consent recorded.
+3. Switch on for Support Managers (`LEADS_CRM=on`) after Stage 4.
+
+Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be on in production, since that card is what creates New Chat leads and holds the "Yes, contact me" button.
+
+## 7. Not in this plan
+
+- Round-robin or rule-based assignment (L4).
+- Sending leads to lenders' systems or APIs.
+- Automatic WhatsApp campaigns or bulk messages.
+- Partner leads (L3).

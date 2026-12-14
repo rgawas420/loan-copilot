@@ -177,7 +177,7 @@ def read_lenders(answer: str) -> tuple:
         if s.startswith("#"):
             section = s.lower()
             continue
-        if "bankers" in section and (m := _BANKER_ROW.match(s)):
+        if ("bankers" in section or "lenders for this case" in section) and (m := _BANKER_ROW.match(s)):
             shown.append(m.group(1).strip())
         elif "also check" in section and s.startswith(("-", "*", "•")):
             also.append(s.lstrip("-*• ").strip())
