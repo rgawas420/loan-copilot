@@ -1,9 +1,12 @@
-"""Leads CRM (app/services/leads.py, LEADS_CRM_PLAN.md): a General User's "Yes, contact me" on their case card.
-Admin > Leads (Stage 2) adds the admin routes here."""
+"""Leads CRM (app/services/leads.py, LEADS_CRM_PLAN.md): a General User's "Yes, contact me" on their case card, and
+Admin > Leads (list, lead page, stage, follow-up, notes, calls, messages). Admin routes answer 404 while LEADS_CRM is
+off. Admins only for now: Support Managers get their own leads with assignment (Stage 4)."""
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import current_user
+from app.api.deps import admin_user, current_user
 from app.core import ratelimit
 from app.services import leads
 
@@ -41,3 +44,76 @@ def contact(lead_id: int, body: ContactIn, user=Depends(current_user)):
         raise HTTPException(404, str(e))
     except leads.LeadError as e:
         raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ Admin > Leads
+class UpdateIn(BaseModel):
+    stage: Optional[str] = Field(default=None, max_length=20)
+    lost_reason: Optional[str] = Field(default=None, max_length=30)
+    follow_up: Optional[str] = Field(default="-", max_length=20)
+    hot: Optional[bool] = None
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class CallIn(BaseModel):
+    outcome: str = Field(max_length=30)
+    note: str = Field(default="", max_length=4000)
+
+
+class ReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    send_email: bool = True
+    send_whatsapp: bool = True
+
+
+def _on():
+    if not leads.enabled():
+        raise HTTPException(404, "Leads are switched off (LEADS_CRM).")
+
+
+def _call(fn, *args, **kwargs):
+    _on()
+    try:
+        return fn(*args, **kwargs)
+    except leads.NotFound as e:
+        raise HTTPException(404, str(e))
+    except leads.LeadError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/api/admin/leads")
+def admin_list(view: str = "open", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
+               _=Depends(admin_user)):
+    _on()
+    out = leads.list_(view, q, stage, source, loan_type)
+    return {**out, "counts": leads.counts(), "stages": list(leads.STAGES), "sources": leads.SOURCES,
+            "lost_reasons": leads.LOST_REASONS, "call_outcomes": leads.CALL_OUTCOMES, "mode": leads.mode()}
+
+
+@router.get("/api/admin/leads/{lead_id}")
+def admin_get(lead_id: int, _=Depends(admin_user)):
+    return _call(leads._admin_get, lead_id)
+
+
+@router.patch("/api/admin/leads/{lead_id}")
+def admin_update(lead_id: int, body: UpdateIn, admin=Depends(admin_user)):
+    return _call(leads.update, lead_id, admin, stage=body.stage, lost_reason=body.lost_reason,
+                 follow_up=body.follow_up, hot=body.hot)
+
+
+@router.post("/api/admin/leads/{lead_id}/notes")
+def admin_note(lead_id: int, body: NoteIn, admin=Depends(admin_user)):
+    return _call(leads.add_note, lead_id, admin, body.text)
+
+
+@router.post("/api/admin/leads/{lead_id}/calls")
+def admin_call(lead_id: int, body: CallIn, admin=Depends(admin_user)):
+    return _call(leads.log_call, lead_id, admin, body.outcome, body.note)
+
+
+@router.post("/api/admin/leads/{lead_id}/replies")
+def admin_reply(lead_id: int, body: ReplyIn, admin=Depends(admin_user)):
+    return _call(leads.reply, lead_id, admin, body.text, body.send_email, body.send_whatsapp)

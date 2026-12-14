@@ -248,3 +248,120 @@ def test_contact_route_and_deleting_the_account_deletes_its_leads(monkeypatch):
     assert client.post(f"/api/leads/{lead['id']}/contact", json={"consent": True}).status_code == 404
     accounts.delete_user(user["id"], -1)
     assert _n("leads") == 0 and _n("lead_cases") == 0 and _n("lead_events") == 0
+
+
+# ------------------------------------------------------------------ Stage 2: Admin > Leads
+from datetime import date  # noqa: E402
+
+from app.services import notify  # noqa: E402
+
+ADMIN = {"id": 1, "name": "Admin One", "email": "admin@example.com", "role": "admin"}
+
+
+def _lead(mobile=None, consent=False, **case):
+    u = _customer(mobile=mobile)
+    lead = leads.capture(u["id"], "new_chat", f"new_chat:{u['id']}:k", {**_info(), **case}, user=u)
+    if consent:
+        leads.contact_me(lead["id"], u, mobile or "9876543210", consent=True)
+    return lead["id"]
+
+
+def test_list_views_counts_and_search():
+    hot = _lead(consent=True)
+    cold = _lead(loan_type="Home Loan", city="Pune")
+    leads.update(cold, ADMIN, follow_up=(date.today() - timedelta(days=1)).isoformat())
+    due = _lead()
+    leads.update(due, ADMIN, follow_up=date.today().isoformat())
+    gone = _lead()
+    leads.update(gone, ADMIN, stage="lost", lost_reason="not_interested")
+    c = leads.counts()
+    assert (c["open"], c["all"], c["hot"], c["overdue"], c["due"], c["lost"]) == (3, 4, 1, 1, 1, 1)
+    assert c["not_asked"] == 2
+    ids = lambda **kw: [x["id"] for x in leads.list_(**kw)["leads"]]          # noqa: E731
+    assert ids()[0] == hot and gone not in ids() and gone in ids(view="all")   # Hot first; Lost is closed
+    assert ids(view="hot") == [hot] and ids(view="overdue") == [cold] and ids(view="due") == [due]
+    assert hot not in ids(view="not_asked")
+    assert ids(view="all", loan_type="Home Loan") == [cold] and ids(view="all", q="pune") == [cold]
+    assert ids(view="all", q=leads.ref(due)) == [due] and ids(view="all", stage="lost") == [gone]
+    row = leads.list_()["leads"][0]
+    assert row["case"]["loan_type"] == "Commercial Vehicle" and row["case"]["summary"]["eligible"] == "₹24.5 lakh"
+    assert "Home Loan" in leads.list_()["loan_types"]
+
+
+def test_stage_lost_needs_a_reason_and_everything_is_on_the_timeline():
+    lid = _lead()
+    with pytest.raises(leads.LeadError):
+        leads.update(lid, ADMIN, stage="lost")
+    with pytest.raises(leads.LeadError):
+        leads.update(lid, ADMIN, stage="won")
+    with pytest.raises(leads.LeadError):
+        leads.update(lid, ADMIN, follow_up="next week")
+    leads.update(lid, ADMIN, stage="documents", hot=True, follow_up="2030-01-05")
+    out = leads.update(lid, ADMIN, stage="lost", lost_reason="went_elsewhere")
+    assert out["stage"] == "lost" and out["lost_reason"] == "went_elsewhere" and out["hot"]
+    out = leads.update(lid, ADMIN, stage="contacted")                      # reopened: the reason goes
+    assert out["lost_reason"] is None
+    kinds = [(e["kind"], e["text"]) for e in out["events"]]
+    assert ("stage", "lost:went_elsewhere") in kinds and ("follow_up", "2030-01-05") in kinds and ("hot", "on") in kinds
+    assert all(e["by_name"] == "Admin One" for e in out["events"] if e["kind"] != "created")
+
+
+def test_calls_and_messages_need_consent_notes_do_not():
+    lid = _lead()
+    assert leads.add_note(lid, ADMIN, "Looks like a good case.")["events"][-1]["kind"] == "note"
+    with pytest.raises(leads.LeadError):
+        leads.log_call(lid, ADMIN, "answered")
+    with pytest.raises(leads.LeadError):
+        leads.reply(lid, ADMIN, "Hello")
+
+
+def test_an_answered_call_makes_a_new_lead_contacted():
+    lid = _lead(consent=True)
+    with pytest.raises(leads.LeadError):
+        leads.log_call(lid, ADMIN, "maybe")
+    out = leads.log_call(lid, ADMIN, "no_answer")
+    assert out["stage"] == "new" and out["events"][-1]["text"] == "No answer"
+    out = leads.log_call(lid, ADMIN, "answered", "Will send bank statements")
+    assert out["stage"] == "contacted" and any(e["text"] == "Answered: Will send bank statements" for e in out["events"])
+
+
+def test_a_message_goes_by_email_and_whatsapp(monkeypatch):
+    monkeypatch.setattr(get_settings(), "notify_email_provider", "mock", raising=False)
+    sent = []
+    monkeypatch.setattr(notify, "send_email", lambda to, t, v: sent.append(("email", to, t, v)) or {})
+
+    def manual(mobile, values):
+        raise notify.WhatsAppManual("not set up")
+    monkeypatch.setattr(notify, "send_whatsapp", manual)
+    lid = _lead(consent=True)
+    out = leads.reply(lid, ADMIN, "Please send 6 months of bank statements.")
+    assert out["delivery"] == {"email": "sent", "whatsapp": "manual"} and out["stage"] == "contacted"
+    assert sent[0][2] == "lead_reply" and sent[0][3]["ref"] == leads.ref(lid)
+    out = leads.reply(lid, ADMIN, "Reminder.", send_email=False, send_whatsapp=False)
+    assert out["delivery"] == {"email": "off", "whatsapp": "off"} and len(sent) == 1
+
+
+def test_lead_reply_email_template_renders():
+    text = notify._render("lead_reply", "email_body", {"name": "Ravi", "ref": "LD-0001", "reply": "Hi", "link": ""})
+    assert "LD-0001" in text and "OTPs" in text
+
+
+def test_admin_routes_are_for_admins_and_off_answers_404(monkeypatch):
+    lid = _lead(consent=True)
+    client = TestClient(main.app)
+    _register_customer(client)
+    assert client.get("/api/admin/leads").status_code == 403
+    admin = TestClient(main.app)
+    a = _register(admin)
+    accounts.update_user(a["id"], -1, role="admin")
+    r = admin.get("/api/admin/leads", params={"view": "hot"})
+    assert r.status_code == 200 and r.json()["leads"][0]["id"] == lid and r.json()["counts"]["hot"] == 1
+    assert admin.get(f"/api/admin/leads/{lid}").json()["source_label"] == "New Chat"
+    assert admin.patch(f"/api/admin/leads/{lid}", json={"stage": "lost"}).status_code == 400
+    assert admin.patch(f"/api/admin/leads/{lid}", json={"stage": "documents"}).json()["stage"] == "documents"
+    assert admin.post(f"/api/admin/leads/{lid}/notes", json={"text": "ok"}).status_code == 200
+    assert admin.post(f"/api/admin/leads/{lid}/calls", json={"outcome": "busy"}).status_code == 200
+    assert admin.get("/api/admin/leads/999999").status_code == 404
+    monkeypatch.setattr(get_settings(), "leads_crm", "off")
+    assert admin.get("/api/admin/leads").status_code == 404
+    assert admin.get(f"/api/admin/leads/{lid}").status_code == 404

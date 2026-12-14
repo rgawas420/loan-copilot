@@ -1,0 +1,25 @@
+/* Admin > Leads (LeadsAdmin.jsx). Shares the Enquiries layout (enquiries-admin.css); panels, tables, tags and buttons
+   come from styles.css / admin-console.css. */
+.lda-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.lda-chip { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-body); font: inherit; font-size: .85rem; cursor: pointer; }
+.lda-chip b { margin-left: 4px; }
+.lda-chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--link); font-weight: 600; }
+.lda-chip-warn b { color: #b42318; }
+.lda-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.lda-filters input[type=search] { flex: 1 1 220px; min-width: 0; }
+.lda-hot { margin-left: 6px; background: #fee4e2; color: #b42318; }
+.lda-tag { margin-left: 6px; }
+.lda-due { color: #b54708; font-weight: 600; }
+.lda-noconsent { margin: 4px 0 14px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border-left: 3px solid #f0a43a; font-size: .9rem; }
+.lda-case { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.lda-case-h { margin: 0 0 6px; }
+.lda-dl { margin: 6px 0; }
+.lda-clear { padding: 6px 10px; border-radius: 8px; background: #fef6e7; color: #7a4a00; }
+.lda-hot-toggle { display: flex !important; align-items: center; gap: 6px; padding-bottom: 6px; }
+.lda-outcome { display: grid; gap: 4px; margin-top: 10px; font-size: .85rem; font-weight: 600; max-width: 260px; }
+.lda-call { padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid #12b76a; border-radius: 8px; }
+.lda-consent-ev span { color: #b42318; font-weight: 600; }
+.eqa-tabs button:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 640px) {
+  .lda-filters select { flex: 1 1 45%; min-width: 0; }
+}

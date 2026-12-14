@@ -14,9 +14,10 @@ Nothing here logs a name, email, mobile or message (L10). Deleting the account d
 """
 import json
 import logging
+import re
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from app.core.config import get_settings
@@ -320,14 +321,213 @@ def get(lead_id: int) -> Dict[str, object]:
 
 
 def counts() -> Dict[str, int]:
+    """Leads per stage, plus open, Hot (open), consent not asked (open), follow-ups due today and overdue, all."""
+    today = date.today().isoformat()
+    closed = ",".join("?" * len(CLOSED))
     with closing(_conn()) as c:
         rows = c.execute("SELECT stage, COUNT(*) AS n FROM leads GROUP BY stage").fetchall()
-        hot = c.execute(f"SELECT COUNT(*) AS n FROM leads WHERE hot=1 AND stage NOT IN ({','.join('?' * len(CLOSED))})",
-                        CLOSED).fetchone()["n"]
+
+        def n(where: str, *args) -> int:
+            return c.execute(f"SELECT COUNT(*) AS n FROM leads WHERE stage NOT IN ({closed}) AND {where}",
+                             (*CLOSED, *args)).fetchone()["n"]
+        extra = {"hot": n("hot=1"), "not_asked": n("consent_at IS NULL"),
+                 "due": n("follow_up = ?", today), "overdue": n("follow_up IS NOT NULL AND follow_up < ?", today)}
     out = {s: 0 for s in STAGES}
     out.update({r["stage"]: r["n"] for r in rows})
-    out["hot"] = hot
+    out["all"] = sum(out[s] for s in STAGES)
+    out["open"] = out["all"] - sum(out[s] for s in CLOSED)
+    out.update(extra)
     return out
+
+
+# ------------------------------------------------------------------ Admin > Leads (Stage 2)
+VIEWS = ("open", "hot", "due", "overdue", "not_asked", "all")
+LOST_REASONS = {"not_reachable": "Not reachable", "not_eligible": "Not eligible", "went_elsewhere": "Went elsewhere",
+                "not_interested": "Not interested", "duplicate": "Duplicate", "other": "Other"}
+CALL_OUTCOMES = {"answered": "Answered", "no_answer": "No answer", "busy": "Busy / call back",
+                 "switched_off": "Switched off", "wrong_number": "Wrong number"}
+NOTE_MAX = 4000
+
+
+def _latest_cases(c, ids: List[int]) -> Dict[int, dict]:
+    """Each lead's most recently updated case (what the list shows) and how many cases it has."""
+    if not ids:
+        return {}
+    rows = c.execute(f"SELECT * FROM lead_cases WHERE lead_id IN ({','.join('?' * len(ids))}) ORDER BY updated, id",
+                     ids).fetchall()
+    out: Dict[int, dict] = {}
+    for r in rows:
+        n = out.get(r["lead_id"], {}).get("n", 0) + 1
+        out[r["lead_id"]] = {**{k: r[k] for k in r.keys() if k != "summary"},
+                             "summary": json.loads(r["summary"] or "{}"), "n": n}
+    return out
+
+
+def _row(r, case: Optional[dict]) -> Dict[str, object]:
+    out = {k: r[k] for k in r.keys()}
+    out.update(ref=ref(r["id"]), hot=bool(r["hot"]), consented=bool(r["consent_at"]), case=case,
+               source_label=SOURCES.get(r["source"], r["source"]))
+    return out
+
+
+def list_(view: str = "open", q: str = "", stage: str = "", source: str = "", loan_type: str = "",
+          limit: int = 200) -> Dict[str, object]:
+    """Admin > Leads: Hot first, then the most recently active. view: open / hot / due (follow-up today) /
+    overdue / not_asked (no consent yet) / all; stage, source and loan type narrow it; q finds LD-0001, a name,
+    email, mobile, city or loan type. Returns {"leads", "loan_types"}."""
+    where, args = [], []
+    closed = f"stage NOT IN ({','.join('?' * len(CLOSED))})"
+    today = date.today().isoformat()
+    if view == "open":
+        where.append(closed); args += CLOSED
+    elif view == "hot":
+        where += [closed, "hot=1"]; args += CLOSED
+    elif view == "due":
+        where += [closed, "follow_up = ?"]; args += [*CLOSED, today]
+    elif view == "overdue":
+        where += [closed, "follow_up IS NOT NULL AND follow_up < ?"]; args += [*CLOSED, today]
+    elif view == "not_asked":
+        where += [closed, "consent_at IS NULL"]; args += CLOSED
+    if stage in STAGES:
+        where.append("stage=?"); args.append(stage)
+    if source in SOURCES:
+        where.append("source=?"); args.append(source)
+    if loan_type:
+        where.append("id IN (SELECT lead_id FROM lead_cases WHERE loan_type=?)"); args.append(loan_type)
+    q = (q or "").strip()
+    if q:
+        m = re.fullmatch(r"(?i)ld-?0*(\d+)", q)
+        if m:
+            where.append("id=?"); args.append(int(m.group(1)))
+        else:
+            like = f"%{q.lower()}%"
+            where.append("(LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR mobile LIKE ? OR id IN (SELECT lead_id FROM "
+                         "lead_cases WHERE LOWER(COALESCE(city,'')) LIKE ? OR LOWER(COALESCE(loan_type,'')) LIKE ?))")
+            args += [like] * 5
+    sql = ("SELECT * FROM leads" + (" WHERE " + " AND ".join(where) if where else "")
+           + " ORDER BY hot DESC, updated DESC LIMIT ?")
+    with closing(_conn()) as c:
+        rows = c.execute(sql, (*args, max(1, min(int(limit), 500)))).fetchall()
+        cases = _latest_cases(c, [r["id"] for r in rows])
+        types = [r["loan_type"] for r in c.execute(
+            "SELECT DISTINCT loan_type FROM lead_cases WHERE loan_type IS NOT NULL AND loan_type <> '' ORDER BY loan_type")]
+    return {"leads": [_row(r, cases.get(r["id"])) for r in rows], "loan_types": types}
+
+
+def _admin_get(lead_id: int) -> Dict[str, object]:
+    out = get(lead_id)
+    out["source_label"] = SOURCES.get(out["source"], out["source"])
+    return out
+
+
+def update(lead_id: int, admin: dict, stage: Optional[str] = None, lost_reason: Optional[str] = None,
+           follow_up: Optional[str] = "-", hot: Optional[bool] = None) -> Dict[str, object]:
+    """Change the stage (Lost needs a reason), the follow-up date (YYYY-MM-DD, "" clears, "-" leaves it) or Hot."""
+    cur = get(lead_id)
+    sets, args, events = [], [], []
+    if stage is not None and stage != cur["stage"]:
+        if stage not in STAGES:
+            raise LeadError("Unknown stage.")
+        if stage == "lost" and lost_reason not in LOST_REASONS:
+            raise LeadError("Choose why the lead was lost.")
+        sets += ["stage=?", "lost_reason=?"]
+        args += [stage, lost_reason if stage == "lost" else None]
+        events.append(("stage", stage + (f":{lost_reason}" if stage == "lost" else "")))
+    if follow_up != "-" and (follow_up or None) != cur["follow_up"]:
+        if follow_up:
+            try:
+                date.fromisoformat(follow_up)
+            except ValueError:
+                raise LeadError("The follow-up date must be a date.")
+        sets.append("follow_up=?")
+        args.append(follow_up or None)
+        events.append(("follow_up", follow_up or ""))
+    if hot is not None and bool(hot) != cur["hot"]:
+        sets.append("hot=?")
+        args.append(int(bool(hot)))
+        events.append(("hot", "on" if hot else "off"))
+    if sets:
+        with closing(_conn()) as c:
+            c.execute(f"UPDATE leads SET {', '.join(sets)}, updated=? WHERE id=?", (*args, _iso(), lead_id))
+            for kind, text in events:
+                _event(c, lead_id, kind, text, admin)
+            c.commit()
+    return _admin_get(lead_id)
+
+
+def add_note(lead_id: int, admin: dict, text: str) -> Dict[str, object]:
+    text = (text or "").strip()[:NOTE_MAX]
+    if not text:
+        raise LeadError("Write the note first.")
+    get(lead_id)
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO lead_events(lead_id, ts, kind, text, by_user, by_name) VALUES (?,?,?,?,?,?)",
+                  (lead_id, _iso(), "note", text, admin.get("id"), _clean(admin.get("name") or admin.get("email"), NAME_MAX)))
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (_iso(), lead_id))
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def _contacted(c, lead: dict, admin: dict) -> None:
+    """A New lead becomes Contacted once the team reaches the person."""
+    if lead["stage"] == "new":
+        c.execute("UPDATE leads SET stage='contacted' WHERE id=?", (lead["id"],))
+        _event(c, lead["id"], "stage", "contacted", admin)
+
+
+def log_call(lead_id: int, admin: dict, outcome: str, note: str = "") -> Dict[str, object]:
+    """A call made to the person (only with consent): its outcome and a short note. An answered call moves a New
+    lead to Contacted."""
+    lead = get(lead_id)
+    if not lead["consented"]:
+        raise LeadError("This person has not agreed to be contacted yet.")
+    if outcome not in CALL_OUTCOMES:
+        raise LeadError("Choose how the call went.")
+    text = CALL_OUTCOMES[outcome] + (f": {note.strip()[:NOTE_MAX]}" if (note or "").strip() else "")
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO lead_events(lead_id, ts, kind, text, by_user, by_name) VALUES (?,?,?,?,?,?)",
+                  (lead_id, _iso(), "call", text, admin.get("id"), _clean(admin.get("name") or admin.get("email"), NAME_MAX)))
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (_iso(), lead_id))
+        if outcome == "answered":
+            _contacted(c, lead, admin)
+        c.commit()
+    return _admin_get(lead_id)
+
+
+def reply(lead_id: int, admin: dict, text: str, send_email: bool = True, send_whatsapp: bool = True) -> Dict[str, object]:
+    """A message to the person by email and / or WhatsApp (only with consent, L1). Returns the lead plus
+    "delivery": {"email": "sent" | "off" | "failed: ...", "whatsapp": "sent" | "manual" | "off" | "failed: ..."}.
+    A New lead becomes Contacted."""
+    from app.services import notify
+    text = (text or "").strip()[:NOTE_MAX]
+    if not text:
+        raise LeadError("Write the message first.")
+    lead = get(lead_id)
+    if not lead["consented"]:
+        raise LeadError("This person has not agreed to be contacted yet.")
+    values = {"name": lead["name"] or "there", "ref": ref(lead_id), "reply": text, "link": ""}
+    states = {"email": "off", "whatsapp": "off"}
+    if send_email and lead["email"]:
+        try:
+            notify.send_email(lead["email"], "lead_reply", values)
+            states["email"] = "sent"
+        except notify.NotifyError as err:
+            states["email"] = f"failed: {err}"
+    if send_whatsapp and lead["mobile"]:
+        try:
+            notify.send_whatsapp(lead["mobile"], values)
+            states["whatsapp"] = "sent"
+        except notify.WhatsAppManual:
+            states["whatsapp"] = "manual"
+        except notify.NotifyError as err:
+            states["whatsapp"] = f"failed: {err}"
+    with closing(_conn()) as c:
+        c.execute("INSERT INTO lead_events(lead_id, ts, kind, text, by_user, by_name) VALUES (?,?,?,?,?,?)",
+                  (lead_id, _iso(), "reply", text, admin.get("id"), _clean(admin.get("name") or admin.get("email"), NAME_MAX)))
+        c.execute("UPDATE leads SET updated=? WHERE id=?", (_iso(), lead_id))
+        _contacted(c, lead, admin)
+        c.commit()
+    return {**_admin_get(lead_id), "delivery": states}
 
 
 def list_for_user(user_id: int) -> List[Dict[str, object]]:

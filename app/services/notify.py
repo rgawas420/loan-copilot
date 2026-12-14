@@ -114,6 +114,14 @@ TEMPLATES: Dict[str, dict] = {
         "email_body": "Dear {name},\n\nThe 9paisa team has replied to your enquiry {ref}:\n\n{reply}{link}\n\n"
                       "9paisa does not ask for OTPs, passwords or advance fees.\n\n9paisa",
     },
+    # Leads CRM (app/services/leads.py): the team's message about a General User's loan request. Email only.
+    # Values: {name}, {ref}, {reply}, {link} (empty until the "My loan requests" page exists).
+    "lead_reply": {
+        "version": 1,
+        "email_subject": "About your 9paisa loan request {ref}",
+        "email_body": "Dear {name},\n\nThe 9paisa team about your loan request {ref}:\n\n{reply}{link}\n\n"
+                      "9paisa does not ask for OTPs, passwords or advance fees.\n\n9paisa",
+    },
 }
 
 _outbox: List[dict] = []

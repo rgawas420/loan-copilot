@@ -113,7 +113,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 
 ## 8. Progress
 
-### Stage 1: lead capture (built 2026-12-14, not committed)
+### Stage 1: lead capture (committed 9e829da, 2026-12-14)
 - `app/services/leads.py`: tables `leads`, `lead_cases`, `lead_events`. `lead_lenders` is left to Stage 3.
 - New Chat: `chat._lead_for` records the case when a General User's card is built. One lead case per chat case (`new_chat:<conversation>:<case>`). A what-if never changes the case. The card gets `lead` (id, ref, consented, has_mobile).
 - "Find suitable banks": `routes._with_lead` records a General User's result. The result gets `lead`, and the result filter keeps it.
@@ -128,3 +128,27 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - Switch `LEADS_CRM` = off / admins / on (off by default). Both admins and on record leads.
 - Tests: tests/test_leads.py, 19 tests. Related files: 317 pass, with the 2 known failures that were there before.
 - Browser check (faked stream) at 1366 and 390 px: Send stays disabled until the box is ticked, the thank-you shows the reference, no overflow, no page errors.
+
+### Stage 2: Admin > Leads (built 2026-12-14, not committed)
+- Admin > Customers > Leads (`LeadsAdmin.jsx`), listed only while LEADS_CRM is not off.
+- **List:**
+  - view chips with counts: Open, Hot, Follow-up today, Overdue, Not asked to contact, All;
+  - filters for stage, source and loan type;
+  - search by LD-0001, name, mobile, email, city or loan type;
+  - Hot leads first, then the most recently active.
+- **Lead page:**
+  - every case the app worked out: amount asked, eligible amount, "income not verified", income, employment, suggested lenders, "Clear first", what's missing;
+  - stage (Lost asks for a reason), follow-up date and a Hot toggle;
+  - a history of every change.
+- **Contact only with consent (L1):**
+  - Call, WhatsApp, Email, "Message customer" and "Log a call" open only after "Yes, contact me", and the server refuses them before;
+  - internal notes and stage changes are always allowed.
+- **Messages** go by email (template `lead_reply`) and WhatsApp (the Business API when set up, otherwise one click from the admin's own WhatsApp).
+- **Automatic stage change:** an answered call or a sent message moves a New lead to Contacted.
+- **Routes:** `/api/admin/leads` (list, get, patch, notes, calls, replies). Admins only; they answer 404 while LEADS_CRM is off.
+- **Support Managers** get Leads with assignment in Stage 4. Until then, LEADS_CRM=on also shows Leads to admins only.
+- **Tests:** tests/test_leads.py, now 26. Related files: 151 pass, with 1 failure that was there before.
+- **Browser check** (faked data) at 1366 and 390 px:
+  - the lists, lead page, call log and Lost reason work;
+  - a lead without consent shows no call links and a note explaining why;
+  - no overflow, no page errors.

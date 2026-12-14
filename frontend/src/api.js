@@ -643,6 +643,13 @@ export const api = {
   enquiryMe: () => request("/api/enquiries/me"),
   // Leads CRM: a General User's "Yes, contact me" on their case card (LEADS_CRM)
   leadContact: (id, body) => request(`/api/leads/${encodeURIComponent(id)}/contact`, { body }),
+  adminLeads: (params) => request(`/api/admin/leads?${qs(params)}`),
+  adminLead: (id) => request(`/api/admin/leads/${encodeURIComponent(id)}`),
+  adminLeadUpdate: (id, body) => request(`/api/admin/leads/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  adminLeadNote: (id, text) => request(`/api/admin/leads/${encodeURIComponent(id)}/notes`, { body: { text } }),
+  adminLeadCall: (id, outcome, note) => request(`/api/admin/leads/${encodeURIComponent(id)}/calls`, { body: { outcome, note } }),
+  adminLeadReply: (id, text, send_email, send_whatsapp) =>
+    request(`/api/admin/leads/${encodeURIComponent(id)}/replies`, { body: { text, send_email, send_whatsapp } }),
   enquiryStatus: (token) => request(`/api/enquiries/${encodeURIComponent(token)}`),
   adminEnquiries: (status, q, kind) => request(`/api/admin/enquiries?${qs({ status, q, kind })}`),
   adminEnquiry: (id) => request(`/api/admin/enquiries/${id}`),
