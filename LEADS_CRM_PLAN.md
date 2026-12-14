@@ -218,7 +218,7 @@ Needs before going live: CUSTOMER_CASE_ANSWERS (the General User card) must be o
 - **Tests:** tests/test_leads.py now has 43. The enquiry and Support Manager test files pass too (77 in the run).
 - **Browser check** of "My loan requests" (faked data) at 1366 and 390 px: no overflow, no page errors.
 
-### Stage 6: reports and export (built 2026-12-14, not committed)
+### Stage 6: reports and export (committed c3fbfea, 2026-12-14)
 - **Reports** (`leads.report`, `GET /api/admin/leads/report?period=30|90|365|all`; Leads › Reports):
   - over the leads created in the period, scoped like the list (a Support Manager: own and unassigned);
   - the funnel counts the stages each lead *reached* (from its stage history), so a sanctioned-then-lost lead still counts as sanctioned;
