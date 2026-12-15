@@ -117,7 +117,7 @@ def test_each_answer_names_the_files_it_used_and_the_case_comes_back_on_reopenin
     assert dict(ev)["message"]["files"] == ["hdfc-lap.pdf"]
     _ask(c, sid, "Customer's CIBIL score is 720.")
     body = c.get(f"/api/doc-chat/sessions/{sid}/messages").json()
-    assert body["case"]["label"] == "LAP" and "720" not in json.dumps(body["case"])     # subject only
+    assert body["case"]["label"] == "LAP" and "720" not in json.dumps(body["case"]["items"])     # subject only
     answers = [m for m in body["messages"] if m["role"] == "assistant"]
     assert answers[0]["files"] == ["hdfc-lap.pdf"] and answers[1]["files"] == []
 

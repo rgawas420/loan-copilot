@@ -19,6 +19,11 @@ def draft():
     out = F.run()
     yield out
     qt_admin.discard_draft(F.CATEGORY)
+    for key, *_ in F.NEW_QUESTIONS:           # tests share one database: the library goes back to the seed
+        try:
+            qt_admin.delete_question(key)
+        except qt_admin.TemplateError:
+            pass
     tflow.clear_cache()
 
 
