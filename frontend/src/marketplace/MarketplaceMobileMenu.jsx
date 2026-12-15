@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import logoMark from "../assets/logo-mark.png";
-import { calculatorGroups, calculatorPath } from "./calculators.js";
+import { calculatorGroups, calculatorPath, menuName } from "./calculators.js";
 import { loanNavigation } from "./loanNavigation.js";
-import { billPath, billPayments } from "./billPayments.js";
+import { toolGroups, toolPages, toolPath } from "./toolPages.js";
 import { creditGroups, creditPages, creditPath } from "./creditScorePages.js";
 import { healthGroups, healthPages, healthPath } from "./loanHealthPages.js";
 import { articlePath, articles } from "./articles.js";
@@ -21,7 +21,7 @@ const PATHS = {
   "home-loan": "M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5",
   "loan-against-property": "M5 21V7l7-4 7 4v14M9 21v-4h6v4M9 9h.01M15 9h.01M9 13h.01M15 13h.01",
   calculators: "M6 3h12v18H6zM9 6.5h6v3H9zM9 13h.01M12 13h.01M15 13h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01",
-  bills: "M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3",
+  tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.3-.3-2.4z",
   learn: "M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1zM12 6.5V20",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01",
 };
@@ -48,7 +48,7 @@ export default function MarketplaceMobileMenu({ products, productUrl, currentPat
       links: creditPages.filter((p) => p.group === group).map(({ slug, name }) => link(creditPath(slug), name)) })),
   ] });
   const loanHealth = product("loan-health");
-  if (loanHealth) sections.push({ id: "loan-health", icon: "health", label: "Loan Health", groups: [
+  if (loanHealth) sections.push({ id: "loan-health", icon: "health", label: "Credit Health", groups: [
     { title: null, links: [link(productUrl("loan-health"), `${loanHealth.name} overview`)] },
     ...healthGroups.map((group) => ({ title: group,
       links: healthPages.filter((p) => p.group === group).map(({ slug, name }) => link(healthPath(slug), name)) })),
@@ -56,16 +56,16 @@ export default function MarketplaceMobileMenu({ products, productUrl, currentPat
   for (const [slug, label] of LOANS) {
     const p = product(slug);
     if (!p) continue;
-    const groups = loanNavigation[slug].flat().map(({ title, items }) => ({ title, links: items.map(({ label: text, href }) => link(href, text)) }));
+    const groups = loanNavigation[slug].flat().map(({ title, items }) => ({ title, links: items.filter((item) => !item.hidden).map(({ label: text, href }) => link(href, text)) }));
     // the product page itself, unless one of its groups already links to it
     const listed = slug === "loan-against-property" || groups.some((g) => g.links.some((l) => l.href === productUrl(slug)));
     sections.push({ id: slug, icon: slug, label: label ?? p.name,
       groups: [...(listed ? [] : [{ title: null, links: [link(productUrl(slug), `${p.name} overview`)] }]), ...groups] });
   }
   sections.push({ id: "calculators", icon: "calculators", label: "Calculators", groups: calculatorGroups.map(({ title, tools }) =>
-    ({ title, links: tools.map(({ slug, name }) => link(calculatorPath(slug), name)) })) });
-  sections.push({ id: "bills", icon: "bills", label: "Bill Payments", groups: [{ title: null, links: [
-    link(productUrl("bill-payments"), "Bill Payments overview"), ...billPayments.map(({ slug, name }) => link(billPath(slug), name))] }] });
+    ({ title, links: tools.map(({ slug, name }) => link(calculatorPath(slug), menuName(name))) })) });
+  sections.push({ id: "tools", icon: "tools", label: "Tools", groups: [{ title: null, links: [link(productUrl("tools"), "Tools overview")] },
+    ...toolGroups.map((group) => ({ title: group, links: toolPages.filter((t) => t.group === group).map(({ slug, name }) => link(toolPath(slug), name)) }))] });
   sections.push({ id: "learn", icon: "learn", label: "Learn", groups: [{ title: null, links: [
     link(articlePath(), "All guides"), ...articles.map(({ slug, title }) => link(articlePath(slug), title))] }] });
 

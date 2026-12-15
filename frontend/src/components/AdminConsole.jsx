@@ -50,7 +50,7 @@ const GROUPS = [
     { id: "leads", label: "Leads", icon: "users", flag: "leads",
       desc: "General Users' loan requests from New Chat and Find suitable banks: the case, call or WhatsApp once they ask, log calls, notes, stage and follow-ups." },
     { id: "enquiries", label: "Enquiries", icon: "users",
-      desc: "\"Talk to a loan expert\" requests from the Loan Health pages: call or WhatsApp, follow up, and reply with the solution." },
+      desc: "\"Talk to a loan expert\" requests from the Credit Health pages: call or WhatsApp, follow up, and reply with the solution." },
     { id: "billing", label: "Billing & usage", icon: "card", desc: "Plans, AI spend, seats and invoices." },
   ] },
   { label: "Loan management", tabs: [

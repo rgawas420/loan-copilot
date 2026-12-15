@@ -152,7 +152,7 @@ export const creditPages = [
       ["Does a declined card application affect my score?", "The enquiry is recorded whether or not you are approved. Several in a short time can lower your score."],
     ],
     tool: "utilisation",
-    related: [["Credit Card Bill Payment Guide", "/marketplace/bill-payments/credit-card-bill"], ["Credit Card Rewards Calculator", "/marketplace/calculators/credit-card-rewards"]],
+    related: [["FOIR Calculator", "/marketplace/tools/foir-calculator"], ["Credit Card Rewards Calculator", "/marketplace/calculators/credit-card-rewards"]],
   },
   {
     slug: "credit-report", name: "Credit Report", group: "Understand your report",

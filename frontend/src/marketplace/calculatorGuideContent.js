@@ -90,7 +90,7 @@ function emiGuide(slug, name) {
   const page = loanPages[loan];
   return {
     definition: `${withArticle(name).replace(/^a/, "A")} works out the fixed monthly instalment (EMI) that repays a ${loanName} over the tenure you choose, and how much of what you pay is interest.`,
-    features: ["It shows the EMI, total interest and total amount payable as you move the sliders.",
+    features: ["It shows the EMI, total interest and total amount payable as you type or move the sliders.",
       "It is free, needs no sign-up and does not check your credit score.",
       "It helps you choose an amount and tenure that fit your monthly budget before you apply.",
       "It lets you compare offers from different lenders on the same basis."],

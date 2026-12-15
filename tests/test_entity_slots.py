@@ -78,3 +78,26 @@ def test_a_contact_list_row_does_not_count_as_the_lenders_policy(monkeypatch):
     unknown = SimpleNamespace(doc=Document(page_content="uploaded", metadata={"source": "upload.pdf"}))
     assert not policy_gap._is_policy(row)
     assert policy_gap._is_policy(policy) and policy_gap._is_policy(unknown)
+
+
+def test_best_keyword_only_matches_are_reranked_when_switched_on(monkeypatch):
+    """ACCURACY_PROMPT.md Stage 2: the Aavas poster had the top keyword score, was found by keyword search only, so
+    rank fusion left it out of the pool and it was never reranked. RAG_KEYWORD_RESERVED=N reranks the N best."""
+    def cands():
+        out = _cands(("generic a", 0.9, True, False), ("generic b", 0.8, True, False), ("lt only", 0.01, True, False),
+                     ("low generic", 0.02, False, False), ("lt pl noise", 0.015, True, False))
+        out["lt only"].keyword_score, out["low generic"].keyword_score, out["lt pl noise"].keyword_score = 24.6, 30.0, 5.0
+        return out
+
+    c = cands()
+    retrieval.rerank_and_select(_plan(products=()), c, pool_size=2)               # off (default): not reranked
+    assert c["lt only"].rerank is None
+    monkeypatch.setattr(get_settings(), "rag_keyword_reserved", 1)
+    c = cands()
+    info = retrieval.rerank_and_select(_plan(products=()), c, pool_size=2)
+    # the lender is named: only its own passages; of those, the best keyword score
+    assert c["lt only"].reserved and c["lt only"].selected and c["low generic"].rerank is None
+    assert c["lt pl noise"].rerank is None and info["pool"] == 3
+    c = cands()
+    retrieval.rerank_and_select(_plan(banks=(), products=()), c, pool_size=2)    # no lender: the best overall
+    assert c["low generic"].reserved and c["lt only"].rerank is None

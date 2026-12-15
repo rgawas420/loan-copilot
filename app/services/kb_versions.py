@@ -313,6 +313,9 @@ def set_authority(rel: str, source_type: Optional[str], priority: Optional[int])
 _OPAQUE = re.compile(r"^(?:1[0-9A-Za-z_-]{27,43}|libfile_[0-9a-f]{32}__.*|[0-9A-Za-z_-]{10}_[0-9a-f]{12}__.+)$")
 _AFTER_IDS = re.compile(r"^(?:libfile_[0-9a-f]{32}|[0-9A-Za-z_-]{10}_[0-9a-f]{12})__(.+)$")
 _HEADING = re.compile(r"\A\s*#\s+(.{3,200}?)\s*$", re.M)
+# Drive sync's own header ("Source title: Avas_HL.png", app/services/drive_sync.py): 771 automatic imports were
+# titled by their Drive id because they have no "# " heading (ACCURACY_PROMPT.md Stage 2)
+_SOURCE_TITLE = re.compile(r"^\s*Source title:\s*(.{3,200}?)\s*$", re.M)
 _EXT = re.compile(r"\s*\.(pdf|docx?|xlsx?|xlsm|xls|csv|pptx?|png|jpe?g|txt|md|vcf|json|html?)\b", re.I)
 
 
@@ -327,7 +330,7 @@ def _clean(name: str) -> str:
 def _title(rel: str, sample: str = "") -> str:
     """The file name, cleaned; for an opaque name, the text's first heading (the original document's name)."""
     if opaque_name(rel):
-        m = _HEADING.match(sample or "")
+        m = _HEADING.match(sample or "") or _SOURCE_TITLE.search((sample or "")[:600])
         if m and _clean(_EXT.sub("", m.group(1))):
             return _clean(_EXT.sub("", m.group(1)))
         m = _AFTER_IDS.match(Path(rel).stem)

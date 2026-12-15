@@ -239,6 +239,18 @@ def test_files_named_by_an_id_take_their_own_title_and_are_re_indexed(folder):
     assert kb.sync()["indexed"] == []                                     # and only once
 
 
+def test_drive_sync_files_take_their_source_title():
+    """Automatic Drive imports have no "# " heading, only drive_sync's "Source title:" header (ACCURACY_PROMPT.md
+    Stage 2: 771 of them were cited by their Drive id)."""
+    from app.services.kb_versions import infer
+    sample = ("Source title: Avas_HL.png\nSource ID: 104WC6u8YSvZeaZqUmTXkopLd-DKguqfH\nSource URL: https://x\n\n"
+              "Section: OCR\n\nAavas Financiers home loan")
+    meta = infer("Drive Imports/Automatic/104WC6u8YSvZeaZqUmTXkopLd-DKguqfH.md", sample)
+    assert meta["title"] == "Avas HL" and meta["bank"] == "Aavas Financiers"
+    # an ordinary file name is never replaced by a header in its text
+    assert infer("Aavas policy.md", sample)["title"] == "Aavas policy"
+
+
 def test_ids_in_imported_file_names_are_dropped_from_titles():
     from app.services.kb_versions import infer
     assert infer("Chat/1UIDeIcDhG_787348e05dc3__Bank_of_Maharashtra_PAN_India_Car_HL_Contacts.txt.md", "source_id: x")[

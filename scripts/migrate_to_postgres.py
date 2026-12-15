@@ -71,6 +71,13 @@ def create_main_schema(url: str):
     verification.init_db()                       # verification codes (hashed) and their send limits
     from app.services import banker_portal
     banker_portal.init_db()                      # approved bankers' policy updates
+    from app.services import learn_articles, seo_admin, traffic
+    seo_admin.init_db()                          # Admin > SEO edits to the public Marketplace pages
+    learn_articles.init_db()                     # Admin > Learn articles
+    traffic.init_db()                            # Admin > Traffic page views and settings
+    from app.services import enquiries, leads
+    enquiries.init_db()                          # Loan Health enquiries
+    leads.init_db()                              # Leads CRM
     from app.services import knowledge_gaps
     knowledge_gaps.init_db()                     # knowledge gap records and their hits
 

@@ -494,6 +494,16 @@ def rerank_and_select(plan: Plan, cands: Dict[str, Candidate], pool_size: Option
         for c in extra:
             c.reserved = True
         pool += extra
+    if s.rag_keyword_reserved:
+        # the best keyword matches that rank fusion left out: a passage found only by keyword search ranks low in
+        # fusion however exact the match (the Aavas poster had the top keyword score and was never reranked:
+        # ACCURACY_PROMPT.md Stage 2). When lenders are named, only their own passages.
+        rest = [c for c in ranked[len(pool):] if c.keyword_score and not c.reserved
+                and (c.bank_match or not plan.banks)]
+        extra = sorted(rest, key=lambda c: -c.keyword_score)[:s.rag_keyword_reserved]
+        for c in extra:
+            c.reserved = True
+        pool += extra
     weights = {}
     for b in plan.banks:
         for a in entities.bank_aliases(b):

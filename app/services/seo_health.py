@@ -2,7 +2,8 @@
 
 Read from the HTML each page is served with (published edits and articles included), so it reports what search
 engines see: titles and descriptions (missing, long, short, the same on two pages), a missing H1, thin pages, links
-to pages or #anchors that do not exist, pages hidden from search, and pages whose text was last changed long ago.
+to pages or #anchors that do not exist, pages hidden from search, pages whose text was last changed long ago, the
+canonical tag (missing, pointing elsewhere or at a missing page), more than one H1 and images without alt text.
 """
 import html
 import re
@@ -16,18 +17,26 @@ STALE_DAYS = 90
 # Paths that are not Marketplace pages but exist: the signed-in app and static files.
 APP_PATHS = {"/sign-in", "/copilot", "/classic"}
 STATIC_PREFIXES = ("/assets/", "/icons/", "/static/")
+# #fragments the Marketplace app handles itself rather than as anchors: #talk-to-expert opens the "Talk to a loan
+# expert" form (frontend/src/marketplace/EnquiryModal.jsx, ENQUIRY_HASH)
+APP_FRAGMENTS = {"talk-to-expert"}
 CHECKS = [  # id, label, severity (error: fix now; warning: should fix; info: to know)
     ("broken_links", "Links to pages that do not exist", "error"),
     ("missing_title", "No title", "error"),
     ("missing_h1", "No H1 heading", "error"),
+    ("missing_canonical", "No canonical tag", "error"),
+    ("canonical_broken", "Canonical points to a page that does not exist or is hidden", "error"),
     ("no_text", "No text in the page's HTML", "error"),
     ("title_length", "Title too long or too short", "warning"),
     ("description_length", "Description too long or too short", "warning"),
     ("duplicate_title", "Same title as another page", "warning"),
     ("duplicate_description", "Same description as another page", "warning"),
+    ("multiple_h1", "More than one H1 heading", "warning"),
+    ("img_alt", "Images without alt text", "warning"),
     ("thin", f"Fewer than {seo_admin.THIN_WORDS} words", "warning"),
     ("stale", f"Not changed in {STALE_DAYS} days", "info"),
     ("noindex", "Hidden from search (noindex)", "info"),
+    ("canonical_elsewhere", "Canonical points to another address", "info"),
 ]
 
 
@@ -51,9 +60,10 @@ def _ids(body: str) -> set:
 
 
 def report(paths: Iterable[str], html_for: Callable[[str], str], last_changed: Dict[str, str],
-           build_time: Optional[str], now: Optional[datetime] = None) -> dict:
+           build_time: Optional[str], now: Optional[datetime] = None, origin: str = "") -> dict:
     """paths: every public page; html_for(path): the HTML served for it; last_changed: {path: ISO time} of its last
-    published edit; build_time: when the build was made (the date of pages never edited here)."""
+    published edit; build_time: when the build was made (the date of pages never edited here); origin: the site's
+    address (a canonical on another host is not checked against this site's pages)."""
     now = now or datetime.now(timezone.utc)
     pages: Dict[str, dict] = {}
     for path in paths:
@@ -67,8 +77,14 @@ def report(paths: Iterable[str], html_for: Callable[[str], str], last_changed: D
             "body": body, "ids": _ids(body),
             "words": len(_text(main.group(1)).split()) if main else 0,
             "h1": bool(re.search(r"<h1\b", body)),
+            "h1_count": len(re.findall(r"<h1\b", body)),
+            "no_alt": len([t for t in re.findall(r"<img\b[^>]*>", body) if not re.search(r"\balt=", t)]),
+            "canonical": _head(served, r'<link rel="canonical" href="([^"]*)"'),
             "links": list(dict.fromkeys(re.findall(r'<a\b[^>]*\bhref="([^"]*)"', body))),
         }
+    # this site's host: from origin, else the host most pages' canonical tags use
+    hosts = [urlsplit(p["canonical"]).netloc.lower() for p in pages.values() if p["canonical"]]
+    site = urlsplit(origin).netloc.lower() or (max(set(hosts), key=hosts.count) if hosts else "")
     found: Dict[str, List[dict]] = {cid: [] for cid, _, _ in CHECKS}
     add = lambda check, path, detail="": found[check].append({"path": path, "detail": detail})  # noqa: E731
     by_title: Dict[str, List[str]] = {}
@@ -101,6 +117,20 @@ def report(paths: Iterable[str], html_for: Callable[[str], str], last_changed: D
                 add("thin", path, f"{p['words']} words")
         if p["noindex"]:
             add("noindex", path)
+        if p["body"] and p["h1_count"] > 1:
+            add("multiple_h1", path, f"{p['h1_count']} H1 headings; keep one per page")
+        if p["no_alt"]:
+            add("img_alt", path, f"{p['no_alt']} image{'s' if p['no_alt'] > 1 else ''} without alt=\"…\"")
+        if not p["canonical"]:
+            add("missing_canonical", path)
+        else:
+            target = urlsplit(p["canonical"])
+            ours = target.netloc.lower() == site
+            target_path = (target.path.rstrip("/") or "/") if ours else None
+            if target_path != path:
+                add("canonical_elsewhere", path, p["canonical"])
+                if ours and (target_path not in pages or pages[target_path]["noindex"]):
+                    add("canonical_broken", path, p["canonical"])
         broken = [href for href in p["links"] if not _link_ok(href, path, pages)]
         if broken:
             add("broken_links", path, ", ".join(broken[:8]) + (f" and {len(broken) - 8} more" if len(broken) > 8 else ""))
@@ -128,5 +158,5 @@ def _link_ok(href: str, page: str, pages: Dict[str, dict]) -> bool:
     if parts.path and target not in pages:
         return target in APP_PATHS or target.startswith(STATIC_PREFIXES)
     if parts.fragment:
-        return parts.fragment in pages[target]["ids"]
+        return parts.fragment in pages[target]["ids"] or parts.fragment in APP_FRAGMENTS
     return True

@@ -481,6 +481,11 @@ class Prepared:
         parts["other"] = max(0, human - parts["context"] - parts["history"] - parts["question"])
         return parts
 
+    def allowed_text(self) -> str:
+        """What the figure check accepts besides the passages: the partner's words and the app's own figures."""
+        return (self.question + "\n" + "\n".join(str(m.get("text", "")) for m in self.history) + "\n" + self.extra_text
+                + "\n" + (self.memory.case.original_question if self.memory else ""))
+
     def finish(self, answer: str) -> dict:
         if self.direct:            # the app's own reply; its banker table cites the RM lists it was read from
             return {"sources": grounding.cited_refs(answer, self.refs) if self.banker_table else [],
@@ -493,8 +498,7 @@ class Prepared:
             sources = ([r for r in sources if not r.get("uncited")] if att else sources) + att
         if not self.not_found:
             sources = sources + self._app_sources()
-        allowed = (self.question + "\n" + "\n".join(str(m.get("text", "")) for m in self.history) + "\n" + self.extra_text
-                   + "\n" + (self.memory.case.original_question if self.memory else ""))
+        allowed = self.allowed_text()
         figures = [] if self.not_found else grounding.verify_figures(answer, self.context, allowed)
         contacts = [] if self.not_found else grounding.verify_contacts(answer, self.context)
         issues = [] if self.not_found else self._lender_issues(answer, allowed)
@@ -606,7 +610,8 @@ class Prepared:
                 "policy_gap": self.gap.trace() if self.gap else None,
                 "evidence": evidence.records(answer, self.refs, {f"S{i}": d.page_content for i, d in enumerate(self.docs, 1)}),
                 "prompt": {"version": grounding.PROMPT_VERSION, "system": self.messages[0].content,
-                           "context": self.context, "full": grounding.prompt_text(self.messages)},
+                           "context": self.context, "full": grounding.prompt_text(self.messages),
+                           "allowed": self.allowed_text()},     # what the figure check also accepted (replays)
                 "attachments": [_att(a)[0] for a in self.attachments], "about_upload": self.focus,
                 "app_written": bool(self.direct),           # the app's own reply (asks for details), not the model's
                 "profile": self.profile.trace() if self.profile else None, "route": self.route,

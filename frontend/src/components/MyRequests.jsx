@@ -69,7 +69,7 @@ export default function MyRequests({ sidebarOpen, onOpenSidebar, go }) {
       </header>
       <div className="admin-scroll">
         <div className="admin-wrap mr-wrap">
-          <p className="hint">{tr("The loans you asked about in New Chat or with the Loan Health team, and where each one is. The 9paisa team updates this as your request moves.")}</p>
+          <p className="hint">{tr("The loans you asked about in New Chat or with the Credit Health team, and where each one is. The 9paisa team updates this as your request moves.")}</p>
           {error && <p className="err" role="alert">{error}</p>}
           {!data && !error && <p className="muted">{tr("Loading…")}</p>}
           {data && data.leads.length === 0 && (

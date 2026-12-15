@@ -333,6 +333,12 @@ _AMOUNT = re.compile(r"(?:₹|\brs\.?|\binr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|l
 _PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b)", re.I)
 _NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?![\w])")
 _CODE = re.compile(r"\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9-]{3,}\b")
+# "12-month", "3-year": a duration written as one word, not a code (ACCURACY_AUDIT.md F8); supported only when the
+# sources give the same number with the same kind of duration ("12 months", "12-month", "12 mths")
+_HYPHEN_DURATION = re.compile(r"(\d+(?:\.\d+)?)-(years?|yrs?|months?|mths?|days?|weeks?)", re.I)
+_DURATION_WORDS = {"y": r"years?|yrs?", "m": r"months?|mths?", "d": r"days?", "w": r"weeks?"}
+# the app's own names that contain a digit: never a lender code (F8: "9paisa" was the most flagged "code")
+OWN_NAMES = ("9paisa",)
 
 
 def _num(s: str) -> float:
@@ -402,6 +408,14 @@ def verify_figures(answer: str, context: str, allowed: str = "") -> List[str]:
     for code in _CODE.findall(re.sub(r"\[(?:S\d+[,;\s]*)+\]", " ", answer)):
         if re.fullmatch(r"\d+(?:st|nd|rd|th|yrs?|years?|months?|l|k|cr|lakhs?|lacs?)", code, re.I):
             continue                               # "5yrs", "20L": amounts and durations, checked above
+        if code.lower() in OWN_NAMES:
+            continue
+        dur = _HYPHEN_DURATION.fullmatch(code)
+        if dur:
+            words = _DURATION_WORDS[dur.group(2)[0].lower()]
+            if not re.search(rf"(?<![\d.]){re.escape(dur.group(1))}\s*-?\s*(?:{words})\b", low):
+                out.append(code)                   # "15-year" when no source gives 15 years: still unsupported
+            continue
         if code.lower() not in low:
             out.append(code)
     return list(dict.fromkeys(out))

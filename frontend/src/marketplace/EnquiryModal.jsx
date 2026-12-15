@@ -190,7 +190,7 @@ export default function EnquiryModal({ slug }) {
   return <div className="eq-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
     <div className="eq-dialog" role="dialog" aria-modal="true" aria-labelledby="eq-title" ref={box}>
       <button type="button" className="eq-close" onClick={close} aria-label="Close">×</button>
-      <p className="eq-eyebrow"><span aria-hidden="true">☏</span> {status ? "Your enquiry" : "Loan Health callback"}</p>
+      <p className="eq-eyebrow"><span aria-hidden="true">☏</span> {status ? "Your enquiry" : "Credit Health callback"}</p>
       <h2 id="eq-title">{status ? "Your enquiry with 9paisa" : "Talk to a 9paisa loan expert"}</h2>
       {!status && !sent && <p className="eq-sub">{who?.kind === "partner"
         ? "Send a client's case to the 9paisa team. An expert looks at it and replies with the next steps."

@@ -210,7 +210,7 @@ export const articles = [
         "You can also report fraud calls and messages through the Chakshu facility on the government's Sanchar Saathi portal. If an app is harassing you or your contacts, file a police complaint as well.",
       ]],
     ],
-    related: [["CIBIL Score Check by PAN", "/marketplace/credit-score/cibil-score-check-by-pan"], ["Credit Card Bill Payment Guide", "/marketplace/bill-payments/credit-card-bill"]],
+    related: [["CIBIL Score Check by PAN", "/marketplace/credit-score/cibil-score-check-by-pan"], ["CIBIL Check", "/marketplace/tools/cibil-check"]],
   },
 ];
 

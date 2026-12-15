@@ -40,8 +40,25 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  .mp .hle-field .ple-number { justify-self: end; max-width: 180px; color: var(--muted); }
-  .mp .hle-field .ple-number input { min-height: 44px; background: transparent; text-align: right; }
+  /* typed box: full width, 48px tall, unit inside it; the heading value becomes a small grey hint above it */
+  .mp .hle-field:has(.ple-number) .hle-field-heading strong {
+    padding: 0; border-bottom: 0; color: var(--muted); font-size: .88rem; font-weight: 600;
+  }
+  .mp .hle-field .ple-number {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; max-width: none; min-height: 48px; padding: 0 14px;
+    border: 1.5px solid var(--line); border-radius: 10px;
+    background: var(--surface-2); color: var(--muted); font-size: 1rem; font-weight: 600;
+  }
+  .mp .hle-field .ple-number:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .mp .hle-field .ple-number:has(input:invalid) { border-color: var(--mp-error); }
+  .mp .hle-field .ple-number input {
+    flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: none;
+    background: transparent; color: var(--text); font-size: 16px; font-weight: 700; text-align: left;
+    appearance: textfield; -moz-appearance: textfield;
+  }
+  .mp .hle-field .ple-number input::-webkit-inner-spin-button,
+  .mp .hle-field .ple-number input::-webkit-outer-spin-button { appearance: none; margin: 0; }
   .mp .hle-field input[type="range"] {
     appearance: none;
     display: block;

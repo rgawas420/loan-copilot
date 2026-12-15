@@ -82,27 +82,40 @@ const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
 function MonitoringNotice() {
   const [n, setN] = useState(null);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   useEffect(() => { api.monitoringNotice().then(setN).catch(() => {}); }, []);
   if (!n?.active || n.acknowledged) return null;
-  // The admins' wording, unchanged: only laid out. With three sentences or more the last one stands out as the tip.
+  // The admins' wording, unchanged: only laid out. The first sentence leads, the middle ones are a checklist, and
+  // with three sentences or more the last one stands out as the tip.
   const parts = (n.text.match(/[^.!?]+[.!?]+(?=\s|$)/g) || [n.text]).map((x) => x.trim());
   const tip = parts.length >= 3 ? parts.pop() : "";
+  const [lead, ...points] = parts;
+  const acknowledge = () => {
+    setSaving(true); setError("");
+    api.monitoringAck(n.version).then(setN).catch((e) => setError(e.message)).finally(() => setSaving(false));
+  };
   return (
-    <section className="monitor-notice" role="region" aria-labelledby="monitor-notice-title">
+    <section className="monitor-notice" role="region" aria-labelledby="monitor-notice-title" aria-describedby="monitor-notice-lead">
       <header className="monitor-head">
-        <span className="monitor-badge" aria-hidden="true"><Icon name="shield" size={20} /></span>
+        <span className="monitor-badge" aria-hidden="true"><Icon name="shield" size={22} /></span>
         <div>
-          <h2 id="monitor-notice-title">How your chats are used</h2>
           <span className="monitor-kicker">Privacy notice</span>
+          <h2 id="monitor-notice-title">How your chats are used</h2>
         </div>
       </header>
-      <div className="monitor-body">{parts.map((x, i) => <p key={i}>{x}</p>)}</div>
-      {tip && <p className="monitor-tip"><Icon name="alert" size={16} /><span>{tip}</span></p>}
-      {error && <p className="err" role="alert">{error}</p>}
-      <div className="monitor-actions">
-        <button className="btn btn-primary" onClick={() => api.monitoringAck(n.version).then(setN)
-          .catch((e) => setError(e.message))}>I understand</button>
+      <div className="monitor-body">
+        <p className="monitor-lead" id="monitor-notice-lead">{lead}</p>
+        {points.length > 0 && <ul className="monitor-points">
+          {points.map((x, i) => <li key={i}><span className="monitor-dot" aria-hidden="true"><Icon name="check" size={13} /></span>{x}</li>)}
+        </ul>}
+        {tip && <p className="monitor-tip" role="note"><Icon name="alert" size={16} /><span>{tip}</span></p>}
       </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      <footer className="monitor-actions">
+        <span className="monitor-foot">We will ask again only if this notice changes.</span>
+        <button className="btn btn-primary" onClick={acknowledge} disabled={saving} aria-busy={saving}>
+          {saving ? "Saving…" : "I understand"}</button>
+      </footer>
     </section>
   );
 }
@@ -382,7 +395,7 @@ function Workspace({ user, access, onLogout, onAccessChanged }) {
                         onChanged={refreshDocs} onNew={() => go("#/docs")} onUsage={refreshUsage}
                         onDeleted={() => { refreshDocs(); go("#/docs"); }} />
         : <ChatView c={conv} conv={currentSummary} title={title} health={health} isAdmin={user.role === "admin"}
-                    isCustomer={kind === "customer"}
+                    isCustomer={kind === "customer" || kind === "banker"}
                     onAskSupport={askSupport}
                     usage={usage} onViewUsage={can("billing") ? () => go("#/billing") : null} can={can}
                     sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={() => go("#/")}

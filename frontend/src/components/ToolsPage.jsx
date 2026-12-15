@@ -126,6 +126,7 @@ function Field({ f, values, set, withSlider }) {
           <input type="range" className="calc-range" aria-label={tr(f.label)}
                  min={range.min} max={max} step={range.step}
                  value={Number.isFinite(numeric) ? numeric : range.min}
+                 style={{ "--calc-fill": `${Math.min(100, Math.max(0, ((Number.isFinite(numeric) ? numeric : range.min) - range.min) * 100 / (max - range.min)))}%` }}
                  onChange={(e) => set(f.key, f.key === "amount" ? Number(e.target.value).toLocaleString("en-IN") : e.target.value)} />
           <div className="calc-range-labels" aria-hidden="true"><span>{rangeLabel(range.min)}</span><span>{rangeLabel(max)}</span></div>
         </>
@@ -168,8 +169,8 @@ function PaymentSplit({ principal, interest }) {
     <figure className="split calc-split">
       <div className="calc-ring" role="img" aria-label={label} style={{ "--principal-share": `${pp}%` }} />
       <figcaption className="split-legend">
-        <span><i className="split-a" aria-hidden="true" />{tr("Principal")} <b>{inr(principal)}</b> · {pp.toFixed(0)}%</span>
-        <span><i className="split-b" aria-hidden="true" />{tr("Interest")} <b>{inr(interest)}</b> · {(100 - pp).toFixed(0)}%</span>
+        <span><i className="split-a" aria-hidden="true" />{tr("Principal")} <b>{inr(principal)}</b> <small className="split-share">{pp.toFixed(0)}%</small></span>
+        <span><i className="split-b" aria-hidden="true" />{tr("Interest")} <b>{inr(interest)}</b> <small className="split-share">{(100 - pp).toFixed(0)}%</small></span>
       </figcaption>
     </figure>
   );
@@ -211,8 +212,10 @@ function Result({ r, onShare, onCopy, onPdf, busy, note }) {
   }, [r]);
   return (
     <section ref={ref} className="panel tool-result" aria-live="polite">
-      <p className="tool-headline"><span>{tr(r.headline.label)}</span><b>{r.headline.text}</b></p>
-      {r.tool === "emi" && <PaymentSplit principal={r.extra.principal} interest={r.extra.interest} />}
+      <div className={r.tool === "emi" ? "calc-summary calc-summary-chart" : "calc-summary"}>
+        <p className="tool-headline"><span>{tr(r.headline.label)}</span><b>{r.headline.text}</b></p>
+        {r.tool === "emi" && <PaymentSplit principal={r.extra.principal} interest={r.extra.interest} />}
+      </div>
       <table className="table tool-rows">
         <tbody>{r.rows.map(([k, v]) => <tr key={k}><th scope="row">{tr(k)}</th><td className="num">{tr(v)}</td></tr>)}</tbody>
       </table>
@@ -492,6 +495,11 @@ function CompanyCheck({ tool }) {
         </div>
         <p className="tool-disclaimer">{tr("Only lenders' company lists checked and approved by 9paisa are used. The salary is compared here and not stored.")}</p>
       </form>
+      {!result && (
+        <div className="panel calc-empty tool-empty">
+          <Icon name="users" size={24} />
+          <p>{tr("Type the employer's name and select Check to see its category with each lender.")}</p>
+        </div>)}
       {result && (
         <section className="panel tool-result" aria-live="polite">
           <p className="tool-headline"><span>{tr("Company")}</span><b>{result.query}</b></p>
@@ -767,7 +775,16 @@ function CibilCheck({ tool, canAsk, go }) {
             <p className="tool-disclaimer">{tr("Reports are kept for {days} days, then deleted.", { days: info.retention_days })}</p>
           </section>)}
       </div>
-      {v?.status === "done" && v.summary && <CibilReport v={v} canAsk={canAsk} go={go} />}
+      {v?.status === "done" && v.summary ? <CibilReport v={v} canAsk={canAsk} go={go} /> : (
+        <aside className="panel cb-steps" aria-label={tr("How it works")}>
+          <h3>{tr("How it works")}</h3>
+          <ol>
+            <li><b>{tr("Enter the customer's details")}</b><span>{tr("Name and date of birth as on the PAN.")}</span></li>
+            <li><b>{tr("Customer gives consent")}</b><span>{tr("An OTP goes to their mobile.")}</span></li>
+            <li><b>{tr("Pay for the check")}</b><span>{tr("Refunded in full if the bureau has no record or fails.")}</span></li>
+            <li><b>{tr("Read the report")}</b><span>{tr("Score, late payments and what lenders will notice.")}</span></li>
+          </ol>
+        </aside>)}
     </div>
   );
 }
@@ -868,6 +885,12 @@ function PinCheck({ tool }) {
         </div>
         <p className="tool-disclaimer">{tr("Only lenders' PIN lists checked and approved by 9paisa are used.")}</p>
       </form>
+      {!(mode === "pin" && result) && !(mode === "lender" && pins) && (
+        <div className="panel calc-empty tool-empty">
+          <Icon name="place" size={24} />
+          <p>{mode === "pin" ? tr("Type a PIN code and select Check to see how each lender lists it.")
+                             : tr("Pick a lender and a city, district or PIN to see its PIN codes.")}</p>
+        </div>)}
       {mode === "pin" && result && (
         <section className="panel tool-result" aria-live="polite">
           <p className="tool-headline"><span>{tr("PIN code")}</span><b>{result.pin}</b>{place && <small className="muted">{place}</small>}</p>
@@ -938,6 +961,14 @@ function PinCheck({ tool }) {
   );
 }
 
+// The home page groups (layout only: which tool sits in which group comes from the server)
+const TOOL_GROUPS = [
+  { id: "credit", title: "Credit report", icon: "gauge", text: "Pull a bureau report with the customer's consent and read it the way lenders do." },
+  { id: "personal", title: "Personal loan", icon: "users", text: "Check an employer or a PIN code against each lender's approved lists." },
+  { id: "learn", title: "Learn", icon: "book", text: "Short lessons on credit score, eligibility, loan types and documents." },
+];
+const TOOL_ICON = { cibil: "gauge", company: "users", pincode: "place", knowledge: "book" };
+
 export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sidebarOpen, onOpenSidebar, go }) {
   useLanguage();
   const tool = toolId ? tools.find((x) => x.id === toolId) : null;
@@ -954,6 +985,22 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
       </header>
       <div className="admin-scroll">
         <div className="admin-wrap">
+          {!tool && (
+            <div className="tools-hero">
+              <span className="tools-hero-mark" aria-hidden="true"><Icon name="spark" size={14} />{tr("9paisa Tools")}</span>
+              <h2>{tr("Everything you need to check a loan case")}</h2>
+              <p>{tr("Calculators, credit checks and lender lists in one place.")}</p>
+            </div>
+          )}
+          {tool && !lesson && tool.group !== "calculators" && (
+            <div className="calc-heading tool-heading">
+              <div className="calc-icon" aria-hidden="true"><Icon name={TOOL_ICON[tool.id] || "spark"} size={24} /></div>
+              <div>
+                <h2>{tr(tool.title)}</h2>
+                <p>{tr(tool.description)}</p>
+              </div>
+            </div>
+          )}
           {calculator && (
             <section className="calc-area">
               <nav className="calc-nav" aria-label={tr("Calculators")}>
@@ -984,51 +1031,25 @@ export default function ToolsPage({ toolId, lesson, tools, canAsk = false, sideb
            : tool ? null : (
             <>
               {!tools.length && <p className="empty">{tr("No tools are available yet.")}</p>}
-              {tools.some((x) => x.group === "credit") && (
-                <section>
-                  <h2 className="tools-group">{tr("Credit report")}</h2>
+              {TOOL_GROUPS.filter((g) => tools.some((x) => x.group === g.id)).map((g) => (
+                <section key={g.id} className="tools-section" aria-labelledby={`tg-${g.id}`}>
+                  <div className="tools-section-head">
+                    <h2 className="tools-group" id={`tg-${g.id}`}>{tr(g.title)}</h2>
+                    <p>{tr(g.text)}</p>
+                  </div>
                   <div className="tool-cards">
-                    {tools.filter((x) => x.group === "credit").map((x) => (
+                    {tools.filter((x) => x.group === g.id).map((x) => (
                       <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
-                        <span className="tool-card-mark" aria-hidden="true"><Icon name="gauge" size={18} /></span>
+                        <span className="tool-card-mark" aria-hidden="true"><Icon name={TOOL_ICON[x.id] || g.icon} size={18} /></span>
                         <b>{tr(x.title)}</b>
                         <small>{tr(x.description)}</small>
                         {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
+                        <span className="tool-card-go" aria-hidden="true">{tr("Open")}<Icon name="back" size={14} /></span>
                       </a>
                     ))}
                   </div>
                 </section>
-              )}
-              {tools.some((x) => x.group === "personal") && (
-                <section>
-                  <h2 className="tools-group">{tr("Personal loan")}</h2>
-                  <div className="tool-cards">
-                    {tools.filter((x) => x.group === "personal").map((x) => (
-                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
-                        <span className="tool-card-mark" aria-hidden="true"><Icon name={x.id === "pincode" ? "place" : "users"} size={18} /></span>
-                        <b>{tr(x.title)}</b>
-                        <small>{tr(x.description)}</small>
-                        {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {tools.some((x) => x.group === "learn") && (
-                <section>
-                  <h2 className="tools-group">{tr("Learn")}</h2>
-                  <div className="tool-cards">
-                    {tools.filter((x) => x.group === "learn").map((x) => (
-                      <a key={x.id} className="tool-card" href={`#/tools/${x.id}`} onClick={(e) => { e.preventDefault(); go(`#/tools/${x.id}`); }}>
-                        <span className="tool-card-mark" aria-hidden="true"><Icon name="book" size={18} /></span>
-                        <b>{tr(x.title)}</b>
-                        <small>{tr(x.description)}</small>
-                        {x.preview && <small className="kn-level">{tr("Admin preview")}</small>}
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              )}
+              ))}
             </>
           )}
         </div>

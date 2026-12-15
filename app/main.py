@@ -393,7 +393,11 @@ def sitemap():
     origin = marketplace_seo.site_origin(get_settings().public_base_url, "")
     if not origin:
         raise HTTPException(404, "Set PUBLIC_BASE_URL to publish a sitemap.")
-    hidden = frozenset(p for p, o in seo_admin.published_all().items() if o.get("noindex"))
+    # left out: pages hidden from search, and pages whose canonical points to another address (only the canonical
+    # address belongs in a sitemap)
+    hosts = seo_admin.site_hosts()
+    hidden = frozenset(p for p, o in seo_admin.published_all().items() if o.get("noindex")
+                       or (o.get("canonical") and seo_admin.canonical_path(o["canonical"], hosts) != p))
     pages = [{"path": p} for p in public_paths()]
     return Response(marketplace_seo.sitemap_xml(pages, origin, hidden, last_published()), media_type="application/xml")
 

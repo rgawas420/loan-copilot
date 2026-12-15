@@ -150,7 +150,7 @@ function ExpertBand() {
   return <section className="lh-expert">
     <div>
       <h2>Need help with your loan?</h2>
-      <p>Tell us the problem. A 9paisa expert will call or WhatsApp you with the next steps, free.</p>
+      <p>Tell us the problem. A 9paisa expert will call or WhatsApp you with the next steps.</p>
     </div>
     <a className="mp-button" href={ENQUIRY_HASH}>Talk to a loan expert</a>
   </section>;
@@ -189,7 +189,7 @@ function Track({ track }) {
     <span className="lhh-track-ico"><HIcon name={track.icon} /></span>
     <h3>{track.name}</h3>
     <p className="lhh-who">{track.who}</p>
-    <p className="lhh-free"><strong>Free</strong><span>Guidance, checks and a callback</span></p>
+    <p className="lhh-free"><strong>{track.price ?? "Free"}</strong><span>{track.priceNote ?? "Guidance, checks and a callback"}</span></p>
     <ul>{track.points.map((point) => <li key={point}>{point}</li>)}</ul>
     <a className="mp-button" href={ENQUIRY_HASH} data-topic={track.topic}>Get started <span aria-hidden="true">→</span></a>
   </article>;
@@ -203,7 +203,7 @@ function Explorer() {
     <div className="lhh-tabs" role="group" aria-label="Help track">
       {tracks.map(({ key, name }) => <button key={key} type="button" aria-pressed={active === key} onClick={() => setActive(key)}>{name}</button>)}
     </div>
-    <p className="lhh-track-line"><strong>Free</strong> · {track.who}</p>
+    <p className="lhh-track-line"><strong>{track.price ? `${track.price} ${track.priceNote}` : "Free"}</strong> · {track.who}</p>
     <div className="lhh-caps">{capabilities[active].map(([icon, area, points]) => <div key={area} className="lhh-cap">
       <h3><span><HIcon name={icon} size={18} /></span>{area}</h3>
       <ul>{points.map((point) => Array.isArray(point)
@@ -270,17 +270,17 @@ function PrepayMini() {
       <div><span>Interest saved</span><output aria-live="polite">{money(saved)}</output></div>
       <div><span>Loan ends sooner by</span><output>{Math.floor(monthsSaved / 12)} yrs {monthsSaved % 12} mo</output></div>
     </div>
-    <a className="lhh-calc-link" href={calculatorPath("prepayment")}>Full prepayment calculator <span aria-hidden="true">→</span></a>
+    <a className="lhh-calc-link" href={calculatorPath("home-loan-prepayment")}>Full prepayment calculator <span aria-hidden="true">→</span></a>
   </div>;
 }
 
 export function LoanHealthHub() {
   return <section className="mp-wrap lr lr-hub lhh">
-    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Loan Health</span></nav>
+    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Credit Health</span></nav>
     <header className="lr-hero lhh-hero">
       <div className="lr-hero-text">
-        <p className="lr-eyebrow">9paisa Loan Health</p>
-        <H1>Loan Health</H1>
+        <p className="lr-eyebrow">9paisa Credit Health</p>
+        <H1>Credit Health</H1>
         <Intro className="lr-lead">Check your credit health before you apply, fix what holds a loan back and keep every running loan on track. Free checks, plain-language guides and a callback from a 9paisa expert.</Intro>
         <div className="lhh-hero-actions">
           <a className="mp-button" href="#tracks">Explore help tracks</a>
@@ -308,7 +308,7 @@ export function LoanHealthHub() {
     </section>
 
     <section className="lhh-section" aria-labelledby="lhh-included">
-      <SectionHead eyebrow="Included in every track" id="lhh-included" title="What you get, free" />
+      <SectionHead eyebrow="Included in every track" id="lhh-included" title="What you get in every track" />
       <div className="lhh-included">
         <div className="lhh-feature-grid">{included.map(([icon, title, text]) => <div key={title} className="lhh-feature">
           <span><HIcon name={icon} /></span><div><h3>{title}</h3><p>{text}</p></div>
@@ -324,7 +324,7 @@ export function LoanHealthHub() {
     </section>
 
     <section className="lhh-section lhh-band" id="tracks" aria-labelledby="lhh-tracks">
-      <SectionHead eyebrow="Help tracks" id="lhh-tracks" title="Choose the help that fits you" text="Every track is free. Pick one and a 9paisa expert starts with your situation." />
+      <SectionHead eyebrow="Help tracks" id="lhh-tracks" title="Choose the help that fits you" text="Pick one and a 9paisa expert starts with your situation. The checks and calculators on this page stay free." />
       <div className="lhh-tracks">{tracks.map((track) => <Track key={track.key} track={track} />)}</div>
     </section>
 
@@ -386,10 +386,10 @@ export default function LoanHealthPage({ slug }) {
   const toc = [TOOLS[page.tool], ...page.sections.map(([heading]) => [sectionId(null, heading), heading]), ["faqs", "FAQs"]].filter(Boolean);
   return <section className="mp-wrap lr lr-page">
     <ReadingProgress />
-    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <a href={healthPath()}>Loan Health</a> / <span>{page.name}</span></nav>
+    <nav className="lr-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> / <a href={healthPath()}>Credit Health</a> / <span>{page.name}</span></nav>
     <header className="lr-head lr-cat-credit" style={glyph(GROUPS[page.group]?.[1])}>
       <div className="lr-head-text">
-        <p className="lr-kicker"><span className="lr-pill">{page.group}</span><span>Loan Health guide</span></p>
+        <p className="lr-kicker"><span className="lr-pill">{page.group}</span><span>Credit Health guide</span></p>
         <H1>{page.name}</H1>
         <Intro className="lr-lead">{page.intro}</Intro>
       </div>

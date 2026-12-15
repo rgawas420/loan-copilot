@@ -64,7 +64,7 @@ def create(body: EnquiryIn, request: Request, user=Depends(optional_user)):
         saved = enquiries.create(body.model_dump(), user)
     except enquiries.EnquiryError as e:
         raise HTTPException(400, str(e))
-    who = "Channel Partner enquiry" if saved["kind"] == "partner" else "New Loan Health enquiry"
+    who = "Channel Partner enquiry" if saved["kind"] == "partner" else "New Credit Health enquiry"
     admin_push.notify(who, f"{saved['ref']}: {saved['topic']}", "/copilot#/admin/enquiries",
                       f"enq-{saved['id']}")
     return {"ref": saved["ref"], "token": saved["token"], "kind": saved["kind"]}

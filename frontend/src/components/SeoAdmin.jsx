@@ -7,8 +7,8 @@ import "./seoAdmin.css";
 // title, description, H1, FAQs, search visibility and preview image as a draft, then publishes it: the server applies
 // it to the next page view, no rebuild. Empty fields keep the page's own text from the code.
 
-const EMPTY = { title: "", description: "", h1: "", faq: [], faq_mode: "append", noindex: false, og_image: "", blocks: {}, texts: {} };
-const CHANGE_NAMES = { blocks: "sections", texts: "intro", og_image: "preview image", faq: "FAQs", h1: "H1", noindex: "hidden from search" };
+const EMPTY = { title: "", description: "", h1: "", faq: [], faq_mode: "append", noindex: false, og_image: "", canonical: "", blocks: {}, texts: {} };
+const CHANGE_NAMES = { blocks: "sections", texts: "intro", og_image: "preview image", faq: "FAQs", h1: "H1", noindex: "hidden from search", canonical: "canonical URL" };
 
 function SectionEditor({ section, value, onDone, onCancel }) {
   const [title, setTitle] = useState(value?.title ?? section.title);
@@ -108,6 +108,11 @@ function Editor({ path, limits, onChanged, onClose }) {
           <input maxLength={150} value={f.h1} onChange={set("h1")} placeholder={page.h1} /></label>
         <label className="span-2">Social preview image (https:// link or a path on this site, 1200 × 630)
           <input maxLength={500} value={f.og_image} onChange={set("og_image")} placeholder="https://9paisa.com/icons/…" /></label>
+        <label className="span-2">Canonical URL
+          <input maxLength={500} value={f.canonical} onChange={set("canonical")} placeholder={`${page.path} (this page's own address)`} />
+          <small className="seo-field-hint">Leave empty for almost every page: the canonical is then this page's own address.
+            Set it only when this page is a copy of another one: search engines then index that address instead, and this
+            page leaves the sitemap. A path on this site (/marketplace/…) or an https:// link.</small></label>
       </div>
 
       {d.intro != null && <>
@@ -241,6 +246,106 @@ function HealthView({ onEdit }) {
   );
 }
 
+// The Best practices tab: each practice search engines reward, checked on the whole site (the health report's checks
+// and the site settings). "fix" says where it is put right.
+const PRACTICES = [
+  { group: "Page basics", items: [
+    { title: "A unique, descriptive title on every page", checks: ["missing_title", "title_length", "duplicate_title"], fix: "pages",
+      how: "30–60 characters, the page's main topic first, the brand last (\"… | 9paisa\"). No two pages share a title." },
+    { title: "A meta description that makes people click", checks: ["description_length", "duplicate_description"], fix: "pages",
+      how: "70–160 characters that answer \"what will I get on this page?\". Unique per page; Google may rewrite weak ones." },
+    { title: "One H1 heading per page", checks: ["missing_h1", "multiple_h1"], fix: "pages",
+      how: "One H1 that says what the page is about, close to the title's wording. Use H2 and H3 for the sections under it." },
+    { title: "Enough useful text", checks: ["no_text", "thin"], fix: "pages",
+      how: "Pages with fewer than 300 words rarely rank. Add the details people search for: eligibility, documents, rates, FAQs." },
+  ] },
+  { group: "Canonical and indexing", items: [
+    { title: "A canonical tag on every page", checks: ["missing_canonical"], fix: "auto",
+      how: "Every page gets <link rel=\"canonical\"> to its own address automatically. Change it in a page's editor only for a copy of another page." },
+    { title: "Canonical tags point at live, indexable pages", checks: ["canonical_broken"], fix: "pages",
+      how: "A canonical must lead to a page that exists and is not hidden from search, or search engines ignore it." },
+    { title: "One address per page", site: (s) => s.canonical_redirect, fix: "env",
+      how: "With SEO_CANONICAL_REDIRECT=on, the same page on another host (old domain, www) moves to PUBLIC_BASE_URL with a 301, so links count once." },
+    { title: "noindex only on purpose", checks: ["noindex", "canonical_elsewhere"], info: true, fix: "pages",
+      how: "Hide thank-you, test or duplicate pages. Every page here is left out of the sitemap; check none of them should rank." },
+  ] },
+  { group: "Links and media", items: [
+    { title: "No broken internal links", checks: ["broken_links"], fix: "pages",
+      how: "Every link should lead to a live page or an #anchor on it. Broken links waste crawl budget and frustrate readers." },
+    { title: "Alt text on every image", checks: ["img_alt"], fix: "code",
+      how: "Describe what the image shows in a few words (alt=\"…\"); decorative images use alt=\"\". Screen readers and image search read it." },
+    { title: "A social preview image", site: (s) => s.default_og_image, fix: "settings",
+      how: "Set a default 1200 × 630 image in Settings so links shared on WhatsApp, LinkedIn and X show a picture; pages can have their own." },
+  ] },
+  { group: "Search engines and site", items: [
+    { title: "A sitemap search engines can find", site: (s) => s.sitemap, fix: "env",
+      how: "/sitemap.xml lists every indexable page with its last change. It needs PUBLIC_BASE_URL; robots.txt points to it." },
+    { title: "Google Search Console connected", site: (s) => s.google_verification, fix: "settings",
+      how: "Verify the site in Settings, then submit /sitemap.xml in Search Console and watch Pages and Core Web Vitals there." },
+    { title: "Bing Webmaster Tools connected", site: (s) => s.bing_verification, fix: "settings",
+      how: "Bing also feeds DuckDuckGo and ChatGPT search. Verify in Settings and submit the sitemap." },
+    { title: "Served over HTTPS", site: (s) => s.https, fix: "env",
+      how: "PUBLIC_BASE_URL should start with https://; search engines rank secure pages higher and browsers warn on others." },
+    { title: "Structured data on every page", auto: true, fix: "auto",
+      how: "Breadcrumbs on every page and FAQPage data where a page has FAQs are added automatically, from the same text the page shows." },
+    { title: "Content kept up to date", checks: ["stale"], info: true, fix: "pages",
+      how: "Review rates, rules and dates every quarter; a page changed recently shows a fresh date in the sitemap." },
+  ] },
+];
+const FIX_TEXT = { pages: "Fix in Pages", settings: "Set in Settings", env: "Server setting (.env)", code: "Needs a code change", auto: "Automatic" };
+
+function PracticesView({ onView }) {
+  const [r, setR] = useState(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { api.adminSeoHealth().then(setR).catch((e) => setMsg(e.message)); }, []);
+  if (!r) return <section className="panel"><p className={msg ? "err" : "muted"}>{msg || "Checking every page…"}</p></section>;
+  const counts = Object.fromEntries(r.checks.map((c) => [c.id, c.items.length]));
+  const site = r.site || {};
+  const status = (p) => {
+    if (p.auto) return { state: "pass", text: "Done automatically" };
+    if (p.site) return p.site(site) ? { state: "pass", text: "Done" } : { state: "fix", text: "Not set up" };
+    const n = p.checks.reduce((sum, id) => sum + (counts[id] || 0), 0);
+    if (!n) return { state: "pass", text: `All ${r.pages} pages pass` };
+    return { state: p.info ? "info" : "fix", text: `${n} page${n === 1 ? "" : "s"} to ${p.info ? "review" : "fix"}` };
+  };
+  const all = PRACTICES.flatMap((g) => g.items.map(status));
+  const passed = all.filter((x) => x.state === "pass").length;
+  const score = Math.round(passed / all.length * 100);
+  return (
+    <section className="panel seo-practices">
+      <div className="panel-head"><h2>SEO best practices</h2></div>
+      <div className="seo-score">
+        <div className="seo-score-ring" style={{ "--score": score }} role="img" aria-label={`${passed} of ${all.length} practices met`}><b>{score}</b><small>/ 100</small></div>
+        <div><p className="seo-score-line"><b>{passed} of {all.length}</b> practices met across {r.pages} pages.</p>
+          <p className="hint">Checked {when(r.generated)}, from each page as search engines get it. Open <b>Health</b> for the page-by-page list.</p></div>
+      </div>
+      {PRACTICES.map((g) => (
+        <div key={g.group} className="seo-practice-group">
+          <h3 className="sub-h">{g.group}</h3>
+          <ul className="seo-practice-list">
+            {g.items.map((p) => {
+              const st = status(p);
+              return <li key={p.title} className={`seo-practice ${st.state}`}>
+                <span className={`seo-practice-mark ${st.state}`} aria-hidden="true">{st.state === "pass" ? "✓" : st.state === "info" ? "i" : "!"}</span>
+                <div className="seo-practice-body">
+                  <b>{p.title}</b>
+                  <p>{p.how}</p>
+                </div>
+                <div className="seo-practice-state">
+                  <span className={`tag ${st.state === "pass" ? "on" : st.state === "fix" ? "off" : ""}`}>{st.text}</span>
+                  {st.state !== "pass" && (p.fix === "pages" && p.checks ? <button className="link small" onClick={() => onView("health")}>See the pages</button>
+                    : p.fix === "settings" ? <button className="link small" onClick={() => onView("settings")}>Open Settings</button>
+                    : <small className="muted">{FIX_TEXT[p.fix]}</small>)}
+                </div>
+              </li>;
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** Stage 5: verification codes, the default preview image and X cards. */
 function SettingsView() {
   const [f, setF] = useState(null);
@@ -291,11 +396,12 @@ export default function SeoAdmin() {
   return (
     <div className="admin-section">
       <div className="seo-views" role="tablist" aria-label="SEO">
-        {[["pages", "Pages"], ["health", "Health"], ["settings", "Settings"]].map(([id, label]) =>
+        {[["pages", "Pages"], ["practices", "Best practices"], ["health", "Health"], ["settings", "Settings"]].map(([id, label]) =>
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "on" : ""}
                   onClick={() => { setView(id); setOpenPath(null); }}>{label}</button>)}
       </div>
       {view === "pages" && <PagesView key={openPath ?? "list"} initialOpen={openPath} />}
+      {view === "practices" && <PracticesView onView={setView} />}
       {view === "health" && <HealthView onEdit={(path) => { setOpenPath(path); setView("pages"); }} />}
       {view === "settings" && <SettingsView />}
     </div>
@@ -346,7 +452,8 @@ function PagesView({ initialOpen }) {
                 <td className="small"><code>{p.path}</code></td>
                 <td><b className="block">{p.title}</b><small className="muted">{p.description}</small></td>
                 <td className="small nowrap"><span className={`tag ${p.status === "default" ? "" : "on"}`}>{STATUS[p.status]}</span>
-                  {p.noindex && <span className="tag off">noindex</span>}</td>
+                  {p.noindex && <span className="tag off">noindex</span>}
+                  {p.canonical && p.canonical !== p.path && <span className="tag off" title={p.canonical}>canonical elsewhere</span>}</td>
                 <td className="num">{p.words ?? "–"}</td>
                 <td className="small">{p.warnings.length ? <span title={p.warnings.join("\n")}>{p.warnings.length}: {p.warnings[0]}</span> : <span className="muted">None</span>}</td>
                 <td className="actions"><button className="link small" onClick={() => setOpen(p.path)}>Edit</button></td>

@@ -6,7 +6,7 @@ export const personalEligibility = {
   features: [
     "It helps you see the loan amount you may be eligible for.",
     "It is free and does not request a credit report, so your credit score is not affected.",
-    "It works on any phone or computer and updates as you move the sliders.",
+    "It works on any phone or computer and updates as you type or move the sliders.",
     "It helps you pick an amount and tenure that fit your budget before you apply, which lowers the chance of rejection.",
   ],
   meaning: "Personal loan eligibility is the set of conditions a lender uses to decide whether to lend to you and how much. Lenders look at your age, income, employer or business, existing EMIs, credit score and work history. Checking it before you apply helps you ask for an amount a lender is likely to approve.",

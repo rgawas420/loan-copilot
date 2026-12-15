@@ -1,7 +1,8 @@
 // The Loan Health hub's sections (LoanHealth.jsx -> LoanHealthHub): what every help track includes, the four free
 // help tracks, what each track covers, and the privacy and rights section. Our own 9paisa text: 9paisa gives
-// guidance, checks that run in the browser and a callback from its team. It does not pull credit reports, monitor
-// bureaus or charge for this help, so nothing here may promise that.
+// guidance, checks that run in the browser and a callback from its team. It does not pull credit reports or monitor
+// bureaus, so nothing here may promise that. All four tracks are paid (price below, per loan account per year).
+// The checks and calculators stay free for all.
 import { calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
 import { healthPath } from "./loanHealthPages.js";
@@ -16,15 +17,21 @@ export const included = [
   ["phone", "Callback from a 9paisa expert", "Tell us the problem and our team calls or WhatsApps you with the next steps."],
 ];
 
-/** The four free help tracks. topic: the enquiry form's starting topic (app/services/enquiries.py TOPICS). */
+/** The four help tracks. topic: the enquiry form's starting topic (app/services/enquiries.py TOPICS).
+ *  price: shown on the card with "per loan account / year"; no price means the track is free. */
+const PER_ACCOUNT = "per loan account / year";
 export const tracks = [
-  { key: "individual", icon: "user", name: "Individual Loan Health", who: "Salaried and self-employed people", topic: "readiness", popular: true,
+  { key: "individual", icon: "user", name: "Individual Credit Health", who: "Salaried and self-employed people", topic: "readiness", popular: true,
+    price: "₹1,999", priceNote: PER_ACCOUNT,
     points: ["Loan readiness check and verdict", "Credit score and report explained", "Rejection reasons and recovery plan", "Callback from a 9paisa expert"] },
   { key: "business", icon: "briefcase", name: "Business Credit Health", who: "Proprietors, partnerships, MSMEs", topic: "business",
+    price: "₹4,999", priceNote: PER_ACCOUNT,
     points: ["What lenders check on a company", "Company credit report and rank explained", "GST, ITR and banking habits lenders read", "Business loan fit and documents"] },
   { key: "running", icon: "loop", name: "Running Loans Care", who: "Anyone repaying EMIs today", topic: "emi_burden",
+    price: "₹1,999", priceNote: PER_ACCOUNT,
     points: ["EMI burden and prepayment plan", "Missed EMI: what to do first", "Closure, NOC and report update", "Settlement explained before you agree"] },
   { key: "employers", icon: "team", name: "Employee Credit Wellness", who: "Employers and HR teams", topic: "employer",
+    price: "₹1,999", priceNote: PER_ACCOUNT,
     points: ["Guides staff can use on their own", "Private checks that run in the browser", "No individual data shared with the employer", "Callback for employees who ask for help"] },
 ];
 
@@ -36,7 +43,7 @@ export const capabilities = {
     ["doc", "Guides and reports", [["Read your credit report", creditPath("credit-report")], ["How to raise your score", creditPath("how-to-increase-cibil-score")], ["Why loans get rejected", healthPath("why-loans-get-rejected")]]],
     ["edit", "Loan advice and documents", [["Documents checklist", healthPath("loan-documents-checklist")], "Which lender's policy fits you better", ["Rejection recovery plan", healthPath("loan-rejection-recovery-plan")]]],
     ["phone", "Support", ["A 9paisa expert calls or WhatsApps you", "Written reply on your private link", ["Report errors: raise a dispute", creditPath("credit-score-dispute-resolution")]]],
-    ["tool", "Useful tools", [["Personal loan eligibility", calculatorPath("personal-loan-eligibility")], ["EMI calculator", "/marketplace/emi-calculator"], ["Prepayment calculator", calculatorPath("prepayment")]]],
+    ["tool", "Useful tools", [["Personal loan eligibility", calculatorPath("personal-loan-eligibility")], ["EMI calculator", "/marketplace/emi-calculator"], ["Prepayment calculator", calculatorPath("personal-loan-prepayment")]]],
   ],
   business: [
     ["start", "Getting started", ["Business type, vintage and turnover", "Promoters' own credit, which lenders read too", "The business loan types that fit"]],
@@ -52,7 +59,7 @@ export const capabilities = {
     ["doc", "Guides and reports", [["Closure, NOC and settlement", healthPath("loan-closure-noc-and-settlement")], "Check the bureau shows the loan as closed", "What settled or written-off means for you"]],
     ["edit", "Loan advice and documents", ["Prepay, part-pay or balance transfer", "Documents to collect when a loan closes", "When consolidation makes sense"]],
     ["phone", "Support", ["A 9paisa expert calls or WhatsApps you", "Written reply on your private link", "Help with the lender's questions"]],
-    ["tool", "Useful tools", [["Prepayment calculator", calculatorPath("prepayment")], ["Home loan prepayment", calculatorPath("home-loan-prepayment")], ["EMI calculator", "/marketplace/emi-calculator"]]],
+    ["tool", "Useful tools", [["Personal loan prepayment", calculatorPath("personal-loan-prepayment")], ["Home loan prepayment", calculatorPath("home-loan-prepayment")], ["EMI calculator", "/marketplace/emi-calculator"]]],
   ],
   employers: [
     ["start", "Getting started", ["Tell us your team size and what staff ask about", "Share the free guides and checks with staff", "Staff use them privately, on their own phones"]],

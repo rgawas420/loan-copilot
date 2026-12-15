@@ -12,7 +12,7 @@ from app.services import accounts, notify
 from app.services import banker_applications as ba
 from tests.test_banker_registration import PDF, PRO, _contacts, _filled, on  # noqa: F401  (on: a fixture)
 
-APPROVED = {"application_status", "banker_portal", "support", "tools_calculators", "tools_knowledge"}
+from tests.test_banker_accounts import APPROVED   # the approved banker's features, kept in one place
 
 
 def _staff(role):

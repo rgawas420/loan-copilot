@@ -2,7 +2,7 @@
 import AccountBand from "./AccountBand.jsx";
 import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
-import { billPath } from "./billPayments.js";
+import { toolPath } from "./toolPages.js";
 import "./marketplaceHome.css";
 import { FaqItems, H1, Intro } from "./seoContent.jsx";
 import { homeFaq } from "./homeContent.js";
@@ -24,17 +24,17 @@ const tileGroups = [
     ["Loan Against Car", "⚙", "/marketplace/loans/loan-against-car", "teal"],
     ["Micro Loan", "✦", "/marketplace/loans/micro-loan", "green"],
   ] },
-  { title: "Credit Score & Bill Payments", items: [
+  { title: "Credit Score & Tools", items: [
     ["Credit Score", "◉", creditPath(), "green", "Guide"],
     ["CIBIL Check by PAN", "◎", creditPath("cibil-score-check-by-pan"), "blue"],
     ["Credit Report", "▦", creditPath("credit-report"), "violet"],
     ["Increase CIBIL Score", "▲", creditPath("how-to-increase-cibil-score"), "orange"],
     ["Dispute Resolution", "⚖", creditPath("credit-score-dispute-resolution"), "teal"],
-    ["Credit Card Bill", "▭", billPath("credit-card-bill"), "pink"],
-    ["Loan EMI Repayment", "↻", billPath("loan-emi-repayment"), "blue"],
-    ["Electricity Bill", "ϟ", billPath("electricity-bill"), "amber"],
-    ["Mobile Postpaid", "☏", billPath("mobile-postpaid-bill"), "green"],
-    ["Broadband Bill", "⌁", billPath("broadband-bill"), "violet"],
+    ["CIBIL Check", "◎", toolPath("cibil-check"), "pink"],
+    ["FOIR Calculator", "%", toolPath("foir-calculator"), "blue"],
+    ["LTV Calculator", "⌂", toolPath("ltv-calculator"), "amber"],
+    ["DSCR Calculator", "↗", toolPath("dscr-calculator"), "green"],
+    ["Company Category", "▦", toolPath("company-category-check"), "violet"],
   ] },
   { title: "Calculators & Planning", items: [
     ["EMI Calculator", "%", "/marketplace/emi-calculator", "blue", "Free"],

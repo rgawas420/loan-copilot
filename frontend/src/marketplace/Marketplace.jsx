@@ -7,7 +7,7 @@ import MarketplaceMobileMenu from './MarketplaceMobileMenu.jsx';
 import MarketplaceHome from './MarketplaceHome.jsx';
 import MarketplaceFooter from './MarketplaceFooter.jsx';
 import { productPages } from './productPages.js';
-import { billPath, billPayments } from "./billPayments.js";
+import { toolPages, toolPath } from "./toolPages.js";
 import { creditPages, creditPath } from "./creditScorePages.js";
 import { healthPages, healthPath } from "./loanHealthPages.js";
 import { articlePath, articles } from "./articles.js";
@@ -44,9 +44,9 @@ const MutualFundCalculator = named(planning, "MutualFundCalculator");
 const RecurringDepositCalculator = named(planning, "RecurringDepositCalculator");
 const NpsCalculator = named(planning, "NpsCalculator");
 const CardRewardsCalculator = named(planning, "CardRewardsCalculator");
-const bills = () => import("./BillPayments.jsx");
-const BillPaymentPage = lazy(bills);
-const BillPaymentsHub = named(bills, "BillPaymentsHub");
+const toolsPages = () => import("./ToolPages.jsx");
+const ToolPage = lazy(toolsPages);
+const ToolsHub = named(toolsPages, "ToolsHub");
 const credit = () => import("./CreditScore.jsx");
 const CreditScorePage = lazy(credit);
 const CreditScoreHub = named(credit, "CreditScoreHub");
@@ -96,11 +96,13 @@ function applyMeta(path, overrides, learn) {
   if (meta.og_image) set("property", "og:image", meta.og_image);
   set("property", "og:title", meta.title);
   set("property", "og:description", meta.description);
-  set("property", "og:url", origin + path);
+  // Admin > SEO can point the canonical elsewhere (as the server's HTML does); otherwise the page's own address
+  const canonicalUrl = meta.canonical ? (meta.canonical.startsWith("/") ? origin + meta.canonical : meta.canonical) : origin + path;
+  set("property", "og:url", canonicalUrl);
   set("property", "og:type", meta.path.startsWith("/marketplace/learn/") ? "article" : "website");
   set("property", "og:site_name", SITE_NAME);
   const canonical = headTag('link[rel="canonical"]', () => Object.assign(document.createElement("link"), { rel: "canonical" }));
-  canonical.href = origin + path;
+  canonical.href = canonicalUrl;
   // The server writes the JSON-LD with the page (with Admin > SEO edits and an article's Article data): keep it.
   const ld = headTag('script[type="application/ld+json"][data-mp]', () => Object.assign(document.createElement("script"), { type: "application/ld+json" }));
   if (!ld.textContent || meta.missing) ld.textContent = meta.missing ? "" : JSON.stringify(structuredData(meta, origin));
@@ -123,7 +125,7 @@ export default function Marketplace({ path, signedIn, seoOverrides, learnData })
   const guideCalculator = selectedCalculator ?? (selected?.slug === "emi-calculator" ? { ...selected, type: "emi" } : null);
   const topic = loanTopics.find(({ href }) => path === href);
   const parentLoan = topic && products.find(({ slug }) => slug === topic.category);
-  const bill = billPayments.find(({ slug }) => path === billPath(slug));
+  const toolPage = toolPages.find(({ slug }) => path === toolPath(slug));
   const creditPage = creditPages.find(({ slug }) => path === creditPath(slug));
   const healthPage = healthPages.find(({ slug }) => path === healthPath(slug));
   const article = (learn?.article && path === articlePath(learn.article.slug) ? learn.article : null)
@@ -146,7 +148,6 @@ export default function Marketplace({ path, signedIn, seoOverrides, learnData })
       <div className="mp-utility">
         <nav className="mp-header-wrap mp-utility-links" aria-label="Quick links">
           <a href="/#marketplace-help"><span aria-hidden="true">?</span>Help &amp; FAQs</a>
-          <a href={url("emi-calculator")}><span aria-hidden="true">%</span>EMI tools</a>
           <a href={articlePath()}><span aria-hidden="true">✎</span>Learn</a>
         </nav>
       </div>
@@ -174,8 +175,8 @@ export default function Marketplace({ path, signedIn, seoOverrides, learnData })
           <SipCalculator key={path} daily={selectedCalculator.type === "daily"} /> :
         selectedCalculator?.type === "eligibility" ? <LoanEligibility key={path} accountHref={accountHref} kind={eligibilityKinds[selectedCalculator.slug] ?? "home"} /> :
         PlanningCalculator ? <PlanningCalculator key={path} /> :
-        bill ? <BillPaymentPage key={path} slug={bill.slug} /> :
-        selected?.slug === "bill-payments" ? <BillPaymentsHub /> :
+        toolPage ? <ToolPage key={path} slug={toolPage.slug} signedIn={signedIn} /> :
+        selected?.slug === "tools" ? <ToolsHub signedIn={signedIn} /> :
         creditPage ? <CreditScorePage key={path} slug={creditPage.slug} /> :
         selected?.slug === "credit-score" ? <CreditScoreHub /> :
         healthPage ? <LoanHealthPage key={path} slug={healthPage.slug} /> :

@@ -452,7 +452,7 @@ def _sse(kind: str, payload) -> str:
 def _customer_banker_handoff(user, question, history, loan_type=""):
     from app.core import permissions
     from app.rag import bankers
-    if permissions.effective_type(user) != permissions.CUSTOMER:
+    if not permissions.general_style(permissions.effective_type(user)):     # General Users and Banking Partners
         return None
     prior = next((m.get("text", "") for m in reversed(history) if m.get("role") == "user"), "")
     if not bankers.contact_requested(question, prior):

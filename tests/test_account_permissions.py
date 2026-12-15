@@ -83,6 +83,7 @@ def test_switch_on_a_customer_is_refused_partner_features_with_a_clear_reason(ty
     assert me["account_types"] is True
     assert set(me["features"]) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "tools_calculators",
                                   "tools_knowledge", "tools_cibil",     # CIBIL Check for themselves (Tools decision 2)
+                                  "tools_company", "tools_pincode",    # every tool for every type (2026-12-15)
                                   "templates_form"}                     # New Chat "Fill the form" (2026-12-13)
 
 

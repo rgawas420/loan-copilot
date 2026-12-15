@@ -11,7 +11,7 @@ export default function LoanEmiPage({ accountHref, calculator }) {
   const profile = loanEmiProfiles[calculator];
   const home = calculator === "home-loan-emi";
   const mudra = calculator === "mudra-loan-emi";
-  const editable = mudra || calculator === "gold-loan-emi";
+  const editable = true; // every loan EMI calculator has typed boxes next to its sliders
   const loanName = profile.name;
   const [initialAmount] = useState(() => {
     const value = new URLSearchParams((typeof window === "undefined" ? "" : window.location.search)).get("amount");

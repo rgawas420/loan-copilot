@@ -32,6 +32,7 @@ class DraftIn(PathIn):
     faq_mode: Literal["append", "replace"] = "append"
     noindex: bool = False
     og_image: str = Field(default="", max_length=800)
+    canonical: str = Field(default="", max_length=800)
     blocks: Dict[str, BlockIn] = Field(default_factory=dict)
     texts: Dict[str, str] = Field(default_factory=dict)
 
@@ -173,11 +174,18 @@ def health(_=Depends(admin_user)):
     origin = marketplace_seo.site_origin(main.get_settings().public_base_url, "https://9paisa.com")
     built = (main.REACT_DIST / "seo-pages.json").stat().st_mtime
     result = seo_health.report(main.public_paths(), lambda path: main.marketplace_html(path, origin), main.last_published(),
-                               datetime.fromtimestamp(built, timezone.utc).isoformat(timespec="seconds"))
+                               datetime.fromtimestamp(built, timezone.utc).isoformat(timespec="seconds"), origin=origin)
     in_seo = {p["path"] for p in _pages()}              # editable here; other pages are Admin > Learn articles
     for check in result["checks"]:
         for item in check["items"]:
             item["editable"] = item["path"] in in_seo
+    # site-wide facts for the Best practices tab
+    cfg, site = main.get_settings(), seo_admin.settings()
+    result["site"] = {"sitemap": bool((cfg.public_base_url or "").strip()), "public_base_url": cfg.public_base_url or "",
+                      "canonical_redirect": bool(cfg.seo_canonical_redirect), "https": origin.startswith("https://"),
+                      "google_verification": bool(site.get("google_verification")),
+                      "bing_verification": bool(site.get("bing_verification")),
+                      "default_og_image": bool(site.get("default_og_image"))}
     return result
 
 

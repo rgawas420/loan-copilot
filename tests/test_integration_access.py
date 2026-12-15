@@ -13,9 +13,10 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.api import deps
+from app.api import leads as leads_api
 from app.main import app
 
-GUARDS = {deps.admin_user, deps.require_admin, deps.support_staff}
+GUARDS = {deps.admin_user, deps.require_admin, deps.support_staff, leads_api.lead_staff}
 
 
 def _guards(dependant) -> set:

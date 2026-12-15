@@ -65,7 +65,7 @@ function CaseBox({ c, n }) {
     return (
       <div className="lda-case">
         <p className="lda-case-h"><b>Enquiry {s.enquiry_ref}</b> · {s.topic}
-          <span className="muted small"> · Loan Health · {when(c.created)}</span>{n > 1 && <span className="muted small"> · case {n}</span>}</p>
+          <span className="muted small"> · Credit Health · {when(c.created)}</span>{n > 1 && <span className="muted small"> · case {n}</span>}</p>
         {s.company && <p className="small muted">Business: {s.company}</p>}
         <blockquote className="eqa-msg">{s.message}</blockquote>
         <p className="small">Its replies and private link stay in <a href="#/admin/enquiries">Admin › Enquiries</a> (search {s.enquiry_ref}).</p>

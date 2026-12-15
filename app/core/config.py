@@ -117,6 +117,7 @@ class Settings(BaseSettings):
     reranker_timeout_s: float = 10.0
     rag_candidates: int = 30                             # candidates kept after hybrid search, before reranking (30: a
                                                          # policy's other sections reach the reranker; no slower)
+    rag_keyword_reserved: int = 0                        # best keyword-only matches also reranked (0 = off; ACCURACY_PROMPT.md Stage 2)
     rag_top_k: int = 6                                   # passages sent to the LLM (5-8)
     rag_min_relevance: float = 0.2                       # 0..1 reranker score a passage needs to count as evidence
     # New Chat input size (Admin > New Chat can change these and the RAG_* values above; app/services/chat_settings.py)

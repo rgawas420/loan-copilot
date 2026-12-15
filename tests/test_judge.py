@@ -81,7 +81,10 @@ def test_a_golden_run_uses_history_the_judge_and_scores(monkeypatch):
                            "history": "Who is the Bajaj RM in Pune?\n", "reference_answer": "Chetan Rathod"})
     rag_debug.golden_save({"question": "Zentrix payout?", "expected_answer": "(not found)", "category": "missing"})
     run = rag_debug.run_detail(rag_debug.run_golden("test"))
-    assert calls[0] == [{"role": "user", "text": "Who is the Bajaj RM in Pune?"}] and calls[1] == []
+    # the follow-up's earlier message is asked first and its answer fed back (ACCURACY_PROMPT.md Stage 1)
+    assert calls[0] == [] and calls[1] == [{"role": "user", "text": "Who is the Bajaj RM in Pune?"},
+                                           {"role": "assistant", "text": "Chetan Rathod 9604454809 [S1]"}]
+    assert calls[2] == []
     first, second = run["results"]
     assert not first["passed"] and first["judge"]["verdict"] == "FAIL" and first["answer"] == "CORRECT"
     assert second["passed"] and second["not_found"]

@@ -10,7 +10,7 @@ import { calculatorGroups, calculatorPath } from "./calculators.js";
 import { guideFor } from "./calculatorGuideContent.js";
 import { loanTopics } from "./loanNavigation.js";
 import { topicContent } from "./topicContent.js";
-import { billPayments, billPath } from "./billPayments.js";
+import { toolPages, toolPath } from "./toolPages.js";
 import { creditPages, creditPath } from "./creditScorePages.js";
 import { healthPages, healthPath } from "./loanHealthPages.js";
 import { articles, articlePath } from "./articles.js";
@@ -54,9 +54,12 @@ const TITLE_DETAIL = {
   "/marketplace/loans/travel-loan": "budget your trip before borrowing",
   "/marketplace/loans/wedding-loan": "budget and repayment planning",
   "/marketplace/loans/flexi-loan": "drawdown, redraw and interest",
+  "/marketplace/loans/personal-overdraft": "limit, interest and renewal",
+  "/marketplace/loans/business-overdraft": "limit, interest and renewal",
   "/marketplace/loans/short-term-loan": "fees and higher EMIs",
   "/marketplace/loans/term-loan": "repayment schedule and rates",
   "/marketplace/loans/personal-loan-for-students": "income and co-applicants",
+  "/marketplace/loans/personal-loan-for-nri": "co-applicant and repayment",
   "/marketplace/loans/personal-loan-for-women": "eligibility and benefits",
   "/marketplace/loans/msme-loan": "documents and Udyam registration",
   "/marketplace/loans/business-loan-for-ca": "practice income and documents",
@@ -78,6 +81,9 @@ const TITLE_DETAIL = {
   "/marketplace/loans/top-up-home-loan": "eligibility, value and uses",
   "/marketplace/loans/nri-home-loan": "documents, income and repayment",
   "/marketplace/loans/home-extension-loan": "permits, plans and costs",
+  "/marketplace/loans/construction-finance": "funding for developers",
+  "/marketplace/loans/machinery-loan": "funding and security",
+  "/marketplace/loans/project-finance": "project report and repayment",
   "/marketplace/credit-score/free-cibil-score": "get it from TransUnion CIBIL",
   "/marketplace/credit-score/free-experian-score": "get it from Experian India",
   "/marketplace/credit-score/free-equifax-score": "get it from Equifax India",
@@ -108,8 +114,8 @@ function build() {
     if (longLoanPages[path]) addLong(path);
     else if (page) add(path, `${product.name}: rates, eligibility and EMI`, page.hero.copy, [[product.name, path]], page.faq);
     else if (product.slug === "credit-score") add(path, "Credit Score: free reports and how to improve it", "How credit scores work in India, what the 300 to 900 ranges mean, how to get your free bureau reports and how to raise your score.", [[product.name, path]]);
-    else if (product.slug === "loan-health") add(path, "Loan Health: readiness, EMI burden, rejection help", "Check whether you are ready for a loan, how much of your income goes to EMIs and what to do after a rejection. Free checks that run in your browser.", [[product.name, path]]);
-    else if (product.slug === "bill-payments") add(path, "Bill Payments: card, loan and utility bill guides", "Where to pay credit card, loan EMI, electricity, postpaid and broadband bills, and what to check before you pay.", [[product.name, path]]);
+    else if (product.slug === "loan-health") add(path, "Credit Health: readiness, EMI load, rejection help", "Check whether you are ready for a loan, how much of your income goes to EMIs and what to do after a rejection. Free checks that run in your browser.", [[product.name, path]]);
+    else if (product.slug === "tools") add(path, "Loan Tools: EMI, FOIR, LTV, DSCR and CIBIL Check", "Free EMI, FOIR, LTV and DSCR calculators, plus CIBIL Check, Company Category Check and Bank-wise PIN Code List in your 9paisa account.", [[product.name, path]]);
     else if (product.slug === "learn") add(path, "Learn & Resources: guides on loans and credit", "Short, practical guides on EMIs, interest rates, credit reports, prepayment, home loan documents and avoiding loan fraud.", [[product.name, path]]);
     else add(path, product.name, `${product.description} ${product.details}`, [[product.name, path]],
       product.slug === "emi-calculator" ? guideFor({ slug: product.slug, name: product.name, type: "emi" }).faq : []);
@@ -136,14 +142,14 @@ function build() {
     add(topic.href, title,`${topic.label}: ${topic.description}`, [[parent.name, productUrl(parent.slug)], [topic.label, topic.href]], topicContent[slug]?.faq ?? []);
   }
 
-  for (const bill of billPayments) {
-    add(billPath(bill.slug), `${bill.name} Payment Guide`, `${bill.summary} ${bill.intro}`, [["Bill Payments", billPath()], [bill.name, billPath(bill.slug)]], bill.faq);
+  for (const tool of toolPages) {
+    add(toolPath(tool.slug), tool.seoTitle, `${tool.summary} ${tool.intro}`, [["Tools", toolPath()], [tool.name, toolPath(tool.slug)]], tool.faq);
   }
   for (const page of creditPages) {
     add(creditPath(page.slug), page.name, `${page.summary} ${page.intro}`, [["Credit Score", creditPath()], [page.name, creditPath(page.slug)]], page.faq);
   }
   for (const page of healthPages) {
-    add(healthPath(page.slug), page.name, `${page.summary} ${page.intro}`, [["Loan Health", healthPath()], [page.name, healthPath(page.slug)]], page.faq);
+    add(healthPath(page.slug), page.name, `${page.summary} ${page.intro}`, [["Credit Health", healthPath()], [page.name, healthPath(page.slug)]], page.faq);
   }
   for (const article of articles) {
     add(articlePath(article.slug), article.title, article.summary + " " + article.sections[0][1][0], [["Learn & Resources", articlePath()], [article.title, articlePath(article.slug)]]);
@@ -166,7 +172,7 @@ export function withOverrides(meta, overrides) {
   if (!overrides) return meta;
   const faq = overrides.faq?.length ? (overrides.faq_mode === "replace" ? overrides.faq : [...meta.faq, ...overrides.faq]) : meta.faq;
   return { ...meta, title: overrides.title || meta.title, description: overrides.description || meta.description, faq,
-    noindex: !!overrides.noindex, og_image: overrides.og_image || "" };
+    noindex: !!overrides.noindex, og_image: overrides.og_image || "", canonical: overrides.canonical || "" };
 }
 
 /** JSON-LD for a page: breadcrumbs everywhere but the home page, FAQPage where the page shows FAQs. */

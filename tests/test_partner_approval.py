@@ -283,6 +283,8 @@ APPLICANT_MAY_OPEN = {
     "/api/usage/current", "/api/language", "/api/monitoring/notice", "/api/monitoring/notice/ack",
     "/api/tools", "/api/health", "/api/pin/1", "/api/case/save", "/api/case/1",
     "/api/partner/application",                 # stage 4: the applicant's own status page (feature partner_application)
+    "/api/leads/mine", "/api/leads/consent",    # the account's own loan requests (none for a partner) and the consent text
+    "/api/enquiries/me", "/api/enquiries/topics",   # the account's own enquiries and the form's topic list
 }
 SKIP = {"/api/auth/logout", "/api/auth/password"}       # would end or change the walking session
 

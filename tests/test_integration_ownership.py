@@ -33,6 +33,7 @@ SKIP = {
     "/api/tools/calc/{tool}": "a calculator's name: nothing stored, nothing owned",
     "/api/tools/calc/{tool}/pdf": "a calculator's name: nothing stored, nothing owned",
     "/api/tools/knowledge/{slug}": "a published lesson: shared with every reader, not owned",
+    "/api/enquiries/{token}": "a visitor's private status link: the secret token is the key (tests/test_enquiries.py)",
 }
 
 # a request body that passes validation, so the call reaches the ownership check
@@ -53,6 +54,7 @@ BODIES = {
     ("POST", "/api/tools/cibil/{pid}/otp"): {"code": "000000"},
     ("POST", "/api/tools/cibil/{pid}/pay/verify"): {"razorpay_payment_id": "pay_x"},
     ("POST", "/api/tools/cibil/{pid}/pay/mock"): {"outcome": "success"},
+    ("POST", "/api/leads/{lead_id}/contact"): {"mobile": "9876543210", "consent": True},
 }
 
 
@@ -76,7 +78,7 @@ def owner(monkeypatch):
     from app.services import vision
     monkeypatch.setattr(vision, "read_image", lambda data: f"Salary slip {MARK}: net pay 90,000")   # no model call
     # Tools > CIBIL Check on, with the test bureau and test payments (no network), so its checks can be tried
-    for k, v in {"tools_page": "on", "tool_cibil": "on", "cibil_provider": "mock", "payment_provider": "mock",
+    for k, v in {"tools_page": "on", "tool_cibil": "on", "leads_crm": "on", "cibil_provider": "mock", "payment_provider": "mock",
                  "app_env": "development", "byok_encryption_key": base64.urlsafe_b64encode(os.urandom(32)).decode()}.items():
         monkeypatch.setattr(get_settings(), k, v)
     ratelimit._hits.clear()
@@ -112,6 +114,12 @@ def owner(monkeypatch):
     ids["pid"] = r.json()["id"]                         # a CIBIL Check: the customer's details, encrypted
     r = c.post(f"/api/tools/cibil/{ids['pid']}/consent", json={"agree": True})
     assert r.status_code == 200 and r.json()["status"] == "otp_sent", r.text
+    from app.services import leads                      # a General User's loan request (Leads CRM)
+    before = get_settings().account_types
+    monkeypatch.setattr(get_settings(), "account_types", "on")   # only a General User's case becomes a lead
+    ids["lead"] = leads.capture(u["id"], "new_chat", f"new_chat:{MARK}:k", {"loan_type": "Home Loan", "city": MARK},
+                                user={**u, "account_type": "customer"})["id"]
+    monkeypatch.setattr(get_settings(), "account_types", before)  # the intruder registers as the run's setting allows
     return c, ids
 
 
@@ -119,7 +127,8 @@ def _fill(path: str, ids: dict) -> str:
     support = path.startswith("/api/support/")
     values = {"cid": ids["scid"] if support else ids["conv"], "aid": ids["satt"] if support else ids["att"],
               "sid": ids["sid"], "fid": ids["fid"], "mid": "1", "case_id": ids["case"], "member_id": ids["user_id"],
-              "invoice_id": "1", "did": ids["doc"], "pid": ids["pid"]}
+              "invoice_id": "1", "did": ids["doc"], "pid": ids["pid"],
+              "lead_id": ids.get("lead", 1)}
     for k, v in values.items():
         path = path.replace("{" + k + "}", str(v))
     return path
@@ -130,7 +139,8 @@ ID_ROUTES = [(m, p) for m, p, g in ROUTES if not g and "{" in p and p not in SKI
 
 def test_every_id_route_is_checked():
     """Every id in a user route is one the owner fixture can fill: a new kind of id needs a record here."""
-    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k", "doc": "d", "pid": "p"}
+    o = {"user_id": 1, "conv": "c", "att": "a", "sid": "s", "fid": "f", "scid": 1, "satt": "sa", "case": "k", "doc": "d", "pid": "p",
+         "lead": 1}
     assert [p for m, p in ID_ROUTES if "{" in _fill(p, o)] == []
     assert len(ID_ROUTES) >= 30
 
@@ -164,6 +174,8 @@ def test_another_users_record_is_refused(owner, method, path):
     assert [d["id"] for d in docs] == [ids["doc"]] and oc.get(f"/api/case-documents/{ids['doc']}/file").status_code == 200
     pull = oc.get(f"/api/tools/cibil/{ids['pid']}")
     assert pull.status_code == 200 and pull.json()["status"] == "otp_sent"           # no OTP, no payment by the intruder
+    from app.services import leads
+    assert not leads.get(ids["lead"])["consented"]                                   # no consent given by the intruder
 
 
 def test_a_saved_case_needs_its_token():

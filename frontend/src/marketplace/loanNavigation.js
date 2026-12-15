@@ -3,6 +3,7 @@
 const link = (label, href) => ({ label, href });
 const topic = (slug, label, description) => ({ ...link(label, `/marketplace/loans/${slug}`), description });
 const group = (title, icon, items) => ({ title, icon, items });
+const hidden = (item) => ({ ...item, hidden: true });   // page stays live, the menus skip it
 const product = (slug, label) => link(label, `/marketplace/${slug}`);
 const amounts = (name, calculator, values) => values.map((lakhs) =>
   link(`₹${lakhs >= 100 ? `${lakhs / 100} crore` : `${lakhs} lakh`} ${name}`, `${calculatorPath(calculator)}?amount=${lakhs * 100000}`));
@@ -24,7 +25,7 @@ export const loanNavigation = {
         topic("travel-loan", "Travel Loan", "Include bookings, expenses and cancellation costs in your budget before borrowing for a trip."),
         topic("debt-consolidation-loan", "Debt Consolidation Loan", "List existing balances and compare the combined repayment cost with the proposed consolidation loan."),
         topic("wedding-loan", "Wedding Loan", "Set an event budget and estimate what you can repay after covering normal monthly expenses."),
-        topic("personal-overdraft", "Overdraft Loan", "Check how interest is calculated on the balance used and whether a renewal fee applies."),
+        topic("personal-overdraft", "Personal Overdraft", "Check how interest is calculated on the balance used and whether a renewal fee applies."),
         topic("flexi-loan", "Flexi Loan", "Review drawdown limits, redraw conditions and whether monthly payments include principal."),
         topic("short-term-loan", "Short Term Loan", "Compare total fees and the higher monthly payments that can come with a shorter term."),
         topic("term-loan", "Term Loan", "Check the repayment schedule and whether instalments change with the interest rate."),
@@ -35,9 +36,11 @@ export const loanNavigation = {
       topic("personal-loan-for-salaried", "Loan for Salaried Employees", "Prepare recent salary slips and bank statements showing salary deposits."),
       topic("personal-loan-for-self-employed", "Loan for Self Employed", "Ask whether the lender accepts tax returns and bank statements as proof of income."),
       topic("personal-loan-for-seniors", "Loan for Senior Citizens", "Check whether pension income qualifies and what age limits apply at repayment."),
-      topic("personal-loan-for-students", "Loan for Students", "Check income or co-applicant requirements and compare education-specific borrowing options."),
-      topic("personal-loan-for-doctors", "Loan for Doctors", "Ask whether professional registration and practice income can support your application."),
-      topic("personal-loan-for-women", "Loan for Women", "Check published eligibility and compare any fee or interest benefits against the total borrowing cost."),
+      topic("personal-loan-for-nri", "Loan for NRI", "Check which lenders lend to NRIs, the Indian co-applicant they ask for and how you will repay from an NRE or NRO account."),
+      // Off the menu but still live: these pages are indexed, so they keep their address and stay in the sitemap.
+      hidden(topic("personal-loan-for-students", "Loan for Students", "Check income or co-applicant requirements and compare education-specific borrowing options.")),
+      hidden(topic("personal-loan-for-doctors", "Loan for Doctors", "Ask whether professional registration and practice income can support your application.")),
+      hidden(topic("personal-loan-for-women", "Loan for Women", "Check published eligibility and compare any fee or interest benefits against the total borrowing cost.")),
     ])],
   ],
   "business-loan": [
@@ -66,7 +69,7 @@ export const loanNavigation = {
       topic("pmegp-loan", "PMEGP Loan", "Check the current scheme criteria and project documentation with the administering agency."),
       topic("letter-of-credit", "Letter of Credit", "Agree on the required shipment and payment documents with your bank and trading partner."),
       topic("cgtmse-loan", "CGTMSE Loan", "Ask the lender whether the proposed credit facility qualifies for guarantee coverage."),
-      topic("business-overdraft", "Overdraft Loan", "Check the borrowing limit, usage-based interest and renewal requirements."),
+      topic("business-overdraft", "Business Overdraft", "Check the borrowing limit, usage-based interest and renewal requirements."),
       topic("working-capital-loan", "Working Capital Loan", "Use inventory, receivable and supplier payment cycles to estimate your funding gap."),
     ])],
   ],
@@ -103,6 +106,14 @@ export const loanNavigation = {
     topic("gold-loan", "Gold Loan", "Ask how the lender values eligible gold and what repayment or redemption terms apply."),
     topic("education-loan", "Education Loan", "Compare covered expenses, co-applicant requirements and interest during any study-period deferral."),
     topic("car-loan", "Car Loan", "Compare offers for the same vehicle price, down payment and repayment term."),
+  ])], [group("Business & Project Loans", "▣", [
+    topic("commercial-vehicle-loan", "Commercial Vehicle Loan", "Match the EMI to the income the truck, bus or tempo will earn, and check how the lender values the vehicle."),
+    topic("construction-equipment-loan", "Construction Equipment Loan", "Check how much of the machine’s price is funded and whether the EMI fits the contracts you expect to win."),
+    topic("construction-finance", "Construction Finance", "Prepare the approved plans, project costs and sales projections a lender reviews before funding a building project."),
+    topic("lease-rental-discounting", "Lease Rental Discounting (LRD)", "Borrow against the rent a commercial property earns; the lease terms and tenant quality decide the amount."),
+    topic("machinery-loan", "Machinery Loan", "Get a supplier quotation and check how much of the machine’s cost the lender funds and what security it takes."),
+    topic("medical-equipment-loan", "Medical Equipment Loan", "Plan repayments for scanners, dental chairs or hospital equipment against the income they will add to your practice."),
+    topic("project-finance", "Project Finance", "Prepare a detailed project report showing costs, your own contribution and the cash flow that will repay the loan."),
   ])]],
 };
 

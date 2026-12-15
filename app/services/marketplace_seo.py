@@ -23,6 +23,8 @@ _cache: Dict[str, Tuple[float, Dict[str, dict], List[dict]]] = {}
 
 # Paths that are the signed-in app or its API, never search results.
 PRIVATE_PATHS = ("/api/", "/copilot", "/sign-in", "/classic", "/docs", "/redoc", "/openapi.json")
+# never crawled: a visitor's private enquiry status link (app/services/enquiries.py status_link: ?enquiry=<token>)
+PRIVATE_PATTERNS = ("/*?enquiry=", "/*&enquiry=")
 
 
 def load_pages(dist: Path) -> Optional[List[dict]]:
@@ -132,6 +134,12 @@ def render(index_html: str, page: Optional[dict], url: str, origin: str = "", ov
         j = index_html.find('">', i + len(marker))
         index_html = index_html[:i] + f'{marker}{e(description)}' + index_html[j:]
     og_type = "article" if page["path"].startswith("/marketplace/learn/") else "website"
+    if not origin:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+    # Admin > SEO can point the canonical elsewhere; otherwise it is the page's own address
+    canonical = meta.get("canonical") or ""
+    url = (origin + canonical if canonical.startswith("/") else canonical) if canonical else url
     tags = [
         f'<link rel="canonical" href="{e(url)}">',
         f'<meta name="robots" content="{"noindex, follow" if meta["noindex"] else "index, follow"}">',
@@ -141,9 +149,6 @@ def render(index_html: str, page: Optional[dict], url: str, origin: str = "", ov
         f'<meta property="og:type" content="{og_type}">',
         '<meta property="og:site_name" content="9paisa">',
     ]
-    if not origin:
-        parts = urlsplit(url)
-        origin = f"{parts.scheme}://{parts.netloc}"
     site = site_settings or {}
     picture = meta["og_image"] or site.get("default_og_image") or ""
     image = (picture if picture.startswith("https://") else origin + picture) if picture else ""
@@ -194,7 +199,7 @@ def sitemap_xml(pages: List[dict], origin: str, hidden: frozenset = frozenset(),
 
 
 def robots_txt(origin: str, has_sitemap: bool) -> str:
-    lines = ["User-agent: *", "Allow: /"] + [f"Disallow: {p}" for p in PRIVATE_PATHS]
+    lines = ["User-agent: *", "Allow: /"] + [f"Disallow: {p}" for p in PRIVATE_PATHS + PRIVATE_PATTERNS]
     if has_sitemap:
         lines += ["", f"Sitemap: {origin}/sitemap.xml"]
     return "\n".join(lines) + "\n"

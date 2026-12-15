@@ -1,4 +1,4 @@
-// Page-specific content for the 55 loan topic pages (LoanLanding.jsx). Every page gets its own "who it suits",
+// Page-specific content for the 63 loan topic pages (LoanLanding.jsx). Every page gets its own "who it suits",
 // "what lenders look at", "what to check" and two FAQs, as MARKETPLACE_PROMPT.md §6 asks. Claims stay general:
 // scheme limits, subsidy rates and lender policies change, so pages send readers to the current official terms.
 
@@ -102,6 +102,12 @@ export const topicContent = {
     ["Ask whether your pension-paying bank offers a pension loan", "Choose a tenure that ends within the lender’s age limit", "Add a younger earning co-applicant if the amount needs to be higher"],
     [["Can pensioners get a personal loan?", "Yes. Many banks offer pension loans to pensioners who draw their pension through them, sized on the pension amount."],
      ["Is there an age limit?", "Most lenders set a maximum age at loan maturity. It differs by lender, so ask before you apply."]]),
+  "personal-loan-for-nri": t(
+    "Non-resident Indians who need funds in India, for family needs, a home repair or other expenses, and want to repay from abroad.",
+    ["Your overseas income, employment and visa or work permit", "An NRE or NRO account in India for repayments", "Often an Indian resident co-applicant, such as a close family member", "Credit history in India, and abroad where the lender can check it"],
+    ["Many lenders do not offer unsecured personal loans to NRIs: ask first, and compare a loan against property or deposits if they do not", "Check which documents need attestation and whether you must visit in person", "Plan repayments in rupees: currency movements change what each EMI costs you"],
+    [["Can an NRI get a personal loan in India?", "Some banks offer them, usually with an Indian resident co-applicant and repayment from an NRE or NRO account. Fewer lenders offer them than to residents."],
+     ["Can I repay from my overseas bank account?", "Usually repayments run from an NRE or NRO account in India, which you can fund from abroad. Ask the lender which accounts it accepts."]]),
   "personal-loan-for-students": t(
     "Students who need funds for study-related costs, usually with a parent or guardian as co-applicant.",
     ["A co-applicant’s income and credit history", "The student’s admission and course details for education loans", "Any part-time income the student has"],
@@ -342,4 +348,48 @@ export const topicContent = {
     ["Compare dealer finance with offers from banks", "Choose a tenure that matches how long you will keep the car", "Check charges for early closure"],
     [["New or used car loan: which is cheaper?", "New car loans usually have lower rates. Used car loans may cost more and run shorter."],
      ["Does a longer tenure make sense?", "It lowers the EMI but raises total interest, and you may owe more than the car is worth for longer."]]),
+
+  // Business and project loans (listed under Other Loans)
+  "commercial-vehicle-loan": t(
+    "Transporters, fleet owners and first-time operators buying a truck, bus, tempo or other goods or passenger vehicle for business use.",
+    ["Your driving or transport experience and any existing fleet", "Income from contracts, freight or routes, shown in bank statements", "The vehicle’s price, body cost and your down payment", "Your credit history and existing vehicle EMIs"],
+    ["Ask what share of the on-road price and body building is funded", "Match the EMI to months when the vehicle actually earns, including slow seasons", "Check insurance, permit and fitness costs you must keep current while the loan runs"],
+    [["Can a first-time buyer get a commercial vehicle loan?", "Some lenders fund first-time users, often with a larger down payment, a guarantor or proof of an assured contract."],
+     ["Is a used commercial vehicle financed?", "Many lenders fund used vehicles after a valuation, usually for a shorter tenure and a lower share of the value."]]),
+  "construction-equipment-loan": t(
+    "Contractors and rental operators buying excavators, backhoe loaders, cranes, rollers or other construction machines.",
+    ["Your contracting or equipment-rental track record", "Work orders or contracts the machine will be used on", "The equipment quotation, make and model", "Bank statements, tax returns and existing equipment loans"],
+    ["Check the share of the invoice funded and whether accessories and insurance are included", "Plan for monsoon or idle months when the machine earns less", "Ask about charges for part-prepayment if a large contract pays early"],
+    [["Is the machine itself the security?", "Usually the equipment is hypothecated to the lender until the loan closes. Some lenders ask for extra security for new businesses."],
+     ["Can I finance used construction equipment?", "Many lenders do after a valuation, usually for a lower amount and shorter tenure than for a new machine."]]),
+  "construction-finance": t(
+    "Builders and developers who need funds to build a residential or commercial project, usually repaid from sales or the project’s receivables.",
+    ["The developer’s past projects and delivery record", "Land title, approved plans and RERA registration where it applies", "Project cost, funding plan and expected sales", "How much of the cost the promoter brings in"],
+    ["Ask how money is released: most lenders disburse in stages against construction progress", "Check whether sale proceeds must pass through an escrow account", "Make sure the repayment schedule fits realistic sales timelines, not best-case ones"],
+    [["Is construction finance the same as a home construction loan?", "No. A home construction loan is for an individual building their own home. Construction finance funds a developer’s project for sale."],
+     ["Why do lenders check RERA registration?", "Registration and its escrow rules show the project is approved and that buyer money is used for that project."]]),
+  "lease-rental-discounting": t(
+    "Owners of commercial property let to businesses (offices, shops, warehouses) who want a loan repaid from the rent.",
+    ["The lease agreement: rent, remaining lock-in and term", "The tenant’s standing, such as a listed company, bank or large chain", "The property’s title and market value", "Whether rent can be paid straight into an account the lender controls"],
+    ["Ask how the amount is set: it usually depends on the rent for the remaining lease, less a margin", "Check what happens if the tenant leaves before the loan ends", "Compare the rate with a loan against property on the same building"],
+    [["How is LRD different from a loan against property?", "LRD is sized and repaid from the rent a tenant pays. A loan against property is based on the property value and your own income."],
+     ["Can I get LRD on a residential flat?", "Most lenders offer LRD only on commercial property leased to businesses, not on homes let to individuals."]]),
+  "machinery-loan": t(
+    "Manufacturers and MSMEs buying new or used plant and machinery to add capacity, cut costs or start a new product line.",
+    ["The supplier quotation and the machine’s purpose in your business", "Business vintage, turnover and bank statements", "Financial statements and tax returns", "Whether the purchase qualifies for a credit guarantee such as CGTMSE"],
+    ["Ask what share of the machine’s cost is funded and whether installation is included", "Plan for the time between installing the machine and earning from it", "Check if the machine alone is the security or if other collateral is asked for"],
+    [["Is a machinery loan available without collateral?", "Some loans for MSMEs can be covered by a credit guarantee scheme. Ask the lender whether your loan qualifies."],
+     ["Can I fund imported machinery?", "Many lenders do. Ask how they handle customs duty, foreign-currency invoices and any letter of credit needed."]]),
+  "medical-equipment-loan": t(
+    "Doctors, clinics, diagnostic centres and hospitals buying equipment such as X-ray, ultrasound or MRI machines, dental chairs or lab analysers.",
+    ["Your medical registration and years of practice", "Practice or hospital income in bank statements and tax returns", "The equipment quotation and supplier", "Existing loans on the practice"],
+    ["Estimate how many patients or tests a month the equipment needs to cover its EMI", "Check whether service contracts, installation and accessories are funded", "Compare a loan with leasing for equipment that becomes outdated quickly"],
+    [["Is the equipment used as security?", "Usually yes: the equipment is hypothecated to the lender. Larger amounts may need extra security."],
+     ["Can a newly qualified doctor get this loan?", "Some lenders fund new practitioners based on qualifications, often for smaller amounts or with a co-applicant."]]),
+  "project-finance": t(
+    "Businesses and promoters setting up a new unit or expanding a large one, such as a factory, hotel, hospital, warehouse or renewable energy plant.",
+    ["A detailed project report with costs, timelines and projected cash flow", "The promoter’s own contribution and track record", "Approvals, land and the security offered", "Whether projected earnings cover repayments with a comfortable margin"],
+    ["Keep cost estimates realistic and include a buffer for overruns", "Ask about a moratorium on repayments until the project starts earning", "Check the conditions you must meet before each disbursement"],
+    [["What is a moratorium in project finance?", "A period, often until the project starts operating, when you pay only interest or nothing, before regular repayments begin."],
+     ["How much must the promoter contribute?", "It depends on the lender and project. Many lenders expect a meaningful share of the cost as promoter equity before they disburse."]]),
 };

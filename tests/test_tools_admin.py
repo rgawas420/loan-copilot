@@ -36,7 +36,7 @@ def test_only_admins_reach_the_settings():
     v = _client(role="admin").get("/api/admin/tools/settings").json()
     assert v["settings"]["tools_page"] == get_settings().tools_page and v["saved"] == []
     assert v["choices"]["tools_page"] == ["off", "on"] and v["choices"]["tool_cibil"] == ["off", "admin", "on"]
-    assert v["access"]["tools_company"] == ["partner"] and v["access"]["tools_calculators"] == ["banker", "customer", "partner"]
+    assert v["access"]["tools_company"] == ["banker", "customer", "partner"] and v["access"]["tools_calculators"] == ["banker", "customer", "partner"]
 
 
 def test_nothing_saved_follows_env(monkeypatch):
@@ -112,13 +112,13 @@ def test_who_sees_each_tool(monkeypatch):
     assert len(customer.get("/api/tools").json()["tools"]) == 4
 
 
-def test_lender_lists_can_be_opened_to_customers_only_by_choice(monkeypatch):
+def test_lender_lists_are_open_to_every_type_and_an_admin_can_narrow_them(monkeypatch):
     monkeypatch.setattr(get_settings(), "account_types", "on")
     cust = {"role": "user", "account_type": "customer"}
-    assert not permissions.allowed(cust, "tools_company")
-    tool_settings.update({"access": {"tools_company": ["customer", "partner"]}})
-    assert permissions.allowed(cust, "tools_company")
-    assert permissions.FEATURES["tools_company"] == permissions.PARTNER_ONLY      # the built-in rule is unchanged
+    assert permissions.allowed(cust, "tools_company")                             # every tool for every type (2026-12-15)
+    tool_settings.update({"access": {"tools_company": ["partner"]}})
+    assert not permissions.allowed(cust, "tools_company")                         # Admin > Tools can still narrow it
+    assert permissions.FEATURES["tools_company"] == permissions.EVERYONE          # the built-in rule is unchanged
     assert not permissions.allowed(cust, "rm_contacts")                           # only tools_* can be changed
 
 

@@ -127,6 +127,12 @@
 .mp .lhh-calc-dark { border: 0; color: #fff; background: linear-gradient(160deg, #0b1d4d, #1b1f5e); }
 .mp .lhh-calc-dark .lhh-calc-sub, .mp .lhh-calc-dark .hle-limits { color: rgba(255, 255, 255, .65); }
 .mp .lhh-calc-dark .hle-field-heading label, .mp .lhh-calc-dark .hle-field-heading strong { color: #fff; }
+.mp .lhh-calc-dark .ple-number { color: rgba(255, 255, 255, .65); }
+.mp .lhh-calc-dark .ple-number input { border-color: rgba(255, 255, 255, .5); background: transparent; color: #fff; }
+@media (max-width: 760px) {
+  .mp .lhh-calc-dark .hle-field .ple-number { border-color: rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .08); }
+  .mp .lhh-calc-dark .hle-field .ple-number input { color: #fff; }
+}
 .mp .lhh-calc-dark .lhh-calc-out { background: rgba(255, 255, 255, .08); }
 .mp .lhh-calc-dark .lhh-calc-out span { color: rgba(255, 255, 255, .7); }
 .mp .lhh-calc-dark .lhh-calc-out output { color: #fff; }

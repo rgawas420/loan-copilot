@@ -591,10 +591,24 @@ def _with_waits(call, progress: str):
             time.sleep(wait + 1)
 
 
+def _live_history(g: dict, progress: str) -> List[dict]:
+    """A follow-up case's conversation as a partner would have it: each earlier message answered by the app, in
+    order, with the answers fed back (ACCURACY_PROMPT.md, Stage 1). Costs one answer per earlier message."""
+    from app.rag import chat
+    history: List[dict] = []
+    for turn in golden_history(g):
+        state["progress"] = f"{progress} (earlier message)"
+        res = _with_waits(lambda: chat.run("kb", turn["text"], loan_type=g.get("loan_type") or None,
+                                           history=list(history), origin="eval"), progress)
+        history += [turn, {"role": "assistant", "text": res.get("answer", "")}]
+    return history
+
+
 def _run_case(g: dict, jcfg: dict, progress: str) -> dict:
     from app.rag import chat, judge
+    history = _live_history(g, progress) if g.get("history") else []
     res = _with_waits(lambda: chat.run("kb", g["question"], loan_type=g.get("loan_type") or None,
-                                       history=golden_history(g), origin="eval"), progress)
+                                       history=history, origin="eval"), progress)
     ev = evaluate(res, g.get("expected_answer") or "", g.get("expected_document") or "", g.get("expected_page"))
     if jcfg["enabled"] and not res.get("llm_skipped"):
         state["progress"] = f"{progress} (judging)"

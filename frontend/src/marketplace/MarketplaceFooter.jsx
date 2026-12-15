@@ -5,7 +5,7 @@ import { calculatorPath } from "./calculators.js";
 import { creditPath } from "./creditScorePages.js";
 import { healthPath } from "./loanHealthPages.js";
 import { articlePath } from "./articles.js";
-import { billPath } from "./billPayments.js";
+import { toolPath } from "./toolPages.js";
 import "./marketplaceFooter.css";
 
 const quickLinks = [
@@ -38,7 +38,7 @@ const resources = [
   ["How your EMI is calculated", articlePath("how-emi-is-calculated")],
   ["What lenders check", articlePath("what-lenders-check")],
   ["How to spot a loan fraud", articlePath("avoid-loan-fraud")],
-  ["Bill Payments", billPath()],
+  ["Loan tools", toolPath()],
 ];
 
 const tools = [
@@ -110,7 +110,7 @@ export default function MarketplaceFooter({ accountHref, signedIn, onAccount }) 
       <div className="mp-wrap">
         <small>© {new Date().getFullYear()} 9paisa</small>
         {analytics.ga && <button type="button" className="mp-footer-cookies" onClick={() => setConsent("")}>Cookie settings</button>}
-        <small className="mp-footer-disclaimer">Rates and offers shown are sample data for comparison, not live offers. 9paisa does not take bill payments or check credit scores. Content is general information, not financial advice.</small>
+        <small className="mp-footer-disclaimer">Rates and offers shown are sample data for comparison, not live offers. CIBIL Check in 9paisa Tools needs the person's OTP consent. Content is general information, not financial advice.</small>
        
       </div>
     </div>

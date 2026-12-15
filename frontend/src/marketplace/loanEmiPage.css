@@ -31,9 +31,6 @@
 .ple-editable .ple-controls { display: grid; align-content: center; }
 .ple-editable .ple-emi-heading { border-radius: 8px; padding: 12px; background: var(--accent-soft); }
 .ple-editable .ple-result dl { background: var(--surface); }
-.ple-number { display: flex; align-items: baseline; gap: 5px; max-width: 157px; color: var(--muted); font-size: .8rem; }
-.mp .ple-number input { border-radius: 0; border-width: 0 0 1px; padding: 3px; color: var(--text); font-weight: 600; }
-.mp .ple-number input:invalid { border-color: var(--mp-error); }
 .ple-result dl { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); text-align: start; }
 .ple-result dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .ple-result dl > div:last-child { border-top: 1px solid var(--line-accent); font-weight: 700; }

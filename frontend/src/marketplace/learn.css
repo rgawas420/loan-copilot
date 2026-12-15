@@ -11,7 +11,7 @@
 .mp .lr-cat-loans { --lr-grad: linear-gradient(135deg, #5a46e0 0%, #e0357a 100%); --lr-glyph: "₹"; --lr-tint: #f3f1ff; --lr-ink: #4b37d1; }
 .mp .lr-cat-credit { --lr-grad: linear-gradient(135deg, #0f8f72 0%, #3d7be0 100%); --lr-glyph: "✓"; --lr-tint: #e8f7f2; --lr-ink: #0b7a5f; }
 .mp .lr-cat-planning { --lr-grad: linear-gradient(135deg, #f5921b 0%, #e0357a 100%); --lr-glyph: "%"; --lr-tint: #fff3e6; --lr-ink: #a24f00; }
-.mp .lr-cat-bills { --lr-grad: linear-gradient(135deg, #0b1d4d 0%, #5a46e0 100%); --lr-glyph: "₹"; --lr-tint: #eef0fb; --lr-ink: #2c2a8f; }
+.mp .lr-cat-tools { --lr-grad: linear-gradient(135deg, #0b1d4d 0%, #5a46e0 100%); --lr-glyph: "₹"; --lr-tint: #eef0fb; --lr-ink: #2c2a8f; }
 .mp .lr-cat-safety { --lr-grad: linear-gradient(135deg, #0b1d4d 0%, #f15a4a 100%); --lr-glyph: "!"; --lr-tint: #ffeceb; --lr-ink: #b3261e; }
 
 .mp .lr-cover { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 12px; background: var(--lr-grad); }
@@ -297,3 +297,9 @@
 
 /* phones: no hero art, the gauge included (its display: grid above would otherwise win) */
 @media (max-width: 760px) { .mp .lr-hero-art.lr-gauge-art { display: none; } }
+
+/* Tools hub (ToolPages.jsx): one block per tool group; the page header's sign-in / open button */
+.mp .lr-hub .tl-group { margin-top: 36px; }
+.mp .lr-hub .tl-group > h2 { margin: 0 0 16px; font-family: var(--font-display); font-size: clamp(22px, 2.4vw, 28px); }
+.mp .lr-hub .tl-group .lr-grid { margin-top: 0; }
+.mp .lr .tl-head-actions { margin: 20px 0 0; }

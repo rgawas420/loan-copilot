@@ -164,7 +164,7 @@ export default function EnquiriesAdmin() {
                  aria-label="Search enquiries" maxLength={80} />
           <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
         </div>
-        <p className="hint">"Talk to a loan expert" requests from the Loan Health pages. General users get your reply by email and
+        <p className="hint">"Talk to a loan expert" requests from the Credit Health pages. General users get your reply by email and
           WhatsApp (and on their private link); Channel Partners get it in their Help &amp; Support inbox.</p>
         {error && <p className="err" role="alert">{error}</p>}
         {data && (data.enquiries.length === 0 ? <p className="empty">Nothing here.</p> : (

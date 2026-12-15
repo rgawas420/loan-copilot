@@ -7,6 +7,8 @@ code (frontend/dist/seo-pages.json). Fields:
                              "replace" shows only these
   noindex                    keep the page out of search results and the sitemap
   og_image                   the picture link previews show (https:// or a path on this site)
+  canonical                  the page's canonical address when it is not the page itself (a path on this site or an
+                             https:// link); empty = the page's own address, the right choice for almost every page
   blocks                     stage 2: rewritten page sections, {name: {title, text, html}}; html is made here from
                              the text (app/services/seo_blocks.py), never taken from the browser
   texts                      stage 2: {"intro": plain text} for the paragraph under the H1
@@ -27,7 +29,7 @@ from typing import Dict, List, Optional
 from app.core.config import get_settings
 from app.services import db, seo_blocks
 
-LIMITS = {"title": 120, "description": 320, "h1": 150, "og_image": 500}
+LIMITS = {"title": 120, "description": 320, "h1": 150, "og_image": 500, "canonical": 500}
 FAQ_MAX, QUESTION_MAX, ANSWER_MAX = 30, 200, 1500
 BLOCKS_MAX, INTRO_MAX = 60, 600
 # What search engines show, for the warnings (not enforced).
@@ -81,6 +83,10 @@ def clean(data: dict) -> dict:
             out[key] = value
     if out.get("og_image") and not (out["og_image"].startswith("https://") or out["og_image"].startswith("/")):
         raise SeoError("The preview image must be an https:// link or a path on this site.")
+    if out.get("canonical"):
+        out["canonical"] = clean_canonical(out["canonical"])
+        if not out["canonical"]:
+            del out["canonical"]
     faq = []
     for item in data.get("faq") or []:
         if not isinstance(item, (list, tuple)) or len(item) != 2:
@@ -123,17 +129,51 @@ def clean(data: dict) -> dict:
     return out
 
 
+def clean_canonical(value: str) -> str:
+    """A canonical address: a path on this site ("/marketplace/...") or an https:// link, without #fragment.
+    Returns "" for the page's own address written out (nothing to store). Raises SeoError for anything else."""
+    value = value.strip()
+    if not re.fullmatch(r"(https://[A-Za-z0-9.\-]+(:\d+)?|)(/(?!/)[^\s\"'<>#]*)?", value) or not value:
+        raise SeoError("The canonical URL must be a path on this site (starting with /) or an https:// link, "
+                       "without spaces or #.")
+    if value.startswith("/") and len(value) > 1:
+        value = value.rstrip("/")
+    return value
+
+
+def canonical_path(value: str, site_hosts: tuple = ()) -> Optional[str]:
+    """The path a canonical address points to on this site (None when it is another site)."""
+    if not value:
+        return None
+    if value.startswith("/"):
+        return value.rstrip("/") or "/"
+    m = re.match(r"https://([^/]+)(/[^?#]*)?", value)
+    if m and m.group(1).lower() in {h.lower() for h in site_hosts}:
+        return (m.group(2) or "/").rstrip("/") or "/"
+    return None
+
+
+def site_hosts() -> tuple:
+    """This site's own host names (PUBLIC_BASE_URL's, with and without www.), for full canonical links."""
+    host = re.sub(r"^https?://", "", (get_settings().public_base_url or "").strip()).split("/")[0].lower()
+    if not host:
+        return ()
+    bare = host[4:] if host.startswith("www.") else host
+    return (bare, "www." + bare)
+
+
 def merged(page: dict, overrides: Optional[dict]) -> dict:
     """The page's metadata with the edits applied (as withOverrides() in seo.js)."""
     if not overrides:
-        return {**page, "noindex": False, "og_image": ""}
+        return {**page, "noindex": False, "og_image": "", "canonical": ""}
     faq = page.get("faq") or []
     if overrides.get("faq"):
         faq = overrides["faq"] if overrides.get("faq_mode") == "replace" else [*faq, *overrides["faq"]]
     return {**page, "title": overrides.get("title") or page["title"],
             "description": overrides.get("description") or page["description"],
             "h1": overrides.get("h1") or page.get("h1", ""), "faq": faq,
-            "noindex": bool(overrides.get("noindex")), "og_image": overrides.get("og_image") or ""}
+            "noindex": bool(overrides.get("noindex")), "og_image": overrides.get("og_image") or "",
+            "canonical": overrides.get("canonical") or ""}
 
 
 # ------------------------------------------------------------------ reading
@@ -258,6 +298,12 @@ def warnings(page: dict, others: List[dict]) -> List[str]:
         found.append(f"Only {page['words']} words on the page; pages under {THIN_WORDS} rarely rank.")
     if not page.get("h1"):
         found.append("The page has no H1 heading.")
+    target = canonical_path(page.get("canonical") or "", site_hosts())
+    if page.get("canonical") and target != page["path"]:
+        found.append(f"Canonical points to {page['canonical']}: search engines index that address instead, "
+                     "and this page is left out of the sitemap.")
+    if page["noindex"] and page.get("canonical"):
+        found.append("The page is both noindex and has a canonical URL: use one or the other.")
     return found
 
 
@@ -275,7 +321,8 @@ def page_list(pages: List[dict]) -> List[dict]:
                       else "draft" if r["draft"] is not None else "published")
         out.append({"path": page["path"], "title": page["title"], "description": page["description"],
                     "h1": page.get("h1", ""), "words": page.get("words"), "status": status,
-                    "noindex": page["noindex"], "warnings": warnings(page, live)})
+                    "noindex": page["noindex"], "canonical": page.get("canonical") or "",
+                    "warnings": warnings(page, live)})
     return out
 
 

@@ -166,9 +166,8 @@ def test_register_approve_and_portal(bp_env, bp_page, tmp_path):
     page.reload(wait_until="domcontentloaded")                              # approved: the portal is Home
     expect(page.get_by_role("heading", name="Policy in force")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("link", name="policy-2026.pdf")).to_be_visible()
-    assert page.get_by_role("button", name="New chat").count() == 0
-    page.goto("/copilot", wait_until="domcontentloaded")                         # no New Chat for a banker
-    page.wait_for_function("() => location.hash === '#/home'")
+    # since 2026-12-15 an approved banker has a General User's New Chat and Document Chat next to the portal
+    expect(page.get_by_role("button", name="New chat").first).to_be_visible()
 
     newer = tmp_path / "policy-2027.pdf"
     newer.write_bytes(PDF)

@@ -121,7 +121,8 @@ export default function LoanEligibility({ accountHref, kind = "home" }) {
         {kind === "home" && finalised && <CalculatorSlider label="Property value" value={values.propertyValue} min={100000} max={150000000}
           step={100000} format={money} onChange={(value) => setValue("propertyValue", value)} />}
         {fields.map(({ key, format, ...field }) => <CalculatorSlider key={key} {...field} value={values[key]}
-          format={key === "tenure" ? period : format} onChange={(value) => setValue(key, value)}>
+          format={key === "tenure" ? period : format} editableUnit={key === "tenure" ? "months" : undefined}
+          onChange={(value) => setValue(key, value)}>
           {key === "tenure" && tenureUnits}
         </CalculatorSlider>)}
         {personal && <p className="hle-disclaimer"><strong>Disclaimer:</strong> The results are estimates based on the figures you enter and the assumptions below. They are not a loan offer. Lenders decide after checking your documents and applying their own policies.</p>}

@@ -1,17 +1,17 @@
 ﻿import { useRef, useState } from "react";
 
-import { calculatorGroups, calculatorPath } from "./calculators.js";
+import { calculatorGroups, calculatorPath, menuName } from "./calculators.js";
 import { loanCategory, loanNavigation } from "./loanNavigation.js";
-import { billPath, billPayments } from "./billPayments.js";
+import { toolGroups, toolPages, toolPath } from "./toolPages.js";
 import { creditGroups, creditPages, creditPath } from "./creditScorePages.js";
 import { healthGroups, healthPages, healthPath } from "./loanHealthPages.js";
 
 const navigation = [
   { key: "credit-score", label: "Credit Score", products: ["credit-score"] },
-  { key: "loan-health", label: "Loan Health", products: ["loan-health"] },
+  { key: "loan-health", label: "Credit Health", products: ["loan-health"] },
   { key: "loans", label: "Loans", products: ["personal-loan", "business-loan", "home-loan", "loan-against-property"] },
   { key: "calculators", label: "Calculators", products: ["emi-calculator"] },
-  { key: "bill-payments", label: "Bill Payments", products: ["bill-payments"] },
+  { key: "tools", label: "Tools", products: ["tools"] },
 ];
 
 export default function MarketplaceMenu({ products, productUrl, currentPath }) {
@@ -50,6 +50,11 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
 
   function healthLink({ slug, name }) {
     const href = healthPath(slug);
+    return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
+  }
+
+  function toolLink({ slug, name }) {
+    const href = toolPath(slug);
     return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
   }
 
@@ -105,7 +110,7 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
           {loanNavigation[selected.slug].map((column) => <div key={column[0].title} className="mp-loan-menu-column">
             {column.map(({ title, icon, items }) => <section key={title}>
               <h2><span className="mp-calculator-icon" aria-hidden="true">{icon}</span>{title}</h2>
-              {items.map(({ label, href }) => <a key={href} href={href} aria-current={href === currentPath ? "page" : undefined}>{label}</a>)}
+              {items.filter((item) => !item.hidden).map(({ label, href }) => <a key={href} href={href} aria-current={href === currentPath ? "page" : undefined}>{label}</a>)}
             </section>)}
           </div>)}
         </div> : isCredit ? <div className="mp-mega-columns">
@@ -134,16 +139,20 @@ export default function MarketplaceMenu({ products, productUrl, currentPath }) {
             <h2><span className="mp-calculator-icon" aria-hidden="true">{icon}</span>{title}</h2>
             {tools.map(({ slug, name }) => {
               const href = calculatorPath(slug);
-              return <a key={slug} href={href} aria-current={currentPath === href ? "page" : undefined}>{name}</a>;
+              return <a key={slug} href={href} aria-current={currentPath === href ? "page" : undefined}>{menuName(name)}</a>;
             })}
           </section>)}
-        </div> : open === "bill-payments" ? <div className="mp-mega-columns">
-          <section><h2>Overview</h2>{pageLink(selected)}</section>
-          <section><h2>Payment guides</h2>
-            {billPayments.map(({ slug, name }) => {
-              const href = billPath(slug);
-              return <a key={slug} href={href} aria-current={href === currentPath ? "page" : undefined}>{name}</a>;
-            })}
+        </div> : open === "tools" ? <div className="mp-mega-columns">
+          <section>
+            <h2>{toolGroups[0]}</h2>
+            <a href={productUrl("tools")} aria-current={productUrl("tools") === currentPath ? "page" : undefined}>All tools</a>
+            {toolPages.filter(({ group }) => group === toolGroups[0]).map(toolLink)}
+          </section>
+          <section>
+            {toolGroups.slice(1).map((group) => <div key={group} className="mp-mega-group">
+              <h2>{group}</h2>
+              {toolPages.filter((page) => page.group === group).map(toolLink)}
+            </div>)}
           </section>
         </div> : <div className="mp-mega-columns">
           <section><h2>{open === "credit-score" ? "Know your score" : "Overview"}</h2>{pageLink(selected)}</section>

@@ -4,7 +4,9 @@ Account types (users.account_type, app/services/accounts.py):
     partner   a DSA / channel partner: every feature (all accounts made before the types existed)
     customer  a borrower, shown as "User": their own loan in New Chat, their documents, voice, support
     banker    a Banking Partner (BANKING_PARTNER_PROMPT.md): a bank / NBFC employee. Until an admin approves the
-              application (users.review_status = 'approved') only "application_status"; after it, the features below
+              application (users.review_status = 'approved') only "application_status"; after it, the features below:
+              the same New Chat, Document Chat and Help & Support as a General User, with General User answers
+              (GENERAL_STYLE), plus their own portal
 
 A Channel Partner who signed up while PARTNER_APPROVAL=on is a partner whose users.review_status is 'pending'
 (then 'changes_requested' or 'rejected' after an admin's decision). Until it is 'approved' the permissions treat
@@ -29,27 +31,37 @@ BOTH = frozenset({PARTNER, CUSTOMER})
 PARTNER_ONLY = frozenset({PARTNER})
 EVERYONE = frozenset({PARTNER, CUSTOMER, BANKER})
 BANKER_ONLY = frozenset({BANKER})
+# The types whose answers are written for a General User: lenders only, never RM names, numbers, UM codes or payout,
+# and "contact the 9paisa team" as the next step. An approved Banking Partner reads answers this way too (2026-12-15).
+GENERAL_STYLE = frozenset({CUSTOMER, BANKER})
+
+
+def general_style(kind: str) -> bool:
+    """This effective type (effective_type() / metering.account_type()) gets General User answers."""
+    return kind in GENERAL_STYLE
+
 
 # feature -> account types that may use it. Every guarded route names one of these (deps.require_feature).
 FEATURES = {
-    "new_chat": BOTH,               # chats, questionnaire, intake, recommendation, KB questions
-    "doc_chat": BOTH,               # Document Chat: their own statements, ITR, salary slips...
-    "case_documents": BOTH,         # uploading a case's KYC and income documents
-    "voice": BOTH,                  # the voice assistant (still only when VOICE_ASSISTANT allows the account)
+    "new_chat": EVERYONE,           # chats, questionnaire, intake, recommendation, KB questions (bankers since 2026-12-15)
+    "doc_chat": EVERYONE,           # Document Chat: their own statements, ITR, salary slips...
+    "case_documents": EVERYONE,     # uploading a case's KYC and income documents
+    "voice": EVERYONE,              # the voice assistant (still only when VOICE_ASSISTANT allows the account)
     "support": EVERYONE | {PARTNER_PENDING},  # Help & Support (an approved banker, and a partner applicant: D4)
     "rm_contacts": PARTNER_ONLY,    # banker / RM names, phones and emails ("Show more bankers")
     "partner_documents": PARTNER_ONLY,  # knowledge-base payout grids, codes, contact and company lists
     "bank_compare": PARTNER_ONLY,   # the Bank Fit Score comparison (BANK_COMPARE)
     "checklist": PARTNER_ONLY,      # the 21-point loan checklist
-    "templates_form": BOTH,         # New Chat "Fill the form" customer templates (Users too, since 2026-12-13)
+    "templates_form": EVERYONE,     # New Chat "Fill the form" customer templates (Users since 2026-12-13, bankers 2026-12-15)
     "billing": PARTNER_ONLY,        # usage history, plans, subscription, invoices
     "team": PARTNER_ONLY,           # organisation members and seats
     "byok": PARTNER_ONLY,           # own AI provider keys
     "tools_calculators": EVERYONE,  # Tools > EMI / FOIR / LTV / DSCR calculators (TOOLS_PAGE + TOOL_CALCULATORS)
     "tools_knowledge": EVERYONE,    # Tools > 9paisa Knowledge Series (TOOLS_PAGE + TOOL_KNOWLEDGE)
-    "tools_company": PARTNER_ONLY,  # Tools > Company Category Check (TOOLS_PAGE + TOOL_COMPANY_CATEGORY): lender lists
-    "tools_pincode": PARTNER_ONLY,  # Tools > Bank-wise PIN Code List (TOOLS_PAGE + TOOL_PINCODE): lender lists
-    "tools_cibil": BOTH,            # Tools > CIBIL Check (TOOLS_PAGE + TOOL_CIBIL): partners for a customer (customer's OTP), customers for themselves
+    # Since 2026-12-15 every tool is open to all three types (the user's decision); Admin > Tools can still narrow one.
+    "tools_company": EVERYONE,      # Tools > Company Category Check (TOOLS_PAGE + TOOL_COMPANY_CATEGORY): lender lists
+    "tools_pincode": EVERYONE,      # Tools > Bank-wise PIN Code List (TOOLS_PAGE + TOOL_PINCODE): lender lists
+    "tools_cibil": EVERYONE,        # Tools > CIBIL Check (TOOLS_PAGE + TOOL_CIBIL), Rs 100 + GST: partners and bankers for a customer (customer's OTP), customers for themselves
     "lender_screening": PARTNER_ONLY,  # lender screening options in the recommendation (LENDER_RULES=on)
     "application_status": BANKER_ONLY,  # a Banking Partner's own application: the only feature before approval
     "partner_application": frozenset({PARTNER_PENDING}),  # a Channel Partner applicant's own status page

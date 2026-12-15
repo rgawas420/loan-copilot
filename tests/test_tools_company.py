@@ -258,6 +258,5 @@ def test_switches_and_access(monkeypatch):
     assert any(t["id"] == "company" for t in partner.get("/api/tools").json()["tools"])
     monkeypatch.setattr(get_settings(), "account_types", "on")
     customer = _client(kind="customer")
-    assert all(t["id"] != "company" for t in customer.get("/api/tools").json()["tools"])
-    r = customer.post("/api/tools/company", json={"company": "Infosys"})
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "not_for_account"
+    assert any(t["id"] == "company" for t in customer.get("/api/tools").json()["tools"])     # every type (2026-12-15)
+    assert customer.post("/api/tools/company", json={"company": "Infosys"}).status_code != 403

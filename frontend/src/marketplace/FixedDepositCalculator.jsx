@@ -47,7 +47,7 @@ export default function FixedDepositCalculator({ postOffice = false }) {
               {[1, 2, 3, 5].map((term) => <option key={term} value={term * 12}>{term} {term === 1 ? "year" : "years"}</option>)}
             </select></label>
           </div> : <div className="fd-field-card">
-            <CalculatorSlider label="Deposit tenure" value={months} min={12} max={120} format={period} onChange={setMonths} />
+            <CalculatorSlider label="Deposit tenure" value={months} min={12} max={120} format={period} onChange={setMonths} editableUnit="months" />
             <div className="fd-options" role="group" aria-label="Tenure display units">
               <button type="button" aria-pressed={!years} onClick={() => setYears(false)}>Months</button>
               <button type="button" aria-pressed={years} onClick={() => setYears(true)}>Years</button>

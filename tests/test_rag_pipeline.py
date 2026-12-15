@@ -291,6 +291,17 @@ def test_figure_check_catches_changed_values():
     assert grounding.verify_figures(grounding.NOT_FOUND, ctx) == []
 
 
+def test_figure_check_reads_hyphenated_durations_and_own_name():
+    # ACCURACY_AUDIT.md F8: the most flagged "codes" in production were "9paisa" and "12-month" / "3-year"
+    ctx = "Bank statement of last 12 months required. ITR for 3 years. Vintage: 5 yrs."
+    assert grounding.verify_figures("Share the 12-month bank statement and 3-year ITRs on 9paisa.", ctx) == []
+    assert grounding.verify_figures("Business vintage of 5-year is needed.", ctx) == []
+    # still checked: a duration the sources do not give, or the same number with another unit
+    assert grounding.verify_figures("A 15-year tenure and a 6-month statement.", ctx) == ["15-year", "6-month"]
+    assert grounding.verify_figures("Give the 12-year history.", ctx) == ["12-year"]
+    assert grounding.verify_figures("Code 12-MUM2 applies.", ctx) == ["12-MUM2"]     # a real code is still a code
+
+
 def test_citations_map_to_the_cited_passages_only():
     refs = [{"ref": "S1", "title": "A"}, {"ref": "S2", "title": "B"}, {"ref": "S3", "title": "C"}]
     assert [r["ref"] for r in grounding.cited_refs("x [S3] y [S1, S3]", refs)] == ["S1", "S3"]

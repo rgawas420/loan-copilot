@@ -114,8 +114,8 @@ def save_customer_contact_settings(body: ContactNumbersIn, admin=Depends(admin_u
 
 @router.post("/support/loan-contact")
 def loan_contact(body: LoanContactIn, user=Depends(current_user)):
-    if permissions.effective_type(user) != permissions.CUSTOMER:
-        raise HTTPException(403, "General User accounts only.")
+    if not permissions.general_style(permissions.effective_type(user)):     # General Users and Banking Partners
+        raise HTTPException(403, "General User and Banking Partner accounts only.")
     products = body.products or bankers.contact_products(body.question)
     known = _contact_products()
     products = list(dict.fromkeys(product for product in products if product in known))

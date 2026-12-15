@@ -99,7 +99,7 @@ def conversation_for(user: Optional[dict], data):
     out = copy.copy(data)
     from app.core import permissions
     from app.rag import bankers
-    customer = permissions.effective_type(user) == permissions.CUSTOMER
+    customer = permissions.general_style(permissions.effective_type(user))   # a General User or a Banking Partner
     channel_partner = permissions.is_channel_partner(user)
     contact_turns = {}
     question_id, previous = None, ""

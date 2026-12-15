@@ -15,7 +15,10 @@ from app.services import accounts
 from app.services import banker_applications as ba
 from app.services.db import iso, now, read, transaction
 
-APPROVED = {"application_status", "banker_portal", "support", "tools_calculators", "tools_knowledge"}
+# Since 2026-12-15 an approved banker also has a General User's New Chat and Document Chat (with General User answers).
+APPROVED = {"application_status", "banker_portal", "support", "tools_calculators", "tools_knowledge",
+            "new_chat", "doc_chat", "case_documents", "voice", "templates_form",
+            "tools_company", "tools_pincode", "tools_cibil"}                  # every tool for every type (2026-12-15)
 
 
 def _email(tag="b"):
@@ -156,8 +159,9 @@ def test_partners_and_customers_are_unchanged(on):
     p = accounts.register(_email(), "P", "correct-horse", "partner")
     c = accounts.register(_email(), "C", "correct-horse", "customer")
     assert "application_status" not in permissions.features(p) and "banker_portal" not in permissions.features(c)
-    assert set(permissions.features(c)) == {"new_chat", "doc_chat", "case_documents", "voice", "support",
-                                            "tools_calculators", "tools_knowledge", "tools_cibil"}
+    assert set(permissions.features(c)) == {"new_chat", "doc_chat", "case_documents", "voice", "support", "templates_form",
+                                            "tools_calculators", "tools_knowledge", "tools_cibil",
+                                            "tools_company", "tools_pincode"}
 
 
 def test_me_tells_the_screens_the_kind(on):
@@ -171,24 +175,29 @@ def test_me_tells_the_screens_the_kind(on):
     assert me["user"]["review_status"] == "pending"
 
 
-def test_partner_new_chat_and_document_chat_routes_refuse_even_an_approved_banker(on):
+def test_an_approved_banker_has_new_chat_and_document_chat_but_no_partner_routes(on):
     from tests.test_account_permissions import PARTNER_ONLY, _call
     _ordinary()
     c, email = TestClient(app), _email()
     b = accounts.create_banker(email, "Bina", "correct-horse")
     accounts.set_review_status(b["id"], "approved")
     assert c.post("/api/auth/login", json={"email": email, "password": "correct-horse"}).status_code == 200
-    asks = [("POST", "/api/questionnaire/next", {"case": {}}), ("GET", "/api/doc-chat/config", None),
-            ("POST", "/api/doc-chat/sessions", {}), ("GET", "/api/case-documents?case_ref=abc123", None),
-            ("POST", "/api/chat/stream", {"mode": "ask", "question": "Home loan for 50 lakh?"})]
-    for method, path, body in PARTNER_ONLY + asks:
+    for method, path, body in PARTNER_ONLY:                         # payout, RM lists, billing, team...: never
         r = _call(c, method, path, body)
         assert r.status_code == 403, (path, r.status_code, r.text[:200])
-    r = c.post("/api/attachments", files={"file": ("slip.csv", b"net pay,90000")})    # read for the chat
-    assert r.status_code == 403
+    opens = [("POST", "/api/questionnaire/next", {"case": {}}), ("GET", "/api/doc-chat/config", None),
+             ("GET", "/api/case-documents?case_ref=abc123", None)]
+    for method, path, body in opens:                                # a General User's New Chat and Document Chat
+        r = _call(c, method, path, body)
+        assert r.status_code != 403, (path, r.status_code, r.text[:200])
     assert c.get("/api/support/config").status_code == 200          # Help & Support: decision 4
-    from app.services import voice
-    assert voice.allowed(accounts.get_user(b["id"])) is False
+
+
+def test_a_banker_gets_general_user_answers(on):
+    from app.core import permissions as p
+    b = _banker("approved")
+    assert p.general_style(p.effective_type(b)) and p.general_style(p.CUSTOMER)
+    assert not p.general_style(p.PARTNER) and not p.allowed(b, "rm_contacts") and not p.allowed(b, "partner_documents")
 
 
 def test_a_banker_under_review_cannot_reach_help_and_support(on):

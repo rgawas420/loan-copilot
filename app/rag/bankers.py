@@ -303,7 +303,7 @@ def customer_lenders_on() -> bool:
     from app.core.config import get_settings
     from app.rag import metering
     return ((get_settings().customer_case_answers or "off").strip().lower() == "on"
-            and metering.account_type() == permissions.CUSTOMER)
+            and permissions.general_style(metering.account_type()))     # a General User or a Banking Partner
 
 
 def find_for_case(loan_type: str, city: str, lenders: Optional[List[str]] = None,

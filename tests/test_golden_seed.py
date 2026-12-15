@@ -13,6 +13,42 @@ def test_seed_is_idempotent_and_valid():
         rag_debug.golden_delete(g["id"])
 
 
+def test_v2_file_loads_with_history_and_pending_cases_inactive():
+    v2 = seed_rag_golden.SEED.with_name("rag_golden_v2.yaml")
+    cases = seed_rag_golden.load(v2)
+    # every case says what a pass looks like: a value, a document or a reference answer for the judge
+    assert all(c["question"] and (c.get("expected_answer") or c.get("expected_document") or c.get("reference_answer"))
+               for c in cases)
+    assert {c["category"] for c in cases} >= {"policy", "policy_absent", "followup", "multilingual", "case", "compare",
+                                              "calculation", "general", "refuse", "safety"}
+    added = seed_rag_golden.seed(path=v2)
+    assert len(added) == len(cases) and seed_rag_golden.seed(path=v2) == []
+    rows = rag_debug.golden_list()
+    follow = next(g for g in rows if g["question"] == "and the tenure?")
+    assert follow["history"] == "Minimum and maximum loan amount in the BL One Pager Policy V2?"
+    assert [g["active"] for g in rows if "HDFC Xpress" in g["question"]] == [0]       # pending_review
+    # the same follow-up question after another earlier message is a different case
+    assert seed_rag_golden._key("and the tenure?", "a") != seed_rag_golden._key("and the tenure?", "b")
+    for g in rows:
+        rag_debug.golden_delete(g["id"])
+
+
+def test_a_follow_up_case_is_asked_after_the_apps_own_earlier_answers(monkeypatch):
+    from app.rag import chat
+    seen = []
+
+    def fake_run(mode, question, loan_type=None, history=None, origin=None, **k):
+        seen.append((question, [h["text"] for h in history or []]))
+        return {"answer": f"answer to {question}", "sources": [], "trace": {}}
+
+    monkeypatch.setattr(chat, "run", fake_run)
+    g = {"id": 1, "question": "and the tenure?", "history": "first?\nsecond?", "expected_answer": ""}
+    out = rag_debug._run_case(g, {"enabled": False}, "1/1")
+    assert seen == [("first?", []), ("second?", ["first?", "answer to first?"]),
+                    ("and the tenure?", ["first?", "answer to first?", "second?", "answer to second?"])]
+    assert out["answer_text"] == "answer to and the tenure?"
+
+
 def test_evaluation_uses_the_context_and_knows_not_found():
     result = {"answer": "| 1 | Bajaj Finserv | CHETAN RATHOD [S1] | 9604454809 |",
               "sources": [{"ref": "S1", "source": "03/Pan India RM list Augest 2026..xlsx", "title": "Pan India RM list Augest 2026."}],

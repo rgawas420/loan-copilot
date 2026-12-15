@@ -28,6 +28,10 @@ export const calculatorGroups = [
 
 export const calculatorPath = (slug) => `/marketplace/calculators/${slug}`;
 
+/** A calculator's name in the menus: the group heading already says "calculators" (and "EMI"), so the menu drops
+ * the repeated words ("Personal Loan EMI Calculator" -> "Personal Loan"). Pages keep the full name. */
+export const menuName = (name) => name.replace(/( EMI)? Calculator$/, "");
+
 // The EMI calculators with a full page of their own (LoanEmiPage.jsx); the others use the plain EmiCalculator.
 export const loanEmiProfiles = {
   "personal-loan-emi": {

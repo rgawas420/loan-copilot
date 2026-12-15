@@ -77,7 +77,10 @@ def _on():
 
 
 def lead_staff(user=Depends(current_user)):
-    """Who works leads: admins; Support Managers with LEADS_CRM=on. 404 while the switch is off."""
+    """Who works leads: admins; Support Managers with LEADS_CRM=on. Anyone else: 403, whatever the switch;
+    the team: 404 while the switch is off."""
+    if user.get("role") not in leads.STAFF_ROLES:
+        raise HTTPException(403, "Leads are for the 9paisa team only.")
     _on()
     if not leads.can_use(user):
         raise HTTPException(403, "Leads are for the 9paisa team only.")

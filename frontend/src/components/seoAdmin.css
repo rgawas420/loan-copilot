@@ -81,3 +81,32 @@
 .seo-dot.error { background: #c0392b; }
 .seo-dot.warning { background: #e08a00; }
 .seo-dot.info { background: #5b7bd5; }
+
+/* Page editor: the help under the Canonical URL field */
+.seo-field-hint { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.45; }
+
+/* Best practices tab (2026-12-15): a score, then each practice with its status */
+.seo-score { display: flex; align-items: center; gap: 18px; padding: 16px 18px; margin: 4px 0 8px; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--surface-2); }
+.seo-score-ring { --score: 0; flex: none; width: 84px; height: 84px; border-radius: 50%; display: grid; place-content: center; text-align: center;
+  background: radial-gradient(closest-side, var(--surface-2) 78%, transparent 80% 100%),
+              conic-gradient(var(--accent) calc(var(--score) * 1%), var(--line) 0); }
+.seo-score-ring b { font-size: 24px; line-height: 1; }
+.seo-score-ring small { font-size: 11px; color: var(--muted); }
+.seo-score-line { margin: 0 0 4px; font-size: 15px; }
+.seo-score .hint { margin: 0; }
+.seo-practice-group { margin-top: 14px; }
+.seo-practice-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.seo-practice { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 14px; }
+.seo-practice + .seo-practice { border-top: 1px solid var(--line); }
+.seo-practice-mark { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; font-size: 13px; font-weight: 700; }
+.seo-practice-mark.pass { background: #e3f4ea; color: #1f7a45; }
+.seo-practice-mark.fix { background: #fdecea; color: #b3261e; }
+.seo-practice-mark.info { background: var(--accent-soft); color: var(--accent); }
+.seo-practice-body b { display: block; font-size: 14px; }
+.seo-practice-body p { margin: 3px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.seo-practice-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; white-space: nowrap; }
+@media (max-width: 640px) {
+  .seo-practice { grid-template-columns: 28px minmax(0, 1fr); }
+  .seo-practice-state { grid-column: 2; align-items: flex-start; text-align: left; }
+}

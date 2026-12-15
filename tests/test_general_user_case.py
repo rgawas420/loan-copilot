@@ -46,7 +46,7 @@ def test_the_table_shows_five_and_the_rest_go_to_also_check():
 
 @pytest.mark.parametrize("kind,switch,expected", [
     (permissions.CUSTOMER, "on", "lenders"), (permissions.CUSTOMER, "off", "hidden"),
-    (permissions.PARTNER, "on", "bankers"), (permissions.BANKER, "on", "hidden"),
+    (permissions.PARTNER, "on", "bankers"), (permissions.BANKER, "on", "lenders"), (permissions.BANKER, "off", "hidden"),
     (permissions.PARTNER_PENDING, "on", "hidden"),
 ])
 def test_find_for_case(kind, switch, expected, monkeypatch):
