@@ -90,7 +90,11 @@ def test_switch_on_a_customer_is_refused_partner_features_with_a_clear_reason(ty
 def test_switch_on_a_partner_keeps_everything(types_on):
     c, _ = _client("partner")
     for method, path, body in PARTNER_ONLY + BOTH:
-        assert _call(c, method, path, body).status_code not in (401, 403), path
+        r = _call(c, method, path, body)
+        if path == "/api/bankers/more":       # a Channel Partner's answer lists five bankers, no "Show more" (24dd930)
+            assert r.status_code == 403 and "five ranked bankers" in r.text
+            continue
+        assert r.status_code not in (401, 403), path
     assert set(c.get("/api/auth/me").json()["features"]) == PARTNER_FEATURES
 
 

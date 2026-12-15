@@ -38,6 +38,9 @@ os.environ.update({
     "LENDER_RULES": "off",             # its screening questions change every intake flow; the screening tests switch it on
     "NATURAL_ANSWERS": "off",          # it rewrites the answer rules; the natural-answer tests switch it on
     "SEO_CANONICAL_REDIRECT": "off",   # the test client's host is not PUBLIC_BASE_URL; tests/test_seo_admin.py switches it on
+    "PARTNER_CARD": "off",             # it caps partner banker lists at five; tests/test_decision_card.py switches it on
+    "CUSTOMER_CASE_ANSWERS": "off",    # General User answers; tests/test_general_user_case.py switches it on
+    "TOOLS_PAGE": "off",               # tests/test_tools_calc.py checks the switch-off state, tools_on switches it on
     "RERANKER": "lexical", "RAG_EVAL_AUTORUN": "false",
     "PLAN_LIMITS_ENABLED": "true",     # the plan tests need the limits, whatever the .env switch says
     "BILLING_ENABLED": "true",

@@ -137,10 +137,13 @@ def _events(text):
             for b in text.strip().split("\n\n")]
 
 
-def _client():
+def _client(staff: bool = False):
     c = TestClient(app)
-    c.post("/api/auth/register", json={"email": f"l-{uuid.uuid4().hex[:8]}@example.com", "name": "L",
-                                       "password": "correct-horse"})
+    u = c.post("/api/auth/register", json={"email": f"l-{uuid.uuid4().hex[:8]}@example.com", "name": "L",
+                                           "password": "correct-horse"}).json()["user"]
+    if staff:       # a Channel Partner's answer leaves RM-contact rows out (24dd930); staff see them, whatever the order
+        from app.services import accounts
+        accounts.update_user(u["id"], -1, role="support_manager")
     return c
 
 
@@ -178,14 +181,14 @@ def test_answer_failing_the_source_check_is_rewritten_once(folder, monkeypatch):
     monkeypatch.setattr(retrieval, "keyword_hits", lambda q, k, exact: [])
     llm = FakeLLM(["Sachin Agarwal: 9800000009 [S1]"], fixed="Sachin Agarwal: 9800000001 [S1]")
     monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
-    ev = _events(_client().post("/api/chat/stream", json={"mode": "kb", "question": "Sachin Agarwal"}).text)
+    ev = _events(_client(staff=True).post("/api/chat/stream", json={"mode": "kb", "question": "Sachin Agarwal"}).text)
     assert ("status", {"stage": "check", "text": "Double-checking figures against the sources"}) in ev
     assert ("replace", "Sachin Agarwal: 9800000001 [S1]") in ev
     assert "9800000009" in llm.prompts[1] and not any(k == "verification" for k, _ in ev)
 
     llm = FakeLLM(["Sachin Agarwal: 9800000009 [S1]"], fixed="Sachin Agarwal: 9800000777 [S1]")   # no better
     monkeypatch.setattr(chat, "get_llm", lambda kind="fast": llm)
-    ev = _events(_client().post("/api/chat/stream", json={"mode": "kb", "question": "Sachin Agarwal"}).text)
+    ev = _events(_client(staff=True).post("/api/chat/stream", json={"mode": "kb", "question": "Sachin Agarwal"}).text)
     assert not any(k == "replace" for k, _ in ev)
     assert ("verification", {"unsupported": ["9800000009"]}) in ev
 

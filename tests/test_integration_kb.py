@@ -106,7 +106,10 @@ def test_a_failing_model_is_a_clean_error_and_nothing_is_left_reserved(monkeypat
 def test_more_bankers_pages_through_the_ranking(monkeypatch):
     monkeypatch.setattr(bankers, "find", lambda p, city, lenders=None, exclude=None, top=bankers.TOP: _many(35, p))
     assert TestClient(app).post("/api/bankers/more", json={"products": ["Car Loan"], "city": "Pune"}).status_code == 401
-    c, _ = _client()
+    pc, _ = _client()                       # a Channel Partner's answer lists five bankers, no "Show more" (24dd930)
+    assert pc.post("/api/bankers/more", json={"products": ["Car Loan"], "city": "Pune"}).status_code == 403
+    c, u = _client()
+    accounts.update_user(u["id"], -1, role="support_manager")     # staff still page through the ranking
     first = c.post("/api/bankers/more", json={"products": ["Car Loan"], "city": "Pune"}).json()
     assert len(first["rows"]) == 20 and first["next"] == 20 and "path" not in first["rows"][0]
     last = c.post("/api/bankers/more", json={"products": ["Car Loan"], "city": "Pune", "offset": first["next"]}).json()
@@ -117,6 +120,7 @@ def test_more_bankers_pages_through_the_ranking(monkeypatch):
 
 def test_more_bankers_respects_the_plan_and_survives_a_read_failure(monkeypatch):
     c, u = _client()
+    accounts.update_user(u["id"], -1, role="support_manager")
 
     def broken(*a, **k):
         raise OSError("RM list file locked")

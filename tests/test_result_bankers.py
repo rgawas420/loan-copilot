@@ -87,6 +87,10 @@ def test_the_recommendation_result_carries_the_rms(fake, monkeypatch):
     from app.main import app
     from app.rag import workflow
     monkeypatch.setattr(workflow, "run_recommendation", lambda case: {**RESULT, "trace": [], "evidence_source": "x"})
+    from app.services import billing, usage                # earlier tests may have used up today's visitor allowance
+    real = billing.get_settings_all
+    monkeypatch.setattr(usage.billing, "get_settings_all",
+                        lambda *a, **k: {**real(*a, **k), "anonymous_daily_tokens": 10 ** 12})
     r = TestClient(app).post("/api/recommend", json={"case": {"loan_type": "Personal Loan", "location": "Pune",
                                                               "pin": "411001"}})
     assert r.status_code == 200, r.text

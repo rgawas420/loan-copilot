@@ -216,7 +216,7 @@ def test_why_not_a_lender_states_rules_and_list_position_only(monkeypatch, no_se
     p = _customer(lenders=["HDFC Bank"], explain=["HDFC Bank"], shown_before=["Axis Bank"], relation="explain_lender")
     prep = chat.Prepared("kb", "why not HDFC?", {}, {}, None, [], [], "", use_llm=False, profile=p)
     why = dict(p.sections(prep.bankers))["WHY HDFC BANK (established by the app; copy exactly)"]
-    assert "can't verify" in why and "has 1 Home Loan RM(s) for Pune" in why and "not in the top 10" in why
+    assert "can't verify" in why and "has 1 Home Loan RM(s) for Pune" in why and "not in the shortlist" in why
 
 
 # ------------------------------------------------------------------ failures are never "not found"
